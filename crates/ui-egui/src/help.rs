@@ -5,7 +5,6 @@
 
 use crate::SolveApp;
 use crate::ui_kit;
-use crate::ui_kit::BackingTooltipExt as _;
 use crate::ui_kit::{Container, Surface};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -219,6 +218,45 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
     crate::messages::show(app, ctx);
 }
 
+const WEBSITE: &str = "https://getnodalia.com/torno";
+const GITHUB: &str = "https://github.com/getnodalia/torno";
+const ISSUES: &str = "https://github.com/getnodalia/torno/issues";
+
+/// The shared Nodalia About page (`nodalia_theme::about`): Torno's icon, name and version, what it
+/// is, the suite it belongs to and the links, in the engineering suite's faces. The window around
+/// it is Torno's own, so its title and close button come from there.
+fn about_page(ui: &mut egui::Ui) {
+    use nodalia_theme::about as ndl;
+    use nodalia_theme::engineering::{self as eng, Look};
+    let look = eng::about_look(&Look::new(torno_theme::ndl::palette(torno_theme::is_dark())));
+    let version = torno_ui_text::format("help.build", &[("version", VERSION), ("commit", COMMIT), ("date", BUILD_DATE)]);
+    let links = [
+        ndl::Link { label: torno_ui_text::tr("help.about_page"), url: WEBSITE },
+        ndl::Link { label: torno_ui_text::tr("help.about_github"), url: GITHUB },
+        ndl::Link { label: torno_ui_text::tr("ui.report_a_bug"), url: ISSUES },
+    ];
+    let info = ndl::Info {
+        name: "Torno",
+        version: &version,
+        tagline: torno_ui_text::tr_label("Open-source parametric 3D CAD in Rust. Licensed MIT OR Apache-2.0."),
+        suite: torno_ui_text::tr("help.about_suite"),
+        links: &links,
+        footer: "",
+    };
+    let page = ndl::page(ui, &look, &info, |ui, rect| {
+        if let Some(texture) = crate::toolbar::app_mark_texture(ui.ctx()) {
+            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter().image(texture, rect, uv, egui::Color32::WHITE);
+        }
+    });
+    for (id, rect) in ["website", "github", "issues"].iter().zip(&page.links) {
+        crate::scenario::publish_target(&format!("about:{id}"), *rect);
+    }
+    if let Some(url) = page.picked.and_then(|i| links.get(i)).map(|l| l.url) {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+    }
+}
+
 fn about(app: &mut SolveApp, ctx: &egui::Context) {
     if !app.help.about {
         return;
@@ -227,26 +265,8 @@ fn about(app: &mut SolveApp, ctx: &egui::Context) {
         .cards(2.0)
         .actions("", "Close", None)
         .show(ctx, true, |ui| {
-            ui_kit::text(
-                ui,
-                &torno_ui_text::format("help.build", &[("version", VERSION), ("commit", COMMIT), ("date", BUILD_DATE)]),
-                ui_kit::Text::Report("version", false),
-            );
-            ui_kit::text(
-                ui,
-                torno_ui_text::tr_label("Open-source parametric 3D CAD in Rust. Licensed MIT OR Apache-2.0."),
-                ui_kit::Text::Note("description"),
-            );
+            about_page(ui);
             crate::policy::note(app, ui, "about:managed");
-            ui.horizontal(|ui| {
-                for link in crate::links::LINKS {
-                    let button = ui_kit::button(ui, torno_ui_text::tr(link.label), ui_kit::Button::Normal).backing_on_hover_text(link.url);
-                    crate::scenario::publish_target(&format!("about:{}", link.id), button.rect);
-                    if button.clicked() {
-                        crate::links::run(ui.ctx(), link.id);
-                    }
-                }
-            });
             let copy = ui_kit::button(ui, torno_ui_text::tr_label("Copy diagnostic information"), ui_kit::Button::Normal);
             crate::scenario::publish_target("about:copy_diagnostics", copy.rect);
             if copy.clicked() {

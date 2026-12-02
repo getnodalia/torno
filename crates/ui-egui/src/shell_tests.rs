@@ -1895,6 +1895,27 @@ fn torno_shows_no_community_links_in_the_bar_help_about_or_home() {
     assert_eq!(opened_url(&mut h), None, "nothing opens by itself");
 }
 
+/// About is the shared Nodalia page: Torno's page, GitHub and the issue tracker are its links, and
+/// a click opens the address the page names, and nothing else.
+#[test]
+fn about_is_the_shared_nodalia_page_with_torno_links() {
+    let _language = torno_ui_text::scope("en");
+    let mut h = Harness::new();
+    h.app.preferences.language = "en".into();
+    h.call("ui.resize", json!({"width":1280,"height":720}));
+    h.app.home.open = false;
+    h.settle();
+    h.app.help.about = true;
+    h.frames(3);
+    for handle in ["about:website", "about:github", "about:issues"] {
+        assert!(rect_of(handle).is_some(), "{handle}");
+    }
+    assert_eq!(opened_url(&mut h), None, "nothing opens by itself");
+    h.step(&json!({"click":{"handle":"about:website"}})).unwrap();
+    h.frames(2);
+    assert_eq!(opened_url(&mut h).as_deref(), Some("https://getnodalia.com/torno"));
+}
+
 /// #10260: an organization's policy shows "Managed by {name}" in the bar, Preferences and About;
 /// a computer without one shows none of it.
 #[test]
