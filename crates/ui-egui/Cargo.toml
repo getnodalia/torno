@@ -29,6 +29,8 @@ torno-color = { workspace = true }
 torno-ui-text = { workspace = true }
 # The token contract every component draws with; the theme system here resolves and sets it.
 torno-theme = { workspace = true }
+# The About page every Nodalia app shows (icon, name, version, links), in the engineering suite's faces.
+nodalia-theme = { workspace = true }
 egui = { workspace = true }
 egui-wgpu = { workspace = true }
 torno-gpu = { workspace = true }

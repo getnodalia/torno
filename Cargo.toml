@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["solidcore", "vendor"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -71,8 +71,8 @@ solidcore-tess = { path = "solidcore/crates/solidcore-tess" }
 torno-testkit = { path = "crates/testkit" }
 
 # The Nodalia Design Language: its tokens, the egui style built from them and its icons
-# (danielmigueltejedor/nodalia-design, MIT).
-nodalia-theme = { git = "https://github.com/danielmigueltejedor/nodalia-design", rev = "44bfd0a37e6bd2837c473b4e5607b70e8d169e61", features = ["egui", "engineering"] }
+# (getnodalia/nodalia-design, MIT).
+nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "a44fa27219fe36cbc58228858084b6ad4007f6ef", features = ["egui", "engineering"] }
 
 # foundation
 thiserror = "2"
