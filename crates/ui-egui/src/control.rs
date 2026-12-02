@@ -130,7 +130,7 @@ fn open_windows(app: &SolveApp) -> Vec<&'static str> {
         (app.bom.is_some(), "assembly.bom"),
         (app.material_card_review.is_some(), "material.properties.validate"),
         (app.help.about, "about"),
-        (app.updater.open, "updates"),
+        (app.updater.is_open(), "updates"),
         (app.keymap.open, "shortcuts"),
         (app.crashes.open, "crashes"),
         (app.issue_report.draft.is_some(), "report"),

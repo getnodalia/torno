@@ -1,137 +1,88 @@
 # Updates and privacy
 
-Torno tells you when a newer release is out. It never updates itself without asking, and
+Torno tells you when a newer release is out. It never installs anything without a click, and
 the check sends nothing about you or your designs.
+
+The check, the download and the windows are the Nodalia suite's own, the same in every Nodalia
+app (`nodalia-update`), drawn in the engineering suite's look: a title bar with a close button,
+the new version and the one you have, the release notes in a sunken frame, and the buttons under
+a rule.
 
 ## What you see
 
-When a newer stable release exists, a small accent-coloured pill reading **Update to 0.14.0**
-(the new version) appears in the title bar next to **Report a bug**. Nothing pops up by itself:
-clicking the pill opens a small window with the new version, its release notes and three
-choices. In a narrower window the pill shortens to **Update** so the document tabs keep their
-room, then to its icon alone.
+Torno checks once a day, about twenty seconds after it starts, and says nothing unless there is
+something to install. When a newer stable release exists, a window offers it with the version,
+its release notes and the choices that fit your installation:
 
-- **Download** opens the file that fits your installation (see the table below) in your
-  browser, or the release page when there isn't one.
-- **Skip this version** hides the pill until an even newer release comes out.
-- **Remind me later** hides it for three days.
-
-Torno checks every time it starts, so a release that came out since you last opened it shows
-up straight away, and again once a day while it stays open.
+- **Update now** downloads the package, checks it and installs it (see the table below).
+- **Release page** opens the release in your browser, for copies that something else manages.
+- **Later** closes the window; the next check offers the release again.
 
 **Preferences ▸ General ▸ Updates** has **Check for updates automatically** (on by default) and
-**Check now**, which checks right away and shows the window even for a version you skipped.
-
-**Help ▸ Check for updates** runs the same check, including from the macOS menu bar. The window
-shows progress, offers the installation or download when a newer version exists, or says
-**Torno is up to date.** If the check fails, it shows the error instead. Manual checks work
-even when automatic checks are turned off; builds that cannot check explain that in the window.
+**Check now**, which checks right away and says what it found. **Help ▸ Check for updates** runs the
+same check, including from the macOS menu bar. The window shows progress, offers the update when a
+newer version exists, or says **Torno is up to date.** If the check fails, it shows why. Manual
+checks work even when automatic checks are turned off.
 
 ## Updating in one click
 
-Where Torno can replace itself safely, the window also has **Update now**:
+Where Torno can replace itself safely, the window has **Update now**:
 
 | Installed as | Update now does |
 |---|---|
-| AppImage | Downloads the new AppImage next to the old one, verifies it, renames it over the old file and offers **Restart now**; a file named like a release (`torno-<version>-linux-<arch>.AppImage`) takes the new release's name, so tools such as Gearlever keep finding its update data, and any other name is kept |
-| Windows installer (`.msi`) | **Install (closes Torno)**: downloads and verifies the `.msi`, closes Torno (asking about unsaved designs first) and starts the installer |
-| Windows portable `.zip` or `.exe` | Downloads and verifies the package, swaps in the new `torno.exe` (and `torno-cli.exe`) and offers **Restart now**; the old file is removed at the next start |
-| macOS | **Update now (restarts Torno)**: downloads and verifies the `.dmg`, closes Torno (asking about unsaved designs first), replaces `Torno.app` where it is installed, checks that the new app is signed by the same publisher and starts it; if the new copy doesn't start, the old one is put back. A copy that can't be replaced where it runs (opened from the disk image, in a folder you can't write to, or moved by macOS to a temporary place) gets **Download and open** instead, and so does any copy when you turn off **Update now replaces the app and restarts** in Preferences ▸ General (`update_replaces_app`): the disk image opens and you drag the new Torno to Applications |
+| AppImage | Downloads the new AppImage next to the old one, verifies it, replaces the old file and restarts Torno |
+| macOS | Downloads and verifies the `.dmg`, replaces `Torno.app` where it is installed, checks that the new app is signed by the same publisher and starts it; if the new copy doesn't start, the old one is put back |
+| Windows installer (`.msi`) | Downloads and verifies the `.msi`, then closes Torno and starts the installer, which opens the new version |
 
-Every download is verified before anything changes: its SHA-256 must match the release's
-`SHA256SUMS.txt`, fetched over HTTPS from the same release, and, once the project signs its
-releases, that list must carry a valid signature by Torno's release key that names the
-release (see [releasing](https://github.com/tangency-labs/solidcraft/blob/main/docs/releasing.md#update-signing)).
-A download that doesn't verify is deleted and the installed copy is left as it was; **Download**
-still gets the package for a manual install. On macOS the app is replaced by the same shared
-updater the other Nodalia apps use, once Torno has quit; only when it can't be replaced there does
-Torno open the disk image for you to drag the app over by hand. The
-app and the disk image are signed with a Developer ID and notarized by Apple, so macOS opens the
-new copy without a warning.
+Every download is verified before anything changes: its SHA-256 must match the digest GitHub
+publishes for that file in the release, and nothing is installed without one. A download that
+doesn't verify is deleted and the installed copy is left as it was. A download that drops or
+stalls picks up where it stopped instead of starting over.
 
-Update now needs write access to the installed file: an AppImage in a folder you can't write to
-fails with a message, and **Download** is the way to update it.
+The install waits until no design has unsaved changes. Torno never closes a design for you: save
+it, or close it, and the downloaded update installs.
 
-## Updating from 0.11 to 0.14
-
-Torno 0.11.0 to 0.14.0 only accept packages from the project's old GitHub address. Since
-the repository moved to `github.com/tangency-labs/solidcraft`, every release names the new address,
-so these versions see that a newer release is out but find no package in it: **Update now** can't
-install it, and **Download** opens the release page.
-
-Download 0.15.0 or later once yourself, from the release page or the
-[download links](https://github.com/tangency-labs/solidcraft#download), and install it over the old
-version as you first installed it. From 0.15.0 on, Torno accepts either address, and
-**Update now** works again. Package managers (Snap, WinGet, `.deb`, `.rpm`) aren't
-affected.
+Copies that something else manages (a package from a distribution, a development build), portable
+copies and copies in a folder you cannot write to are pointed at the release page instead: the
+window says so and opens it.
 
 ## What is sent
 
-One HTTPS request each time Torno starts, and once a day while it stays open:
-
-```text
-GET https://api.github.com/repos/getnodalia/torno/releases/latest
-User-Agent: Torno-update-check
-Accept: application/vnd.github+json
-X-GitHub-Api-Version: 2022-11-28
-```
-
-**Update now** then downloads `SHA256SUMS.txt` (and its signature) and the one package from the
-release's own `github.com/getnodalia/torno/releases/download/…` links, with the same
-User-Agent. That's all: no version number, no machine or user identifier, no usage data, no cookies. GitHub
-sees the request like any other visit to the API (your IP address, the time); see
+One HTTPS request a day, to GitHub's releases for Torno (`getnodalia/torno`), with a generic
+`User-Agent`. **Update now** then downloads the one package from the release's own
+`github.com/getnodalia/torno/releases/download/…` link. That's all: no version number of yours
+beyond what the request itself says, no machine or user identifier, no usage data, no cookies.
+GitHub sees the request like any other visit (your IP address, the time); see
 [GitHub's privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 Torno compares the answer with its own version on your computer.
 
-- Offline, or GitHub doesn't answer within 15 seconds: nothing is shown, and the check is tried
-  again an hour later (or at the next start, whichever comes first).
-- GitHub's rate limit for anonymous requests (60 an hour per address, shared by everything on the
-  network) is respected: when GitHub refuses the check (`403` or `429`), Torno asks the release
-  page, `https://github.com/getnodalia/torno/releases/latest`, which says the newest version
-  without counting against the limit. The update window then offers that release with its page
-  (no package); only when that fails too does Torno wait as long as GitHub says.
-- A package download that drops or stalls (no byte for a minute) picks up where it stopped with a
-  `Range` request, up to five attempts in a row without progress, instead of starting over.
-- Turning off **Check for updates automatically** stops the checks; only **Check now** asks.
-- Setting the environment variable `TORNO_UPDATE_CHECK=0` turns all checks off, for
-  example on managed machines.
+- Offline, or GitHub doesn't answer: nothing is shown by an automatic check, and it is tried
+  again at the next start. **Check now** says what went wrong.
+- GitHub's limit for anonymous requests (60 an hour per address, shared by everything on the
+  network) is respected: when it is spent, the release page, which is not counted, says whether a
+  newer version exists, and the window offers that release with its page only.
+- Turning off **Check for updates automatically** stops the daily check; only **Check now** asks.
+- Setting the environment variable `TORNO_UPDATE_CHECK=0` turns all checks off, for example on
+  managed machines.
 - On Windows an organization can turn the checks off, or keep them on, for everyone with a
   policy: see [Managing Torno in an organization](managed-deployment.md).
+- `TORNO_UPDATE_FEED=<file>` reads a release answer from a file instead of asking GitHub, for tests
+  and screenshots.
 
-Builds you compile yourself, the Flatpak and the browser app never check, and Preferences shows
-no check controls for them. The browser app updates itself: reload the page to get the latest
-version. When the network is unavailable, or the update can't finish downloading in time, the
-saved version opens instead, and the download continues for the next reload.
+Builds you compile yourself and the browser app never check by themselves. The browser app
+updates itself: reload the page to get the latest version. When the network is unavailable, or
+the update can't finish downloading in time, the saved version opens instead, and the download
+continues for the next reload.
 
-## Managed by something else
+## Managed by a launcher
 
-When a package manager or software centre installed Torno and keeps it up to date, it can set the
-environment variable `TORNO_MANAGED_BY` to its name. Torno then still checks for a newer release,
-and the pill and **Check now** work as before, but the window says **Update available: update
-Torno in** that name and offers only **Skip this version** and **Remind me later**. There is no
-**Update now**, **Download** or AppImage replacement. Without the variable nothing changes.
-Setting `TORNO_UPDATE_CHECK=0` still turns the checks off.
+The [Nodalia Launcher](https://github.com/getnodalia/nodalia-launcher) installs and updates the
+Nodalia apps, Torno among them. A copy it installed updates the same way as any other copy of its
+kind (an AppImage, the macOS app, the Windows installer), through the same verified download. A
+program that installs and updates Torno some other way, such as a distribution's package manager,
+gets the release page instead of a replacement.
 
-## Which file Download gets
+## Versions
 
-Releases attach the main packages under fixed names (see [releasing](https://github.com/getnodalia/torno/blob/main/docs/releasing.md)),
-and Torno picks the one matching how it was installed:
-
-| Installed as | Detected by | Download | How to update |
-|---|---|---|---|
-| AppImage | `APPIMAGE` is set | `torno-linux-<arch>.AppImage` | Replace the old AppImage with the new one |
-| Snap from the Snap Store | `SNAP` is set | release page | `sudo snap refresh torno` (snapd also refreshes by itself) |
-| Snap from a downloaded file | `SNAP_REVISION` starts with `x` | `torno-linux-<arch>.snap` | `sudo snap install --dangerous ./torno-linux-<arch>.snap` |
-| `.deb` | under `/usr`, dpkg knows `torno` | `torno-linux-<arch>.deb` | `sudo apt install ./torno-linux-<arch>.deb` |
-| `.rpm` | under `/usr`, an rpm database exists | `torno-linux-<arch>.rpm` | `sudo dnf install ./torno-linux-<arch>.rpm` |
-| `.tar.gz` | anywhere else on Linux | `torno-<version>-linux-<arch>.tar.gz` | Unpack over the old copy |
-| Windows installer | under Program Files, or in the folder the installer recorded | `torno-windows-<arch>.msi` | Run the installer |
-| Windows portable | `torno-cli.exe` beside it | `torno-windows-<arch>-portable.zip` | Unzip over the old copy |
-| Windows `.exe` | anywhere else on Windows | `Torno-<version>-windows-x64.exe` | Replace the old `.exe` |
-| macOS | inside `Torno.app` | `torno-macos-universal.dmg` | **Update now** replaces the app and restarts; by hand, quit Torno and drag the new app to Applications |
-
-The window shows the command for Snap, `.deb` and `.rpm` installations, with a Copy button. The
-Flatpak has no network permission and Flatpak itself (or your software center) offers its
-updates, so it never checks. Release builds compare versions as [semver](https://semver.org): a nightly build counts
-as the release it was built after, so it's offered only a newer stable release, and release
-candidates are offered their final release.
+Release builds compare versions as [semver](https://semver.org): a pre-release (`0.3.0-rc.1`) is
+older than its release, so release candidates are offered their final release.

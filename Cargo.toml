@@ -74,6 +74,10 @@ torno-testkit = { path = "crates/testkit" }
 # (getnodalia/nodalia-design, MIT).
 nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "a44fa27219fe36cbc58228858084b6ad4007f6ef", features = ["egui", "engineering"] }
 
+# The in-app updater every Nodalia app shares: the check, the download and its SHA-256, the
+# install and the window that offers it (docs/book/src/guide/updates.md).
+nodalia-update = { git = "https://github.com/getnodalia/nodalia-design", rev = "a44fa27219fe36cbc58228858084b6ad4007f6ef", features = ["egui"] }
+
 # foundation
 thiserror = "2"
 serde = { version = "1", features = ["derive", "rc"] }
