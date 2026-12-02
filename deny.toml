@@ -27,4 +27,8 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # The Nodalia Design Language (tokens, egui style, icons, updater).
-allow-git = ["https://github.com/danielmigueltejedor/nodalia-design"]
+allow-git = [
+  "https://github.com/getnodalia/nodalia-design",
+  # The previous name of the same repository; the last pins still pointing at it go with the shared updater (#64).
+  "https://github.com/danielmigueltejedor/nodalia-design",
+]
