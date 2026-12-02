@@ -246,7 +246,7 @@ fn about_page(ui: &mut egui::Ui) {
     let page = ndl::page(ui, &look, &info, |ui, rect| {
         if let Some(texture) = crate::toolbar::app_mark_texture(ui.ctx()) {
             let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            ui.painter().image(texture, rect, uv, egui::Color32::WHITE);
+            ui.painter().image(texture, rect, uv, torno_theme::Tokens::get().figure_white);
         }
     });
     for (id, rect) in ["website", "github", "issues"].iter().zip(&page.links) {
