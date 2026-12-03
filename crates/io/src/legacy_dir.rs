@@ -132,7 +132,9 @@ mod tests {
         let metainfo = std::fs::read_to_string(linux.join(format!("{APP_ID}.metainfo.xml.in"))).unwrap();
         assert!(metainfo.contains(&format!("<id>{APP_ID}</id>")));
         for old in PREVIOUS_APP_IDS {
-            assert!(metainfo.contains(&format!("<id>{old}</id>")) && desktop.contains(&format!("{old}.desktop;")));
+            // AppStream `<provides>`/`<replaces>` are what software centres use to carry an install
+            // across the renames; the desktop file no longer lists old ids (it only did for Flatpak).
+            assert!(metainfo.contains(&format!("<id>{old}</id>")), "metainfo lacks {old}");
         }
     }
 
