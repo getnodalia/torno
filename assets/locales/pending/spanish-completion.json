@@ -421,7 +421,7 @@
     "report.crash_note": "El mensaje del error interno, dónde ocurrió y los comandos anteriores.",
     "report.default_title": "Informe de problema",
     "report.description": "Descripción",
-    "report.design": "Incluir tu modelo (archivo .sc)",
+    "report.design": "Incluir tu modelo (archivo .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_from_crash": "Este es el diseño que estaba abierto cuando se cerró Torno, tal como lo conservó el informe del cierre inesperado.",
     "report.design_from_recovery": "El diseño abierto es nuevo y está vacío, así que este es el diseño guardado para recuperación la última vez que se cerró Torno.",

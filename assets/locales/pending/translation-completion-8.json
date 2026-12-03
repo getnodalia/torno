@@ -550,7 +550,7 @@
     "report.crash_note": "Zpráva vnitřní chyby, kde nastala a příkazy před ní.",
     "report.default_title": "Hlášení problému",
     "report.description": "Popis",
-    "report.design": "Zahrnout váš model (soubor .sc)",
+    "report.design": "Zahrnout váš model (soubor .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Připojení vašeho modelu nám pomáhá problémy reprodukovat.",
     "report.design_note": "Obsahuje celou historii vašeho návrhu, abychom mohli problém přesně reprodukovat. Vidíte ho jen vy, třídiči a správci, pokud jej nezveřejníte.",

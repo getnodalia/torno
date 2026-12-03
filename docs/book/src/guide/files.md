@@ -11,7 +11,7 @@ design · **3** Save · **4** Export: meshes, STEP, a DXF of the view, URDF, JSO
 
 | Format | Read | Write |
 |---|---|---|
-| `.sc` (versioned container or JSON design; `.solidcraft` files from earlier releases still open) | yes | yes |
+| `.torno` (versioned container or JSON design; `.sc` and `.solidcraft` files from earlier releases still open) | yes | yes |
 | `.json` (self-contained plain JSON design) | yes | yes |
 | STEP (AP203, AP214, AP242) | solids, assemblies, units, names, colours | AP242 with names, colours and the component tree |
 | IGES 5.3 | manifold solids, or trimmed surfaces sewn into solids | manifold solids with names and colours |
@@ -175,7 +175,7 @@ from the name of the open file, or from the design's new name when it was rename
 was opened or saved; a new design starts from its own name. Choose
 the `.json` extension for plain JSON. **Export Design as JSON** writes an independent,
 self-contained copy without changing the current file. Scripts can explicitly pass
-`"format": "json"` to `file.save` or `file.save_as` even with a `.sc` name.
+`"format": "json"` to `file.save` or `file.save_as` even with a `.torno` name.
 Opening detects the format from the contents, so existing JSON designs keep working.
 Containers favor fast reading and saving by default. Scripts can request
 `"compression": "compact"` when file size matters more than CPU time.
@@ -250,11 +250,11 @@ points up (+Z), a positive angle lowers the leading edge: the usual washout at t
 
 ## Opening a file while Torno runs
 
-Opening a design from your file manager, or with `torno part.sc`, while Torno is already
+Opening a design from your file manager, or with `torno part.torno`, while Torno is already
 running opens it in that window, as File > Open does, and no second app starts. The two launches
 talk through a socket in your settings folder (a named pipe on Windows) that only you can reach;
 nothing listens on the network, and only file paths are sent. If the running window does not answer
-within a moment, the new launch starts normally. `torno --new-instance part.sc` always starts
+within a moment, the new launch starts normally. `torno --new-instance part.torno` always starts
 a separate app.
 
 ## Large files
@@ -389,7 +389,7 @@ over a file that changed on disk fails with an error until it is given `overwrit
 ## Saving in the web app
 
 In Chrome, Edge and Opera, **Save As** opens your browser's save dialog and writes the
-`.sc` file to the folder you choose, and **Open** opens the browser's open dialog.
+`.torno` file to the folder you choose, and **Open** opens the browser's open dialog.
 **Save** then writes back to that same file. The browser remembers the file, so after you
 reload the page the first **Save** asks once for permission to write to it, and carries on.
 A design you open from your computer saves back to the file you opened.

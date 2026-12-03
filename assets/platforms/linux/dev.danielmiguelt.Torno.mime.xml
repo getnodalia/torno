@@ -6,10 +6,11 @@
     <comment>Torno design</comment>
     <icon name="dev.danielmiguelt.Torno"/>
     <sub-class-of type="application/json"/>
-    <!-- shared-mime-info also gives *.sc to Scala scripts (text/x-scala, weight 50); with
-         Torno installed its designs win. -->
+    <glob pattern="*.torno"/>
+    <!-- Compatibility shims (docs/compatibility.md): designs saved before .torno. shared-mime-info
+         also gives *.sc to Scala scripts (text/x-scala, weight 50); with Torno installed its
+         designs win. -->
     <glob pattern="*.sc" weight="60"/>
-    <!-- Compatibility shim (docs/compatibility.md): designs saved before .sc. -->
     <glob pattern="*.solidcraft"/>
   </mime-type>
 </mime-info>

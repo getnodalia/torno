@@ -2081,7 +2081,7 @@
   "home.new_mm": "Uusi malli",
   "home.new_mm_hint": "Millimetrit · avautuu Suunnittelu-työtilaan",
   "home.open": "Avaa…",
-  "home.open_hint": ".sc-malli ({shortcut})",
+  "home.open_hint": ".torno-malli ({shortcut})",
   "home.open_now": "Avaa nyt",
   "home.opened_days_ago": "{count} päivää sitten",
   "home.opened_hours_ago": "{count} h sitten",

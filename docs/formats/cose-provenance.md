@@ -245,7 +245,7 @@ and small parts are hashed while writing.
   user id, empty for GnuPG's default), but only the app's own Save may use them; see above.
 - **Insert and export**: inserting a design as a linked component says when that linked file is
   signed (not checked). Exports (STEP, mesh, DXF, JSON) are new files and carry no provenance; only
-  a saved `.sc` container has the entry. A host design's record covers its own contents, not the
+  a saved `.torno` container has the entry. A host design's record covers its own contents, not the
   linked files it references.
 - **YubiKey / OpenPGP smartcard**: put the signing key in GnuPG's signing slot (the usual
   `gpg --card-status` setup) and leave the signing key empty or name its fingerprint. GnuPG, not

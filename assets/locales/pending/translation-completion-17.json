@@ -550,7 +550,7 @@
     "report.crash_note": "Pesan kesalahan internal, tempat kejadiannya, dan perintah sebelumnya.",
     "report.default_title": "Laporan masalah",
     "report.description": "Deskripsi",
-    "report.design": "Sertakan model Anda (berkas .sc)",
+    "report.design": "Sertakan model Anda (berkas .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Melampirkan model Anda membantu kami mereproduksi masalah.",
     "report.design_note": "Menyertakan riwayat lengkap desain Anda agar kami dapat mereproduksi masalahnya dengan tepat. Hanya Anda, triager, dan admin yang dapat melihatnya kecuali Anda menjadikannya publik.",

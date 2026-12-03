@@ -14,7 +14,7 @@ cargo run --release -p torno -- --sample          # desktop app with a sample pa
 cargo run --release -p torno-cli -- commands      # the command registry
 cargo run --release -p torno-cli -- run examples/bracket.json --out bracket.step
 cargo run --release -p torno-cli -- snapshot examples/bracket.json --out bracket.png
-cargo run --release -p torno-cli -- snapshot part.sc --out preview.png --tool Pin --section z=12
+cargo run --release -p torno-cli -- snapshot part.torno --out preview.png --tool Pin --section z=12
 cargo run --release -p torno-cli -- render examples/render-studio.json --out product.png
 cargo run --release -p torno -- part.step          # open a STEP file as a new design
 cargo run --release -p torno-cli -- eval part.step # measure an imported STEP file

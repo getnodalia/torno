@@ -25,7 +25,7 @@
   const MAX_SETTING_CHARS = 8 * 1024 * 1024;
   /** apps/torno-web/src/files.rs: the stable channel's names, newest first. */
   const LOCAL_PREFIXES = ["torno.file."];
-  const RECOVERY = ["recovery.sc", "recovery.solidcraft"];
+  const RECOVERY = ["recovery.torno", "recovery.sc", "recovery.solidcraft"];
   const RECOVERY_META = "recovery.json";
   /** Everything else in this site's local storage belongs to the documentation. */
   const SETTINGS = ["torno.prefs", "torno.webgl", "egui_memory_ron"];
@@ -210,7 +210,7 @@
     document.getElementById("table").hidden = false;
     const rows = document.getElementById("rows");
     for (const entry of entries) {
-      const shown = entry.autosave ? `${(entry.autosaveName || "Untitled").replace(/[\\/]/g, "-")} (unsaved work).sc` : entry.name;
+      const shown = entry.autosave ? `${(entry.autosaveName || "Untitled").replace(/[\\/]/g, "-")} (unsaved work).torno` : entry.name;
       const row = rows.insertRow();
       row.insertCell().textContent = shown;
       const sizeCell = row.insertCell();

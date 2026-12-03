@@ -550,7 +550,7 @@
     "report.crash_note": "Den interne fejls meddelelse, hvor den skete, og kommandoerne forud for den.",
     "report.default_title": "Problemrapport",
     "report.description": "Beskrivelse",
-    "report.design": "Medtag din model (.sc-fil)",
+    "report.design": "Medtag din model (.torno-fil)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "At vedhæfte din model hjælper os med at genskabe problemer.",
     "report.design_note": "Indeholder dit designs fulde historik, så vi kan genskabe problemet præcist. Kun du, triagere og administratorer kan se den, medmindre du gør den offentlig.",

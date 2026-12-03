@@ -3061,10 +3061,10 @@ mod header_report_tests {
         crate::dialogs::cancel(&mut h.app);
     }
 
-    /// New designs are saved as `.sc`. A design opened from a `.solidcraft` file is saved back to
-    /// that file by Save (no rename behind the user's back); Save As offers `.sc` and leaves it.
+    /// New designs are saved as `.torno`. A design opened from a `.solidcraft` file is saved back to
+    /// that file by Save (no rename behind the user's back); Save As offers `.torno` and leaves it.
     #[test]
-    fn save_offers_sc_and_keeps_an_opened_torno_file() {
+    fn save_offers_torno_and_keeps_an_opened_legacy_file() {
         let mut h = crate::scenario::Harness::new();
         let offered = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, Vec<String>)>::new()));
         let (seen, dir) = (offered.clone(), h.dir.clone());
@@ -3078,12 +3078,15 @@ mod header_report_tests {
         FileAction::Save.run(&mut h.app);
         h.frames(3);
         h.settle();
-        assert_eq!(offered.borrow().last().map(|(n, e)| (n.as_str(), e.clone())), Some(("Bracket.sc", vec!["sc".to_string(), "json".to_string()])));
-        assert!(h.dir.join("Bracket.sc").is_file(), "a new design is saved as .sc");
+        assert_eq!(
+            offered.borrow().last().map(|(n, e)| (n.as_str(), e.clone())),
+            Some(("Bracket.torno", vec!["torno".to_string(), "json".to_string()]))
+        );
+        assert!(h.dir.join("Bracket.torno").is_file(), "a new design is saved as .torno");
 
         // A design from an earlier release.
         let old = h.dir.join("Old.solidcraft");
-        std::fs::rename(h.dir.join("Bracket.sc"), &old).unwrap();
+        std::fs::rename(h.dir.join("Bracket.torno"), &old).unwrap();
         h.app.run("doc.open", json!({"path": old.to_string_lossy()})).unwrap();
         h.app.run("solid.box", json!({"length":1,"width":1,"height":1})).unwrap();
         let asked = offered.borrow().len();
@@ -3094,13 +3097,13 @@ mod header_report_tests {
         assert_eq!(h.app.session.path.as_deref(), Some(old.to_string_lossy().as_ref()));
         assert!(!h.app.session.is_dirty());
         assert_eq!(torno_engine::io::read_design(&std::fs::read(&old).unwrap()).unwrap().features.len(), 2);
-        assert!(!h.dir.join("Old.sc").exists() && !h.dir.join("Bracket.sc").exists(), "nothing renamed");
+        assert!(!h.dir.join("Old.torno").exists() && !h.dir.join("Bracket.torno").exists(), "nothing renamed");
 
         FileAction::SaveAs.run(&mut h.app);
         h.frames(3);
         h.settle();
         let name = offered.borrow().last().map(|(n, _)| n.clone()).unwrap();
-        assert!(name.ends_with(".sc"), "Save As offers .sc: {name}");
+        assert!(name.ends_with(".torno"), "Save As offers .torno: {name}");
         assert!(h.dir.join(&name).is_file() && old.is_file(), "Save As leaves the .solidcraft file as it was");
     }
 
@@ -3124,21 +3127,21 @@ mod header_report_tests {
         };
         h.app.run("solid.box", json!({"length":2,"width":3,"height":4})).unwrap();
         h.app.session.doc_mut().name = "Sample Plate".into();
-        assert_eq!(ask(&mut h, save_as), "Sample Plate.sc", "a new design is offered its own name");
+        assert_eq!(ask(&mut h, save_as), "Sample Plate.torno", "a new design is offered its own name");
         // The same design under another file name, as copies of a file are (the report's
         // "Sample Plate-bug.solidcraft"): it is still named "Sample Plate" inside.
         let copy = h.dir.join("Sample Plate-bug.solidcraft");
-        std::fs::copy(h.dir.join("Sample Plate.sc"), &copy).unwrap();
+        std::fs::copy(h.dir.join("Sample Plate.torno"), &copy).unwrap();
         h.app.run("doc.open", json!({"path": copy.to_string_lossy()})).unwrap();
         assert_eq!(h.app.session.doc.name, "Sample Plate");
-        assert_eq!(ask(&mut h, save_as), "Sample Plate-bug.sc");
+        assert_eq!(ask(&mut h, save_as), "Sample Plate-bug.torno");
         // Saved under that name, the file is the one Save As offers next time.
-        assert_eq!(h.app.session.path.as_deref(), Some(h.dir.join("Sample Plate-bug.sc").to_string_lossy().as_ref()));
-        assert_eq!(ask(&mut h, save_copy), "Sample Plate-bug copy.sc");
+        assert_eq!(h.app.session.path.as_deref(), Some(h.dir.join("Sample Plate-bug.torno").to_string_lossy().as_ref()));
+        assert_eq!(ask(&mut h, save_copy), "Sample Plate-bug copy.torno");
         h.app.run("doc.open", json!({"path": copy.to_string_lossy()})).unwrap();
         // Renamed since it was opened: the new name.
         h.app.run("component.rename", json!({"component": 0, "name": "Plate Mk2"})).unwrap();
-        assert_eq!(ask(&mut h, save_as), "Plate Mk2.sc");
+        assert_eq!(ask(&mut h, save_as), "Plate Mk2.torno");
     }
 
     #[test]
@@ -3345,7 +3348,7 @@ mod header_report_tests {
         h.step(&json!({"widget":"Download design"})).unwrap();
         let got = got.borrow();
         assert_eq!(got.len(), 1);
-        assert_eq!(got[0].0, "Plate.sc");
+        assert_eq!(got[0].0, "Plate.torno");
         assert!(torno_engine::io::is_design_container(&got[0].1));
         assert!(h.app.session.path.is_none(), "a download is no save: the design keeps no file");
     }
@@ -3364,7 +3367,11 @@ mod header_report_tests {
         h.step(&json!({"key":"S","cmd":true,"shift":true})).unwrap();
         h.frames(3);
         h.settle();
-        assert_eq!(h.app.session.path.as_deref(), h.dir.join("Copy.sc").to_str(), "Ctrl+Shift+S must open Save As, not save over the current file");
+        assert_eq!(
+            h.app.session.path.as_deref(),
+            h.dir.join("Copy.torno").to_str(),
+            "Ctrl+Shift+S must open Save As, not save over the current file"
+        );
         assert_eq!(std::fs::read(&source).unwrap(), bytes, "Save As keeps the file the design came from");
         // The File menu shows the shortcut of the command it runs.
         let spec = torno_engine::find_command("file.save_as").expect("file.save_as is a command");

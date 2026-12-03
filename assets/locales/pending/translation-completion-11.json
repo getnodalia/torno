@@ -550,7 +550,7 @@
     "report.crash_note": "İç hatanın iletisi, nerede oluştuğu ve ondan önceki komutlar.",
     "report.default_title": "Sorun raporu",
     "report.description": "Açıklama",
-    "report.design": "Modelinizi ekleyin (.sc dosyası)",
+    "report.design": "Modelinizi ekleyin (.torno dosyası)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Modelinizi eklemek, sorunları yeniden üretmemize yardımcı olur.",
     "report.design_note": "Sorunu tam olarak yeniden üretebilmemiz için tasarımınızın tam geçmişini içerir. Herkese açık yapmadığınız sürece yalnızca siz, ayıklayıcılar ve yöneticiler görebilir.",

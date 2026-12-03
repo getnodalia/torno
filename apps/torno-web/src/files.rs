@@ -27,13 +27,13 @@ pub const OPFS: &str = disk::OPFS_PREFIX;
 pub const DOWNLOADS: &str = disk::DOWNLOADS_PREFIX;
 /// Files brought in from the computer.
 pub const UPLOAD: &str = "/upload/";
-/// The autosave of unsaved work (in OPFS: `recovery.sc` and `recovery.json`), named with
+/// The autosave of unsaved work (in OPFS: `recovery.torno` and `recovery.json`), named with
 /// `torno_engine::io::DESIGN_EXT`.
-const RECOVERY: &str = "recovery.sc";
+const RECOVERY: &str = "recovery.torno";
 /// The autosaves earlier releases kept, newest first, one per entry of
 /// `torno_engine::io::LEGACY_DESIGN_EXTS` (compatibility shim, docs/compatibility.md): the
 /// newest is recovered when there is no current one.
-const LEGACY_RECOVERY: [&str; 1] = ["recovery.solidcraft"];
+const LEGACY_RECOVERY: [&str; 2] = ["recovery.sc", "recovery.solidcraft"];
 const RECOVERY_META: &str = "recovery.json";
 
 /// What to do with a file brought in from the computer.
@@ -327,6 +327,12 @@ pub fn start(files: &Rc<Files>) {
                         *files.recovery.borrow_mut() = Some((n, meta["path"].as_str().map(str::to_string)));
                         continue;
                     }
+                    // A kept copy an earlier release stored under a legacy extension is read under
+                    // the current name, which is the one the rest of the page looks for.
+                    let name = match keep::parse_name(&name) {
+                        Some((id, keep::Part::Design)) => keep::design_file(id),
+                        _ => name,
+                    };
                     if name != RECOVERY && keep::parse_name(&name).is_none() {
                         entries.push(Entry { name: name.clone(), size: bytes.len() as u64, modified });
                     }
@@ -808,6 +814,9 @@ pub fn remove_kept(files: &Rc<Files>, id: &str) {
         // The metadata first: what's left without it is never offered.
         let _ = remove_file(&keep::meta_file(&id)).await;
         let _ = remove_file(&keep::design_file(&id)).await;
+        for legacy in keep::legacy_design_files(&id) {
+            let _ = remove_file(&legacy).await;
+        }
         files.kept.borrow_mut().remove(&id);
         files.keeping.borrow_mut().remove(&id);
         files.wake();

@@ -1802,7 +1802,7 @@
   "home.new_mm": "ახალი პროექტი",
   "home.new_mm_hint": "მილიმეტრები · იხსნება დიზაინში",
   "home.open": "გახსნა…",
-  "home.open_hint": ".sc პროექტი ({shortcut})",
+  "home.open_hint": ".torno პროექტი ({shortcut})",
   "home.open_now": "ახლავე გახსნა",
   "home.opened_days_ago": "{count} დღის წინ",
   "home.opened_hours_ago": "{count} სთ-ის წინ",

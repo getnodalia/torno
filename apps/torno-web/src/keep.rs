@@ -2,7 +2,7 @@
 //!
 //! With Preferences › General › "Keep unsaved work in this browser instead of asking when the tab
 //! closes" on, each open design with unsaved changes has a copy in the browser's private storage:
-//! `keep-<id>.sc` (the design) and `keep-<id>.json` (its name, its file and when it last
+//! `keep-<id>.torno` (the design) and `keep-<id>.json` (its name, its file and when it last
 //! changed). The copy is written shortly after each change ([`due`]) and again when the page is
 //! hidden, so it is already current when the tab closes; the page then doesn't ask through the
 //! browser's "leave site?" box ([`asks_before_unload`]). A design that is saved, closed or
@@ -59,6 +59,11 @@ pub fn entry_id(page: &str, uid: u64) -> String {
 pub fn design_file(id: &str) -> String {
     format!("{PREFIX}{id}.{}", torno_engine::io::DESIGN_EXT)
 }
+/// The names earlier releases stored a copy's design under (compatibility shim,
+/// docs/compatibility.md), one per entry of `torno_engine::io::LEGACY_DESIGN_EXTS`.
+pub fn legacy_design_files(id: &str) -> impl Iterator<Item = String> + '_ {
+    torno_engine::io::LEGACY_DESIGN_EXTS.iter().map(move |ext| format!("{PREFIX}{id}.{ext}"))
+}
 pub fn meta_file(id: &str) -> String {
     format!("{PREFIX}{id}.json")
 }
@@ -76,7 +81,8 @@ pub fn parse_name(name: &str) -> Option<(&str, Part)> {
     let (id, part) = if let Some(id) = rest.strip_suffix(".json") {
         (id, Part::Meta)
     } else {
-        (rest.strip_suffix(torno_engine::io::DESIGN_EXT)?.strip_suffix('.')?, Part::Design)
+        let stem = torno_engine::io::DESIGN_EXTS.iter().find_map(|ext| rest.strip_suffix(ext)?.strip_suffix('.'))?;
+        (stem, Part::Design)
     };
     valid_id(id).then_some((id, part))
 }
@@ -296,8 +302,22 @@ mod tests {
         assert_eq!(page_of(&id), Some(page.as_str()));
         assert_eq!(parse_name(&design_file(&id)), Some((id.as_str(), Part::Design)));
         assert_eq!(parse_name(&meta_file(&id)), Some((id.as_str(), Part::Meta)));
-        for other in ["part.sc", "recovery.sc", "recovery.json", "keep-.sc", "keep-x.sc", "keep-a/b-1.sc", "keep-a-1.step", "keep-a-1sc"] {
+        for other in [
+            "part.sc",
+            "recovery.sc",
+            "recovery.torno",
+            "recovery.json",
+            "keep-.torno",
+            "keep-x.torno",
+            "keep-a/b-1.torno",
+            "keep-a-1.step",
+            "keep-a-1torno",
+        ] {
             assert_eq!(parse_name(other), None, "{other}");
+        }
+        // A copy an earlier release stored under a legacy extension is still one.
+        for legacy in torno_engine::io::LEGACY_DESIGN_EXTS {
+            assert_eq!(parse_name(&format!("keep-{id}.{legacy}")), Some((id.as_str(), Part::Design)), "{legacy}");
         }
         // Hostile clocks still give a usable id.
         for (now, random) in [(f64::NAN, f64::NAN), (f64::INFINITY, -1.0), (-5.0, 9.0)] {

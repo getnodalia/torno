@@ -125,11 +125,11 @@ fn design_name(app: &SolveApp) -> String {
         .path
         .as_deref()
         .and_then(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
-        .filter(|n| n.ends_with(".sc"))
+        .filter(|n| torno_engine::io::is_design_container_path(std::path::Path::new(n)))
         .unwrap_or_else(|| {
             let n: String =
                 app.session.doc.name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).take(80).collect();
-            format!("{}.sc", if n.trim().is_empty() { "design" } else { n.trim() })
+            format!("{}.{}", if n.trim().is_empty() { "design" } else { n.trim() }, torno_engine::io::DESIGN_EXT)
         })
 }
 
@@ -258,8 +258,8 @@ fn design_for(app: &SolveApp, crash: Option<&Value>) -> DesignChoice {
         let base = report.get("base").and_then(|b| b.get("file")).and_then(Value::as_str);
         let name = base
             .and_then(|f| f.rsplit(['/', '\\']).next())
-            .filter(|n| n.ends_with(".sc"))
-            .map_or_else(|| "crashed-session.sc".to_string(), |n| super::limited(n, 120));
+            .filter(|n| torno_engine::io::is_design_container_path(std::path::Path::new(n)))
+            .map_or_else(|| format!("crashed-session.{}", torno_engine::io::DESIGN_EXT), |n| super::limited(n, 120));
         return (Some((name, bytes)), Some("report.design_from_crash"), Some("the crashed session's design, from the crash report"));
     }
     let blank = app.session.path.is_none() && app.session.doc.features.is_empty();
@@ -273,7 +273,7 @@ fn design_for(app: &SolveApp, crash: Option<&Value>) -> DesignChoice {
             && let Ok((doc, _)) = torno_engine::recovery::load(dir, &entry.id)
         {
             let name: String = entry.name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).take(80).collect();
-            let name = format!("{}.sc", if name.trim().is_empty() { "recovered" } else { name.trim() });
+            let name = format!("{}.{}", if name.trim().is_empty() { "recovered" } else { name.trim() }, torno_engine::io::DESIGN_EXT);
             let bytes = torno_engine::io::write_design(&doc);
             return (
                 Some((name, bytes)),

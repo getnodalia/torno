@@ -511,7 +511,7 @@
     "report.crash_note": "Le message de l’erreur interne, où elle s’est produite et les commandes qui l’ont précédée.",
     "report.default_title": "Rapport de problème",
     "report.description": "Description",
-    "report.design": "Inclure votre modèle (fichier .sc)",
+    "report.design": "Inclure votre modèle (fichier .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Joindre votre modèle nous aide à reproduire les problèmes.",
     "report.design_note": "Inclut l’historique complet de votre conception pour que nous puissions reproduire exactement le problème. Seuls vous, les trieurs et les administrateurs peuvent le voir, sauf si vous le rendez public.",

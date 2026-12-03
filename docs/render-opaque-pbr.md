@@ -147,8 +147,8 @@ assigns generic physical materials and applies these finishes through the same
 commands used by the editor:
 
 ```sh
-torno-cli run examples/material-finishes.json --save target/material-finishes.sc
-torno-cli render target/material-finishes.sc --out target/material-finishes.png --width 1600 --height 1000
+torno-cli run examples/material-finishes.json --save target/material-finishes.torno
+torno-cli render target/material-finishes.torno --out target/material-finishes.png --width 1600 --height 1000
 ```
 
 ## Actual consumers and color

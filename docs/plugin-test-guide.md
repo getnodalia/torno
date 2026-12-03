@@ -53,7 +53,7 @@ and file checksums before starting. This guide does not supply that distribution
    component, run it, check the volume, undo once, redo, save and reopen the design,
    and render an image. You do not need to inspect an exit code or operate Undo/Redo
    yourself. At the start, `Results:` prints the full output-folder path. Record that
-   path: its `plugin-box.sc` is the file to open in the next step.
+   path: its `plugin-box.torno` is the file to open in the next step.
 
    If you see `FAILED. See ...` instead, stop here and include that line and the
    referenced `test.log` when reporting the failure. To read the log, copy its folder
@@ -61,7 +61,7 @@ and file checksums before starting. This guide does not supply that distribution
    `test.log`, choose **Open with**, and select Notepad.
 
 5. In the extracted folder, double-click `Start-Torno-Test.cmd`. In the test GUI,
-   press **Ctrl+O**, enter the full path to `plugin-box.sc` in the results folder you
+   press **Ctrl+O**, enter the full path to `plugin-box.torno` in the results folder you
    recorded, and open it. The box should appear as an ordinary editable native feature.
 
 The command-line test creates a fresh results folder each time. The GUI launcher uses an
@@ -115,7 +115,7 @@ Copy the `approval` value from the first result into a separate `run.json`:
 }]
 ```
 
-Then run `bin\torno-cli.exe run run.json --results --save box.sc`.
+Then run `bin\torno-cli.exe run run.json --results --save box.torno`.
 Changing even whitespace in the manifest requires inspecting and reviewing it again.
 A desktop control client must send `plugin.run` as a standalone `engine.execute`
 request; desktop batches and scripts refuse it before applying any earlier edits.

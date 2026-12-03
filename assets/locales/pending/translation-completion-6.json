@@ -550,7 +550,7 @@
     "report.crash_note": "Iekšējās kļūdas ziņojums, kur tā notika un komandas pirms tās.",
     "report.default_title": "Problēmas ziņojums",
     "report.description": "Apraksts",
-    "report.design": "Iekļaut jūsu modeli (.sc failu)",
+    "report.design": "Iekļaut jūsu modeli (.torno failu)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Modeļa pievienošana palīdz mums atkārtot problēmas.",
     "report.design_note": "Ietver jūsu dizaina pilnu vēsturi, lai mēs varētu precīzi atkārtot problēmu. To var redzēt tikai jūs, šķirotāji un administratori, ja nepadarāt to publisku.",

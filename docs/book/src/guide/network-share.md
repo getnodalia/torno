@@ -1,6 +1,6 @@
 # Keeping designs on a network share (Nextcloud, ownCloud, a NAS, WebDAV)
 
-Torno opens and saves `.sc` designs in any folder. To keep designs on a server, mount the
+Torno opens and saves `.torno` designs in any folder. To keep designs on a server, mount the
 share with your operating system and use it like a local folder: **File → Open** and **File → Save**
 work on it as they do anywhere else. Torno never asks for a server address or password, so
 your credentials stay with the operating system.

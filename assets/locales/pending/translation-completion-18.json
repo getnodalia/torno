@@ -550,7 +550,7 @@
     "report.crash_note": "Mesej ralat dalaman, tempat ia berlaku dan arahan sebelumnya.",
     "report.default_title": "Laporan masalah",
     "report.description": "Penerangan",
-    "report.design": "Sertakan model anda (fail .sc)",
+    "report.design": "Sertakan model anda (fail .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Melampirkan model anda membantu kami menghasilkan semula masalah.",
     "report.design_note": "Termasuk sejarah penuh reka bentuk anda supaya kami dapat menghasilkan semula masalah dengan tepat. Hanya anda, pentriaj dan pentadbir yang dapat melihatnya melainkan anda menjadikannya awam.",

@@ -550,7 +550,7 @@
     "report.crash_note": "Sisäisen virheen viesti, missä se tapahtui ja sitä edeltäneet komennot.",
     "report.default_title": "Ongelmailmoitus",
     "report.description": "Kuvaus",
-    "report.design": "Sisällytä mallisi (.sc-tiedosto)",
+    "report.design": "Sisällytä mallisi (.torno-tiedosto)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Mallisi liittäminen auttaa meitä toistamaan ongelmat.",
     "report.design_note": "Sisältää suunnitelmasi koko historian, jotta voimme toistaa ongelman täsmälleen. Vain sinä, ongelmien käsittelijät ja ylläpitäjät näkevät sen, ellet tee siitä julkista.",

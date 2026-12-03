@@ -550,7 +550,7 @@
     "report.crash_note": "Il messaggio dell'errore interno, dove è avvenuto e i comandi che lo hanno preceduto.",
     "report.default_title": "Segnalazione di problema",
     "report.description": "Descrizione",
-    "report.design": "Includi il tuo modello (file .sc)",
+    "report.design": "Includi il tuo modello (file .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Allegare il tuo modello ci aiuta a riprodurre i problemi.",
     "report.design_note": "Include l'intera cronologia del tuo progetto così possiamo riprodurre esattamente il problema. Solo tu, i responsabili del triage e gli amministratori potete vederlo, a meno che tu non lo renda pubblico.",

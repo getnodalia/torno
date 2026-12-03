@@ -550,7 +550,7 @@
     "report.crash_note": "Het bericht van de interne fout, waar het gebeurde en de opdrachten daarvoor.",
     "report.default_title": "Probleemmelding",
     "report.description": "Beschrijving",
-    "report.design": "Je model (.sc-bestand) bijvoegen",
+    "report.design": "Je model (.torno-bestand) bijvoegen",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Het bijvoegen van je model helpt ons problemen te reproduceren.",
     "report.design_note": "Bevat de volledige geschiedenis van je ontwerp zodat we het probleem exact kunnen reproduceren. Alleen jij, triagers en beheerders kunnen het zien, tenzij je het openbaar maakt.",
