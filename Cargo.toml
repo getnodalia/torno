@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["solidcore", "vendor"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -81,7 +81,7 @@ nodalia-secrets = { git = "https://github.com/getnodalia/nodalia-design", rev = 
 
 # The in-app updater every Nodalia app shares: the check, the download and its SHA-256, the
 # install and the window that offers it (docs/book/src/guide/updates.md).
-nodalia-update = { git = "https://github.com/getnodalia/nodalia-design", rev = "a44fa27219fe36cbc58228858084b6ad4007f6ef", features = ["egui"] }
+nodalia-update = { git = "https://github.com/getnodalia/nodalia-design", rev = "ab812bf438e0b089d6bf0ef39e7925a4dc9f7b00", features = ["egui"] }
 
 # foundation
 thiserror = "2"
