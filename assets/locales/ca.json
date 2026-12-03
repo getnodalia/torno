@@ -2208,7 +2208,7 @@
   "home.new_mm": "Disseny nou",
   "home.new_mm_hint": "Mil·límetres · s'obre a Disseny",
   "home.open": "Obrir…",
-  "home.open_hint": "Un disseny .sc ({shortcut})",
+  "home.open_hint": "Un disseny .torno ({shortcut})",
   "home.open_now": "Obrir ara",
   "home.opened_days_ago": "Fa {count} dies",
   "home.opened_hours_ago": "Fa {count} h",

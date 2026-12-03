@@ -4317,7 +4317,7 @@ mod tests {
             let path = dir.join(name);
             for command in ["file.save_as", "file.save"] {
                 let e = s.execute(command, &json!({"path":path})).unwrap_err().to_string();
-                assert!(e.contains("not as a design") && e.contains(".sc"), "{command} {name}: {e}");
+                assert!(e.contains("not as a design") && e.contains(".torno"), "{command} {name}: {e}");
                 assert!(!path.exists(), "{command} {name} wrote the file");
             }
         }

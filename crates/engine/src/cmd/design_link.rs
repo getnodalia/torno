@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(link_presence(&missing, None).map(|p| p.state), Some(LinkState::Missing));
         // Unreadable: not a design file name, or a folder.
         std::fs::write(dir.join("part.step"), b"ISO-10303-21;").unwrap();
-        assert!(matches!(state(&dir.join("part.step")), Some((LinkState::Unreadable, r)) if r.contains("not a .sc design")));
+        assert!(matches!(state(&dir.join("part.step")), Some((LinkState::Unreadable, r)) if r.contains("not a .torno design")));
         std::fs::create_dir_all(dir.join("folder.sc")).unwrap();
         assert!(matches!(state(&dir.join("folder.sc")), Some((LinkState::Unreadable, _))));
         // A design a newer Torno saved is read like any other, and opens saying so (#12166).

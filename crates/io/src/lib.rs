@@ -103,26 +103,26 @@ use torno_geom::{MassProperties, Mesh};
 /// Identifies committed source; uncommitted changes are not marked.
 pub const SOURCE_COMMIT: &str = env!("TORNO_SOURCE_COMMIT");
 
-/// Design file extension: new designs, autosaves and recovery files are written as `.sc`.
-pub const DESIGN_EXT: &str = "sc";
+/// Design file extension: new designs, autosaves and recovery files are written as `.torno`.
+pub const DESIGN_EXT: &str = "torno";
 /// The design extensions of earlier releases, newest first. Compatibility shim
 /// (docs/compatibility.md): such files still open everywhere a design opens, and Save keeps
 /// writing an opened file under its own name; new designs are saved as [`DESIGN_EXT`].
-pub const LEGACY_DESIGN_EXTS: [&str; 1] = ["solidcraft"];
+pub const LEGACY_DESIGN_EXTS: [&str; 2] = ["sc", "solidcraft"];
 /// Every extension a design file may have, current first.
-pub const DESIGN_EXTS: [&str; 2] = [DESIGN_EXT, LEGACY_DESIGN_EXTS[0]];
+pub const DESIGN_EXTS: [&str; 3] = [DESIGN_EXT, LEGACY_DESIGN_EXTS[0], LEGACY_DESIGN_EXTS[1]];
 
-/// Is this extension (without the dot) one a design file may have (`sc` or a legacy one), any case?
+/// Is this extension (without the dot) one a design file may have (`torno` or a legacy one), any case?
 pub fn is_design_ext(ext: &str) -> bool {
     DESIGN_EXTS.iter().any(|x| ext.eq_ignore_ascii_case(x))
 }
 
-/// Is this a design file name (`.sc`, a legacy extension, or plain `.json`), any case?
+/// Is this a design file name (`.torno`, a legacy extension, or plain `.json`), any case?
 pub fn is_design_path(path: &str) -> bool {
     std::path::Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| is_design_ext(e) || e.eq_ignore_ascii_case("json"))
 }
 
-/// Is this a design container file (`.sc` or a legacy extension, not plain JSON), any case?
+/// Is this a design container file (`.torno` or a legacy extension, not plain JSON), any case?
 pub fn is_design_container_path(path: &std::path::Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(is_design_ext)
 }
@@ -1927,11 +1927,18 @@ mod tests {
         // Compatibility shim: the legacy design extensions are still designs.
         assert!(Format::from_name("old.solvecraft").is_err(), "the pre-rename extension is no longer a name we know; its files open by content");
         assert_eq!(Format::from_name("older.solidcraft").unwrap(), Format::Design);
-        assert_eq!(Format::from_name("new.sc").unwrap(), Format::Design);
-        assert_eq!(Format::from_name("NEW.SC").unwrap(), Format::Design);
-        assert!(!is_design_path("/d/old.SOLVECRAFT") && is_design_path("older.solidcraft") && is_design_path("new.sc") && !is_design_path("a.step"));
-        assert_eq!(DESIGN_EXT, "sc");
-        assert_eq!(DESIGN_EXTS, ["sc", "solidcraft"], "new extension first, then every older one");
+        assert_eq!(Format::from_name("old.sc").unwrap(), Format::Design);
+        assert_eq!(Format::from_name("new.torno").unwrap(), Format::Design);
+        assert_eq!(Format::from_name("NEW.TORNO").unwrap(), Format::Design);
+        assert!(
+            !is_design_path("/d/old.SOLVECRAFT")
+                && is_design_path("older.solidcraft")
+                && is_design_path("old.sc")
+                && is_design_path("new.torno")
+                && !is_design_path("a.step")
+        );
+        assert_eq!(DESIGN_EXT, "torno");
+        assert_eq!(DESIGN_EXTS, ["torno", "sc", "solidcraft"], "new extension first, then every older one");
         assert!(read_stl(&[0u8; 10]).is_err());
         let mut fake = vec![0u8; 84];
         fake[80..84].copy_from_slice(&u32::MAX.to_le_bytes());

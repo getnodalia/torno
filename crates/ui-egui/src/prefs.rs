@@ -1171,6 +1171,9 @@ preference_settings! {
     show_donate_button: bool = true, PAGE_GENERAL => check_id("prefs.show_donate_button");
     /// The Discord button at the status bar's right end; the × on it turns it off.
     show_discord_button: bool = true, PAGE_GENERAL => check_id("prefs.show_discord_button");
+    /// Name new designs with the older `.sc` extension instead of `.torno`. Off: Save As and Save of an
+    /// untitled design offer `.torno`. A file opened as `.sc` or `.solidcraft` is saved back under its own name either way.
+    save_designs_as_sc: bool = false, PAGE_GENERAL => check_id_help("prefs.save_designs_as_sc", "prefs.save_designs_as_sc_help");
     /// View orientation widget: original signed axes (default) or a custom body.
     navigator_style: NavigatorStyle = NavigatorStyle::default(), PAGE_NAVIGATION;
     /// The custom view gizmo's colours: the theme's (themed) or the body's own (modeled).

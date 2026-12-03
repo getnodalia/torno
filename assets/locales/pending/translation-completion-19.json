@@ -550,7 +550,7 @@
     "report.crash_note": "Mesajul erorii interne, unde s-a produs și comenzile dinaintea ei.",
     "report.default_title": "Raport de problemă",
     "report.description": "Descriere",
-    "report.design": "Include modelul tău (fișier .sc)",
+    "report.design": "Include modelul tău (fișier .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Atașarea modelului tău ne ajută să reproducem problemele.",
     "report.design_note": "Include istoricul complet al designului tău, ca să putem reproduce exact problema. Îl pot vedea doar tu, triatorii și administratorii, dacă nu îl faci public.",

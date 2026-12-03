@@ -2087,7 +2087,7 @@
   "home.new_mm": "新建設計",
   "home.new_mm_hint": "毫米 · 在設計工作區中開啟",
   "home.open": "開啟…",
-  "home.open_hint": ".sc 設計檔案 ({shortcut})",
+  "home.open_hint": ".torno 設計檔案 ({shortcut})",
   "home.open_now": "立即開啟",
   "home.opened_days_ago": "{count} 天前",
   "home.opened_hours_ago": "{count} 小時前",

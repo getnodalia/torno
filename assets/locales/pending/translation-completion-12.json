@@ -550,7 +550,7 @@
     "report.crash_note": "A mensaxe do erro interno, onde ocorreu e os comandos anteriores.",
     "report.default_title": "Informe de problema",
     "report.description": "Descrición",
-    "report.design": "Incluír o teu modelo (ficheiro .sc)",
+    "report.design": "Incluír o teu modelo (ficheiro .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Anexar o teu modelo axúdanos a reproducir os problemas.",
     "report.design_note": "Inclúe o historial completo do teu deseño para reproducir o problema exactamente. Só ti, os responsables de triaxe e os administradores poden velo salvo que o fagas público.",

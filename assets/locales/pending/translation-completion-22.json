@@ -550,7 +550,7 @@
     "report.crash_note": "Poruka interne greške, gdje se dogodila i komande prije nje.",
     "report.default_title": "Izvještaj o problemu",
     "report.description": "Opis",
-    "report.design": "Uključi svoj model (datoteka .sc)",
+    "report.design": "Uključi svoj model (datoteka .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Prilaganje vašeg modela pomaže nam reproducirati probleme.",
     "report.design_note": "Uključuje punu historiju vašeg dizajna kako bismo problem mogli tačno reproducirati. Vidite ga samo vi, trijažeri i administratori, osim ako ga ne učinite javnim.",

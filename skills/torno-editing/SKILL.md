@@ -1,6 +1,6 @@
 ---
 name: torno-editing
-description: "Use when changing, fixing or extending an existing Torno design through its MCP server - a .sc file (or an older .solidcraft one) or the design open in the app. Typical requests: resize it, move a cut, change a hole or standoff, add a fillet or chamfer, make a fixed value parametric, or a feature shows an error after a change or after the app crashed."
+description: "Use when changing, fixing or extending an existing Torno design through its MCP server - a .torno file (or an older .sc or .solidcraft one) or the design open in the app. Typical requests: resize it, move a cut, change a hole or standoff, add a fillet or chamfer, make a fixed value parametric, or a feature shows an error after a change or after the app crashed."
 ---
 
 # Torno editing
@@ -59,7 +59,7 @@ Inspect one feature of each kind, not every copy.
   - Never retry the crashing command unchanged.
 
 ## Save
-`save {"path":"...-v2.sc"}` writes a copy. `save {}` overwrites the opened file; do that only when the user asked for it.
+`save {"path":"...-v2.torno"}` writes a copy. `save {}` overwrites the opened file; do that only when the user asked for it.
 
 ## Red flags
 

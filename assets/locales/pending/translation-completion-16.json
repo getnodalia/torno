@@ -550,7 +550,7 @@
     "report.crash_note": "A belső hiba üzenete, hogy hol történt, és az előtte lévő parancsok.",
     "report.default_title": "Problémajelentés",
     "report.description": "Leírás",
-    "report.design": "Modell mellékelése (.sc fájl)",
+    "report.design": "Modell mellékelése (.torno fájl)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "A modell csatolása segít a problémák reprodukálásában.",
     "report.design_note": "A terv teljes előzményét tartalmazza, hogy pontosan reprodukálhassuk a problémát. Csak Ön, a hibaosztályozók és az adminisztrátorok láthatják, hacsak nem teszi nyilvánossá.",

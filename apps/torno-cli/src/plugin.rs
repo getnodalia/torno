@@ -483,7 +483,7 @@ fn run_case(
             std::fs::write(&log, s.log.join("\n") + "\n").map_err(|e| format!("{}: {e}", log.display()))?;
             journal = Some(log.to_string_lossy().into_owned());
             if reply.is_ok() {
-                let file = out.join(format!("{name}.sc"));
+                let file = out.join(format!("{name}.{}", torno_engine::io::DESIGN_EXT));
                 s.execute("file.save_as", &json!({"path": file.to_string_lossy()})).map_err(|e| e.to_string())?;
                 design = Some(file.to_string_lossy().into_owned());
             }

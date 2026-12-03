@@ -226,7 +226,7 @@ A design is saved as a *design file*.
 
 ### design file
 
-A file in which Torno saves one design, with the `.sc` extension (`.solidcraft` in earlier releases; those files still open).
+A file in which Torno saves one design, with the `.torno` extension (`.sc` and `.solidcraft` in earlier releases; those files still open).
 
 - **In Torno:** `file.save`, `file.save_as`, `doc.open`; the `solidcraft/N` format tag.
 - **Don't use:** document, project file.

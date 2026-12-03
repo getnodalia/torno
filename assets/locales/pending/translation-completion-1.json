@@ -212,7 +212,7 @@
     "report.crash_note": "El missatge de l’error intern, on ha passat i les ordres anteriors.",
     "report.default_title": "Informe de problema",
     "report.description": "Descripció",
-    "report.design": "Inclou el teu model (fitxer .sc)",
+    "report.design": "Inclou el teu model (fitxer .torno)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Adjuntar el teu model ens ajuda a reproduir els problemes.",
     "report.design_note": "Inclou tot l’historial del teu disseny perquè puguem reproduir el problema exactament. Només tu, els triadors i els administradors el podeu veure tret que el facis públic.",

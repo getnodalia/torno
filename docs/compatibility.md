@@ -7,7 +7,7 @@ all of them and reads what those releases wrote:
 
 | What | Earlier releases | Now | Shim |
 |---|---|---|---|
-| Design extension | `.solidcraft` | `.sc` | still opens (`LEGACY_DESIGN_EXTS`, section 1) |
+| Design extension | `.solidcraft`, then `.sc` | `.torno` | still opens (`LEGACY_DESIGN_EXTS`, section 1) |
 | Environment variables | `SOLIDCRAFT_*` | `TORNO_*` | read when the new one is unset (`torno_geom::env`) |
 | Settings and recovery folders | `solidcraft` / `SolidCraft` | `torno` / `Torno` | copied on the first launch (section 4) |
 | Preferences key | `solidcraft.prefs` | `torno.prefs` | read when the new key is missing |
@@ -28,8 +28,8 @@ copy. What stays is what an existing design or install still needs:
 
 - Designs saved by any earlier release open, whatever their file name, because opening goes by
   the file's contents (section 2).
-- The `.solidcraft` extension (saved before designs moved to `.sc`) is still a design extension
-  (section 1).
+- The `.sc` and `.solidcraft` extensions (saved before designs moved to `.torno`) are still design
+  extensions (section 1).
 - The app-ID move in the packages (`ai.storyteller.solidcraft` to `dev.danielmiguelt.Torno`,
   [Linux app ID](#linux-app-id)).
 
@@ -37,12 +37,12 @@ copy. What stays is what an existing design or install still needs:
 a file under the old name opens by contents, this file, and changelog / release notes. When you
 add or remove a shim, update this file in the same PR.
 
-## 1. `.solidcraft` design files
+## 1. `.sc` and `.solidcraft` design files
 
-New designs are saved as `.sc`. Files saved before that as `.solidcraft` still open everywhere.
-One constant names the extension new designs get, `DESIGN_EXT` (`sc`), and one list names every
-extension a design may have, `DESIGN_EXTS` (`sc`, then `LEGACY_DESIGN_EXTS`: `torno`); code
-uses those, never its own string.
+New designs are saved as `.torno`. Files saved before that as `.sc` or `.solidcraft` still open
+everywhere. One constant names the extension new designs get, `DESIGN_EXT` (`torno`), and one
+list names every extension a design may have, `DESIGN_EXTS` (`torno`, then `LEGACY_DESIGN_EXTS`:
+`sc`, `solidcraft`); code uses those, never its own string.
 
 | Path in | Where |
 |---|---|
@@ -50,23 +50,23 @@ uses those, never its own string.
 | Open dialog filters (desktop and browser) | `crates/io/src/formats.rs` (the design row lists every entry of `DESIGN_EXTS`), shown by `apps/torno/src/main.rs` (`services`) |
 | Drag-drop, recent files, `doc.open`, MCP `open`, CLI `eval`/`run`, Insert/Link/Relink design | go through the same format detection in `torno_io` (`is_design_container_path` for links) |
 | Browser file picker | `apps/torno-web/src/disk.rs` (`open_options`, `opens_design`) |
-| Windows | `assets/platforms/windows/torno.wxs`: `.sc` is the design ProgId's extension; `.solidcraft` points at the same ProgId and is in `SupportedTypes` |
-| macOS | `assets/platforms/macos/Info.plist.in`: `sc` and `torno` in the design document type and its `dev.danielmiguelt.Torno.design` UTI |
-| Linux / FreeBSD / Snap | `assets/platforms/linux/dev.danielmiguelt.Torno.mime.xml`: `*.sc` and `*.solidcraft` globs under `application/x-torno`; the `.desktop` file names that type |
+| Windows | `assets/platforms/windows/torno.wxs`: `.torno` is the design ProgId's extension; `.sc` and `.solidcraft` point at the same ProgId and are in `SupportedTypes` |
+| macOS | `assets/platforms/macos/Info.plist.in`: `torno`, `sc` and `solidcraft` in the design document type and its `dev.danielmiguelt.Torno.design` UTI |
+| Linux / FreeBSD / Snap | `assets/platforms/linux/dev.danielmiguelt.Torno.mime.xml`: `*.torno`, `*.sc` and `*.solidcraft` globs under `application/x-torno`; the `.desktop` file names that type |
 
-Opening a `.solidcraft` file and pressing **Save** writes that same file: nothing is renamed behind
+Opening a `.sc` or `.solidcraft` file and pressing **Save** writes that same file: nothing is renamed behind
 the user's back. **Save As** (and every new design, autosave, crash report and component
-extracted to its own design) offers `.sc`, and leaves the old file as it was.
+extracted to its own design) offers `.torno`, and leaves the old file as it was.
 
 Recent-files entries that point at an older file keep working: they are plain paths and
 open through the same detection. Autosaves and crash reports that earlier releases wrote
-(`<id>.solidcraft`, `design.solidcraft`) are still listed and recovered
+(`<id>.sc`, `<id>.solidcraft`, `design.sc`, `design.solidcraft`) are still listed and recovered
 (`torno_engine::recovery`, `torno_engine::crash::read`), and the browser app still
-recovers `recovery.solidcraft` from its storage. The designs in
+recovers `recovery.sc` and `recovery.solidcraft` from its storage. The designs in
 `apps/torno-cli/tests/corpus` keep their `.solidcraft` names on purpose: they are files saved
 by earlier releases. Tests: `crates/io` (`Format::from_name`, `is_design_path`, the import filter
 groups), `saving_an_opened_legacy_design_keeps_its_name` (engine),
-`autosave_from_a_legacy_folder_is_listed_and_loads`, `autosaves_are_written_as_sc` and
+`autosave_from_a_legacy_folder_is_listed_and_loads`, `autosaves_are_written_as_torno` and
 `a_report_from_an_earlier_release_still_finds_its_design`.
 
 ## 2. Old files open by contents
@@ -75,7 +75,7 @@ A design saved under the name SolveCraft, with the `.solvecraft` extension, is n
 with the app any more, but it opens like any other design: the loader looks at the file's
 contents (the ZIP signature of a container, else JSON), not at its extension, so opening it by
 path, dragging it in, or `doc.open` / MCP `open` / `torno-cli eval` all work. The container
-format is the same as `.sc`. Tests: `legacy_extension_and_format_tag_still_open` (CLI,
+format is the same as `.torno`. Tests: `legacy_extension_and_format_tag_still_open` (CLI,
 `run_results.rs`, a JSON and a container under `.solvecraft`) and
 `legacy_design_files_open_by_contents` (MCP `open`).
 

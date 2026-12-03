@@ -137,7 +137,7 @@ German and Korean; command IDs and scenario handles remain unchanged.
 
 ```sh
 torno-cli render examples/render-studio.json --out product.png --width 800 --height 600
-torno-cli render design.sc --setup Studio --out product.png --transparent
+torno-cli render design.torno --setup Studio --out product.png --transparent
 ```
 
 The CLI follows preflight/start/native wait/export, with a default 120-second wait

@@ -129,7 +129,7 @@ fn read_entry(path: &Path) -> Option<Entry> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// An entry's design: `<id>.sc`, or `<id>.solidcraft` for an autosave an earlier release wrote (compatibility shim, docs/compatibility.md).
+/// An entry's design: `<id>.torno`, or `<id>.sc` or `<id>.solidcraft` for an autosave an earlier release wrote (compatibility shim, docs/compatibility.md).
 fn design_file(dir: &Path, id: &str) -> PathBuf {
     torno_io::DESIGN_EXTS.iter().map(|ext| file(dir, id, ext)).find(|p| p.is_file()).unwrap_or_else(|| file(dir, id, torno_io::DESIGN_EXT))
 }
@@ -483,7 +483,7 @@ impl Autosaver {
 mod tests {
     #[test]
     fn autosave_from_a_legacy_folder_is_listed_and_loads() {
-        // Autosaves written by earlier releases: `.solidcraft` (before designs were saved as `.sc`).
+        // Autosaves written by earlier releases: `.sc` and `.solidcraft` (before designs were saved as `.torno`).
         for ext in torno_io::LEGACY_DESIGN_EXTS {
             let d = std::env::temp_dir().join(format!("torno-recovery-legacy-{ext}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&d);
@@ -502,15 +502,15 @@ mod tests {
         }
     }
 
-    /// New autosaves are written as `<id>.sc`.
+    /// New autosaves are written as `<id>.torno`.
     #[test]
-    fn autosaves_are_written_as_sc() {
+    fn autosaves_are_written_as_torno() {
         let d = dir("sc-ext");
         let mut s = Session::default();
         let mut a = Autosaver::new(&d, Duration::ZERO).unwrap();
         s.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10})).unwrap();
         assert!(a.save(&s).unwrap());
-        assert!(d.join(format!("{}.sc", a.id)).is_file());
+        assert!(d.join(format!("{}.torno", a.id)).is_file());
         assert!(!d.join(format!("{}.solidcraft", a.id)).exists());
         a.discard();
         let _ = fs::remove_dir_all(&d);

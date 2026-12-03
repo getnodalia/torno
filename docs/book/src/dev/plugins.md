@@ -349,7 +349,7 @@ the dot. It calls no commands; its `input_schema`, if any, is its options.
 
 The component implements the `importer-plugin` world. It reads the file through `source`, in
 chunks of at most 1 MiB, and writes a Torno design through `design`. A design file is what
-Torno saves: a `.sc` file, or the same design as plain JSON. To see the JSON for a design,
+Torno saves: a `.torno` file, or the same design as plain JSON. To see the JSON for a design,
 build it with a script and save it as `.json`: `torno-cli run box.json --save design.json`,
 where `box.json` is `{"commands": [{"command": "solid.box", "params": {"length": 20, "width": 10,
 "height": 3}}]}`. Copy its `format` from a design your Torno saves.

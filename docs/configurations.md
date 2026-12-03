@@ -56,8 +56,8 @@ parameters; the Insert Design dialog does not yet include a configuration picker
 with rows `M6x20` and `M6x30` can supply both sizes in one assembly:
 
 ```json
-{"command":"component.insert_design","params":{"path":"bolt.sc","name":"Short bolt","configuration":"M6x20"}}
-{"command":"component.insert_design","params":{"path":"bolt.sc","name":"Long bolt","configuration":"M6x30","translate":[20,0,0]}}
+{"command":"component.insert_design","params":{"path":"bolt.torno","name":"Short bolt","configuration":"M6x20"}}
+{"command":"component.insert_design","params":{"path":"bolt.torno","name":"Long bolt","configuration":"M6x30","translate":[20,0,0]}}
 ```
 
 The source file stays unchanged. The assembly stores the selected row's id and creation
@@ -79,7 +79,7 @@ direct placement when a linked component has several placements. Use the compone
 occurrence ids returned by insertion; for example, if they are 7 and 12:
 
 ```json
-{"command":"component.relink","params":{"component":7,"occurrence":12,"path":"bolt.sc","configuration":"M6x30"}}
+{"command":"component.relink","params":{"component":7,"occurrence":12,"path":"bolt.torno","configuration":"M6x30"}}
 ```
 
 Relinking the same source, including a symlink alias, without `configuration` preserves the

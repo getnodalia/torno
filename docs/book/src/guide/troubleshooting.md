@@ -43,15 +43,15 @@ Preferences › Graphics › **Start in safe graphics mode**; it applies to the 
   instead, so the app stays usable. Open the design yourself if you want it; the skip clears
   itself either way.
 - **Open the previous save.** Every save keeps the version it replaced next to it as
-  `<file>.bak` (see [Files](files.md)). Copy it to a new name ending in `.sc`, for
-  example `bracket-previous.sc`, and open that. Work saved after the previous save is
+  `<file>.bak` (see [Files](files.md)). Copy it to a new name ending in `.torno`, for
+  example `bracket-previous.torno`, and open that. Work saved after the previous save is
   not in it.
 - **Check the crash reports.** If Torno crashed while the design was open, the newest report
-  in the `crashes` folder (see the table below) usually holds a `design.sc` with the
+  in the `crashes` folder (see the table below) usually holds a `design.torno` with the
   design as it was. `torno-cli crashes` lists the reports.
 - **Unsaved designs** are in the `recovery` folder, not next to the file.
-- **Report it.** GitHub doesn't accept `.sc` (or `.solidcraft`) attachments, so zip the file
-  (`design.sc.zip`) and attach it to an issue, with the crash report if there is one.
+- **Report it.** GitHub doesn't accept `.torno` (`.sc` or `.solidcraft`) attachments, so zip the file
+  (`design.torno.zip`) and attach it to an issue, with the crash report if there is one.
 
 ## Reset the settings
 
@@ -71,7 +71,7 @@ On Windows, paste `%APPDATA%` or `%LOCALAPPDATA%` into the Explorer address bar 
 folder.
 
 - The **`recovery`** folder holds autosaves of designs that were never saved. Rename the data
-  folder rather than deleting it, so you can still open those autosaves (`.sc` files, or `.solidcraft` from earlier releases)
+  folder rather than deleting it, so you can still open those autosaves (`.torno` files, or `.sc` and `.solidcraft` from earlier releases)
   with File > Open.
 - The **`crashes`** folder holds crash reports. Please attach the newest one to a bug report.
 

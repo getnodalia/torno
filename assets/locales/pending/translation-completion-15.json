@@ -550,7 +550,7 @@
     "report.crash_note": "Det interna felets meddelande, var det inträffade och kommandona före det.",
     "report.default_title": "Problemrapport",
     "report.description": "Beskrivning",
-    "report.design": "Ta med din modell (.sc-fil)",
+    "report.design": "Ta med din modell (.torno-fil)",
     "report.design_file": "{name}, {size}",
     "report.design_hint": "Att bifoga din modell hjälper oss att återskapa problem.",
     "report.design_note": "Innehåller hela din designs historik så att vi kan återskapa problemet exakt. Bara du, triagörer och administratörer kan se den om du inte gör den offentlig.",

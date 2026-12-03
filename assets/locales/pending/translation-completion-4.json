@@ -544,7 +544,7 @@
     "report.crash_note": "內部錯誤的訊息、發生位置及其之前的命令。",
     "report.default_title": "問題報告",
     "report.description": "說明",
-    "report.design": "包含您的模型（.sc 檔案）",
+    "report.design": "包含您的模型（.torno 檔案）",
     "report.design_file": "{name}，{size}",
     "report.design_hint": "附上您的模型有助於我們重現問題。",
     "report.design_note": "包含您設計的完整歷史，讓我們能精確重現問題。除非您將其設為公開，否則只有您、分流人員和管理員能看到它。",
