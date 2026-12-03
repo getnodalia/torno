@@ -25,8 +25,8 @@ use torno_ui_egui::{
 const RECENT: &str = "menu.file.recent";
 const OPEN_RECENT: &str = "ui.file.open_recent";
 /// Recent designs listed.
-#[cfg(target_os = "macos")]
-const RECENT_COUNT: usize = 32;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub const RECENT_COUNT: usize = 32;
 
 /// File > Insert entries.
 const INSERTS: [(&str, FileAction); 3] = [
@@ -162,7 +162,7 @@ fn recent_items(app: &SolveApp, paths: &[String]) -> Vec<Item> {
     items
 }
 
-fn menu_bar(app: &SolveApp, recent: &[String]) -> MenuBar {
+pub fn menu_bar(app: &SolveApp, recent: &[String]) -> MenuBar {
     let more = |key: &str| format!("{}\u{2026}", app.tr(key));
     let mut file = vec![item(app.tr("ui.new_design"), &FileAction::New)];
     // Drawings are a preview (Preferences > Design > Drawings): the menu is made at start, so New
@@ -199,6 +199,44 @@ fn menu_bar(app: &SolveApp, recent: &[String]) -> MenuBar {
     }
 }
 
+/// Whether the entry `id` is on: shared by the menus the desktop draws (macOS's menu bar and
+/// Linux's global menu). While a widget has keyboard focus its Undo and Redo go to that widget.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn entry_enabled(app: &SolveApp, focus: bool, id: &str, params: Option<&Value>) -> bool {
+    match entry_of(id, params) {
+        Some(Entry::File(action)) => action.menu_enabled(app, focus),
+        Some(Entry::Help(item)) => torno_ui_egui::help::available(app, item),
+        None => false,
+    }
+}
+
+/// Run the entry the desktop's menu reported as chosen.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn run_chosen(app: &mut SolveApp, ctx: &egui::Context, raw: &mut egui::RawInput, id: &str, params: Option<&Value>) {
+    match entry_of(id, params) {
+        Some(Entry::Help(item)) => torno_ui_egui::help::run(app, ctx, item),
+        // A focused text field takes its own Undo and Redo.
+        Some(Entry::File(action @ (FileAction::Undo | FileAction::Redo))) if ctx.egui_wants_keyboard_input() => {
+            let mac = cfg!(target_os = "macos");
+            raw.events.push(egui::Event::Key {
+                key: egui::Key::Z,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers {
+                    command: true,
+                    mac_cmd: mac,
+                    ctrl: !mac,
+                    shift: matches!(action, FileAction::Redo),
+                    ..Default::default()
+                },
+            });
+        }
+        Some(Entry::File(action)) => action.run(app),
+        None => log::warn!("native menu: no entry `{id}`"),
+    }
+}
+
 /// The menu bar, owned and updated on eframe's main thread.
 #[cfg(target_os = "macos")]
 pub struct NativeMenu {
@@ -218,31 +256,13 @@ impl NativeMenu {
 
     pub fn raw_input_hook(&mut self, app: &mut SolveApp, ctx: &egui::Context, raw: &mut egui::RawInput) {
         for (id, params) in self.menu.events() {
-            match entry_of(&id, params.as_ref()) {
-                Some(Entry::Help(item)) => torno_ui_egui::help::run(app, ctx, item),
-                // A focused text field takes its own Undo and Redo.
-                Some(Entry::File(action @ (FileAction::Undo | FileAction::Redo))) if ctx.egui_wants_keyboard_input() => {
-                    raw.events.push(egui::Event::Key {
-                        key: egui::Key::Z,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers { command: true, mac_cmd: true, shift: matches!(action, FileAction::Redo), ..Default::default() },
-                    });
-                }
-                Some(Entry::File(action)) => action.run(app),
-                None => log::warn!("native menu: no entry `{id}`"),
-            }
+            run_chosen(app, ctx, raw, &id, params.as_ref());
         }
     }
 
     fn update(&self, app: &SolveApp, ctx: &egui::Context) {
         let focus = ctx.egui_wants_keyboard_input();
-        self.menu.update(|id, params| match entry_of(id, params) {
-            Some(Entry::File(action)) => action.menu_enabled(app, focus),
-            Some(Entry::Help(item)) => torno_ui_egui::help::available(app, item),
-            None => false,
-        });
+        self.menu.update(|id, params| entry_enabled(app, focus, id, params));
     }
 
     pub fn tick(&mut self, app: &mut SolveApp, ctx: &egui::Context) {
