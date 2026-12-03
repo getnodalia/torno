@@ -15,22 +15,24 @@ use crate::{MouseWheelSource, style::KineticScrollStyle};
 ///
 /// `1.0` would be exactly, `0.0` not at all. The resistance then grows the further out you go.
 /// This is what iOS uses.
-const TOUCH_RUBBER_BAND_SLOPE: f32 = 0.55;
+const TOUCH_RUBBER_BAND_SLOPE: f32 = 0.45;
 
 /// How far past the edge a touch drag can stretch, as a fraction of the viewport.
 ///
-/// This is what iOS uses.
-const TOUCH_MAX_STRETCH: f32 = 1.0;
+/// Torno: a small bounce (iOS uses 1.0), so lists give way a little and stop.
+const TOUCH_MAX_STRETCH: f32 = 0.15;
 
 /// Like [`TOUCH_RUBBER_BAND_SLOPE`], but for trackpads.
 ///
 /// Trackpad scroll deltas are accelerated by the OS, so the fingers move much less
 /// than the deltas suggest. We also want to match the tight feel of native macOS,
 /// so the content follows the fingers a lot less than on a touch screen.
-const TRACKPAD_RUBBER_BAND_SLOPE: f32 = 0.3;
+const TRACKPAD_RUBBER_BAND_SLOPE: f32 = 0.25;
 
 /// How far past the edge a trackpad scroll can stretch, as a fraction of the viewport.
-const TRACKPAD_MAX_STRETCH: f32 = 1.0 / 3.0;
+///
+/// Torno: a small bounce (upstream uses 1/3), so lists and side bars give way a little and stop.
+const TRACKPAD_MAX_STRETCH: f32 = 0.07;
 
 /// Time constant of the critically damped spring that pulls the content back to the edge,
 /// in seconds. It settles in roughly five time constants.

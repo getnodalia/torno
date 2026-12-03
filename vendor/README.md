@@ -57,6 +57,9 @@ crates to this tree the same way, with
 `[patch.crates-io] egui-wgpu = { path = ".../vendor/egui/crates/egui-wgpu" }` and the same for the others.
 
 Torno changes to egui and eframe:
+- `crates/egui/src/containers/scroll_physics.rs`: a smaller rubber band, so lists and side bars give way a
+  little at their ends and stop (touch stretch 15 %, trackpad 7 %, a little steeper pull; upstream allows
+  the whole viewport and a third of it). Spring time and coasting are unchanged. The lines say `Torno:`.
 - `crates/egui/src/data/input/raw_input.rs`, `crates/egui/src/input_state/mod.rs`,
   `crates/eframe/src/epi.rs`, `crates/eframe/src/native/{winit,wgpu,glow}_integration.rs`:
   backport of emilk/egui#8768 (open upstream, against egui's `main`). `RawInput::repaint_on_pointer_move`
