@@ -1738,12 +1738,6 @@ preference_settings! {
     color_vision: torno_theme::ColorVision = torno_theme::ColorVision::Off, PAGE_APPEARANCE;
     /// Check for updates at start and once a day (docs/updates.md).
     check_updates: bool = true, 0;
-    /// macOS: Update now replaces `Torno.app` where it runs and restarts, like the other Nodalia
-    /// apps (`update_replaces_app`). Off gives the old behaviour: the verified disk image opens
-    /// and the person drags the new app over the old one.
-    update_replaces_app: bool = true, 0;
-    /// When the last update check ran, and the versions skipped or put off (`update::Memo`).
-    update: crate::update::Memo = crate::update::Memo::default();
     /// The variant last started in each split tool family (Rectangle, Circle, Arc, Slot, Polygon, Line,
     /// Spline): the family's button and shortcut start it again (`sketch_families`).
     sketch_variants: crate::sketch_families::Choices = crate::sketch_families::Choices::default();
@@ -2271,8 +2265,6 @@ impl Snapshot {
             app.preferences.graphics_adapter.clone(),
         );
         let units_changed = app.preferences.default_units != self.prefs.default_units;
-        // Update bookkeeping isn't a setting: a check that finished while the dialog was open stays.
-        let update = std::mem::take(&mut app.preferences.update);
         let stand_up_answers = std::mem::take(&mut app.preferences.stand_up_answers);
         let plugin_grants = std::mem::take(&mut app.preferences.plugin_grants);
         app.preferences = self.prefs;
@@ -2282,7 +2274,6 @@ impl Snapshot {
         sync_surface_analysis(app);
         crate::render_workspace::apply_memory_policy(app);
         app.preferences.stand_up_answers = stand_up_answers;
-        app.preferences.update = update;
         if units_changed {
             default_units_changed(app);
         }
@@ -2343,10 +2334,10 @@ impl Snapshot {
             favourites,
             profile,
         } = self;
-        // Update bookkeeping isn't a setting and Cancel keeps it (`restore_other_preferences`), so it isn't a change.
+        // Recorded stand-up answers and plug-in grants aren't settings and Cancel keeps them
+        // (`restore_other_preferences`), so they aren't a change.
         let same_prefs = {
             let mut held = prefs.clone();
-            held.update.clone_from(&app.preferences.update);
             held.stand_up_answers.clone_from(&app.preferences.stand_up_answers);
             held.plugin_grants.clone_from(&app.preferences.plugin_grants);
             held == app.preferences
@@ -2381,8 +2372,7 @@ impl Snapshot {
 pub(crate) fn held_overlay(app: &SolveApp) -> Option<serde_json::Map<String, serde_json::Value>> {
     let s = app.prefs_window.shell.snapshot()?;
     let mut prefs = s.prefs.clone();
-    // Same bookkeeping rule as `restore`: a check that finished while the dialog was open stays.
-    prefs.update.clone_from(&app.preferences.update);
+    // Same bookkeeping rule as `restore`: answers and grants recorded while the dialog was open stay.
     prefs.stand_up_answers.clone_from(&app.preferences.stand_up_answers);
     prefs.plugin_grants.clone_from(&app.preferences.plugin_grants);
     let mut shortcut_box = app.sbox.prefs();
@@ -11604,10 +11594,12 @@ mod tests {
         // The row is drawn where the preference exists only.
         let mut h = crate::scenario::Harness::new();
         for available in [false, true] {
-            let _ = h.ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut out = h.ctx.run_ui(egui::RawInput::default(), |ui| {
                 crate::scenario::clear_handles();
                 super::interface::windows_smooth_window_drag_row(&mut h.app, ui, available);
             });
+            // egui asserts that texture deltas are handled before the output drops.
+            out.textures_delta.clear();
             assert_eq!(crate::scenario::handle_at("prefs:windows_smooth_window_drag").is_some(), available, "available: {available}");
         }
     }
@@ -12567,10 +12559,7 @@ mod tests {
         draw(&mut app, crate::test_support::pointer(apply, false));
         assert_eq!(draw(&mut app, vec![]), Some(0.0));
 
-        // Every setting Cancel would put back counts, the shortcuts and view settings included;
-        // update bookkeeping (not a setting, and Cancel keeps it) does not.
-        app.preferences.update.last_check += 1.0;
-        assert_eq!(draw(&mut app, vec![]), Some(0.0), "update bookkeeping is not a change");
+        // Every setting Cancel would put back counts, the shortcuts and view settings included.
         app.preferences.stand_up_answers.remember("a".repeat(64), crate::stand_up::Answer::YToZ);
         assert_eq!(draw(&mut app, vec![]), Some(0.0), "a recorded stand-up answer is not a change either");
         assert_eq!(control(&mut app, &json!({})).unwrap()["apply_enabled"], false);
@@ -14058,8 +14047,8 @@ mod settings_search_tests {
         }
         // An unavailable control is still a real result. Invisible search probes are also
         // disabled, so require the live navigation hit and painted label as well as metadata.
-        h.app.updater.kind = Some(crate::update::InstallKind::Dev);
-        assert!(!crate::update::available(&mut h.app));
+        h.app.updater.off = true;
+        assert!(!crate::update::available(&h.app));
         let label = "Check at start and once a day";
         h.app.prefs_window.shell.filter = label.into();
         for checked in [false, true] {

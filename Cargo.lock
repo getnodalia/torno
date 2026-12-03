@@ -3791,8 +3791,9 @@ dependencies = [
 [[package]]
 name = "nodalia-update"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/danielmigueltejedor/nodalia-design?rev=114848a2ff1a7c29c9a5432fb12e955fbe0aeef2#114848a2ff1a7c29c9a5432fb12e955fbe0aeef2"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=a44fa27219fe36cbc58228858084b6ad4007f6ef#a44fa27219fe36cbc58228858084b6ad4007f6ef"
 dependencies = [
+ "egui",
  "serde_json",
  "sha2 0.10.9",
  "ureq",
@@ -6327,7 +6328,6 @@ dependencies = [
  "libc",
  "log",
  "muda",
- "nodalia-update",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -6728,6 +6728,7 @@ dependencies = [
  "minisign-verify",
  "nix 0.31.3",
  "nodalia-theme",
+ "nodalia-update",
  "pollster 0.4.0",
  "proc-macro2",
  "semver",

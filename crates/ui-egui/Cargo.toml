@@ -78,6 +78,8 @@ proc-macro2 = { workspace = true }
 # Pictures pasted into the agent chat; already in the tree, with the same features, through
 # egui-winit's clipboard.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The update flow and its windows, the same in every Nodalia app (src/update.rs).
+nodalia-update = { workspace = true }
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 lopdf = { version = "0.45", default-features = false }
 

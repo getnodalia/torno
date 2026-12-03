@@ -14,7 +14,8 @@ pub const BUILD_DATE: &str = env!("TORNO_BUILD_DATE");
 pub const DOCS_URL: &str = "https://getnodalia.github.io/torno/";
 const ATTRIBUTION: &str = include_str!("../../../ATTRIBUTION.md");
 /// ATTRIBUTION.md as Markdown, parsed once: its tables run to a thousand rows (#7776).
-static ATTRIBUTION_BLOCKS: std::sync::LazyLock<Vec<crate::update::Block>> = std::sync::LazyLock::new(|| crate::update::parse_markdown(ATTRIBUTION));
+static ATTRIBUTION_BLOCKS: std::sync::LazyLock<Vec<crate::markdown::Block>> =
+    std::sync::LazyLock::new(|| crate::markdown::parse_markdown(ATTRIBUTION));
 use torno_engine::licences::{LICENSE_APACHE, LICENSE_MIT, NOTICE, THIRD_PARTY};
 
 #[derive(Default)]
@@ -274,7 +275,7 @@ fn about(app: &mut SolveApp, ctx: &egui::Context) {
             }
             egui::ScrollArea::vertical().max_height(torno_theme::Tokens::get().control_height * 15.0).show(ui, |ui| {
                 ui_kit::section(ui, "attributions", torno_ui_text::tr("help.attributions"), false, |ui| {
-                    crate::update::markdown_blocks(ui, &ATTRIBUTION_BLOCKS, &torno_theme::Tokens::get());
+                    crate::markdown::markdown_blocks(ui, &ATTRIBUTION_BLOCKS, &torno_theme::Tokens::get());
                 });
                 ui_kit::section(ui, "fonts", torno_ui_text::tr("help.fonts"), false, |ui| {
                     ui_kit::text(ui, torno_ui_text::tr("help.font_details"), ui_kit::Text::Report("fonts", false));
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn the_attributions_read_as_formatted_text_not_raw_markdown() {
-        use crate::update::{Block, Span};
+        use crate::markdown::{Block, Span};
         // #7776: every table line of ATTRIBUTION.md is a row, every `|---|` line marks a header,
         // and no `#`, `**` or `|` is left in what reads as running text.
         let lines: Vec<&str> = ATTRIBUTION.lines().map(str::trim).filter(|l| l.starts_with('|')).collect();

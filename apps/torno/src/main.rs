@@ -31,7 +31,6 @@ mod desktop_theme;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod desktop_transparency;
 mod device_lost;
-mod mac_update;
 #[cfg(target_os = "windows")]
 mod native_crash;
 #[cfg(target_os = "macos")]
@@ -47,7 +46,6 @@ mod single_instance;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 mod space_mouse;
 mod startup;
-mod update_http;
 #[cfg(any(target_os = "windows", test))]
 mod window_fit;
 
@@ -511,9 +509,6 @@ impl Drop for App {
         }
         // Restart only after eframe has flushed settings. Graphics restarts also reopen
         // the saved designs collected by the normal quit flow.
-        if let Some(package) = torno_ui_egui::update::take_replacement(&mut self.solve) {
-            mac_update::replace_bundle(&package);
-        }
         let graphics_restart = torno_ui_egui::update::take_graphics_restart(&mut self.solve);
         if let Some((program, args)) = torno_ui_egui::update::take_launch(&mut self.solve) {
             let mut command = if graphics_restart {
@@ -872,9 +867,6 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
         reduce_transparency: Some(desktop_transparency::cached(&cc.egui_ctx)),
         #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         reduce_transparency: None,
-        http_get: Some(std::sync::Arc::new(http_get)),
-        http_download: Some(std::sync::Arc::new(http_download)),
-        stage_replacement: mac_update::stage_replacement(),
         // Already an installed app: only the browser build offers to install.
         install_app: None,
         can_restore: None,
@@ -904,29 +896,6 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
             let _ = command.spawn();
         })),
     }
-}
-
-/// HTTPS GET for the update check (docs/updates.md): certificates from the operating system, a
-/// 15 s limit, at most 1 MB, and no headers beyond what GitHub requires (a User-Agent without
-/// the version or anything about this machine, and the API's media type). When GitHub refuses
-/// the check for its rate limit, the release page still says which version is newest.
-fn http_get(url: &str) -> Result<Vec<u8>, torno_ui_egui::update::FetchError> {
-    use torno_ui_egui::update::FetchError;
-    let answer = http_call(url, std::time::Duration::from_secs(15))
-        .and_then(|mut response| response.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| FetchError::Failed(e.to_string())));
-    match answer {
-        Err(error) if url == torno_ui_egui::update::LATEST_API && update_http::is_refusal(&error) => {
-            update_http::latest_from_release_page().ok_or(error)
-        }
-        other => other,
-    }
-}
-
-/// HTTPS download of an update package to `to` (docs/updates.md), reporting progress; stops when
-/// `progress` returns false. A connection that drops or stalls resumes where it stopped. The
-/// caller verifies the file.
-fn http_download(url: &str, to: &std::path::Path, progress: &dyn Fn(u64, Option<u64>) -> bool) -> Result<(), torno_ui_egui::update::FetchError> {
-    update_http::download(url, to, progress)
 }
 
 /// HTTP for the agent chat's API agents (OpenAI-compatible endpoints, docs/agent-chat.md): to the
@@ -1068,43 +1037,6 @@ impl torno_ui_egui::agent_chat::backend::Secrets for Keychain {
             Err(e) => Err(e.to_string()),
         }
     }
-}
-
-/// One GET to GitHub: a 200 answer, or why not (rate limits included).
-fn http_call(url: &str, timeout: std::time::Duration) -> Result<ureq::http::Response<ureq::Body>, torno_ui_egui::update::FetchError> {
-    use std::time::Duration;
-    use torno_ui_egui::update::FetchError;
-    let tls = ureq::tls::TlsConfig::builder()
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .unversioned_rustls_crypto_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider()))
-        .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls)
-        .https_only(true)
-        .http_status_as_error(false)
-        .timeout_global(Some(timeout))
-        .timeout_connect(Some(Duration::from_secs(5)))
-        .user_agent("Torno-update-check")
-        .max_redirects(3)
-        .build()
-        .into();
-    let response = agent
-        .get(url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .call()
-        .map_err(|e| FetchError::Failed(e.to_string()))?;
-    let status = response.status().as_u16();
-    let header = |k: &str| response.headers().get(k).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
-    if status == 429 || (status == 403 && (header("x-ratelimit-remaining") == Some(0) || header("retry-after").is_some())) {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let retry_after_s = header("retry-after").or_else(|| header("x-ratelimit-reset").map(|reset| reset.saturating_sub(now))).unwrap_or(3600);
-        return Err(FetchError::RateLimited { retry_after_s });
-    }
-    if status != 200 {
-        return Err(FetchError::Failed(format!("GitHub answered HTTP {status}")));
-    }
-    Ok(response)
 }
 
 /// The per-user settings folder: eframe's storage (`app.ron`) and the anti-aliasing preference.
