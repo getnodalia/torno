@@ -6,9 +6,11 @@ clean room. It is meant to replace, one day and only through `crates/kernel`, th
 and how it was verified. This page says what is missing, in what order to build it, and how Torno
 could switch.
 
-**Where it stands (first milestone):** numerics, curves, surfaces, topology, a validity checker,
+**Where it stands (first milestone, M2 started):** numerics, curves, surfaces, topology, a validity checker,
 primitive constructors, exact mass properties and watertight tessellation, all marked
-*experimental*. No booleans, no surface intersection, no fillets, no file I/O. Torno does not use
+*experimental*. Surface intersection exists for the closed-form analytic pairs (plane, sphere,
+cylinder, cone; `intersect`), returning whole curves. No booleans, no tracing of other pairs, no
+fillets, no file I/O. Torno does not use
 it, and nothing in Torno changes because of it.
 
 Maturity scale used here and in the README: not implemented, planned, experimental, partially
@@ -53,7 +55,7 @@ own cases pass on them (section 3).
 | # | Milestone | Content | Evidence required |
 |---|---|---|---|
 | M1 (done) | Foundation | Tolerance, vectors, exact predicates, curves, surfaces, topology arena, validity checker, constructors, mass properties, tessellation | The README's verification table; 104 tests |
-| M2 | Intersection of analytic surfaces | Plane/plane, plane/quadric, quadric/quadric curve tracing with exact classification of tangent and coincident cases; edge/face and edge/edge splitting; the arena operations to split a face by a curve | Analytic answers for each pair, including the degenerate classes in ladder tier 02; property tests: split then rejoin is the identity |
+| M2 (started) | Intersection of analytic surfaces | Plane/plane, plane/quadric, quadric/quadric curve tracing with exact classification of tangent and coincident cases; edge/face and edge/edge splitting; the arena operations to split a face by a curve | Analytic answers for each pair, including the degenerate classes in ladder tier 02; property tests: split then rejoin is the identity |
 | M3 | Booleans on planar and analytic-quadric solids | Imprint, classify, select, stitch, heal; coincident and near-tangent faces; results checked by `validate` | Ladder tiers 01-03 and the boolean cases of `tests/kernel-cases/booleans`, with volumes against analytic values; `validate` clean on every result; fuzzing against the mesh-based oracle (`faceted_boolean`) |
 | M4 | Native record bridge | Convert this crate's solids to and from the native B-rep record; STEP export of what the kernel builds; tessellation behind the display-plan interface | Round-trip identical to the record on the ladder's bodies; the rendered meshes match the current ones within the chord |
 | M5 | Chamfers, shells, offsets, drafts | Analytic cases first: planar chamfers, cylinder/cone/sphere offsets | Ladder tiers 08-09 |
