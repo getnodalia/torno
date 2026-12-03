@@ -185,6 +185,10 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             let first_letter = setting::dialog_first_letter_buttons(app, ui).backing_on_hover_text(app.tr("prefs.dialog_first_letter_buttons_help"));
             crate::scenario::publish_target("prefs:dialog_first_letter_buttons", first_letter.rect);
         });
+        ui_kit::settings_section(ui, "scrolling", app.tr("prefs.scrolling"), |ui| {
+            let stretch = setting::large_scroll_stretch(app, ui).backing_on_hover_text(app.tr("prefs.large_scroll_stretch_help"));
+            crate::scenario::publish_target("prefs:large_scroll_stretch", stretch.rect);
+        });
         // The pills' switches only where there are pills to switch (Torno ships none).
         if !crate::links::LINKS.is_empty() {
             ui_kit::settings_section(ui, "community", app.tr("prefs.community"), |ui| {
