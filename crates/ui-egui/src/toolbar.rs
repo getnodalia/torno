@@ -732,14 +732,19 @@ pub fn save(app: &mut SolveApp) {
     }
 }
 
+/// The extension a new design is offered: `.torno`, or the older `.sc` when the preference asks for it.
+pub(crate) fn new_design_extension(app: &SolveApp) -> &'static str {
+    if app.preferences.save_designs_as_sc { torno_engine::io::LEGACY_DESIGN_EXTS[0] } else { torno_engine::io::DESIGN_EXT }
+}
+
 pub(crate) fn save_as(app: &mut SolveApp) {
-    save_as_with_extension(app, torno_engine::io::DESIGN_EXT);
+    save_as_with_extension(app, new_design_extension(app));
 }
 
 /// Save As offering a copy's name ("Bracket copy"), so the file it is a copy of is kept.
 pub(crate) fn save_copy(app: &mut SolveApp) {
     let name = torno_ui_text::format("document.copy_name", &[("name", &app.session.save_as_name())]);
-    save_as_named(app, &name, torno_engine::io::DESIGN_EXT);
+    save_as_named(app, &name, new_design_extension(app));
 }
 
 /// Save As offers the open file's own name, not the name stored in the design (#8329).
@@ -756,7 +761,7 @@ pub(crate) fn save_as_named(app: &mut SolveApp, name: &str, extension: &str) {
         return;
     }
     let name = format!("{name}.{extension}");
-    app.pick_save(&name, &[torno_engine::io::DESIGN_EXT, "json"], |app, path| {
+    app.pick_save(&name, &[extension, "json"], |app, path| {
         // A save under way answers a closing tab when it ends.
         if let Some(path) = path
             && {
@@ -3059,6 +3064,28 @@ mod header_report_tests {
         crate::keymap::press(&mut h.app, "Alt+Shift+F8", false);
         assert_eq!(h.app.dialog.as_ref().and_then(|d| d.command()), Some("file.save_mesh"), "STL opens Save As Mesh");
         crate::dialogs::cancel(&mut h.app);
+    }
+
+    /// The preference "Save new designs as .sc" keeps the older extension for a new design.
+    #[test]
+    fn the_preference_keeps_the_older_sc_extension_for_new_designs() {
+        let mut h = crate::scenario::Harness::new();
+        assert!(!h.app.preferences.save_designs_as_sc, "the default is .torno");
+        h.app.preferences.save_designs_as_sc = true;
+        let offered = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, Vec<String>)>::new()));
+        let (seen, dir) = (offered.clone(), h.dir.clone());
+        h.app.services.pick_save = Some(Box::new(move |name, extensions| {
+            seen.borrow_mut().push((name.to_string(), extensions.iter().map(|e| e.to_string()).collect()));
+            let path = dir.join(name).to_string_lossy().into_owned();
+            Box::pin(std::future::ready(Some(path)))
+        }));
+        h.app.run("solid.box", json!({"length":2,"width":3,"height":4})).unwrap();
+        h.app.session.doc_mut().name = "Bracket".into();
+        FileAction::Save.run(&mut h.app);
+        h.frames(3);
+        h.settle();
+        assert_eq!(offered.borrow().last().map(|(n, e)| (n.as_str(), e.clone())), Some(("Bracket.sc", vec!["sc".to_string(), "json".to_string()])));
+        assert!(h.dir.join("Bracket.sc").is_file());
     }
 
     /// New designs are saved as `.torno`. A design opened from a `.solidcraft` file is saved back to
