@@ -3750,15 +3750,15 @@ dependencies = [
 
 [[package]]
 name = "nodalia-brep"
-version = "0.3.1"
+version = "0.4.0"
 
 [[package]]
 name = "nodalia-pline"
-version = "0.3.1"
+version = "0.4.0"
 
 [[package]]
 name = "nodalia-plugin"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3768,7 +3768,7 @@ dependencies = [
 
 [[package]]
 name = "nodalia-plugin-wasm"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "cap-std",
  "log",
@@ -8485,7 +8485,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "flate2",
  "proc-macro2",
