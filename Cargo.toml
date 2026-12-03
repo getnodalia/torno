@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["solidcore", "vendor"]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -73,6 +73,11 @@ torno-testkit = { path = "crates/testkit" }
 # The Nodalia Design Language: its tokens, the egui style built from them and its icons
 # (getnodalia/nodalia-design, MIT).
 nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "a44fa27219fe36cbc58228858084b6ad4007f6ef", features = ["egui", "engineering"] }
+
+# Where the API keys and the ticket sign-in live on macOS: read and written through Apple's own
+# `security` tool so that an update (a new ad hoc code identity) never makes the Keychain ask for the
+# login password again (getnodalia/nodalia-design, packages/secrets).
+nodalia-secrets = { git = "https://github.com/getnodalia/nodalia-design", rev = "6c87950ab99b50e07fd9c9aa421de8b371c54305" }
 
 # The in-app updater every Nodalia app shares: the check, the download and its SHA-256, the
 # install and the window that offers it (docs/book/src/guide/updates.md).

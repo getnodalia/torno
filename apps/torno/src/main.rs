@@ -972,6 +972,7 @@ fn easyprint_upload(name: &str, bytes: Vec<u8>, done: std::sync::mpsc::Sender<Re
 /// agent) and the ticket server's sign-in (service "Torno tickets").
 struct Keychain(&'static str);
 
+#[cfg(not(target_os = "macos"))]
 impl Keychain {
     fn entry(&self, id: &str) -> Result<keyring::Entry, String> {
         keyring::Entry::new(self.0, id).map_err(|e| e.to_string())
@@ -1035,6 +1036,23 @@ fn tickets_call(r: &torno_ui_egui::agent_chat::backend::HttpRequest) -> Result<(
     Ok((status, body))
 }
 
+/// On macOS the keys are read and written through `nodalia-secrets`: Apple's own `security` tool
+/// keeps them, so an updated Torno (a new ad hoc code identity) reads them without the Keychain
+/// asking for the login password again.
+#[cfg(target_os = "macos")]
+impl torno_ui_egui::agent_chat::backend::Secrets for Keychain {
+    fn get(&self, id: &str) -> Result<Option<String>, String> {
+        nodalia_secrets::get(self.0, id).map_err(|e| e.to_string())
+    }
+    fn set(&self, id: &str, secret: &str) -> Result<(), String> {
+        nodalia_secrets::set(self.0, id, secret).map_err(|e| e.to_string())
+    }
+    fn delete(&self, id: &str) -> Result<(), String> {
+        nodalia_secrets::delete(self.0, id).map_err(|e| e.to_string())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 impl torno_ui_egui::agent_chat::backend::Secrets for Keychain {
     fn get(&self, id: &str) -> Result<Option<String>, String> {
         match self.entry(id)?.get_password() {
