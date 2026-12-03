@@ -950,7 +950,12 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
         }));
     }
     // Support and community links, always listed; the status bar's buttons are optional.
-    rail.push(start_page::RailItem::Separator);
+    // The separator only comes with links: with none, the app's own group (Preferences, shortcuts,
+    // crash reports, About) is what follows the last separator and sits at the island's bottom,
+    // as Preferences does in Forja, Vortia and Ábaco.
+    if !crate::links::LINKS.is_empty() {
+        rail.push(start_page::RailItem::Separator);
+    }
     for link in crate::links::LINKS {
         rail.push(start_page::RailItem::Entry(start_page::RailEntry {
             id: format!("home:{}", link.id).into(),
