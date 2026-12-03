@@ -31,13 +31,15 @@ mod desktop_theme;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod desktop_transparency;
 mod device_lost;
+#[cfg(target_os = "linux")]
+mod linux_menu;
 #[cfg(target_os = "windows")]
 mod native_crash;
 #[cfg(target_os = "macos")]
 mod native_crash_macos;
 #[cfg(target_os = "windows")]
 mod native_frame;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod native_menu;
 mod nav_bridge;
 #[cfg(target_os = "macos")]
@@ -122,6 +124,9 @@ struct App {
     space_mouse: Option<space_mouse::SpaceMouse>,
     #[cfg(target_os = "macos")]
     native_menu: Option<native_menu::NativeMenu>,
+    /// Torno's menus in the Linux desktop's top bar, when it has one (linux_menu.rs).
+    #[cfg(target_os = "linux")]
+    linux_menu: Option<linux_menu::GlobalMenu>,
     /// A device's own app moving the view (Preferences › Navigation, off by default).
     nav_bridge: nav_bridge::NavBridge,
     /// Where the next file dialog opens: it follows the open design (#7756).
@@ -333,6 +338,10 @@ impl eframe::App for App {
         if let Some(menu) = &mut self.native_menu {
             menu.tick(&mut self.solve, ctx);
         }
+        #[cfg(target_os = "linux")]
+        if let Some(menu) = &mut self.linux_menu {
+            menu.refresh(&self.solve, ctx);
+        }
         self.solve.logic(ctx);
         // Whether the window draws while it is dragged by its title bar: winit has it at once.
         #[cfg(target_os = "windows")]
@@ -386,6 +395,12 @@ impl eframe::App for App {
         #[cfg(target_os = "macos")]
         if let Some(menu) = &mut self.native_menu {
             menu.raw_input_hook(&mut self.solve, ctx, raw);
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(menu) = &self.linux_menu {
+            for (id, params) in menu.take() {
+                native_menu::run_chosen(&mut self.solve, ctx, raw, &id, params.as_ref());
+            }
         }
         #[cfg(target_os = "macos")]
         macos_fullscreen_title_bar();
@@ -1711,6 +1726,11 @@ fn main() -> eframe::Result {
                         app.native_file_menu = native_menu.is_some();
                         a.native_menu = native_menu;
                     }
+                    #[cfg(target_os = "linux")]
+                    {
+                        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty());
+                        a.linux_menu = linux_menu::install(&a.solve, _ctx, wayland);
+                    }
                     mark("app created");
                     torno_engine::crash::phase("first frame");
                 });
@@ -1734,6 +1754,8 @@ fn main() -> eframe::Result {
                 space_mouse: None,
                 #[cfg(target_os = "macos")]
                 native_menu: None,
+                #[cfg(target_os = "linux")]
+                linux_menu: None,
                 nav_bridge,
                 dialog_folder,
                 ctx: cc.egui_ctx.clone(),
