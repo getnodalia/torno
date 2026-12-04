@@ -4141,6 +4141,7 @@ impl SolveApp {
         // #9841: dialog buttons answer their first letter only when the preference says so;
         // off is the old behaviour, so the kit default and this preference default agree.
         ui_kit::set_dialog_mnemonics(self.preferences.dialog_first_letter_buttons);
+        prefs::apply_scroll_stretch(ui.ctx(), self.preferences.large_scroll_stretch);
         recent_colors::share(ui.ctx(), &mut self.ui.recent_colors);
         let t0 = now_ms();
         let _language = self.prepare_text(ui.ctx());

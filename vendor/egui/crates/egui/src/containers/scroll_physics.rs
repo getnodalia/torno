@@ -15,22 +15,36 @@ use crate::{MouseWheelSource, style::KineticScrollStyle};
 ///
 /// `1.0` would be exactly, `0.0` not at all. The resistance then grows the further out you go.
 /// This is what iOS uses.
-const TOUCH_RUBBER_BAND_SLOPE: f32 = 0.55;
+const TOUCH_RUBBER_BAND_SLOPE: f32 = 0.45;
+
+/// [`TOUCH_RUBBER_BAND_SLOPE`] with [`KineticScrollStyle::large_stretch`] on: upstream's.
+const TOUCH_RUBBER_BAND_SLOPE_LARGE: f32 = 0.55;
 
 /// How far past the edge a touch drag can stretch, as a fraction of the viewport.
 ///
-/// This is what iOS uses.
-const TOUCH_MAX_STRETCH: f32 = 1.0;
+/// Torno: a small bounce, so lists give way a little and stop.
+const TOUCH_MAX_STRETCH: f32 = 0.15;
+
+/// [`TOUCH_MAX_STRETCH`] with [`KineticScrollStyle::large_stretch`] on: what iOS uses.
+const TOUCH_MAX_STRETCH_LARGE: f32 = 1.0;
 
 /// Like [`TOUCH_RUBBER_BAND_SLOPE`], but for trackpads.
 ///
 /// Trackpad scroll deltas are accelerated by the OS, so the fingers move much less
 /// than the deltas suggest. We also want to match the tight feel of native macOS,
 /// so the content follows the fingers a lot less than on a touch screen.
-const TRACKPAD_RUBBER_BAND_SLOPE: f32 = 0.3;
+const TRACKPAD_RUBBER_BAND_SLOPE: f32 = 0.25;
+
+/// [`TRACKPAD_RUBBER_BAND_SLOPE`] with [`KineticScrollStyle::large_stretch`] on: upstream's.
+const TRACKPAD_RUBBER_BAND_SLOPE_LARGE: f32 = 0.3;
 
 /// How far past the edge a trackpad scroll can stretch, as a fraction of the viewport.
-const TRACKPAD_MAX_STRETCH: f32 = 1.0 / 3.0;
+///
+/// Torno: a small bounce, so lists and side bars give way a little and stop.
+const TRACKPAD_MAX_STRETCH: f32 = 0.07;
+
+/// [`TRACKPAD_MAX_STRETCH`] with [`KineticScrollStyle::large_stretch`] on: upstream's.
+const TRACKPAD_MAX_STRETCH_LARGE: f32 = 1.0 / 3.0;
 
 /// Time constant of the critically damped spring that pulls the content back to the edge,
 /// in seconds. It settles in roughly five time constants.
@@ -76,6 +90,22 @@ pub struct AxisPhysics {
 }
 
 impl AxisPhysics {
+    fn touch_max_stretch(&self) -> f32 {
+        if self.style.large_stretch { TOUCH_MAX_STRETCH_LARGE } else { TOUCH_MAX_STRETCH }
+    }
+
+    fn touch_slope(&self) -> f32 {
+        if self.style.large_stretch { TOUCH_RUBBER_BAND_SLOPE_LARGE } else { TOUCH_RUBBER_BAND_SLOPE }
+    }
+
+    fn trackpad_max_stretch(&self) -> f32 {
+        if self.style.large_stretch { TRACKPAD_MAX_STRETCH_LARGE } else { TRACKPAD_MAX_STRETCH }
+    }
+
+    fn trackpad_slope(&self) -> f32 {
+        if self.style.large_stretch { TRACKPAD_RUBBER_BAND_SLOPE_LARGE } else { TRACKPAD_RUBBER_BAND_SLOPE }
+    }
+
     pub fn clamp(&self, offset: f32) -> f32 {
         self.bounds.clamp(offset)
     }
@@ -106,8 +136,8 @@ impl AxisPhysics {
                 offset,
                 delta,
                 self.bounds,
-                self.viewport_extent * TOUCH_MAX_STRETCH,
-                TOUCH_RUBBER_BAND_SLOPE,
+                self.viewport_extent * self.touch_max_stretch(),
+                self.touch_slope(),
             )
         } else {
             offset + delta
@@ -126,6 +156,7 @@ impl AxisPhysics {
             decay_time,
             stop_distance,
             rubber_band,
+            large_stretch: _,
         } = self.style;
 
         let edge = self.clamp(*offset);
@@ -249,8 +280,8 @@ impl AxisPhysics {
                 *offset,
                 delta,
                 self.bounds,
-                self.viewport_extent * TRACKPAD_MAX_STRETCH,
-                TRACKPAD_RUBBER_BAND_SLOPE,
+                self.viewport_extent * self.trackpad_max_stretch(),
+                self.trackpad_slope(),
             );
             *vel = 0.0;
         } else {
@@ -261,11 +292,11 @@ impl AxisPhysics {
     }
 
     /// The velocity of a bounce from `offset` when scrolling `delta` in `dt` seconds,
-    /// limited so that we don't stretch past [`TRACKPAD_MAX_STRETCH`].
+    /// limited so that we don't stretch past the trackpad's maximum stretch.
     fn bounce_velocity(&self, offset: f32, delta: f32, dt: f32) -> f32 {
         // A critically damped spring kicked with velocity `v` from rest peaks at `v · τ / e`:
         let room =
-            (self.viewport_extent * TRACKPAD_MAX_STRETCH - self.overscroll(offset).abs()).max(0.0);
+            (self.viewport_extent * self.trackpad_max_stretch() - self.overscroll(offset).abs()).max(0.0);
         let max_speed = room * core::f32::consts::E / RUBBER_BAND_TIME;
         let speed = if 0.0 < dt { delta.abs() / dt } else { 0.0 };
         speed.min(max_speed).copysign(delta)
@@ -346,6 +377,8 @@ mod tests {
             viewport_extent: 200.0,
             style: KineticScrollStyle {
                 rubber_band,
+                // These tests check the physics with upstream's numbers.
+                large_stretch: true,
                 ..Default::default()
             },
         }
@@ -377,13 +410,31 @@ mod tests {
     }
 
     #[test]
+    fn the_large_stretch_goes_further_past_the_edge_than_the_small_bounce() {
+        let reach = |large_stretch: bool| {
+            let p = AxisPhysics {
+                style: KineticScrollStyle { large_stretch, ..Default::default() },
+                ..physics(true)
+            };
+            let mut offset = 100.0;
+            for _ in 0..500 {
+                offset = p.drag(offset, 10.0);
+            }
+            offset - 100.0
+        };
+        let (small, large) = (reach(false), reach(true));
+        assert!(small > 0.0 && small <= 200.0 * TOUCH_MAX_STRETCH + 0.01, "small bounce: {small}");
+        assert!(large > 2.0 * small, "large stretch: {large} against {small}");
+    }
+
+    #[test]
     fn drag_resists_past_the_edge() {
         let p = physics(true);
 
         // At the edge, the content follows the finger with the given slope:
         let offset = p.drag(0.0, -10.0);
         assert!(
-            (offset - -10.0 * TOUCH_RUBBER_BAND_SLOPE).abs() < 1e-4,
+            (offset - -10.0 * TOUCH_RUBBER_BAND_SLOPE_LARGE).abs() < 1e-4,
             "{offset}"
         );
         assert!(p.is_rubber_banding(offset));
@@ -406,7 +457,7 @@ mod tests {
         // A delta that is partially inside is split: free up to the edge, resisted after.
         let offset = p.drag(5.0, -15.0);
         assert!(
-            (offset - -10.0 * TOUCH_RUBBER_BAND_SLOPE).abs() < 1e-4,
+            (offset - -10.0 * TOUCH_RUBBER_BAND_SLOPE_LARGE).abs() < 1e-4,
             "{offset}"
         );
     }

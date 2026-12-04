@@ -872,6 +872,10 @@ pub struct KineticScrollStyle {
     /// Affects drag-to-scroll (touch) and trackpad scrolling,
     /// not mouse wheels or scroll bars.
     pub rubber_band: bool,
+
+    /// Torno: let the rubber band stretch as far as upstream's does (a third of the viewport on a
+    /// trackpad, all of it on a touch screen). Off, the default, the stretch is a small bounce.
+    pub large_stretch: bool,
 }
 
 impl Default for KineticScrollStyle {
@@ -880,6 +884,7 @@ impl Default for KineticScrollStyle {
             decay_time: 0.5,
             stop_distance: 0.5,
             rubber_band: true,
+            large_stretch: false,
         }
     }
 }
@@ -898,6 +903,7 @@ impl KineticScrollStyle {
             decay_time,
             stop_distance,
             rubber_band,
+            large_stretch,
         } = self;
 
         ui.horizontal(|ui| {
@@ -926,6 +932,8 @@ impl KineticScrollStyle {
 
         ui.checkbox(rubber_band, "Rubber-band past the edge")
             .on_hover_text("Let the user drag past the edge of the content, then spring back.");
+        ui.checkbox(large_stretch, "Stretch far past the edge")
+            .on_hover_text("Torno: the large stretch of upstream's rubber band, not the small bounce.");
     }
 }
 

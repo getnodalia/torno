@@ -1162,6 +1162,10 @@ preference_settings! {
     /// C for Cancel (#9841). Off by default: typing does nothing to the buttons, as before.
     /// A letter that fits two buttons does nothing, and a focused text field keeps the keystroke.
     dialog_first_letter_buttons: bool = false, PAGE_GENERAL => check_id("prefs.dialog_first_letter_buttons");
+    /// How far a trackpad or touch scroll can pull a list past its ends before it springs back.
+    /// Off, the default, is a small bounce; on is the large stretch of egui's rubber band, which is
+    /// what lists did before the small bounce.
+    large_scroll_stretch: bool = false, PAGE_GENERAL => check_id("prefs.large_scroll_stretch");
     /// The upright orbit stands a rolled view up as the pointer moves, turning the way the
     /// pointer goes on screen (#12458). Off: a rolled view keeps its roll and turns about the
     /// world's up axis, as before, so an upside-down view stays upside down.
@@ -4134,6 +4138,14 @@ fn blur_availability_for(app: &SolveApp, offered: bool) -> crate::theme_options:
     match capability {
         crate::blur::Capability::Available => Available,
         crate::blur::Capability::Unavailable(_) => Unavailable("prefs.blur_device"),
+    }
+}
+
+/// Give the scroll areas the stretch the preference asks for: the small bounce, or the large
+/// stretch of egui's rubber band. Only writes the style when it differs.
+pub(crate) fn apply_scroll_stretch(ctx: &egui::Context, large: bool) {
+    if ctx.global_style().spacing.scroll.kinetic.large_stretch != large {
+        ctx.global_style_mut(|style| style.spacing.scroll.kinetic.large_stretch = large);
     }
 }
 
@@ -7250,6 +7262,17 @@ mod tests {
         }
         h.call("ui.prefs", json!({"button":"cancel"}));
         assert!(!h.app.preferences.extrude_view_isometric && !h.app.preferences.extrude_view_return);
+    }
+
+    #[test]
+    fn the_scroll_stretch_is_a_small_bounce_unless_the_large_one_is_asked_for() {
+        let ctx = egui::Context::default();
+        assert!(!Prefs::default().large_scroll_stretch, "the small bounce is the default");
+        assert!(!ctx.global_style().spacing.scroll.kinetic.large_stretch);
+        apply_scroll_stretch(&ctx, true);
+        assert!(ctx.global_style().spacing.scroll.kinetic.large_stretch);
+        apply_scroll_stretch(&ctx, false);
+        assert!(!ctx.global_style().spacing.scroll.kinetic.large_stretch);
     }
 
     #[test]
