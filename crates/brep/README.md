@@ -30,6 +30,7 @@ truck.
 | `surface` | Plane, cylinder, cone, sphere, torus, NURBS surface: points, partials, normals, inverse parametrisation, closest point |
 | `intersect` | Closed-form intersection of analytic surface pairs (plane, sphere, cylinder, cone): whole curves, tangent contacts, coincidence, emptiness |
 | `topology` | An arena B-rep (vertex, edge, coedge, loop, face, shell, solid) with typed ids, checked on every use |
+| `topology::edit` | Cutting an edge at a parameter, cutting a face along a chord between two of its vertices, and the exact inverses (see below) |
 | `uv` | Face loops unwrapped into the parameter plane, with pole closure, area and exact point-in-polygon |
 | `check` | `Brep::validate`: an exhaustive validity checker (see below) |
 | `profile` | Planar line-and-arc profiles with holes, resolved into oriented pieces |
@@ -53,7 +54,7 @@ builds a solid, damages it in exactly that way, and expects exactly that finding
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-81 unit tests, 7 in `tests/check.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`,
+81 unit tests, 7 in `tests/check.rs`, 10 in `tests/edit.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -68,6 +69,7 @@ tolerance on the cases tested. It does not mean proved.
 | Primitive volume, area, centroid (box, cylinder, cone, frustum, sphere, torus, extrudes, revolves, placed frames) | closed-form values (`πr²h`, `4πr²`, `2π²Rr²`, ...) | relative error about `1e-12` |
 | Euler characteristic and genus of every constructor | by hand (sphere V=1 E=1 F=2; torus V=1 E=2 F=1, genus 1) | exact |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
+| Cutting edges and faces (`split_edge`, `split_face`, `unsplit_edge`, `unsplit_face`) | `Brep::validate`, exact mass properties and watertight tessellation before and after, exact equality of the arena after split then unsplit of an edge (every edge of a box and of a cylinder; 24 random splits unwound in reverse on three solids, six seeds each), mass equality after cutting and merging faces; a mutation check (the inside-the-face test disabled makes the concave-face test fail) | validity clean; volume and area within `1e-10` relative, centroid within `1e-9 mm`; a sweep of every chord between every two vertices of three solids, on every face (accepted ones valid and mass-preserving, refused ones leave the B-rep identical) |
 | Surface/surface intersection (analytic pairs) | every returned curve sampled and projected on both surfaces with `Surface::closest_point`; radii and semi-axes against closed forms (cylinder cut at 45° has semi-axes `r√2` and `r`); a seeded random sweep of 600 placements | every sample within `1e-9`; classification (empty, point, tangent, coincident) checked at the exact thresholds |
 | Tessellation is watertight | `Mesh::check`: every directed edge has its opposite, none repeats | every tested solid: box, plate with round and square holes, cylinder, cone, inverted cone, frustum, sphere, torus |
 | Tessellation volume and area | the exact values above | within `1.5 · chord / radius` relative (`3.0` for sphere and torus); measured about `4e-3` at chord `1e-2` on a sphere of radius 1 |
@@ -75,7 +77,10 @@ tolerance on the cases tested. It does not mean proved.
 
 ## What does not exist, or is limited
 
-- **No booleans.** No classification, no healing, no splitting of edges or faces. Surface/surface
+- **No booleans.** No classification and no healing. Edges and faces can be cut and the cuts undone
+  (`topology::edit`), but only a face without holes can be cut, only along a chord between two
+  vertices that each occur once on its outer loop, and only a chord whose interior is checked at
+  sampled points (on the surface, inside the face, clear of the boundary), not proved. Surface/surface
   intersection exists for the analytic pairs in `intersect` only: it returns whole curves, not curves
   trimmed to faces. A torus, a NURBS surface, a plane cutting a cone in a parabola or hyperbola, a
   sphere or cone off the axis of the other surface, cylinders with non-parallel axes, and
@@ -120,6 +125,7 @@ exists yet.
 | Mass properties | experimental | analytic faces only |
 | Constrained Delaunay | experimental | five tests; no stress on adversarial point sets |
 | Tessellation | experimental | tested solids only, measured not proved |
+| Cutting edges and faces | experimental | validity, mass and round-trip tests on three solids; faces with holes and closed chords refused |
 | Booleans | not implemented | design only |
 | Intersection (surface/surface) | experimental | closed form for plane, sphere, cylinder and cone pairs listed in `intersect`; whole curves only; torus, NURBS and general space curves refused |
 | Fillets, chamfers, shells, drafts, offsets | not implemented | |
