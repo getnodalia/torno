@@ -1,0 +1,75 @@
+# Industrial parity matrix
+
+**Matrix version 1** · reviewed 2026-12-09 · target: parametric mechanical CAD that an engineer can
+use for a whole job, not a demonstration. Self-assessed; where unsure, the lower maturity is written.
+
+This page says, area by area, where Torno stands against what professional mechanical design,
+detailing and manufacturing work needs. It does not compare against a named product and nothing in
+it comes from commercial CAD (`skills/torno-ground-rules/SKILL.md`): the right answer for a number
+is analytic, an invariant, or an independent open program run as an oracle (`docs/oracle.md`).
+The ranked work list for the geometry kernel is [brep-roadmap.md](brep-roadmap.md); the feature
+inventory is [features.md](features.md) (generated; registry breadth is not depth); the milestone
+detail is [roadmap-detail.md](roadmap-detail.md).
+
+## How to read it
+
+Maturity uses one scale everywhere (the `nodalia-brep` README uses the same): **not implemented,
+planned, experimental, partially functional, functional, validated, production-mature.**
+
+- *functional* means it works on its own test cases and the reference rig (analytic answers,
+  invariants, the kernel ladder, the oracle corpus).
+- *validated* needs real designs from outside the rig, and *production-mature* needs a release
+  cycle of use without regressions. **No row below claims either.**
+- A row moves up only in a pull request that cites the test, case or measurement that justifies it,
+  and bumps this page's version and revision history. A row never moves up because a menu item
+  exists.
+
+## The matrix
+
+| Area | Maturity | Evidence today | Missing for industrial use |
+|---|---|---|---|
+| Own B-rep kernel (`nodalia-brep`) | experimental | Numerics, exact predicates, curves, surfaces, topology arena, validity checker, primitives, extrude and revolve, mass properties, watertight tessellation, closed-form analytic surface intersection, and (since this version) cutting edges and faces and their exact inverses: 125 tests, std only, wasm builds. See its [README](../crates/brep/README.md). | Trimming intersection curves to faces, imprint, classification, booleans (M3); NURBS faces in mass and tessellation; fillets, shells, offsets, sweeps, lofts; STEP and record I/O; persistent naming; performance never measured. Torno does not use it. |
+| Production kernel (vendored `solidcore`, a port of a third-party kernel, Apache-2.0) | functional | All 12 tiers of the [kernel ladder](kernel-ladder.md) pass (170 cases, analytic answers or invariants), 90 of 90 [oracle](oracle.md) cases pass. | It is not Nodalia's. Replacing it is the point of the rows above, only behind `crates/kernel` and only after the parity gates in [brep-roadmap.md](brep-roadmap.md) section 3. |
+| Sketch constraint solver | functional | `crates/sketch` (about 41,000 lines, 539 tests): constructive solving of rigid clusters ahead of a numerical solver, over-constraint refusal, drag re-solve per frame, the full create and modify tool set. | A published solver benchmark corpus (large sketches, redundant and conflicting sets, timings); diagnostics that name which constraints conflict; the remaining repairs listed under M1 in roadmap-detail. |
+| Parametric regeneration (timeline) | partially functional | Feature timeline, parameters with units and expressions, dependency graph with cycle reporting, configurations; hostile-input fuzz over every command. | Persistent naming is done for the features listed in M5 but not through sheet metal, plastic, surface and emboss features; no regeneration stress corpus (long timelines, reorder and suppress, deep reference chains) with measured rebuild times. |
+| Solid features (extrude, revolve, loft, sweep, coil, holes, threads, patterns, mirror, shell, draft, split) | functional | Ladder tiers 01 to 06, 09 and 10, oracle cases. | Behaviour on general free-form geometry is the kernel's limit, not measured here. |
+| Fillets and chamfers | partially functional | Ladder tiers 07 (21 cases) and 08 (8). | General curved-edge chains and vertex blends (M3, estimated 30 hours at the last review). |
+| Surfacing and NURBS | partially functional | Patch, trim, blend, match, ruled, extend, fair; curvature analysis. 6 of 14 pieces planned for the area exist. | Most of the surface toolset; continuity guarantees are not validated on real class-A style input. |
+| Sheet metal | partially functional | Flanges, hems, closed corners, reliefs, folds, unfold, flat pattern with DXF export (ladder tier 12, 14 cases). | The per-edge flange options, bend allowance tables, forming tools, the extension requests in the sheet-metal milestone. |
+| Assemblies, joints, motion, interference | partially functional | Components, joints, motion studies, exploded views, bill of materials, interference check. | Placement rules, linked sub-assemblies, fastener stacks, weldments; large-assembly performance is not measured. |
+| Kinematic and dynamic mechanisms | experimental | `crates/dynamics`, motion studies, contact sets. | Validation against analytic mechanisms (four-bar, slider-crank, cam) with stated tolerances. |
+| Drawings and detailing | experimental | Views, hidden-line removal, sheets, DXF export of a view; most of it lives on the `drawings` branch. | Merging that branch; dimensions and annotations to a drawing standard; section and detail views; title blocks and revisions. |
+| Tolerances (dimensional, geometric) | not implemented | None. | A tolerance model on features and faces, feature control frames, stack-up. Needs persistent naming first. |
+| CAM and toolpaths | not implemented | Send to a slicer only. | Setup, stock, tool library, 2.5D and 3-axis milling toolpaths, post-processing, simulation. |
+| Additive manufacturing | partially functional | STL, 3MF (with face tags), OBJ export, send to slicer. | Overhang, support and wall-thickness analysis, lattice generation, build orientation. |
+| Composites | not implemented | None. | Ply definition, layup, draping, thickness and flat-pattern for plies. |
+| Generative design and topology optimisation | not implemented | None. | A finite-element backend (shared with Vortia), a manufacturable-result post-process. |
+| Aerodynamic geometry | experimental | Airfoil import (`crates/io/src/airfoil.rs`), lofts and sweeps. | Lifting-surface lofting with twist and taper laws, parametric wing and fuselage templates. |
+| Interchange | partially functional | STEP, IGES, 3MF, STL, OBJ, DXF, glTF/GLB, PLY and XYZ point clouds, FreeCAD and Rhino files, URDF, KiCad import. | Conformance of STEP schemas against a suite (not measured); the FreeCAD, Rhino and STEP code still comes from an external crate that is to be replaced by Nodalia's own; IGES and STEP export of free-form faces. |
+| Native file format | functional | `.torno` (reads `.sc` and `.solidcore` too), format-version migrations, autosave and crash recovery. | A long-lived corpus of saved designs reopened by every release. |
+| Rendering | partially functional | Render workspace with GPU rendering, materials, studio lighting, image export. | Material and light libraries; production-quality denoising targets. |
+| Agent control | functional | CLI, control channel and MCP server drive the same commands; programmatic calls never open dialogs. | Schemas for every command (`crates/engine/src/schema/unconverted.txt` only shrinks). |
+| Robustness | partially functional | No panics outside tests (clippy), `hostile_params_never_panic`, last-resort guard, crash reports; `nodalia-brep` refuses bad input with typed errors. | Fuzzing of every importer; mutation testing of the kernel crate. |
+| Performance | planned | Some benchmarks in `tools/bench` and the ladder's per-case times. | Budgets per operation on 24 to 36 MP-class parts, assemblies of thousands of parts, and regression gates. |
+
+## What moves a row up
+
+1. **Kernel path.** `nodalia-brep` follows the milestones in brep-roadmap.md. The order is fixed:
+   M2 (intersection and the arena operations to cut faces) gates M3 (booleans), which gates
+   fillets, shells, sweeps and sheet metal. If M2 or M3 stalls, the later milestones are not
+   started; this page then says so.
+2. **Gates before any switch.** A kernel operation is routed to `nodalia-brep` only through
+   `crates/kernel`, only after its ladder tier and the matching oracle cases pass on it with
+   `validate` clean on every result, behind a preference that defaults to the current kernel, and
+   after a shadow period comparing volume, area, centroid and topology counts. No gate is weakened
+   to pass.
+3. **Solver and regeneration.** Before either row moves up there must be a committed benchmark
+   corpus with timings and a conflict-diagnosis test set, run in CI.
+4. **Everything else** needs a test that fails without the feature, a case with an analytic or
+   independent answer, and an honest limits paragraph in the feature's documentation.
+
+## Revision history
+
+| Version | Date | Change |
+|---|---|---|
+| 1 | 2026-12-09 | First matrix. Kernel rows now include the arena operations for cutting edges and faces and their inverses (`split_edge`, `split_face`, `unsplit_edge`, `unsplit_face`). |

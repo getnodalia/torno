@@ -28,6 +28,9 @@ use crate::error::{BrepError, Result};
 use crate::math::Point3;
 use crate::surface::Surface;
 
+mod edit;
+pub use edit::{Chord, EdgeSplit, FaceSplit};
+
 /// The most entities of one kind a `Brep` accepts (so ids fit in `u32` with room to spare).
 pub const MAX_ENTITIES: usize = 1 << 26;
 
