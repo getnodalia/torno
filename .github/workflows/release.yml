@@ -659,8 +659,13 @@ jobs:
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
-          # The key the app checks against (crates/ui-egui/src/update/install.rs, PUBLIC_KEY).
-          public_key=$(sed -n 's/^pub const PUBLIC_KEY: Option<&str> = Some("\([^"]*\)");/\1/p' crates/ui-egui/src/update/install.rs)
+          # The key the app checks against, when the source still pins one (PUBLIC_KEY in
+          # crates/ui-egui/src/update/install.rs). The updater moved to nodalia-update and that file
+          # is gone, so a missing file means "no pinned key", not a failed release.
+          public_key=
+          if [ -f crates/ui-egui/src/update/install.rs ]; then
+            public_key=$(sed -n 's/^pub const PUBLIC_KEY: Option<&str> = Some("\([^"]*\)");/\1/p' crates/ui-egui/src/update/install.rs)
+          fi
           if [ -z "$UPDATE_SIGNING_KEY" ]; then
             if [ -n "$public_key" ]; then
               echo "::error::the app expects signed updates (PUBLIC_KEY is set) but the UPDATE_SIGNING_KEY secret is missing"
