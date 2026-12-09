@@ -1561,3 +1561,17 @@ fn exports_round_reported_numbers() {
     let vals: Vec<f64> = rows.iter().filter_map(|r| r["value"].as_f64()).collect();
     assert_eq!(vals, vec![30.0, 30.48, 0.3], "{json_text}");
 }
+
+/// A parameter that makes two constraints disagree names the few that cannot hold together, not
+/// only the ones the solve left violated.
+#[test]
+fn a_conflicting_parameter_edit_names_the_constraints_that_cannot_hold_together() {
+    let (mut s, _) = line_dimensioned_by_a_parameter();
+    run(&mut s, "sketch.edit", json!({"feature": "Sketch1"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 10], [30, 10]]}));
+    run(&mut s, "sketch.dimension", json!({"entities": ["l2"], "value": 30}));
+    run(&mut s, "sketch.constraint.equal", json!({"entities": ["l1", "l2"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let e = err(&mut s, "parameters.change", json!({"name": "L", "expression": "40"}));
+    assert!(e.contains("cannot hold together") && e.contains("the values were not changed"), "{e}");
+}
