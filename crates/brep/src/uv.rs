@@ -149,19 +149,36 @@ pub fn loop_points(brep: &Brep, loop_id: LoopId, chord: f64) -> Result<Vec<crate
     let lp = brep.loop_(loop_id)?;
     let mut pts = Vec::new();
     for &c in &lp.coedges {
-        let co = brep.coedge(c)?;
-        let edge = brep.edge(co.edge)?;
-        let mut ts = edge.curve.sample_params(edge.t0, edge.t1, chord)?;
-        if co.reversed {
-            ts.reverse();
-        }
-        let last = ts.len().saturating_sub(1);
-        let start = brep.vertex(brep.coedge_start(c)?)?.point;
-        for (i, &t) in ts.iter().enumerate().take(last) {
-            pts.push(if i == 0 { start } else { edge.curve.point(t) });
-        }
+        pts.extend(coedge_points(brep, c, chord)?);
     }
     Ok(pts)
+}
+
+/// The sample points of one coedge in its traversal direction, from its start vertex, the
+/// final point (the next coedge's start) left out.
+pub fn coedge_points(brep: &Brep, coedge: crate::topology::CoedgeId, chord: f64) -> Result<Vec<crate::math::Point3>> {
+    let co = brep.coedge(coedge)?;
+    let edge = brep.edge(co.edge)?;
+    let start = brep.vertex(brep.coedge_start(coedge)?)?.point;
+    curve_run(&edge.curve, edge.t0, edge.t1, co.reversed, start, chord)
+}
+
+/// The sample points of `curve` over `[t0, t1]` (reversed when asked), cut at `chord` tolerance,
+/// the first point replaced by `start` and the last left out.
+pub fn curve_run(
+    curve: &crate::curve::Curve,
+    t0: f64,
+    t1: f64,
+    reversed: bool,
+    start: crate::math::Point3,
+    chord: f64,
+) -> Result<Vec<crate::math::Point3>> {
+    let mut ts = curve.sample_params(t0, t1, chord)?;
+    if reversed {
+        ts.reverse();
+    }
+    let last = ts.len().saturating_sub(1);
+    Ok(ts.iter().enumerate().take(last).map(|(i, &t)| if i == 0 { start } else { curve.point(t) }).collect())
 }
 
 #[cfg(test)]
