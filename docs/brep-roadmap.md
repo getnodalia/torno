@@ -10,9 +10,10 @@ could switch.
 primitive constructors, exact mass properties and watertight tessellation, all marked
 *experimental*. Surface intersection exists for the closed-form analytic pairs (plane, sphere,
 cylinder, cone; `intersect`), returning whole curves. The arena can cut an edge at a parameter and a
-face along a chord, and undo both exactly (`topology::edit`). Missing from M2: trimming intersection
-curves to faces and the imprint that turns them into chords, faces with holes, and the property test
-over real intersections. No booleans, no tracing of other pairs, no fillets, no file I/O. Torno does not use
+face along a chord (faces with holes included), and undo both exactly (`topology::edit`), and a curve
+can be trimmed to a face with its crossings on the boundary edges (`trim`). Missing from M2: the imprint
+that applies those pieces to both solids, closed-form line and circle crossings in place of sampling, and
+the property test over real intersections. No booleans, no tracing of other pairs, no fillets, no file I/O. Torno does not use
 it, and nothing in Torno changes because of it.
 
 The cross-area status for Torno as a whole is in [industrial-parity.md](industrial-parity.md).

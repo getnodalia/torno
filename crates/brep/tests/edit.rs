@@ -246,15 +246,54 @@ fn a_chord_that_leaves_a_concave_face_is_refused() {
     same_mass(&b, &before, "L cut inside");
 }
 
-#[test]
-fn faces_with_holes_and_closed_chords_are_refused_as_unsupported() {
+fn plate(holes: &[(f64, f64, f64)]) -> Brep {
     let outer = Profile2::rectangle(0.0, 0.0, 10.0, 10.0).unwrap();
-    let hole = Profile2::circle(Vec2::new(5.0, 5.0), 2.0).unwrap();
-    let mut b = extrude(&Profile { outer, holes: vec![hole] }, &Frame::WORLD, 3.0, &T).unwrap();
-    let (p, q) = (vertex_at(&b, Vec3::new(0.0, 0.0, 3.0)), vertex_at(&b, Vec3::new(10.0, 10.0, 3.0)));
-    let top = face_with_corners(&b, p, q);
+    let holes = holes.iter().map(|&(x, y, r)| Profile2::circle(Vec2::new(x, y), r).unwrap()).collect();
+    extrude(&Profile { outer, holes }, &Frame::WORLD, 3.0, &T).unwrap()
+}
+
+fn top_face_and_corners(b: &Brep) -> (FaceId, VertexId, VertexId) {
+    let (p, q) = (vertex_at(b, Vec3::new(0.0, 0.0, 3.0)), vertex_at(b, Vec3::new(10.0, 10.0, 3.0)));
+    (face_with_corners(b, p, q), p, q)
+}
+
+#[test]
+fn a_chord_splits_a_plate_and_hands_each_hole_to_its_side() {
+    let before = plate(&[(2.0, 7.0, 1.5), (8.0, 3.0, 1.0)]);
+    assert_valid(&before, "plate");
+    let mut b = before.clone();
+    let (top, p, q) = top_face_and_corners(&b);
+    assert_eq!(b.face(top).unwrap().inner.len(), 2);
+    let s = b.split_face(top, &line_chord(&b, p, q), &T).unwrap();
+    assert_valid(&b, "cut plate");
+    same_mass(&b, &before, "cut plate");
+    watertight(&b, "cut plate");
+    let (kept, added) = (b.face(s.kept).unwrap(), b.face(s.added).unwrap());
+    assert_eq!((kept.inner.len(), added.inner.len()), (1, 1), "one hole on each side of the diagonal");
+    let back = b.unsplit_face(s.edge).unwrap();
+    assert_valid(&back, "merged plate");
+    same_mass(&back, &before, "merged plate");
+    assert_eq!(back.face(top).unwrap().inner.len(), 2);
+
+    // Both holes on one side: the other face has none.
+    let before = plate(&[(2.0, 7.0, 1.5), (3.5, 8.5, 0.5)]);
+    let mut b = before.clone();
+    let (top, p, q) = top_face_and_corners(&b);
+    let s = b.split_face(top, &line_chord(&b, p, q), &T).unwrap();
+    assert_valid(&b, "cut plate with both holes on one side");
+    let sides = [b.face(s.kept).unwrap().inner.len(), b.face(s.added).unwrap().inner.len()];
+    assert!(sides == [2, 0] || sides == [0, 2], "{sides:?}");
+    same_mass(&b, &before, "cut plate with both holes on one side");
+}
+
+#[test]
+fn a_chord_through_a_hole_is_refused_and_a_closed_chord_is_unsupported() {
+    let before = plate(&[(5.0, 5.0, 1.0)]);
+    let mut b = before.clone();
+    let (top, p, q) = top_face_and_corners(&b);
     let err = b.split_face(top, &line_chord(&b, p, q), &T).unwrap_err();
-    assert!(matches!(err, BrepError::Unsupported(_)), "{err}");
+    assert!(matches!(err, BrepError::Invalid(_)), "{err}");
+    assert_eq!(b, before);
 
     let mut cube = cuboid(&Frame::WORLD, 2.0, 2.0, 2.0, &T).unwrap();
     let v = vertex_at(&cube, Vec3::new(0.0, 0.0, 2.0));

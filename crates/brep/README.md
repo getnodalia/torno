@@ -54,7 +54,7 @@ builds a solid, damages it in exactly that way, and expects exactly that finding
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-81 unit tests, 7 in `tests/check.rs`, 10 in `tests/edit.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`,
+81 unit tests, 7 in `tests/check.rs`, 11 in `tests/edit.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -69,6 +69,7 @@ tolerance on the cases tested. It does not mean proved.
 | Primitive volume, area, centroid (box, cylinder, cone, frustum, sphere, torus, extrudes, revolves, placed frames) | closed-form values (`πr²h`, `4πr²`, `2π²Rr²`, ...) | relative error about `1e-12` |
 | Euler characteristic and genus of every constructor | by hand (sphere V=1 E=1 F=2; torus V=1 E=2 F=1, genus 1) | exact |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
+| Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
 | Cutting edges and faces (`split_edge`, `split_face`, `unsplit_edge`, `unsplit_face`) | `Brep::validate`, exact mass properties and watertight tessellation before and after, exact equality of the arena after split then unsplit of an edge (every edge of a box and of a cylinder; 24 random splits unwound in reverse on three solids, six seeds each), mass equality after cutting and merging faces; a mutation check (the inside-the-face test disabled makes the concave-face test fail) | validity clean; volume and area within `1e-10` relative, centroid within `1e-9 mm`; a sweep of every chord between every two vertices of three solids, on every face (accepted ones valid and mass-preserving, refused ones leave the B-rep identical) |
 | Surface/surface intersection (analytic pairs) | every returned curve sampled and projected on both surfaces with `Surface::closest_point`; radii and semi-axes against closed forms (cylinder cut at 45° has semi-axes `r√2` and `r`); a seeded random sweep of 600 placements | every sample within `1e-9`; classification (empty, point, tangent, coincident) checked at the exact thresholds |
 | Tessellation is watertight | `Mesh::check`: every directed edge has its opposite, none repeats | every tested solid: box, plate with round and square holes, cylinder, cone, inverted cone, frustum, sphere, torus |
@@ -125,7 +126,8 @@ exists yet.
 | Mass properties | experimental | analytic faces only |
 | Constrained Delaunay | experimental | five tests; no stress on adversarial point sets |
 | Tessellation | experimental | tested solids only, measured not proved |
-| Cutting edges and faces | experimental | validity, mass and round-trip tests on three solids; faces with holes and closed chords refused |
+| Cutting edges and faces | experimental | validity, mass and round-trip tests on three solids; faces with holes are supported (each hole goes to the side it lies on); closed chords refused; the chord-inside-the-face check is sampled, not proved |
+| Trimming a curve to a face (`trim`, `region`) | experimental | sampled (at least 512 points) and refined against the real edges, so crossings are on the edge to the linear tolerance; a piece shorter than the sample spacing or a tangential touch can be missed; a curve along a boundary edge is refused; checked on boxes, a cylinder seam, a plate with a hole and 300 random lines against an analytic clip |
 | Booleans | not implemented | design only |
 | Intersection (surface/surface) | experimental | closed form for plane, sphere, cylinder and cone pairs listed in `intersect`; whole curves only; torus, NURBS and general space curves refused |
 | Fillets, chamfers, shells, drafts, offsets | not implemented | |

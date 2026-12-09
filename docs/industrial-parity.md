@@ -1,6 +1,6 @@
 # Industrial parity matrix
 
-**Matrix version 1** · reviewed 2026-12-09 · target: parametric mechanical CAD that an engineer can
+**Matrix version 2** · reviewed 2026-12-09 · target: parametric mechanical CAD that an engineer can
 use for a whole job, not a demonstration. Self-assessed; where unsure, the lower maturity is written.
 
 This page says, area by area, where Torno stands against what professional mechanical design,
@@ -28,7 +28,7 @@ planned, experimental, partially functional, functional, validated, production-m
 
 | Area | Maturity | Evidence today | Missing for industrial use |
 |---|---|---|---|
-| Own B-rep kernel (`nodalia-brep`) | experimental | Numerics, exact predicates, curves, surfaces, topology arena, validity checker, primitives, extrude and revolve, mass properties, watertight tessellation, closed-form analytic surface intersection, and (since this version) cutting edges and faces and their exact inverses: 125 tests, std only, wasm builds. See its [README](../crates/brep/README.md). | Trimming intersection curves to faces, imprint, classification, booleans (M3); NURBS faces in mass and tessellation; fillets, shells, offsets, sweeps, lofts; STEP and record I/O; persistent naming; performance never measured. Torno does not use it. |
+| Own B-rep kernel (`nodalia-brep`) | experimental | Numerics, exact predicates, curves, surfaces, topology arena, validity checker, primitives, extrude and revolve, mass properties, watertight tessellation, closed-form analytic surface intersection, cutting edges and faces (holes included) with their exact inverses, and trimming a curve to a face with its boundary crossings: 139 tests, std only, wasm builds. See its [README](../crates/brep/README.md). | Imprint, classification, booleans (M3); NURBS faces in mass and tessellation; fillets, shells, offsets, sweeps, lofts; STEP and record I/O; persistent naming; performance never measured. Torno does not use it. |
 | Production kernel (vendored `solidcore`, a port of a third-party kernel, Apache-2.0) | functional | All 12 tiers of the [kernel ladder](kernel-ladder.md) pass (170 cases, analytic answers or invariants), 90 of 90 [oracle](oracle.md) cases pass. | It is not Nodalia's. Replacing it is the point of the rows above, only behind `crates/kernel` and only after the parity gates in [brep-roadmap.md](brep-roadmap.md) section 3. |
 | Sketch constraint solver | functional | `crates/sketch` (about 41,000 lines, 539 tests): constructive solving of rigid clusters ahead of a numerical solver, over-constraint refusal, drag re-solve per frame, the full create and modify tool set. | A published solver benchmark corpus (large sketches, redundant and conflicting sets, timings); diagnostics that name which constraints conflict; the remaining repairs listed under M1 in roadmap-detail. |
 | Parametric regeneration (timeline) | partially functional | Feature timeline, parameters with units and expressions, dependency graph with cycle reporting, configurations; hostile-input fuzz over every command. | Persistent naming is done for the features listed in M5 but not through sheet metal, plastic, surface and emboss features; no regeneration stress corpus (long timelines, reorder and suppress, deep reference chains) with measured rebuild times. |
@@ -73,3 +73,4 @@ planned, experimental, partially functional, functional, validated, production-m
 | Version | Date | Change |
 |---|---|---|
 | 1 | 2026-12-09 | First matrix. Kernel rows now include the arena operations for cutting edges and faces and their inverses (`split_edge`, `split_face`, `unsplit_edge`, `unsplit_face`). |
+| 2 | 2026-12-09 | Kernel row: `split_face` handles faces with holes; new `trim_to_face` (sampled and refined against the edges) returns where a curve enters and leaves a face; tests 125 to 139. No row changes maturity. |

@@ -15,11 +15,13 @@ pub mod mesh;
 pub mod nurbs;
 pub mod profile;
 pub mod quad;
+pub mod region;
 pub mod robust;
 pub mod surface;
 pub mod tessellate;
 pub mod tol;
 pub mod topology;
+pub mod trim;
 pub mod uv;
 
 pub use error::{BrepError, Result};

@@ -18,16 +18,16 @@
 //! geometric preconditions that are sampled (a chord lies on its surface and inside its face) are
 //! sampled, not proved.
 //!
-//! Limits, each a clear [`BrepError`]: faces with holes cannot be split yet; a chord must join two
-//! distinct vertices that each occur exactly once on the face's outer loop; a chord that is a
-//! closed curve (an island inside a face) is not supported.
+//! Limits, each a clear [`BrepError`]: a chord must join two distinct vertices that each occur
+//! exactly once on the face's outer loop; a chord that is a closed curve (an island inside a face)
+//! is not supported; a chord may not touch a hole's boundary.
 
 use super::{Brep, Coedge, CoedgeId, Edge, EdgeId, Face, FaceId, Loop, LoopId, MAX_ENTITIES, Vertex, VertexId, get, next_id};
 use crate::curve::Curve;
 use crate::error::{BrepError, Result};
-use crate::math::{Point3, Vec2};
+use crate::region::FaceRegion;
 use crate::tol::Tolerance;
-use crate::uv::{inside_even_odd, loop_points, loop_uv};
+use crate::uv::{coedge_points, curve_run, loop_points};
 use std::collections::HashSet;
 
 /// Chord tolerance for sampling a face boundary (the checker's value).
@@ -140,13 +140,10 @@ impl Brep {
     /// `chord.start` and `chord.end` must be distinct vertices that each occur once on the face's
     /// outer loop; the chord's end points must match their vertices, its interior must lie on the
     /// face's surface (within the linear tolerance) and inside the face, clear of the boundary.
-    /// Those last checks are sampled. A face with holes is refused (which side each hole falls
-    /// on is not decided yet).
+    /// Those last checks are sampled. Holes go to the side of the chord they lie on (decided at one
+    /// point of each hole's boundary); a chord that comes within the clearance of a hole is refused.
     pub fn split_face(&mut self, face: FaceId, chord: &Chord, tol: &Tolerance) -> Result<FaceSplit> {
         let f = self.face(face)?.clone();
-        if !f.inner.is_empty() {
-            return Err(BrepError::unsupported("splitting a face that has holes"));
-        }
         if !(chord.t0.is_finite() && chord.t1.is_finite() && chord.t0 < chord.t1) {
             return Err(BrepError::invalid(format!("chord interval [{}, {}] must be finite with t0 < t1", chord.t0, chord.t1)));
         }
@@ -170,7 +167,7 @@ impl Brep {
         if k1 == 0 || k1 >= n {
             return Err(BrepError::topology("the chord's end points do not split the loop"));
         }
-        self.check_chord_in_face(&f, f.outer, chord, tol)?;
+        self.check_chord_in_face(&f, chord, tol)?;
 
         check_room(self.edges.len(), 1, "edge")?;
         check_room(self.coedges.len(), 2, "coedge")?;
@@ -178,6 +175,7 @@ impl Brep {
         check_room(self.faces.len(), 1, "face")?;
         let kept_path = cyclic(&ids, (a + 1) % n, k1)?;
         let moved_path = cyclic(&ids, (b + 1) % n, n - k1)?;
+        let (kept_inner, moved_inner) = self.share_holes(&f, &kept_path, chord)?;
 
         let edge = EdgeId(next_id(self.edges.len(), "edge")?);
         self.edges.push(Edge { curve: chord.curve.clone(), t0: chord.t0, t1: chord.t1, start: chord.start, end: chord.end });
@@ -200,8 +198,16 @@ impl Brep {
         if let Some(lp) = self.loops.get_mut(f.outer.index()) {
             lp.coedges = kept_ids;
         }
+        for l in &moved_inner {
+            if let Some(lp) = self.loops.get_mut(l.index()) {
+                lp.face = Some(added);
+            }
+        }
+        if let Some(face_slot) = self.faces.get_mut(face.index()) {
+            face_slot.inner = kept_inner;
+        }
         self.loops.push(Loop { coedges: moved_ids, face: Some(added) });
-        self.faces.push(Face { surface: f.surface.clone(), same_sense: f.same_sense, outer: new_loop, inner: Vec::new(), shell: f.shell });
+        self.faces.push(Face { surface: f.surface.clone(), same_sense: f.same_sense, outer: new_loop, inner: moved_inner, shell: f.shell });
         if let Some(shell) = f.shell.and_then(|s| self.shells.get_mut(s.index())) {
             shell.faces.push(added);
         }
@@ -364,8 +370,8 @@ impl Brep {
     }
 
     /// The sampled checks that a chord lies on the face's surface, inside the face, and clear of
-    /// its boundary (apart from at its own end points).
-    fn check_chord_in_face(&self, f: &Face, outer: LoopId, chord: &Chord, tol: &Tolerance) -> Result<()> {
+    /// its boundary (the outer loop and the holes), apart from at its own end points.
+    fn check_chord_in_face(&self, f: &Face, chord: &Chord, tol: &Tolerance) -> Result<()> {
         let sample = |k: usize| {
             let s = k as f64 / (CHORD_SAMPLES + 1) as f64;
             chord.curve.point(chord.t0 + (chord.t1 - chord.t0) * s)
@@ -379,33 +385,41 @@ impl Brep {
                 return Err(BrepError::invalid("the chord leaves the face's surface"));
             }
         }
-        let pts = loop_points(self, outer, BOUNDARY_CHORD)?;
-        let poly = loop_uv(&f.surface, &pts, f.same_sense)?.polygon();
-        let Some(&hint) = poly.first() else {
-            return Err(BrepError::degenerate("the face's outer loop has no points"));
-        };
-        let (period_u, period_v) = f.surface.periods();
-        let shifts = |p: Option<f64>| p.map_or(vec![0.0], |per| vec![-per, 0.0, per]);
+        let region = FaceRegion::of_face(self, f, BOUNDARY_CHORD)?;
         for k in 1..=CHORD_SAMPLES {
             let p = sample(k);
-            let clearance = (0..pts.len())
-                .filter_map(|i| Some(distance_to_segment(p, *pts.get(i)?, *pts.get((i + 1) % pts.len())?)))
-                .fold(f64::INFINITY, f64::min);
-            if clearance <= CLEARANCE * tol.linear {
+            if region.clearance(p) <= CLEARANCE * tol.linear {
                 return Err(BrepError::invalid("the chord runs along or through the face's boundary"));
             }
-            let uv = f.surface.parameters(p, Some(hint))?;
-            let mut inside = false;
-            for du in shifts(period_u) {
-                for dv in shifts(period_v) {
-                    inside |= inside_even_odd(&[poly.as_slice()], Vec2::new(uv.x + du, uv.y + dv))?;
-                }
-            }
-            if !inside {
+            if !region.contains(p)? {
                 return Err(BrepError::invalid("the chord leaves the face"));
             }
         }
         Ok(())
+    }
+
+    /// Which of a face's holes lie on the kept side of a chord (the side bounded by `kept_path`
+    /// and the chord) and which on the other, decided at one boundary point of each hole.
+    fn share_holes(&self, f: &Face, kept_path: &[CoedgeId], chord: &Chord) -> Result<(Vec<LoopId>, Vec<LoopId>)> {
+        if f.inner.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut pts = Vec::new();
+        for &c in kept_path {
+            pts.extend(coedge_points(self, c, BOUNDARY_CHORD)?);
+        }
+        pts.extend(curve_run(&chord.curve, chord.t0, chord.t1, true, self.vertex(chord.end)?.point, BOUNDARY_CHORD)?);
+        let kept_side = FaceRegion::from_point_loops(&f.surface, f.same_sense, vec![pts])?;
+        let (mut kept, mut moved) = (Vec::new(), Vec::new());
+        for &h in &f.inner {
+            let probe = *loop_points(self, h, BOUNDARY_CHORD)?.first().ok_or_else(|| BrepError::degenerate("a hole has no points"))?;
+            if kept_side.contains(probe)? {
+                kept.push(h);
+            } else {
+                moved.push(h);
+            }
+        }
+        Ok((kept, moved))
     }
 
     /// Rebuild the arena without the `dead` entities, renumbering the rest in order.
@@ -507,11 +521,4 @@ fn unique_corner(corners: &[VertexId], v: VertexId, which: &str) -> Result<usize
 /// `count` consecutive items of a cyclic list, starting at `from`.
 fn cyclic(ids: &[CoedgeId], from: usize, count: usize) -> Result<Vec<CoedgeId>> {
     (0..count).map(|k| ids.get((from + k) % ids.len().max(1)).copied().ok_or_else(|| BrepError::topology("loop position out of range"))).collect()
-}
-
-fn distance_to_segment(p: Point3, a: Point3, b: Point3) -> f64 {
-    let ab = b - a;
-    let len2 = ab.dot(ab);
-    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
-    p.distance(a + ab * t)
 }
