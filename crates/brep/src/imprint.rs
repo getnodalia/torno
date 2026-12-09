@@ -53,6 +53,25 @@ impl Brep {
         Ok(out)
     }
 
+    /// Imprint every curve of `curves` on `face` in turn. A later curve is imprinted on each of the
+    /// faces the earlier ones made, so it may end on an earlier chord (the chord is a boundary
+    /// edge by then and is split at the crossing). The result lists every face `face` became, the
+    /// original id first. On error nothing changes.
+    pub fn imprint_curves(&mut self, face: FaceId, curves: &[Curve], tol: &Tolerance) -> Result<Imprint> {
+        let mut work = self.clone();
+        let mut out = Imprint { faces: vec![face], ..Imprint::default() };
+        for curve in curves {
+            for f in out.faces.clone() {
+                let r = work.imprint_in_place(f, curve, tol)?;
+                out.faces.extend(r.faces.into_iter().skip(1));
+                out.edges.extend(r.edges);
+                out.vertices.extend(r.vertices);
+            }
+        }
+        *self = work;
+        Ok(out)
+    }
+
     fn imprint_in_place(&mut self, face: FaceId, curve: &Curve, tol: &Tolerance) -> Result<Imprint> {
         let pieces = trim_to_face(self, face, curve, tol)?;
         let mut out = Imprint { faces: vec![face], ..Imprint::default() };
