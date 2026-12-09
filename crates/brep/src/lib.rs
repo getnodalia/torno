@@ -8,6 +8,7 @@ pub mod cdt;
 pub mod check;
 pub mod curve;
 pub mod error;
+pub mod imprint;
 pub mod intersect;
 pub mod mass;
 pub mod math;
