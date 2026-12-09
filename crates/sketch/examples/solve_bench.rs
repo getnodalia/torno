@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use solidcore_record::Vec2;
 use torno_sketch::{
-    Analysis, Budget, ConstraintKind, Hold, PatternAlignment, Sketch, SketchPattern, SketchPatternKind, SolveReport, solve, solve_with,
+    Analysis, Budget, ConstraintKind, Hold, PatternAlignment, Sketch, SketchPattern, SketchPatternKind, SolveReport, conflicting_set, solve,
+    solve_with,
 };
 
 /// A small deterministic generator for the start offsets.
@@ -157,6 +158,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Solving the whole pattern takes seconds at 500 copies.
         let (on_seed, seed_out) = if count <= 100 { drag(seed) } else { (f64::NAN, 0) };
         println!("| {count} slots | {} | {} | {other:.2} | {on_seed:.2} | {other_out:016x} {seed_out:016x} |", sk.curves.len(), sk.points.len());
+    }
+    println!();
+    println!("| grid with one edge dimensioned twice | constraints | conflict search ms | set size | minimal |");
+    println!("|---|---|---|---|---|");
+    for n in [5usize, 10, 15] {
+        let mut sk = grid(n, 0.0)?;
+        let target = sk.constraints.iter().find_map(|c| match c.kind {
+            ConstraintKind::Distance { p, q, .. } => Some((p, q)),
+            _ => None,
+        });
+        if let Some((p, q)) = target {
+            sk.add_constraint(ConstraintKind::Distance { p, q, value: 11.0 }, None)?;
+        }
+        let mut best = f64::MAX;
+        let mut found = None;
+        for _ in 0..3 {
+            let t = Instant::now();
+            found = conflicting_set(&sk);
+            best = best.min(t.elapsed().as_secs_f64() * 1e3);
+        }
+        let (size, minimal) = found.as_ref().map_or((0, false), |c| (c.constraints.len(), c.minimal));
+        println!("| {n}×{n} | {} | {best:.1} | {size} | {minimal} |", sk.constraints.len());
     }
     Ok(())
 }
