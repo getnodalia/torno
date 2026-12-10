@@ -1966,20 +1966,11 @@ pub fn switcher(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
     if wresp.hovered() || data.open {
         painter.rect_filled(ws, if data.floating { t.radius_lg } else { 0 }, t.hover);
     }
-    // Keep the accent straight while leaving the floating card's top corners round.
-    let accent_inset = if data.stage {
-        t.space_12
-    } else if data.floating {
-        f32::from(t.radius_lg)
-    } else {
-        0.0
-    };
-    let corner = if data.floating { t.radius_sm / 2 } else { 0 };
-    painter.rect_filled(
-        Rect::from_min_size(ws.left_top() + vec2(accent_inset, 0.0), vec2((ws.width() - 2.0 * accent_inset).max(0.0), t.space_3)),
-        egui::CornerRadius { nw: 0, ne: 0, sw: corner, se: corner },
-        data.accent,
-    );
+    // NDL Engineering: no accent strip across the top. The workspace is a quiet rounded tile whose
+    // icon alone carries the colour.
+    if data.floating && !(wresp.hovered() || data.open) {
+        painter.rect_filled(ws.shrink(2.0), t.radius_lg, t.hover.gamma_multiply(0.4));
+    }
     if !data.floating {
         t.secondary_line(&painter, [ws.right_top(), ws.right_bottom()], t.border);
     }
