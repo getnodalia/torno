@@ -725,13 +725,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
             let split_id = b.split.map(|s| ui.scope_id().with(("family", s.key)));
             let split_open = split_id.is_some_and(|id| egui::Popup::is_id_open(ui.ctx(), id.with("popup")));
             let neutral = if !b.exit && (resp.is_pointer_button_down_on() || b.pressed || split_open) {
-                egui::Shape::Rect(egui::epaint::RectShape::new(
-                    whole,
-                    t.radius_sm,
-                    accent.soft,
-                    Stroke::NONE,
-                    egui::StrokeKind::Inside,
-                ))
+                egui::Shape::Rect(egui::epaint::RectShape::new(whole, t.radius_sm, accent.soft, Stroke::NONE, egui::StrokeKind::Inside))
             } else if resp.hovered() && b.enabled {
                 egui::Shape::rect_filled(whole, t.radius_sm, t.hover)
             } else {
