@@ -53,6 +53,7 @@ torno-doc = { workspace = true }
 torno-io = { workspace = true }
 torno-render = { workspace = true }
 torno-profile = { workspace = true }
+nodalia-cam = { workspace = true }
 torno-ui-text = { workspace = true }
 # reference pictures for inspect.compare_picture (PNG and JPEG decode, PNG encode)
 image = { workspace = true, features = ["jpeg"] }

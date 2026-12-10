@@ -6455,6 +6455,7 @@ version = "0.5.0"
 dependencies = [
  "image",
  "log",
+ "nodalia-cam",
  "nodalia-plugin",
  "nodalia-plugin-wasm",
  "png",
