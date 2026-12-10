@@ -14,6 +14,10 @@ ignore = [
   # with them. The flaw is in the AVX-512 backend only, which a 4.1.x build selects only with
   # `--cfg curve25519_dalek_backend="unstable_avx512"` on nightly; Torno builds on stable and sets
   # neither that cfg nor `target-cpu=native`. It verifies OpenPGP signatures with public keys.
+  # chrono is unmaintained (all versions) and reaches Torno only through gerber_parser -> gerber-types
+  # for reading board files; there is no flaw to patch, only no new releases. Replace the Gerber
+  # reader's date handling or the crate, then drop this line.
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no vulnerability; only reached through the Gerber board reader" },
   { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek's AVX-512 backend is nightly-only in 4.1.x and never enabled here; only public-key signature verification" },
 ]
 
