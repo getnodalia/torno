@@ -835,31 +835,6 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui) -> Option<Entry> {
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| rows(app, ui)).inner
 }
 
-/// Design-view title-bar control, available even when the document panel is collapsed.
-pub(super) fn app_bar_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect) -> bool {
-    if !available(app) || app.home.open {
-        return false;
-    }
-    let t = torno_theme::Tokens::get();
-    let response = ui.interact(rect, ui.scope_id().with("document_browser_toggle"), egui::Sense::click());
-    let label = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    crate::scenario::publish_handle("library:toggle", rect.center());
-    crate::scenario::publish_rect("library:toggle", rect);
-    if response.hovered() || response.has_focus() {
-        ui.painter().rect_filled(rect, 4.0, t.app_bar_hover);
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect.shrink(1.0), 4.0, egui::Stroke::new(1.0, t.app_bar_text), egui::StrokeKind::Inside);
-    }
-    crate::icons::paint_app_bar(ui.painter(), rect.shrink(4.0), "document_browser", 1.0);
-    if response.on_hover_text(label).clicked() {
-        ui.memory_mut(|memory| memory.request_focus(ui.scope_id().with("document_browser_toggle")));
-        app.preferences.show_document_browser = !app.preferences.show_document_browser;
-    }
-    true
-}
-
 pub fn panel(app: &mut SolveApp, ui: &mut egui::Ui) {
     if !available(app) {
         return;

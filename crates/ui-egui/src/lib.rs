@@ -40,6 +40,7 @@ pub mod deferred;
 pub mod delete;
 pub mod design_properties;
 pub mod design_tab_prefs;
+pub mod design_view_strip;
 pub mod design_view_ui;
 pub mod design_views;
 mod dialog_descriptor;
@@ -4221,6 +4222,7 @@ impl SolveApp {
         if agent_chat::shown(self) {
             agent_chat::settings::dialog(self, ui.ctx());
         }
+        design_view_strip::show(self, ui);
         library::panel(self, ui);
         if self.home.open {
             let workspace = ui.available_rect_before_wrap();

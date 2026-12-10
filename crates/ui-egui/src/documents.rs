@@ -219,9 +219,9 @@ pub struct Documents {
 /// A view of the shown design whose name is being typed: the view, the text and whether the
 /// field has taken the focus.
 pub(crate) struct ViewRename {
-    view: u64,
-    text: String,
-    focused: bool,
+    pub(crate) view: u64,
+    pub(crate) text: String,
+    pub(crate) focused: bool,
     /// The design it was begun in (see [`give_up_renames_of_other_designs`]).
     session: u64,
 }
