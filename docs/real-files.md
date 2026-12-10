@@ -3,13 +3,14 @@
 Torno is tried on real files that other people made with other programs, downloaded from the
 internet, not only on files it wrote itself. This page says which files, how they were tried,
 what came back, and what is still lost. Last run: 2026-12-10, `torno-cli` 0.4.0 (development
-build), one machine; the numbers are measured, not estimated.
+build at the commit that became 0.5.0), one machine; the numbers are measured, not estimated.
 
 ## How a file is tried
 
-`scripts/real_file_roundtrip.py TORNO_CLI FILES_DIR WORK_DIR` opens each STEP file
-(`torno-cli eval`), exports it to STEP (`torno-cli run --out`), opens the export, and also saves
-it as a `.torno` and opens that. It compares, per file: the number of bodies, the number of faces,
+`scripts/real_file_roundtrip.py TORNO_CLI FILES_DIR WORK_DIR` opens each file
+(`torno-cli eval`), exports it (`torno-cli run --in FILE --out`: to STEP, or to STL with
+`ROUNDTRIP_OUT=stl`), opens the export, and also saves it as a `.torno` and opens that.
+`ROUNDTRIP_EXT=fcstd,igs,stl` picks the formats and `ROUNDTRIP_JOBS=3` runs files in parallel. It compares, per file: the number of bodies, the number of faces,
 the volume of the closed bodies and the surface area. Nothing is downloaded or committed by the
 script: the files stay out of this repository (their licences and sizes), and a person fetches
 them again from the source below.
@@ -82,8 +83,90 @@ number unchanged for all 32 files that open.
   shape aspects or 23 annotation planes. The geometry is intact; the manufacturing information
   on it is gone.
 
-## Not tried yet
+## FreeCAD files (FCStd)
 
-IGES, SLDPRT, FCStd and STL from other sources (FreeCAD example files, TransMagic sample files)
-need their hosts allowed in the cloud environment's network settings; only www.nist.gov is
-today. Daniel asked for them on 2026-12-09.
+Source: the public `FreeCAD/Examples` repository on GitHub (the files the FreeCAD wiki points to;
+it carries no licence file, so the files were used locally only and are not copied anywhere). 160
+`.FCStd` files, 9 KB to 1.9 MB: tutorials (Part Design, Sketcher, TechDraw, Arch, Attachment,
+Whiffle Ball), 100 CAD exercises by Hannu, boat half-hull macro files, 2D reference drawings.
+
+Each was opened, exported to STEP, reopened, and saved as `.torno` and reopened.
+
+| Result | Files |
+|---|---:|
+| Open; faces, volume and area the same after STEP and after `.torno` | 147 |
+| Open; one face fewer after the STEP export (`100CadExercises/Page_025_Exercise2D-17_byHannu`; the `.torno` keeps all 67) | 1 |
+| Do not open: the file holds only wires and edges, no faces (10 half-hull macro files, 2 drawings: no solid or surface exists to import) | 12 |
+
+Of the 148 that open, 16 contain a body that is not closed (a surface or a 2D face), which the
+measurement lists as an open body and gives no volume. Slowest open: 88 s (a 1.9 MB assembly of
+many features, development build).
+
+**What changed because of this run.** 7 of these files were refused as "the fcstd model is
+invalid (N errors)" because FreeCAD's own geometry has small inconsistencies that a strict check of
+the neutral model rejects: an edge end 0.01 off its vertex, a circle whose diameter is not twice its
+radius, a pattern whose seed feature does not precede it, an edge parameter range outside its
+curve. Torno now opens them and puts the findings in the import warnings, with a first line saying
+the file did not pass the model check; the kernel's own check of each body still decides whether it
+is kept. All 7 open now; two come in as open (surface) bodies.
+
+## STEP files from other programs
+
+Source: the public `pythonocc-demos`, `trimesh` and Open CASCADE (`data/step`) repositories on
+GitHub. 16 files, up to 9,276 faces, from CAD systems in several languages (a 2005-era RC buggy
+assembly, a robot arm, an AP203 and an AP214 version of the same part, a screw, link rods).
+
+- 13 files: same bodies and faces, and the same volume and area after the STEP round trip and
+  after `.torno` (relative differences below 1e-8; three files differ in area by 1e-4 to 1e-2 mm²
+  out of 1e5 to 2e6).
+- `KR600_R2830-4.stp` (3,583 faces measured, 8 open bodies): after export, two open bodies of
+  161 and 86 faces are measured that the first open left unmeasured, so face and area
+  totals grow (+247 faces, +1.3e6 mm²). Volume is the same. The `.torno` is identical.
+- `RC_Buggy_2_front_suspension.stp` (9,276 faces, 209 bodies): bodies that hold two solids (a
+  bearing with its inner and outer ring, one body in the file) come back as two bodies after the
+  export; per-body faces and areas add up, but the body count (209 to 215), face total (9,276 to
+  9,244) and volume (251,283 to 239,683 mm³, 4.6 %) do not agree, and I have not found which bodies
+  account for the missing volume. Treat this file as a round-trip loss until it is explained.
+  The `.torno` is identical.
+- `two_color_lines.STEP` holds only lines: no solid, so nothing is imported.
+
+## IGES
+
+Source: the same repositories; only 4 IGES files are public there.
+
+- `bearing.iges` (213 faces, an open body): opens, round trips and saves as `.torno` unchanged.
+- `hammer.iges`: refused, "pcurves failed on 1" for its one solid; the importer drops the whole
+  solid for one face it cannot trim. Not fixed.
+- `curve_geom_plate.igs`, `surf114.igs`: refused, "nothing to read (no solids or trimmed
+  surfaces)": they hold curves and untrimmed surfaces only, which Torno does not import.
+
+Four files say little about IGES; real IGES from CAD systems (NIST has some) is still missing.
+
+## STL
+
+Source: the same repositories. 41 files, 1 KB to 28 MB, up to 554,060 triangles, binary and ASCII.
+
+- 30 files: the same triangles, volume and area after STL export and after `.torno`.
+- 4 files (`angle_block`, `featuretype`, `idler_riser`, `octagonal_pocket`): the first open reads
+  them as open meshes with no volume; the STL Torno writes reads back as closed, with a volume
+  (1.15, 11.6, 1.49 and 0.00025 in the file's units) and the same triangles and area. The
+  `.torno` keeps them open. I did not establish which reading is right.
+- 3 files are empty or truncated (`empty.stl`, `stl_empty_ascii.stl`, `stl_empty_bin.stl`) and are
+  refused with a clear message ("short STL", "STL has no triangles").
+- 4 meshes that are not closed come back from STL export with extra triangles (`bearing.stl` +7,
+  `head.stl` +1, `video_part.stl` +82, `five_spoke_wheel.stl` 554,060 to 573,126, +3 %), area
+  unchanged to 1e-6 relative. I did not establish why; the `.torno` of each is identical to the
+  original. Their volume stays unmeasured (open mesh), as before.
+
+## What was not tried
+
+- **SLDPRT (SolidWorks).** Torno has no reader, the format is closed, and no openly licensed
+  SolidWorks files were found to test with. Not supported; the matrix says so.
+- **Rhino `.3dm` and IGES from CAD systems:** no real files tried.
+- **TransMagic.** `transmagic.com` is a commercial product site with no sample files to download;
+  nothing was fetched from it.
+- **Comparison with another kernel.** Everything above compares Torno with Torno (what it reads
+  against what it writes and reads again). An independent oracle (OpenCASCADE through a Python
+  package) was not installed because the session declined to install it; volumes and areas here
+  therefore show consistency, not agreement with the programs that wrote the files, except for the
+  NIST files, whose stated values are in the NIST documents and were not compared one by one.

@@ -1,6 +1,6 @@
 # Industrial parity matrix
 
-**Matrix version 9** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
+**Matrix version 10** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
 use for a whole job, not a demonstration. Self-assessed; where unsure, the lower maturity is written.
 
 This page says, area by area, where Torno stands against what professional mechanical design,
@@ -45,7 +45,7 @@ planned, experimental, partially functional, functional, validated, production-m
 | Composites | not implemented | None. | Ply definition, layup, draping, thickness and flat-pattern for plies. |
 | Generative design and topology optimisation | not implemented | None. | A finite-element backend (shared with Vortia), a manufacturable-result post-process. |
 | Aerodynamic geometry | experimental | Airfoil import (`crates/io/src/airfoil.rs`), lofts and sweeps. | Lifting-surface lofting with twist and taper laws, parametric wing and fuselage templates. |
-| Interchange | partially functional | STEP, IGES, 3MF, STL, OBJ, DXF, glTF/GLB, PLY and XYZ point clouds, FreeCAD and Rhino files, URDF, KiCad import. | Real-file STEP check on the 33 NIST PMI files ([real-files.md](real-files.md)): 31 round trip without loss of faces, volume or area, one loses a face, one (tessellated) is not read, and no PMI is read or written; IGES, SLDPRT, FreeCAD and STL files from other sources not yet tried; the FreeCAD, Rhino and STEP code still comes from an external crate that is to be replaced by Nodalia's own; IGES and STEP export of free-form faces. |
+| Interchange | partially functional | STEP, IGES, 3MF, STL, OBJ, DXF, glTF/GLB, PLY and XYZ point clouds, FreeCAD and Rhino files, URDF, KiCad import. | Real-file STEP check on the 33 NIST PMI files ([real-files.md](real-files.md)): 31 round trip without loss of faces, volume or area, one loses a face, one (tessellated) is not read, and no PMI is read or written; FreeCAD (148 of 160 open, 12 hold only wires), STEP from other programs (13 of 16 identical, two change), IGES (1 of 4 opens) and STL (30 of 41 identical) tried too, with the losses listed there; SLDPRT has no reader; the FreeCAD, Rhino and STEP code still comes from an external crate that is to be replaced by Nodalia's own; IGES and STEP export of free-form faces. |
 | Native file format | functional | `.torno` (reads `.sc` and `.solidcore` too), format-version migrations, autosave and crash recovery. | A long-lived corpus of saved designs reopened by every release. |
 | Rendering | partially functional | Render workspace with GPU rendering, materials, studio lighting, image export. | Material and light libraries; production-quality denoising targets. |
 | Agent control | functional | CLI, control channel and MCP server drive the same commands; programmatic calls never open dialogs. | Schemas for every command (`crates/engine/src/schema/unconverted.txt` only shrinks). |
@@ -80,4 +80,5 @@ planned, experimental, partially functional, functional, validated, production-m
 | 6 | 2026-12-09 | Sketch solver row: conflict-search timings on grids of up to 842 constraints (`docs/perf.md`, `solve_bench` example) and a grid diagnosis test; sketch tests 547 to 548. Timings are still run by hand, not in CI, so the row stays functional. |
 | 7 | 2026-12-10 | Interchange row: 33 real NIST STEP files opened, exported, reopened and saved natively (`docs/real-files.md`, `scripts/real_file_roundtrip.py`); no row changes maturity. |
 | 8 | 2026-12-10 | CAM row: first own engine, `nodalia-cam` (2.5D toolpaths and G-code), not yet in the app; moves from not implemented to experimental. |
-| 9 | 2026-12-10 | CAM row: `cam.toolpath` command (CLI, control channel and MCP reach it) returns the G-code, cutting length and time of one operation from outlines given in the call; still takes no geometry from the design and has no workspace. No maturity change. |
+| 9 | 2026-12-10 | Interchange row: real FreeCAD (160), STEP (16), IGES (4) and STL (41) files from public repositories tried; FreeCAD and Rhino files that fail the neutral-model check now open with a warning (7 FreeCAD files recovered); findings and losses in `docs/real-files.md`; no row changes maturity. |
+| 10 | 2026-12-10 | CAM row: `cam.toolpath` command (CLI, control channel and MCP reach it) returns the G-code, cutting length and time of one operation from outlines given in the call; still takes no geometry from the design and has no workspace. No maturity change. |
