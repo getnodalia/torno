@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Nodalia's own 2.5D milling: toolpaths for facing, contours, pockets with islands and drilling,
+//! and the G-code that runs them.
+//!
+//! Everything is in millimetres with the stock's top face at `z = 0`; cuts go to negative `z`
+//! and `safe_z` is the positive height where the tool may travel. Every number from outside
+//! (outlines, tool sizes, depths) is hostile: bad input returns a [`CamError`] naming what is
+//! wrong, never a panic. The crate has no dependencies.
+//!
+//! Limits, stated plainly: the toolpaths are straight segments (arcs in an outline are flattened
+//! by the caller), a pocket is cleared in concentric rings with no helical entry, only a flat
+//! cutter is modelled and no stock or machine simulation exists yet.
+#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
+#![forbid(unsafe_code)]
+
+mod offset;
+mod ops;
+mod post;
+
+use std::fmt;
+
+pub use ops::{Side, contour, drill, facing, pocket};
+pub use post::{Dialect, post};
+
+/// A point in the XY plane.
+pub type P = [f64; 2];
+
+/// What was wrong with a request.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CamError {
+    /// A number was not finite, or a size was not positive.
+    Invalid(String),
+    /// The request would take more points or passes than the limits allow.
+    TooLarge(String),
+    /// The shape cannot be cut as asked (for example a pocket narrower than the tool).
+    Unsupported(String),
+}
+
+impl fmt::Display for CamError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CamError::Invalid(m) | CamError::TooLarge(m) | CamError::Unsupported(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for CamError {}
+
+pub(crate) fn invalid(m: &str) -> CamError {
+    CamError::Invalid(m.to_string())
+}
+
+/// A flat end mill (or a drill, for [`drill`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tool {
+    /// Cutting diameter, mm.
+    pub diameter: f64,
+    /// Feed along the cut, mm/min.
+    pub feed: f64,
+    /// Feed when going down into the material, mm/min.
+    pub plunge_feed: f64,
+    /// Spindle speed, rev/min.
+    pub spindle_rpm: f64,
+}
+
+impl Tool {
+    pub(crate) fn check(&self) -> Result<(), CamError> {
+        let ok = |v: f64| v.is_finite() && v > 0.0;
+        if !(ok(self.diameter) && ok(self.feed) && ok(self.plunge_feed) && ok(self.spindle_rpm)) {
+            return Err(invalid("The tool's diameter, feeds and spindle speed must be positive numbers."));
+        }
+        if self.diameter > 1000.0 {
+            return Err(invalid("The tool's diameter is not credible (over 1000 mm)."));
+        }
+        Ok(())
+    }
+}
+
+/// How deep and how fast an operation cuts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cut {
+    /// Total depth below the stock top, mm (positive).
+    pub depth: f64,
+    /// Deepest single pass, mm (positive).
+    pub step_down: f64,
+    /// Travel height above the stock top, mm (positive).
+    pub safe_z: f64,
+    /// Distance between pocket rings or facing lines as a fraction of the tool diameter, in
+    /// `(0, 0.5]`.
+    pub stepover: f64,
+}
+
+/// Most depth passes one operation may take.
+pub(crate) const MAX_PASSES: usize = 2000;
+
+impl Cut {
+    pub(crate) fn check(&self) -> Result<(), CamError> {
+        let ok = |v: f64| v.is_finite() && v > 0.0;
+        if !(ok(self.depth) && ok(self.step_down) && ok(self.safe_z)) {
+            return Err(invalid("The depth, the step down and the safe height must be positive numbers."));
+        }
+        if !(self.stepover.is_finite() && self.stepover > 0.0 && self.stepover <= 0.5) {
+            return Err(CamError::Unsupported("The stepover must be above 0 and at most half the tool.".to_string()));
+        }
+        if self.depth / self.step_down > MAX_PASSES as f64 {
+            return Err(CamError::TooLarge(format!("More than {MAX_PASSES} depth passes; raise the step down.")));
+        }
+        Ok(())
+    }
+
+    /// The depth of every pass, shallowest first, the last one at the full depth.
+    pub(crate) fn levels(&self) -> Vec<f64> {
+        let n = (self.depth / self.step_down).ceil().max(1.0) as usize;
+        (1..=n).map(|i| -(self.depth * i as f64 / n as f64)).collect()
+    }
+}
+
+/// One tool move.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Move {
+    /// Travel at the machine's rapid rate.
+    Rapid([f64; 3]),
+    /// A cut at the given feed, mm/min.
+    Feed([f64; 3], f64),
+}
+
+impl Move {
+    pub fn end(&self) -> [f64; 3] {
+        match self {
+            Move::Rapid(p) | Move::Feed(p, _) => *p,
+        }
+    }
+}
+
+/// The moves of one operation.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Toolpath {
+    pub moves: Vec<Move>,
+}
+
+impl Toolpath {
+    pub(crate) fn rapid(&mut self, p: [f64; 3]) {
+        self.moves.push(Move::Rapid(p));
+    }
+
+    pub(crate) fn feed(&mut self, p: [f64; 3], f: f64) {
+        self.moves.push(Move::Feed(p, f));
+    }
+
+    /// Length of all cutting moves, mm.
+    pub fn cutting_length(&self) -> f64 {
+        let mut at: Option<[f64; 3]> = None;
+        let mut total = 0.0;
+        for m in &self.moves {
+            if let (Move::Feed(p, _), Some(a)) = (m, at) {
+                total += dist3(a, *p);
+            }
+            at = Some(m.end());
+        }
+        total
+    }
+
+    /// Machining time in seconds, with travel at `rapid` mm/min (zero or negative counts as
+    /// no travel time).
+    pub fn estimated_seconds(&self, rapid: f64) -> f64 {
+        let mut at: Option<[f64; 3]> = None;
+        let mut secs = 0.0;
+        for m in &self.moves {
+            if let Some(a) = at {
+                let d = dist3(a, m.end());
+                match m {
+                    Move::Feed(_, f) if *f > 0.0 => secs += d / f * 60.0,
+                    Move::Rapid(_) if rapid > 0.0 => secs += d / rapid * 60.0,
+                    _ => {}
+                }
+            }
+            at = Some(m.end());
+        }
+        secs
+    }
+
+    /// The lowest `z` the tool reaches.
+    pub fn min_z(&self) -> Option<f64> {
+        self.moves.iter().map(|m| m.end()[2]).reduce(f64::min)
+    }
+}
+
+fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+#[cfg(test)]
+mod tests;
