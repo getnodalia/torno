@@ -72,7 +72,7 @@ torno-testkit = { path = "crates/testkit" }
 
 # The Nodalia Design Language: its tokens, the egui style built from them and its icons
 # (getnodalia/nodalia-design, MIT).
-nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "a44fa27219fe36cbc58228858084b6ad4007f6ef", features = ["egui", "engineering"] }
+nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "98cb23f1b16674a45734f70631843299d9206390", features = ["egui", "engineering"] }
 
 # Where the API keys and the ticket sign-in live on macOS: read and written through Apple's own
 # `security` tool so that an update (a new ad hoc code identity) never makes the Keychain ask for the
