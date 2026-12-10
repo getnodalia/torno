@@ -1,6 +1,6 @@
 # Industrial parity matrix
 
-**Matrix version 8** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
+**Matrix version 9** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
 use for a whole job, not a demonstration. Self-assessed; where unsure, the lower maturity is written.
 
 This page says, area by area, where Torno stands against what professional mechanical design,
@@ -40,7 +40,7 @@ planned, experimental, partially functional, functional, validated, production-m
 | Kinematic and dynamic mechanisms | experimental | `crates/dynamics`, motion studies, contact sets. | Validation against analytic mechanisms (four-bar, slider-crank, cam) with stated tolerances. |
 | Drawings and detailing | experimental | Views, hidden-line removal, sheets, DXF export of a view; most of it lives on the `drawings` branch. | Merging that branch; dimensions and annotations to a drawing standard; section and detail views; title blocks and revisions. |
 | Tolerances (dimensional, geometric) | not implemented | None. | A tolerance model on features and faces, feature control frames, stack-up. Needs persistent naming first. |
-| CAM and toolpaths | experimental | `crates/cam` (`nodalia-cam`, std only, 12 tests): 2.5D facing, contour (inside, outside, on), concentric pocket with islands, peck drilling, depth passes, G-code for ISO and GRBL dialects, cutting length and time estimate; tests check by sampling that every point of an L-shaped pocket is reached and no wall or island is gouged. Not wired into the app yet. | Taking outlines from sketches and faces, a Manufacturing workspace, stock and tool library, helical entry and ramping, rest machining, arcs (G2/G3) in the output, 3-axis surfacing, more post-processors, material-removal simulation. |
+| CAM and toolpaths | experimental | `crates/cam` (`nodalia-cam`, std only, 12 tests): 2.5D facing, contour (inside, outside, on), concentric pocket with islands, peck drilling, depth passes, G-code for ISO and GRBL dialects, cutting length and time estimate; tests check by sampling that every point of an L-shaped pocket is reached and no wall or island is gouged. Reachable as the `cam.toolpath` command (outlines given in the call); no workspace yet. | Taking outlines from sketches and faces, a Manufacturing workspace, stock and tool library, helical entry and ramping, rest machining, arcs (G2/G3) in the output, 3-axis surfacing, more post-processors, material-removal simulation. |
 | Additive manufacturing | partially functional | STL, 3MF (with face tags), OBJ export, send to slicer. | Overhang, support and wall-thickness analysis, lattice generation, build orientation. |
 | Composites | not implemented | None. | Ply definition, layup, draping, thickness and flat-pattern for plies. |
 | Generative design and topology optimisation | not implemented | None. | A finite-element backend (shared with Vortia), a manufacturable-result post-process. |
@@ -80,3 +80,4 @@ planned, experimental, partially functional, functional, validated, production-m
 | 6 | 2026-12-09 | Sketch solver row: conflict-search timings on grids of up to 842 constraints (`docs/perf.md`, `solve_bench` example) and a grid diagnosis test; sketch tests 547 to 548. Timings are still run by hand, not in CI, so the row stays functional. |
 | 7 | 2026-12-10 | Interchange row: 33 real NIST STEP files opened, exported, reopened and saved natively (`docs/real-files.md`, `scripts/real_file_roundtrip.py`); no row changes maturity. |
 | 8 | 2026-12-10 | CAM row: first own engine, `nodalia-cam` (2.5D toolpaths and G-code), not yet in the app; moves from not implemented to experimental. |
+| 9 | 2026-12-10 | CAM row: `cam.toolpath` command (CLI, control channel and MCP reach it) returns the G-code, cutting length and time of one operation from outlines given in the call; still takes no geometry from the design and has no workspace. No maturity change. |

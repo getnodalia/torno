@@ -25,6 +25,7 @@ mod board_layers;
 mod bom;
 pub(crate) mod browser;
 mod cell_grid;
+pub(crate) mod cam;
 pub(crate) mod clearance;
 mod clipboard;
 mod clipboard_foreign;
@@ -471,6 +472,7 @@ pub fn command_specs() -> Vec<&'static CommandSpec> {
     v.extend(component_link::COMMANDS.iter());
     v.extend(joints::COMMANDS.iter());
     v.extend(joints::constraint::COMMANDS.iter());
+    v.extend(cam::COMMANDS.iter());
     v.extend(clearance::COMMANDS.iter());
     v.extend(motion::COMMANDS.iter());
     v.extend(panels::COMMANDS.iter());
