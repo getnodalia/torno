@@ -99,16 +99,10 @@ impl HistoryChip<'_> {
         } else {
             t.border
         };
-        let radius = if style == HistoryStyle::Icons { t.radius_lg } else { t.radius_sm };
-        if style != HistoryStyle::Names || self.error {
-            let weight = if style == HistoryStyle::Icons && (self.selected || self.error) { 1.5 } else { 1.0 };
-            p.rect(
-                rect,
-                radius,
-                fill,
-                if self.error || self.selected || self.hovered { Stroke::new(weight, edge) } else { t.tertiary_border(edge) },
-                egui::StrokeKind::Inside,
-            );
+        let radius = if style == HistoryStyle::Icons { t.radius_lg } else { nodalia_theme::engineering::layout::ROW_RADIUS as u8 };
+        // NDL: a chip is a surface, not a boxed line. Only a failed step keeps an outline.
+        if self.error {
+            p.rect(rect, radius, fill, Stroke::new(1.0, edge), egui::StrokeKind::Inside);
         } else {
             p.rect_filled(rect, radius, fill);
         }
@@ -320,8 +314,11 @@ mod tests {
                         .unwrap();
                     let opacity = if dim { 0.42 } else { 1.0 };
                     assert_eq!(background.fill, if error { t.form_error_fill } else { accent.soft }.gamma_multiply(opacity));
-                    if style == HistoryStyle::Icons || error {
-                        assert_eq!(background.stroke.color, if error { t.form_error } else { accent.color }.gamma_multiply(opacity));
+                    // NDL: a chip is a flat surface; only a failed step keeps an outline.
+                    if error {
+                        assert_eq!(background.stroke.color, t.form_error.gamma_multiply(opacity));
+                    } else {
+                        assert_eq!(background.stroke.width, 0.0, "no outline on a healthy chip");
                     }
                     if style == HistoryStyle::Names {
                         let text = out
