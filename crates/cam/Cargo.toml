@@ -1,0 +1,12 @@
+[package]
+name = "nodalia-cam"
+description = "Nodalia's own 2.5D milling toolpaths (facing, contour, pocket, drill) and their G-code, in plain millimetres"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# No dependencies on purpose: std only.
+[dependencies]

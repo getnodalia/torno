@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["solidcore", "vendor"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -17,6 +17,7 @@ repository = "https://github.com/getnodalia/torno"
 robust = "1.2"
 # internal
 nodalia-plugin = { path = "crates/nodalia-plugin" }
+nodalia-cam = { path = "crates/cam" }
 nodalia-plugin-wasm = { path = "crates/nodalia-plugin-wasm" }
 torno-geom = { path = "crates/geom" }
 torno-profile = { path = "crates/profile" }

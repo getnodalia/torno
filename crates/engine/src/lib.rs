@@ -2189,7 +2189,14 @@ impl Session {
                 continue;
             }
             if !k.report.keeps_orientation() {
-                let why = k.report.failure(|f| format!("its constraints would conflict ({f})"));
+                let mut why = k.report.failure(|f| format!("its constraints would conflict ({f})"));
+                // The few that cannot hold together say more than the list the solve left violated.
+                if k.report.folded.is_empty()
+                    && let Some(c) = torno_sketch::conflicting_set(&k.sketch)
+                    && !c.constraints.is_empty()
+                {
+                    why.push_str(&format!("; {} cannot hold together", c.constraints.join(", ")));
+                }
                 return Err(EngineError::Other(format!("sketch `{}`: {why}; the values were not changed", r.name)));
             }
             if let Some(w) = k.report.wires.as_ref().filter(|w| !w.ok && wires_held.contains(&r.id)) {

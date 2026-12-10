@@ -1027,6 +1027,16 @@ time was the dense rank analysis of the whole grid. A 100-rectangle strip with n
 solved whole from a moved corner, still costs 20–27 ms: nothing is constructed there and LM
 iterates on every point with dense normal equations (a sparse solve would be the next step).
 
+Conflict search, `conflicting_set` on the same grid with one edge dimensioned a second time at
+a different value (best of 3, Linux x86-64, 4 cores, optimised dev profile; `solve_bench`
+prints these rows). The search returns the two disagreeing dimensions:
+
+| Grid | Constraints | Search ms |
+|---|---:|---:|
+| 5 × 5 | 82 | 3.4 |
+| 10 × 10 | 362 | 33 |
+| 15 × 15 | 842 | 169 |
+
 Drag frames, `sketch.drag` + `world_state()` per frame (60 frames of 0.5 mm, best of 5; the
 "before" column is one run of the same bench on the previous code):
 

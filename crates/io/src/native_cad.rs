@@ -323,8 +323,17 @@ mod convert {
         let validation = validate_neutral_for_decode(&ctx, &ir, Vec::new()).map_err(|e| e.to_string())?;
         ctx.finish_session().map_err(|e| e.to_string())?;
         warnings.extend(validation.findings.iter().map(|f| format!("{}: {}", f.severity, f.message)));
+        // A file that fails cadmpeg's check is still opened: refusing it lost real files (FreeCAD examples whose
+        // edge ends sit 0.01 off their vertices, a diameter that is not twice its radius). Every finding is already in
+        // `warnings`, and the kernel's own check of each body still decides whether the result is kept.
         if !validation.is_ok() {
-            return Err(format!("{name}: the {format} model is invalid ({} errors)", validation.error_count()));
+            warnings.insert(
+                0,
+                format!(
+                    "validation: this {format} file has {} errors in its model; it was opened anyway, check the result",
+                    validation.error_count()
+                ),
+            );
         }
 
         let product = std::path::Path::new(name).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| name.to_string());
