@@ -96,15 +96,15 @@ fn button_appearance(ui: &Ui, response: Option<&Response>, tone: ButtonTone) -> 
     if !enabled {
         ink = t.form_dim;
     }
-    let stroke = if focused || hovered || pressed || matches!(tone, ButtonTone::Selected) {
-        t.control_border_stroke(t.form_primary)
-    } else if matches!(tone, ButtonTone::DangerOutlined) {
-        t.control_border_stroke(t.form_error)
-    } else if matches!(tone, ButtonTone::Primary | ButtonTone::Danger) {
-        t.control_border_stroke(fill)
-    } else {
-        t.control_border_stroke(t.control_border)
-    };
+    // NDL buttons are surfaces, not boxed lines: only keyboard focus draws a ring. A resting
+    // button lifts toward the ink so it still reads against the dialog body.
+    let stroke = if focused { t.control_border_stroke(t.form_primary) } else { egui::Stroke::NONE };
+    if matches!(tone, ButtonTone::Normal | ButtonTone::DangerOutlined) && enabled && !hovered && !pressed {
+        fill = fill.lerp_to_gamma(t.form_ink, 0.16);
+    }
+    if matches!(tone, ButtonTone::DangerOutlined) {
+        fill = fill.lerp_to_gamma(t.form_error, 0.18);
+    }
     ButtonAppearance { fill, ink, stroke }
 }
 

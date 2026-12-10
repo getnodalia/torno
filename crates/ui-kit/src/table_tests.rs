@@ -158,14 +158,14 @@ fn add_prompt_is_short_rounded_and_uses_a_hand_cursor() {
         crate::scope(ui, draw);
     });
     output.textures_delta.clear();
-    // A solid, visible border in the normal control colour, not a faint dash.
+    // A filled surface with no outline, like every NDL button.
     let rect = registry::rect_of("dialog:table:prompt:add").unwrap();
     let solid = output.shapes.iter().flat_map(|s| match &s.shape {
         egui::Shape::Vec(shapes) => shapes.as_slice(),
         shape => std::slice::from_ref(shape),
     });
     let solid = solid
-        .filter(|s| matches!(s, egui::Shape::Rect(r) if r.rect == rect && r.stroke.color == Tokens::get().control_border && r.stroke.width > 0.0))
+        .filter(|s| matches!(s, egui::Shape::Rect(r) if r.rect == rect && r.stroke.width == 0.0 && r.fill != egui::Color32::TRANSPARENT))
         .count();
     assert_eq!(solid, 1);
 }
@@ -262,10 +262,11 @@ fn add_column_is_a_labelled_button_of_normal_height() {
     let fills = |out: &egui::FullOutput, fill| {
         out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == rect && r.fill == fill)).count()
     };
-    assert_eq!(fills(&out, Tokens::get().control_fill), 1, "idle add-column is filled like a normal button");
+    let resting = Tokens::get().control_fill.lerp_to_gamma(Tokens::get().form_ink, 0.16);
+    assert_eq!(fills(&out, resting), 1, "idle add-column is filled like a normal button");
     render(vec![egui::Event::PointerMoved(rect.center())]);
     let out = render(vec![egui::Event::PointerMoved(rect.center())]);
-    assert_eq!(fills(&out, Tokens::get().control_fill), 0, "hover highlights it");
+    assert_eq!(fills(&out, resting), 0, "hover highlights it");
 }
 
 #[test]

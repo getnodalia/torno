@@ -1435,6 +1435,27 @@ impl<'a> Window<'a> {
     }
 }
 
+/// The NDL icon a page's kit icon stands for in the Preferences sidebar. A name NDL has itself is
+/// used as it is; the rest map to the closest NDL icon.
+fn section_icon(kit: &str) -> &'static str {
+    match kit {
+        "prefs_general" => "settings",
+        "prefs_appearance" => "appearance",
+        "prefs_layout" => "layout",
+        "prefs_graphics" => "monitor",
+        "prefs_design" => "ruler",
+        "shield" => "shield",
+        "prefs_sketch" => "sketch",
+        "prefs_tools" => "grid-view",
+        "prefs_navigation" => "rotate-view",
+        "prefs_mouse3d" => "move",
+        "prefs_shortcuts" => "keyboard",
+        "prefs_assistant" => "sparkle",
+        "prefs_plugins" => "layers",
+        _ => "",
+    }
+}
+
 /// A page's icon, translated label key, stable handle and draw callback.
 pub struct WindowPage<'a, S> {
     pub icon: super::Icon<'a>,
@@ -1507,51 +1528,35 @@ fn page_list_sized<S>(
             previous != Some(*selected)
         });
         egui::ScrollArea::vertical().id_salt("window_pages").max_height(list.height()).show(ui, |ui| {
-            for (index, page) in pages.iter().enumerate() {
-                if let Some(group) = page.group {
-                    ui.add_space(t.space_8);
-                    let (rect, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), t.space_24), egui::Sense::hover());
-                    let rect = rect.shrink2(vec2(t.space_10, 0.0));
-                    paint_text(ui, rect, &torno_ui_text::tr(group).to_uppercase(), crate::type_face::semibold(t.font_small), t.form_dim, true);
+            let look = nodalia_theme::engineering::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()));
+            let labels: Vec<String> = pages.iter().map(|page| torno_ui_text::tr(page.label).to_owned()).collect();
+            let groups: Vec<Option<String>> = pages.iter().map(|page| page.group.map(|group| torno_ui_text::tr(group).to_owned())).collect();
+            let sections: Vec<nodalia_theme::engineering::sections::Section<'_>> = pages
+                .iter()
+                .enumerate()
+                .map(|(index, page)| nodalia_theme::engineering::sections::Section {
+                    icon: match page.icon {
+                        super::Icon::Kit(name) => section_icon(name),
+                        _ => "",
+                    },
+                    label: labels.get(index).map_or("", String::as_str),
+                    group: groups.get(index).and_then(|group| group.as_deref()),
+                })
+                .collect();
+            let nav_out = nodalia_theme::engineering::sections::section_nav(ui, &look, *selected, &sections);
+            for (index, rect) in nav_out.rows.iter().enumerate() {
+                if let Some(page) = pages.get(index) {
+                    torno_ui_registry::publish_target(page.handle, *rect);
                 }
-                let label = torno_ui_text::tr(page.label);
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(dimension(ui.available_width()), t.control_height + t.space_4), egui::Sense::click());
-                if response.clicked() {
-                    *selected = index;
-                    if let Some(on_select) = on_select {
-                        on_select(state, index);
-                    }
+                if *selected == index && changed && sidebar_footer.is_some() && !list.contains_rect(*rect) {
+                    ui.scroll_to_rect(*rect, Some(egui::Align::Center));
                 }
-                let on = *selected == index;
-                if on && changed && sidebar_footer.is_some() && !list.contains_rect(rect) {
-                    response.scroll_to_me(Some(egui::Align::Center));
+            }
+            if let Some(index) = nav_out.clicked {
+                *selected = index;
+                if let Some(on_select) = on_select {
+                    on_select(state, index);
                 }
-                if on || response.hovered() || response.has_focus() {
-                    ui.painter().rect_filled(rect, t.control_radius, if on { t.selected_bg } else { t.hover });
-                }
-                let ink = if on { t.form_primary } else { t.form_ink };
-                let icon =
-                    egui::Rect::from_center_size(egui::pos2(rect.left() + t.space_10 + t.space_8, rect.center().y), vec2(t.space_16, t.space_16));
-                match page.icon {
-                    super::Icon::Kit(name) => crate::icons::paint_ink(ui.painter(), icon, name, if on { ink } else { t.form_dim }),
-                    host => host.paint(ui.painter(), icon, 1.0),
-                }
-                let text_rect = egui::Rect::from_min_max(egui::pos2(icon.right() + super::NAV_ROW_GAP, rect.top()), rect.right_bottom());
-                paint_text(
-                    ui,
-                    text_rect,
-                    label,
-                    if on { crate::type_face::semibold(t.font_label) } else { egui::FontId::proportional(t.font_label) },
-                    ink,
-                    false,
-                );
-                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), on, label));
-                if response.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                torno_ui_registry::publish_target(page.handle, rect);
-                response.backing_on_hover_text(label);
             }
         });
     });
