@@ -53,6 +53,8 @@ pub const TABLE: &[(&str, Class)] = &[
     // in Torno uses it yet (docs/brep-roadmap.md).
     ("nodalia-brep", Class::Standalone),
     ("nodalia-pline", Class::Standalone),
+    // Nodalia's own 2.5D milling toolpaths and G-code (std only; docs/industrial-parity.md, CAM row)
+    ("nodalia-cam", Class::Standalone),
     // the profiler: timed spans for every layer, the kernel's calls to commands (no workspace dependencies)
     ("profile", Class::Standalone),
     ("sketch", Class::Layer(1)),

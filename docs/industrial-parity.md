@@ -1,6 +1,6 @@
 # Industrial parity matrix
 
-**Matrix version 8** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
+**Matrix version 9** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
 use for a whole job, not a demonstration. Self-assessed; where unsure, the lower maturity is written.
 
 This page says, area by area, where Torno stands against what professional mechanical design,
@@ -40,7 +40,7 @@ planned, experimental, partially functional, functional, validated, production-m
 | Kinematic and dynamic mechanisms | experimental | `crates/dynamics`, motion studies, contact sets. | Validation against analytic mechanisms (four-bar, slider-crank, cam) with stated tolerances. |
 | Drawings and detailing | experimental | Views, hidden-line removal, sheets, DXF export of a view; most of it lives on the `drawings` branch. | Merging that branch; dimensions and annotations to a drawing standard; section and detail views; title blocks and revisions. |
 | Tolerances (dimensional, geometric) | not implemented | None. | A tolerance model on features and faces, feature control frames, stack-up. Needs persistent naming first. |
-| CAM and toolpaths | not implemented | Send to a slicer only. | Setup, stock, tool library, 2.5D and 3-axis milling toolpaths, post-processing, simulation. |
+| CAM and toolpaths | experimental | `crates/cam` (`nodalia-cam`, std only, 12 tests): 2.5D facing, contour (inside, outside, on), concentric pocket with islands, peck drilling, depth passes, G-code for ISO and GRBL dialects, cutting length and time estimate; tests check by sampling that every point of an L-shaped pocket is reached and no wall or island is gouged. Not wired into the app yet. | Taking outlines from sketches and faces, a Manufacturing workspace, stock and tool library, helical entry and ramping, rest machining, arcs (G2/G3) in the output, 3-axis surfacing, more post-processors, material-removal simulation. |
 | Additive manufacturing | partially functional | STL, 3MF (with face tags), OBJ export, send to slicer. | Overhang, support and wall-thickness analysis, lattice generation, build orientation. |
 | Composites | not implemented | None. | Ply definition, layup, draping, thickness and flat-pattern for plies. |
 | Generative design and topology optimisation | not implemented | None. | A finite-element backend (shared with Vortia), a manufacturable-result post-process. |
@@ -79,4 +79,5 @@ planned, experimental, partially functional, functional, validated, production-m
 | 5 | 2026-12-09 | Sketch solver row: `conflicting_set` (minimal conflicting constraint set by chunked deletion filter, work bound 600 solves, exact only as far as the local solver goes) and a refused parameter edit now names it; sketch tests 539 to 547. The benchmark corpus with CI timings is still missing, so the row stays functional. |
 | 6 | 2026-12-09 | Sketch solver row: conflict-search timings on grids of up to 842 constraints (`docs/perf.md`, `solve_bench` example) and a grid diagnosis test; sketch tests 547 to 548. Timings are still run by hand, not in CI, so the row stays functional. |
 | 7 | 2026-12-10 | Interchange row: 33 real NIST STEP files opened, exported, reopened and saved natively (`docs/real-files.md`, `scripts/real_file_roundtrip.py`); no row changes maturity. |
-| 8 | 2026-12-10 | Interchange row: real FreeCAD (160), STEP (16), IGES (4) and STL (41) files from public repositories tried; FreeCAD and Rhino files that fail the neutral-model check now open with a warning (7 FreeCAD files recovered); findings and losses in `docs/real-files.md`; no row changes maturity. |
+| 8 | 2026-12-10 | CAM row: first own engine, `nodalia-cam` (2.5D toolpaths and G-code), not yet in the app; moves from not implemented to experimental. |
+| 9 | 2026-12-10 | Interchange row: real FreeCAD (160), STEP (16), IGES (4) and STL (41) files from public repositories tried; FreeCAD and Rhino files that fail the neutral-model check now open with a warning (7 FreeCAD files recovered); findings and losses in `docs/real-files.md`; no row changes maturity. |
