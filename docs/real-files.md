@@ -124,9 +124,18 @@ assembly, a robot arm, an AP203 and an AP214 version of the same part, a screw, 
   totals grow (+247 faces, +1.3e6 mm²). Volume is the same. The `.torno` is identical.
 - `RC_Buggy_2_front_suspension.stp` (9,276 faces, 209 bodies): bodies that hold two solids (a
   bearing with its inner and outer ring, one body in the file) come back as two bodies after the
-  export; per-body faces and areas add up, but the body count (209 to 215), face total (9,276 to
-  9,244) and volume (251,283 to 239,683 mm³, 4.6 %) do not agree, and I have not found which bodies
-  account for the missing volume. Treat this file as a round-trip loss until it is explained.
+  export, which is a change in how they are counted, not a loss. The volume loss (251,283 to
+  239,683 mm³, 4.6 %) was found and fixed: eight screws and ball studs have a thread whose flank
+  is a cylinder face that goes round 4.5 turns between two helices. The reader holds such a face
+  on a spline form of several turns (no analytic surface of the record goes round more than
+  once) and the exporter wrote that form as a B-spline surface, which no reader takes back for the
+  face (SMLib reports "an edge lies 15 mm off the face's surface", the cylinder's diameter, from
+  another turn of the form). The exporter now proves that the form is one turn repeated, writes
+  the cylinder or cone, and the file reads as it did the first time. Measured after the fix:
+  9,276 faces to 9,252, volume 251,283 to 250,937 mm³ (0.14 %), with 24 faces and the rest of
+  the volume still lost in two pistons (`Lengéscsillapító_ dugattyú`: "a short edge across a
+  closed spline's seam", 12 faces each) and a few open bodies (`Csapágyház_front`,
+  `Hajtás hatszög_1`, `Lengéscsillapító ház_F`) that the first open already measures as open.
   The `.torno` is identical.
 - `two_color_lines.STEP` holds only lines: no solid, so nothing is imported.
 

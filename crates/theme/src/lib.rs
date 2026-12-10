@@ -1615,6 +1615,11 @@ fn visuals(dark: bool) -> egui::Visuals {
         widget.corner_radius = egui::CornerRadius::same(t.radius_sm / 2);
     }
     v.widgets.hovered.corner_radius = egui::CornerRadius::same(t.radius_sm.saturating_sub(1));
+    // NDL: controls are flat fills, not outlined boxes (shared with the other Engineering apps).
+    // A theme that sets its own control border (Borders::control) keeps it.
+    if t.borders.control.is_none() {
+        nodalia_theme::engineering::flat_controls(&mut v);
+    }
     v
 }
 
