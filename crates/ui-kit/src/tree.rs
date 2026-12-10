@@ -11,6 +11,8 @@ const DIM_ICON_OPACITY: f32 = 0.4;
 /// by this many points a frame (#9680).
 const DRAG_EDGE: f32 = 24.0;
 const DRAG_SCROLL: f32 = 6.0;
+/// The radius of a row's highlight, from the NDL Engineering specification.
+const ROW_RADIUS: u8 = nodalia_theme::engineering::layout::ROW_RADIUS as u8;
 
 /// Trailing tree action; disabled actions retain their reason and a scenario rectangle.
 pub struct TreeAction<'a> {
@@ -197,20 +199,14 @@ pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
     // off; the row under the pointer still counts, so a drop lands on it.
     let dragged_over = egui::DragAndDrop::has_any_payload(ui.ctx()) && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| r.contains(p));
     let mut out = RowResp { rect: Some(r), row_id: Some(id), hovered: resp.hovered() || dragged_over, ..Default::default() };
+    // NDL rows: a rounded tint for the selection and for the row under the pointer or the 3D
+    // view's pointer. No bars down the row's edge: what is lit is told by the tint alone.
     if row.selected {
-        ui.painter().rect_filled(r, if row.compact { 0 } else { t.radius_sm.saturating_sub(1) }, torno_theme::TabAccent::current(ui.ctx()).soft);
+        ui.painter().rect_filled(r, ROW_RADIUS, torno_theme::TabAccent::current(ui.ctx()).soft);
     } else if resp.hovered() || row.mark == Mark::Here {
-        ui.painter().rect_filled(r, t.radius_sm.saturating_sub(1), t.hover);
-    }
-    // A lit item (selected, or under the pointer in the 3D view): a bar down the left of its row,
-    // and a fainter, thinner one on each row leading to it, so the bars trace its branch.
-    let bar = match if row.compact { Mark::None } else { row.mark } {
-        Mark::None => None,
-        Mark::Branch => Some((2.0, t.accent.gamma_multiply(0.4))),
-        Mark::Here => Some((3.0, t.accent)),
-    };
-    if let Some((w, colour)) = bar {
-        ui.painter().rect_filled(Rect::from_min_size(r.left_top() + vec2(0.0, t.space_2), vec2(w, r.height() - 4.0)), t.radius_sm / 4, colour);
+        ui.painter().rect_filled(r, ROW_RADIUS, t.hover);
+    } else if row.mark == Mark::Branch && !row.compact {
+        ui.painter().rect_filled(r, ROW_RADIUS, t.hover.gamma_multiply(0.45));
     }
     let mut x = r.left() + if row.compact { t.space_8 + row.depth as f32 * t.space_14 } else { 2.0 + row.depth as f32 * INDENT };
     let cy = r.top() + row_height / 2.0;

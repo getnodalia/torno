@@ -335,7 +335,7 @@ fn a_steps_state_reaches_its_chip_and_the_floating_card_dots_the_last_done_step(
     };
     let (plain, lit, rolled, failed) = (chip("A"), chip("B"), chip("C"), chip("D"));
     assert_eq!(plain.fill, t.timeline_item);
-    assert_eq!((lit.fill, lit.stroke.color), (t.hover, rig.bar.accent.color), "highlighted: lit as though hovered");
+    assert_eq!((lit.fill, lit.stroke.width), (t.hover, 0.0), "highlighted: lit as though hovered, without an outline");
     assert!(rolled.fill.a() < plain.fill.a(), "rolled back: faded");
     assert_eq!((failed.fill, failed.stroke.color), (t.form_error_fill, t.form_error), "an error marks the chip");
     let dot = |rig: &Rig| {
