@@ -81,7 +81,7 @@ pub const BUTTON_HEIGHT: f32 = 60.0;
 pub const ICON_BUTTON_HEIGHT: f32 = 36.0;
 pub const ICON_GROUP_HEIGHT: f32 = 62.0;
 
-pub const BUTTON_GAP: f32 = 3.0;
+pub const BUTTON_GAP: f32 = 6.0;
 pub const BUTTON_MIN_WIDTH: f32 = 54.0;
 pub const BUTTON_MAX_WIDTH: f32 = 76.0;
 pub const BUTTON_LABEL_PADDING: f32 = 10.0;
@@ -725,13 +725,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
             let split_id = b.split.map(|s| ui.scope_id().with(("family", s.key)));
             let split_open = split_id.is_some_and(|id| egui::Popup::is_id_open(ui.ctx(), id.with("popup")));
             let neutral = if !b.exit && (resp.is_pointer_button_down_on() || b.pressed || split_open) {
-                egui::Shape::Rect(egui::epaint::RectShape::new(
-                    whole,
-                    t.radius_sm,
-                    accent.soft,
-                    Stroke::new(1.0, accent.color),
-                    egui::StrokeKind::Inside,
-                ))
+                egui::Shape::Rect(egui::epaint::RectShape::new(whole, t.radius_sm, accent.soft, Stroke::NONE, egui::StrokeKind::Inside))
             } else if resp.hovered() && b.enabled {
                 egui::Shape::rect_filled(whole, t.radius_sm, t.hover)
             } else {
@@ -873,7 +867,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
         let hot = lresp.hovered() && group.enabled;
         if hidden_running && !group.open {
             // Its command runs from the menu: the label shows it like a pressed button.
-            painter.rect(lr, t.radius_sm, accent.soft, Stroke::new(1.0, accent.color), egui::StrokeKind::Inside);
+            painter.rect(lr, t.radius_sm, accent.soft, Stroke::NONE, egui::StrokeKind::Inside);
             torno_ui_registry::publish_rect(&handle(h.running, group.key), lr);
         } else if group.open || hot {
             painter.rect_filled(lr, t.radius_sm, if group.open { accent.soft } else { t.hover });
