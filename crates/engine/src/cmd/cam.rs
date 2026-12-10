@@ -13,7 +13,7 @@ use crate::{Result, Session};
 
 const CMD: &str = "cam.toolpath";
 
-pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Toolpath", run).icon("measure").noundo().read_only().any_part().params(
+pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Toolpath", run).at("MANUFACTURE", "TOOLPATH").icon("measure").noundo().read_only().any_part().params(
     "operation: \"facing\" | \"contour\" | \"pocket\" | \"drill\"; tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min); \
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0); facing: rect [min_x, min_y, max_x, max_y]; \
      contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \

@@ -22,6 +22,7 @@ pub mod browser_prompts;
 pub mod browser_search;
 #[cfg(test)]
 mod browser_search_tests;
+pub mod cam_panel;
 pub mod canvas;
 pub mod cli_link;
 #[cfg(test)]
@@ -691,6 +692,8 @@ pub struct SolveApp {
     pub design_properties: Option<design_properties::DesignProperties>,
     /// The Sketch report window (`sketch.inspect` from the ribbon), when open.
     pub sketch_report: Option<sketch_report::SketchReport>,
+    /// The Toolpath window (`cam.toolpath` from the Manufacture tab), when open.
+    pub cam_panel: Option<cam_panel::CamPanel>,
     /// The KiCad import options window, when a board is chosen to open.
     pub kicad_import: Option<kicad_import_dialog::Dialog>,
     /// The Bill of Materials window, when open.
@@ -1057,6 +1060,7 @@ impl SolveApp {
             params: None,
             design_properties: None,
             sketch_report: None,
+            cam_panel: None,
             kicad_import: None,
             bom: None,
             material_card_review: None,
@@ -2594,6 +2598,12 @@ impl SolveApp {
         }
         if id == "sketch.inspect" {
             sketch_report::open(self);
+            return;
+        }
+        if id == "cam.toolpath" {
+            if self.cam_panel.is_none() {
+                cam_panel::open(self);
+            }
             return;
         }
         if id == "assembly.bom" {
@@ -4257,6 +4267,7 @@ impl SolveApp {
         params_dialog::show(self, ui.ctx());
         design_properties::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());
+        cam_panel::show(self, ui.ctx());
         material_card_review::show(self, ui.ctx());
         recovery_ui::show(self, ui.ctx());
         mesh_units::show(self, ui.ctx());

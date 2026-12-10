@@ -11,6 +11,7 @@ pub const DOCUMENTED: &[&str] = &[
     "appearance.assign",
     "assembly.bom",
     "assembly.constraint.create",
+    "cam.toolpath",
     "canvas.decal",
     "canvas.edit",
     "canvas.insert",
