@@ -19,9 +19,9 @@ fn window_widths(h: &Harness) -> Vec<(egui::Id, f32)> {
 }
 
 fn kit_table_limit(id: egui::Id) -> Option<f32> {
-    // The accepted Preferences board has a page list and one control/preview pair at 880 pt.
+    // The accepted Preferences board has a page list and one control/preview pair at 1144 pt, wide enough that no page feels packed.
     if id == egui::Id::unique("sc_prefs") {
-        return Some(torno_theme::Tokens::get().form_card_width * 10.0 / 3.0);
+        return Some(torno_theme::Tokens::get().form_card_width * 13.0 / 3.0);
     }
     [
         egui::Id::unique("sc_bom"),

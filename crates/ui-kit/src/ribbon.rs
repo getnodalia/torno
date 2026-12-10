@@ -1052,14 +1052,14 @@ pub struct TabStyle {
 
 /// A contextual tab is the loudest tab when it is selected: the solid accent pill. Unselected,
 /// it looks like any unselected tab with its accent as an outline, so it still marks the context
-/// without outshining the selected tab. Ordinary tabs use the soft accent when selected and the
-/// hover colour when hovered.
+/// without outshining the selected tab. Ordinary tabs have no box: the selected one is drawn with the accent underline and the
+/// hover colour fills a hovered one.
 pub fn tab_style(t: &Tokens, accent: TabAccent, contextual: bool, active: bool, hovered: bool) -> TabStyle {
     let idle = if hovered { t.hover } else { Color32::TRANSPARENT };
     let (fill, ink, outline) = match (contextual, active) {
         (true, true) => (accent.color, accent.on_fill(t), Color32::TRANSPARENT),
         (true, false) => (idle, t.text, accent.color),
-        (false, true) => (accent.soft, accent.ink, Color32::TRANSPARENT),
+        (false, true) => (Color32::TRANSPARENT, t.text, Color32::TRANSPARENT),
         (false, false) => (idle, t.text, Color32::TRANSPARENT),
     };
     TabStyle { fill, ink, outline }
@@ -1140,7 +1140,19 @@ pub fn tabs(ui: &mut egui::Ui, row_data: &Tabs, row: Rect) -> TabsOut {
                     let response = ui.interact(tr, ui.scope_id().with(("tab", tab.id)), Sense::click());
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tab.label));
                     let style = tab_style(&t, tab.accent, tab.contextual, active, response.hovered());
-                    ui.painter().rect(tr, corner, style.fill, Stroke::new(1.0, style.outline), egui::StrokeKind::Inside);
+                    if tab.contextual {
+                        ui.painter().rect(tr, corner, style.fill, Stroke::new(1.0, style.outline), egui::StrokeKind::Inside);
+                    } else {
+                        // NDL Engineering: an ordinary tab has no box. Hover tints it softly and
+                        // the selected one carries the accent's underline.
+                        if response.hovered() && !active {
+                            ui.painter().rect_filled(tr, corner, style.fill);
+                        }
+                        if active {
+                            let y = tr.bottom() - 1.0;
+                            ui.painter().line_segment([pos2(tr.left() + 8.0, y), pos2(tr.right() - 8.0, y)], Stroke::new(2.0, tab.accent.color));
+                        }
+                    }
                     text(ui, tr.center(), tab.label, t.font_button, style.ink, active || tab.contextual);
                     if ui.clip_rect().contains(tr.center()) {
                         torno_ui_registry::publish_target(&handle(h.tab, tab.id), tr);
