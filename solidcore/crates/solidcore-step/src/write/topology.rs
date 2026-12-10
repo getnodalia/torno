@@ -445,7 +445,13 @@ fn analytic_rounds(b: &Brep) -> R<Cow<'_, Brep>> {
         let invalid = |e: solidcore_record::brep::Invalid| format!("a round's analytic surface: {}", e.0);
         let form = face.nurbs.as_ref().unwrap_or(&face.surface);
         let net = solidcore_convert::surface(form).map_err(invalid)?;
-        if let Some(label) = analytic_label(&k, &net, face.domain).map_err(|e| format!("a round's analytic surface: {e}"))? {
+        let proved = analytic_label(&k, &net, face.domain).map_err(|e| format!("a round's analytic surface: {e}"))?;
+        // A thread's flank is on a form of many turns that no one-turn proof takes whole.
+        let proved = match proved {
+            Some(label) => Some(label),
+            None => wound_label(&k, form),
+        };
+        if let Some(label) = proved {
             let label = solidcore_convert::record_surface(label).map_err(invalid)?;
             // A horn or spindle has a singular circle parametrisation on the axis.
             // Keep its NURBS and pole topology instead of promoting it to a ring torus.
@@ -458,6 +464,64 @@ fn analytic_rounds(b: &Brep) -> R<Cow<'_, Brep>> {
         }
     }
     Ok(Cow::Owned(out))
+}
+
+/// The parameters of a form on the quarter grid that make a turn about its axis, and the control
+/// rows of a turn (a degree-2 net of four spans, each a quarter circle).
+const FORM_TURN: f64 = 4.0;
+const TURN_ROWS: usize = 8;
+
+/// The cylinder or cone a form of more than a turn is, when it is the net of one turn repeated:
+/// a thread's flank, which the reader holds on such a form (`assembly::wound`) because no
+/// analytic surface of the record goes round more than once. The form's first turn is proved as
+/// any form is ([`analytic_label`]) and every row after it must be the row a turn before it, to
+/// rounding, so the whole form lies on that surface and goes round it again. Written as that
+/// surface, the face reads again as the flank it is; written as its form it reads as a spline
+/// face whose trims land on the wrong sheet. `None` where the form is not such a repeat or its
+/// turn proves as no cylinder or cone.
+fn wound_label(k: &solidcore::kernel::Kernel, form: &BSurface) -> Option<solidcore::eval::Surface> {
+    let BSurface::RationalSpline { u_knots, v_knots, homogeneous } = form else { return None };
+    let rows = homogeneous.len();
+    // degree 2: rows + 3 knots, a triple at each end, interior ones in pairs a turn's parameter apart
+    if rows <= TURN_ROWS + 1 || rows % 2 == 0 || u_knots.len() != rows + 3 {
+        return None;
+    }
+    let first = *u_knots.first()?;
+    let spans = (rows - 1) / 2;
+    let on_grid = (0..=spans).all(|i| {
+        let expected = first + i as f64;
+        let held = if i == 0 || i == spans { 3 } else { 2 };
+        let at = if i == 0 { 0 } else { 2 * i + 1 };
+        (0..held).all(|m| u_knots.get(at + m).is_some_and(|x| (x - expected).abs() <= 1e-9))
+    });
+    if !on_grid {
+        return None;
+    }
+    let columns = homogeneous.first()?.len();
+    if columns < 2 || homogeneous.iter().any(|row| row.len() != columns) {
+        return None;
+    }
+    let scale = homogeneous.iter().flatten().flatten().fold(1.0_f64, |m, x| m.max(x.abs()));
+    let tolerance = 1e-9 * scale;
+    for i in TURN_ROWS..rows {
+        let (row, before) = (homogeneous.get(i)?, homogeneous.get(i - TURN_ROWS)?);
+        if row.iter().zip(before).any(|(p, q)| p.iter().zip(q).any(|(a, b)| (a - b).abs() > tolerance)) {
+            return None;
+        }
+    }
+    let mut turn_knots = vec![first; 3];
+    for i in 1..4 {
+        turn_knots.extend([first + f64::from(i); 2]);
+    }
+    turn_knots.extend([first + FORM_TURN; 3]);
+    let turn = BSurface::RationalSpline { u_knots: turn_knots, v_knots: v_knots.clone(), homogeneous: homogeneous.get(..=TURN_ROWS)?.to_vec() };
+    let domain = [[first, first + FORM_TURN], [*v_knots.first()?, *v_knots.last()?]];
+    // errors of the proof leave the face as it was
+    let net = solidcore_convert::surface(&turn).ok()?;
+    match analytic_label(k, &net, domain) {
+        Ok(Some(label @ (solidcore::eval::Surface::Cylinder { .. } | solidcore::eval::Surface::Cone { .. }))) => Some(label),
+        _ => None,
+    }
 }
 
 /// Write `b`'s solids and sheets, each item named `name`.
