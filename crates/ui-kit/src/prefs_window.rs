@@ -263,8 +263,8 @@ pub fn show<S: Host>(ctx: &egui::Context, host: &mut S, pages: &[Page<S>], optio
     let labels = &options.labels;
     let t = Tokens::get();
     let window = crate::Window::new(options.id, labels.icon, labels.title)
-        .cards(10.0 / 3.0)
-        .page_rows(24.0)
+        .cards(13.0 / 3.0)
+        .page_rows(30.0)
         .page_header_in_titlebar()
         .page_padding(egui::Margin {
             left: (t.space_24 - t.space_2) as i8,

@@ -6,7 +6,6 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         let t = Tokens::get();
         let labels = t.space_24 * 6.0 + t.space_6;
         ui_kit::settings_heading_with_tag(ui, app.tr("prefs.general"), app.tr("prefs.general_note"), Some(crate::settings_profiles::tag));
-        crate::settings_profiles::section(app, ui);
         ui_kit::settings_section(ui, "language", app.tr("ui.language"), |ui| {
             ui_kit::settings_form(ui, labels, |ui| {
                 ui_kit::row(ui, app.tr("prefs.interface_language"), |ui| {
@@ -216,6 +215,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
             });
         });
+        crate::settings_profiles::section(app, ui);
     });
 }
 
