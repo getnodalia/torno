@@ -729,7 +729,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
                     whole,
                     t.radius_sm,
                     accent.soft,
-                    Stroke::new(1.0, accent.color),
+                    Stroke::NONE,
                     egui::StrokeKind::Inside,
                 ))
             } else if resp.hovered() && b.enabled {
@@ -873,7 +873,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
         let hot = lresp.hovered() && group.enabled;
         if hidden_running && !group.open {
             // Its command runs from the menu: the label shows it like a pressed button.
-            painter.rect(lr, t.radius_sm, accent.soft, Stroke::new(1.0, accent.color), egui::StrokeKind::Inside);
+            painter.rect(lr, t.radius_sm, accent.soft, Stroke::NONE, egui::StrokeKind::Inside);
             torno_ui_registry::publish_rect(&handle(h.running, group.key), lr);
         } else if group.open || hot {
             painter.rect_filled(lr, t.radius_sm, if group.open { accent.soft } else { t.hover });
