@@ -137,7 +137,7 @@ pub(crate) fn offer_pill(
 }
 
 /// The application bar's height: the window's title bar on desktop builds.
-pub use crate::app_bar::HEIGHT as APP_BAR_HEIGHT;
+pub const APP_BAR_HEIGHT: f32 = nodalia_theme::engineering::layout::TITLE_BAR;
 
 /// Where the application bar puts command search, Report a bug and the version: chosen by the
 /// app that hosts the UI ([`SolveApp::header`]) before the first frame. The default is the
@@ -198,27 +198,12 @@ pub enum VersionPlace {
 
 /// The closed search field goes in the application bar rather than the ribbon.
 pub(crate) fn search_in_header(app: &SolveApp) -> bool {
-    app.header.search == SearchPlace::Header && !app.embedded && !app.embed_editor
+    // The title bar holds the command search field, as in the suite's other engineering apps.
+    !app.embedded && !app.embed_editor
 }
 
-/// Where Torno's application bar publishes its parts (scripts and scenarios use these names;
-/// `appbar:folder` and `tab:home` are kept for scripts written against the former folder button
-/// and Home tab).
-const APP_BAR_HANDLES: app_bar::Handles<'static> = app_bar::Handles {
-    home: &["appbar:home", "titlebar:home", "tab:home"],
-    home_rect: &["titlebar:home", "appbar:home"],
-    file: &["appbar:file", "appbar:folder"],
-    file_rect: &["appbar:file"],
-    button: &["appbar:", "titlebar:"],
-    separator: "titlebar:separator:",
-    search: "titlebar:search",
-    report: "titlebar:report",
-    pill: "titlebar:",
-    settings: "titlebar:preferences",
-    version: "titlebar:version",
-};
-
 pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
+    use nodalia_theme::engineering::{self as eng, Document, TitleAction, TitleBar, TitleLabels};
     crate::plugin_slots::refresh(app);
     if app.plugin_slots.discovery_pending() {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
@@ -238,143 +223,97 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             // The desktop's side for its window buttons: the left on some Linux desktops.
             captions_left: crate::window_chrome::system_captions_left(),
         };
-        let action = chrome.show(ui, r, |ui, content| {
-            // While a file loads the design waits: no menus or commands from the bar.
+        let window_action = chrome.show(ui, r, |ui, content| {
             let idle = !app.file_load_holds();
-            // Save, Undo and Redo use the same actions as the File menu and shortcuts.
             let shown = design_shown(app) && idle;
-            let tip = |id: &str, key: &str| {
-                let label = app.tr(id);
-                if shown { format!("{label} ({key})") } else { torno_ui_text::format("ui.needs_design", &[("command", label)]) }
-            };
-            let (save_tip, undo_tip, redo_tip) = (tip("ui.save", "Ctrl+S"), tip("ui.undo", "Ctrl+Z"), tip("ui.redo", "Ctrl+Y"));
-            let prefs_tip = if cfg!(target_os = "macos") {
-                format!("{} (Cmd+,)", app.tr("ui.preferences"))
-            } else {
-                format!("{} (Ctrl+,)", app.tr("ui.preferences"))
-            };
-            let version = format!("v{}", crate::update::current_version());
-            let url = crate::update::release_notes_url(crate::update::current_version(), crate::update::release_build());
-            let file_open = ui.ctx().data(|d| d.get_temp::<bool>(egui::Id::unique("sc_file_menu")).unwrap_or(false));
-            let quick = app.toolbar_custom.quick_access.iter().filter(|id| torno_engine::find_command(id).is_some()).count();
-            let action = |id, icon, tip, enabled, wide_only| app_bar::BarButton { id, icon, tip, enabled, narrow: true, wide_only };
-            let main_menu = app.header.report == ReportButton::Menu;
-            let menu_tip = app.tr("ui.main_menu");
-            let palette_shortcut = crate::keymap::display_for(app, "ui.palette");
-            // Narrow windows retain Save; Undo and Redo remain available from their shortcuts and menus.
-            let bar = app_bar::AppBar {
-                mark: &|painter, at| app_mark(painter, at),
-                name: "Torno",
-                leading: (crate::library::available(app) && !app.home.open).then_some(vec2(26.0, 26.0)),
-                home: app_bar::BarButton { id: "home", icon: "home", tip: app.tr("ui.start_page"), enabled: idle, narrow: false, wide_only: false },
-                file: app.tr("ui.file"),
-                file_open,
-                actions: vec![
-                    action("save", "save", &save_tip, shown, false),
-                    action("undo", "undo", &undo_tip, shown, true),
-                    action("redo", "redo", &redo_tip, shown, true),
-                ],
-                quick,
-                help: if main_menu {
-                    app_bar::BarButton { id: "help", icon: "ndl:menu", tip: menu_tip, enabled: true, narrow: false, wide_only: false }
-                } else {
-                    app_bar::BarButton { id: "help", icon: "help", tip: app.tr("ui.help"), enabled: true, narrow: false, wide_only: false }
+            let look = eng::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()));
+            use crate::i18n::LocaleNames as _;
+            let locale = torno_ui_text::Locale::for_language(&app.preferences.language);
+            let tabs: Vec<(String, bool)> =
+                crate::documents::tabs_info(app).into_iter().map(|(name, dirty)| (locale.given_name(&name), dirty)).collect();
+            let documents: Vec<Document> = tabs.iter().map(|(name, modified)| Document { name, modified: *modified }).collect();
+            let active = (!app.home.open && !documents.is_empty()).then(|| app.docs.active.min(documents.len().saturating_sub(1)));
+            let text = |id: &str| app.tr(id).to_string();
+            let (home, file, save_label, undo, redo, new_document, close, search, menu) = (
+                text("ui.start_page"),
+                text("ui.file"),
+                text("ui.save"),
+                text("ui.undo"),
+                text("ui.redo"),
+                text("ui.start_page"),
+                text("ui.close"),
+                torno_ui_text::tr_label("Search commands").to_string(),
+                text("ui.main_menu"),
+            );
+            let bar = TitleBar {
+                app: "Torno",
+                icon: app_mark_texture(ui.ctx()),
+                documents: &documents,
+                active,
+                labels: TitleLabels {
+                    home: &home,
+                    file: &file,
+                    save: &save_label,
+                    undo: &undo,
+                    redo: &redo,
+                    new_document: &new_document,
+                    close_document: &close,
+                    search: &search,
+                    menu: &menu,
                 },
-                settings: app_bar::BarButton {
-                    id: if main_menu { "" } else { "settings" },
-                    icon: "settings",
-                    tip: &prefs_tip,
-                    enabled: true,
-                    narrow: false,
-                    wide_only: false,
-                },
-                report: app_bar::Report {
-                    label: if main_menu { "" } else { torno_ui_text::tr("ui.report_a_bug") },
-                    tip: if crate::issue_report::ticket::enabled(app) {
-                        torno_ui_text::tr("report.pill_tip")
-                    } else {
-                        torno_ui_text::tr_label("Report a bug — review a screenshot and open a GitHub draft")
-                    },
-                    icon_only: matches!(app.header.report, ReportButton::Icon | ReportButton::Menu),
-                },
-                pills: crate::links::pills(app, r.width() >= app_bar::PILL_LABEL_MIN),
-                search: search_in_header(app) && design_shown(app),
-                search_shortcut: palette_shortcut.as_deref(),
-                assistant: crate::agent_chat::app_bar_button_shown(app),
-                version: (app.header.version == VersionPlace::Header).then_some(app_bar::Version { text: &version, url: &url }),
-                handles: APP_BAR_HANDLES,
+                quick_access: &[TitleAction::Save, TitleAction::Undo, TitleAction::Redo],
+                controls_width: 0.0,
+                leading_width: 0.0,
             };
-            let out = app_bar::show(ui, &bar, r, content);
-            if let Some(rect) = out.leading {
-                crate::library::app_bar_toggle(app, ui, rect);
-            }
-            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_file_menu_x"), out.file.left()));
-            for action in &out.actions {
-                match action {
-                    app_bar::BarAction::Home => app.home.show(app.session.revision),
-                    app_bar::BarAction::File { .. } => {
-                        app.ui.palette_open = false;
-                        app.plugin_menu.open = false;
-                        let ctx = ui.ctx().clone();
-                        let open = ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("sc_file_menu")).unwrap_or(false));
-                        let pass = ctx.cumulative_pass_nr();
-                        // The File button toggles the menu. Remember the pass it opened on so the same
-                        // click isn't also treated as a click outside the menu (which would close it at once).
-                        ctx.data_mut(|d| {
-                            d.insert_temp(egui::Id::unique("sc_file_menu"), !open);
-                            d.insert_temp(egui::Id::unique("sc_file_menu_opened"), pass);
-                        });
-                    }
-                    app_bar::BarAction::Button { id } => match id.as_str() {
-                        "save" => save(app),
-                        "undo" => FileAction::Undo.run(app),
-                        "redo" => FileAction::Redo.run(app),
-                        "settings" => crate::prefs::open_at(app, 0),
-                        _ => {}
-                    },
-                    app_bar::BarAction::Help { x } => {
-                        app.help.menu = !app.help.menu;
-                        ui.ctx().data_mut(|d| {
-                            d.insert_temp(egui::Id::unique("sc_help_opened"), true);
-                            d.insert_temp(egui::Id::unique("sc_help_anchor"), *x);
-                        });
-                    }
-                    app_bar::BarAction::Report => crate::help::run(app, &ui.ctx().clone(), "report"),
-                    app_bar::BarAction::Pill { id } => {
-                        crate::links::run(ui.ctx(), id);
-                    }
-                    app_bar::BarAction::HidePill { id } => {
-                        if let Some(link) = crate::links::by_id(id) {
-                            (link.hide)(&mut app.preferences);
-                        }
-                    }
-                    app_bar::BarAction::Version => ui.ctx().open_url(egui::OpenUrl::new_tab(&url)),
+            let out = ui
+                .scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
+                    eng::title_bar_with(ui, &look, &bar, |ui, rect| ui.interact(rect, ui.scope_id().with("title_empty"), Sense::hover()))
+                })
+                .inner;
+            publish_title_targets(&out.targets);
+            if let Some(search) = out.targets.iter().find(|(a, _)| *a == TitleAction::Search).map(|(_, r)| *r) {
+                // The palette opens from the bar's field.
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_ribbon_search"), search));
+                // The assistant button sits left of the search field.
+                if crate::agent_chat::app_bar_button_shown(app) {
+                    assistant_button(app, ui, Rect::from_center_size(pos2(search.left() - 22.0, r.center().y), vec2(32.0, 32.0)));
                 }
             }
-            if let Some((first, step)) = out.quick {
-                quick_access_bar(app, ui, r, first, step, shown);
-            }
-            if let Some(search) = out.search {
-                // shortcut_box::show draws the one search editor wherever this rectangle is.
-                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_ribbon_search"), search));
-            }
-            // The organization's Managed by badge sits left of the link pills. (A newer release
-            // is offered by the update window itself, not by a button in the bar.)
-            let badge_right = out.controls_left - 6.0;
-            let badge_span = Rect::from_min_max(out.offer.min, pos2(badge_right.max(out.offer.min.x), out.offer.max.y));
-            let badge = crate::policy::badge(app, ui, badge_span, out.offer_labeled);
-            let tabs_end = badge.map_or(out.controls_left, |u| u.left()) - 8.0;
-            // Narrow title bars can fit only part of the tab strip. Its hit regions must not
-            // extend into the persistent report and window controls.
-            let tabs_rect = Rect::from_min_max(pos2(out.tabs_start.min(tabs_end), r.top()), pos2(tabs_end, r.bottom()));
-            let mut tabs_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs_rect));
-            tabs_ui.set_clip_rect(tabs_rect.intersect(ui.clip_rect()));
-            crate::documents::tabs(app, &mut tabs_ui, r, out.tabs_start, tabs_end);
-            if let Some(at) = out.assistant {
-                assistant_button(app, ui, at);
+            let rect_of = |a: TitleAction| out.targets.iter().find(|(x, _)| *x == a).map(|(_, r)| *r);
+            match out.action {
+                Some(TitleAction::Home) if idle => app.home.show(app.session.revision),
+                Some(TitleAction::NewDocument) if idle => app.home.show(app.session.revision),
+                Some(TitleAction::File) if idle => {
+                    app.ui.palette_open = false;
+                    app.plugin_menu.open = false;
+                    let ctx = ui.ctx().clone();
+                    let open = ctx.data(|d| d.get_temp::<bool>(egui::Id::unique("sc_file_menu")).unwrap_or(false));
+                    let pass = ctx.cumulative_pass_nr();
+                    let x = rect_of(TitleAction::File).map_or(8.0, |r| r.left() + 13.0);
+                    ctx.data_mut(|d| {
+                        d.insert_temp(egui::Id::unique("sc_file_menu"), !open);
+                        d.insert_temp(egui::Id::unique("sc_file_menu_opened"), pass);
+                        d.insert_temp(egui::Id::unique("sc_file_menu_x"), x);
+                    });
+                }
+                Some(TitleAction::Save) if shown => save(app),
+                Some(TitleAction::Undo) if shown => FileAction::Undo.run(app),
+                Some(TitleAction::Redo) if shown => FileAction::Redo.run(app),
+                Some(TitleAction::Menu) => {
+                    let x = rect_of(TitleAction::Menu).map_or(300.0, |r| r.center().x);
+                    app.help.menu = !app.help.menu;
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(egui::Id::unique("sc_help_opened"), true);
+                        d.insert_temp(egui::Id::unique("sc_help_anchor"), x);
+                    });
+                }
+                Some(TitleAction::Search) => app.ui.palette_open = true,
+                Some(TitleAction::Document(i)) => crate::documents::switch(app, i),
+                Some(TitleAction::CloseDocument(i)) => crate::documents::close(app, i, false),
+                _ => {}
             }
         });
-        if let Some(action) = action {
+        if let Some(action) = window_action {
             crate::titlebar::run(app, ui.ctx(), action);
         }
     });
@@ -384,12 +323,33 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
     crate::help::show(app, &ui.ctx().clone(), pos2(help_x - 14.0, APP_BAR_HEIGHT));
 }
 
-/// The app's icon at the bar's left end, `at` its centre: the same picture as the window's and the
-/// packages' icons (`assets/icons/app/shared/source/app_icon.rs`), uploaded once.
-fn app_mark(painter: &egui::Painter, at: egui::Pos2) {
-    if let Some(texture) = app_mark_texture(painter.ctx()) {
-        let rect = Rect::from_center_size(at, egui::vec2(22.0, 22.0));
-        painter.image(texture, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
+/// Publishes the title bar's controls under the names scripts, tests and the control channel use.
+fn publish_title_targets(targets: &[(nodalia_theme::engineering::TitleAction, Rect)]) {
+    use nodalia_theme::engineering::TitleAction;
+    for (action, rect) in targets {
+        let names: &[&str] = match action {
+            TitleAction::Home => &["home"],
+            TitleAction::File => &["file", "folder"],
+            TitleAction::Save => &["save"],
+            TitleAction::Undo => &["undo"],
+            TitleAction::Redo => &["redo"],
+            TitleAction::Menu => &["help", "menu"],
+            TitleAction::Search => &["search"],
+            TitleAction::NewDocument => &["new"],
+            _ => &[],
+        };
+        for name in names {
+            torno_ui_registry::publish_target(&format!("appbar:{name}"), *rect);
+            torno_ui_registry::publish_target(&format!("titlebar:{name}"), *rect);
+        }
+        if *action == TitleAction::Home {
+            torno_ui_registry::publish_handle("tab:home", rect.center());
+            torno_ui_registry::publish_rect("titlebar:home", *rect);
+        }
+        if *action == TitleAction::File {
+            torno_ui_registry::publish_handle("appbar:file", rect.center());
+            torno_ui_registry::publish_rect("appbar:file", *rect);
+        }
     }
 }
 
@@ -1998,83 +1958,6 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
             crate::context_menu::open_for(app, at, crate::context_menu::Target::ToolbarCommand { id: id.to_string() });
         }
         tab_click
-    }
-}
-
-/// A quick-access button being dragged along the bar (#10223).
-#[derive(Clone)]
-struct QuickAccessDrag(String);
-
-/// The quick-access bar (#10223): the commands added from a command's menu, after Save, Undo and
-/// Redo, each with its own icon. A click starts the command as its ribbon button does, a
-/// right-click opens the command's menu (Remove from Quick Access), and a drag along the bar
-/// reorders the buttons. They start at `x`, `step` apart ([`app_bar::BarOut::quick`]).
-fn quick_access_bar(app: &mut SolveApp, ui: &mut egui::Ui, bar: Rect, mut x: f32, step: f32, shown: bool) {
-    let t = Tokens::get();
-    let ids: Vec<&'static torno_engine::CommandSpec> =
-        app.toolbar_custom.quick_access.iter().filter_map(|id| torno_engine::find_command(id)).collect();
-    if ids.is_empty() {
-        return;
-    }
-    let first = x;
-    let mut buttons = Vec::with_capacity(ids.len());
-    let mut start = None;
-    let mut menu = None;
-    for c in &ids {
-        let br = Rect::from_center_size(pos2(x, bar.center().y), vec2(32.0, 32.0));
-        x += step;
-        let info = c.info(&app.session);
-        let enabled = shown && info.enabled;
-        let resp = ui.interact(br, ui.scope_id().with(("quick_access", c.id)), Sense::click_and_drag());
-        let label = app.tr_label(info.label).to_string();
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &label));
-        crate::scenario::publish_target(&format!("appbar:quick:{}", c.id), br);
-        if enabled && (resp.hovered() || resp.has_focus()) {
-            ui.painter().rect_filled(br.shrink(3.0), t.radius_sm, t.app_bar_hover_button);
-        }
-        icons::paint_on(ui.painter(), Rect::from_center_size(br.center(), vec2(20.0, 20.0)), info.icon, Some(true), if enabled { 1.0 } else { 0.35 });
-        if resp.drag_started() {
-            egui::DragAndDrop::set_payload(ui.ctx(), QuickAccessDrag(c.id.to_string()));
-        }
-        if resp.secondary_clicked() {
-            menu = Some((resp.interact_pointer_pos().unwrap_or(br.left_bottom()), c.id));
-        }
-        let tip = match crate::keymap::display_for(app, c.id) {
-            Some(key) if !key.is_empty() => format!("{label} ({key})"),
-            _ => label.clone(),
-        };
-        let tip = if shown { tip } else { torno_ui_text::format("ui.needs_design", &[("command", &label)]) };
-        if resp.backing_on_hover_text(tip).clicked() && enabled {
-            start = Some((c.id, br));
-        }
-        buttons.push((c.id, br));
-    }
-    let span = Rect::from_min_max(pos2(first - step / 2.0, bar.top()), pos2(x - step / 2.0, bar.bottom()));
-    crate::scenario::publish_rect("appbar:quick_access", span);
-    // Dragged along the bar: the line shows where it goes; let go and it moves there.
-    if let Some(drag) = egui::DragAndDrop::payload::<QuickAccessDrag>(ui.ctx())
-        && let Some(p) = ui.input(|i| i.pointer.latest_pos())
-    {
-        let before = buttons.iter().find(|(_, br)| p.x < br.center().x).map(|(id, _)| *id);
-        let line = before.and_then(|b| buttons.iter().find(|(id, _)| *id == b)).map_or(span.right(), |(_, br)| br.left());
-        if span.expand2(vec2(step, 0.0)).contains(p) {
-            ui_kit::insertion_marker(ui.painter(), line, bar.top() + 6.0, bar.bottom() - 6.0);
-        }
-        if ui.input(|i| i.pointer.any_released()) {
-            egui::DragAndDrop::clear_payload(ui.ctx());
-            if span.expand2(vec2(step, 0.0)).contains(p) {
-                crate::toolbar_custom::quick_move(app, &drag.0, before);
-            }
-        }
-    }
-    if let Some((id, br)) = start {
-        // The exact pinned command, without replacing its family's remembered ribbon choice.
-        if !end_running_tool(app, id) {
-            app.start_pinned(id, Some(br));
-        }
-    }
-    if let Some((at, id)) = menu {
-        crate::context_menu::open_for(app, at, crate::context_menu::Target::ToolbarCommand { id: id.to_string() });
     }
 }
 
