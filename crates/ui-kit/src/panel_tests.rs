@@ -1415,7 +1415,7 @@ fn window_pages_have_shared_metrics_callbacks_and_a_pinned_left_footer_action() 
         assert_eq!(header.height(), 40.0);
         assert_eq!(footer.height(), 48.0);
         assert_eq!(nav.top(), header.bottom(), "no body inset around navigation");
-        assert_eq!(registry::rect_of("test:page:general").unwrap().height(), 32.0);
+        assert_eq!(registry::rect_of("test:page:general").unwrap().height(), nodalia_theme::engineering::sections::SECTION_ROW);
         assert!(footer.top() >= nav.bottom());
         let left = registry::rect_of("dialog:button::Restore defaults").unwrap();
         let cancel = registry::rect_of("dialog:cancel").unwrap();
