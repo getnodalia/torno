@@ -100,10 +100,7 @@ pub fn fit(panels: &[PanelSize], room: f32) -> Vec<Plan> {
     use nodalia_theme::engineering::ribbon_fit as ndl;
     let groups: Vec<ndl::Group> = panels
         .iter()
-        .map(|p| ndl::Group {
-            buttons: p.buttons.iter().map(|b| ndl::Button { width: b.width, min_width: b.min_width }).collect(),
-            pinned: false,
-        })
+        .map(|p| ndl::Group { buttons: p.buttons.iter().map(|b| ndl::Button { width: b.width, min_width: b.min_width }).collect(), pinned: false })
         .collect();
     ndl::fit(&groups, room)
         .into_iter()
