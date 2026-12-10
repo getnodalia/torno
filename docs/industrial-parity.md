@@ -1,6 +1,6 @@
 # Industrial parity matrix
 
-**Matrix version 9** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
+**Matrix version 10** · reviewed 2026-12-10 · target: parametric mechanical CAD that an engineer can
 use for a whole job, not a demonstration. Self-assessed; where unsure, the lower maturity is written.
 
 This page says, area by area, where Torno stands against what professional mechanical design,
@@ -81,3 +81,4 @@ planned, experimental, partially functional, functional, validated, production-m
 | 7 | 2026-12-10 | Interchange row: 33 real NIST STEP files opened, exported, reopened and saved natively (`docs/real-files.md`, `scripts/real_file_roundtrip.py`); no row changes maturity. |
 | 8 | 2026-12-10 | CAM row: first own engine, `nodalia-cam` (2.5D toolpaths and G-code), not yet in the app; moves from not implemented to experimental. |
 | 9 | 2026-12-10 | Interchange row: real FreeCAD (160), STEP (16), IGES (4) and STL (41) files from public repositories tried; FreeCAD and Rhino files that fail the neutral-model check now open with a warning (7 FreeCAD files recovered); findings and losses in `docs/real-files.md`; no row changes maturity. |
+| 10 | 2026-12-10 | Interchange row: found and fixed the cause of the RC_Buggy volume loss (thread flanks of several turns were exported as B-spline surfaces and refused on re-import; now written as their cylinder or cone, regression test in `solidcore-step`): volume loss 4.6 % to 0.14 %; 24 of the 32 lost faces are still lost (two pistons, a short edge across a closed spline's seam). No row changes maturity. |

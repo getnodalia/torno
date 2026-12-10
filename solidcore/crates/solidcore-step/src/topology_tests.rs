@@ -3004,3 +3004,47 @@ fn restarted_curve_errors_keep_their_step_messages() {
     let open = BCurve::Polyline { points: vec![[0.; 3], [1.; 3], [2.; 3]] };
     assert_eq!(crate::kernel::restart_curve(&open, 0.5).unwrap_err(), "spline seam endpoints do not coincide");
 }
+
+/// A thread's flank (a cylinder face bounded by two helices that go round it more than a turn)
+/// is read on a spline form of many turns, which no reader takes back for a face: a closest point
+/// on it may be on any of its sheets. Written, it is the cylinder it is, so a file made of it
+/// reads again as the face it was ("an edge lies 15 mm off the face's surface": the cylinder's
+/// diameter, from a sheet on the other side).
+#[test]
+fn a_threads_flank_is_written_as_its_cylinder() {
+    let (r, top) = (5.0, 8.0);
+    let mut w = W::default();
+    let start = [r, 0.0, 0.0];
+    let v = w.vertex(start);
+    let circle = arc_about_z(&mut w, (v, v), r, 0.0);
+    let (low_curve, [low_foot, low_top]) = rising_quarters(&mut w, r, PI, 2.0, 1.0, 6);
+    let (high_curve, [high_foot, high_top]) = rising_quarters(&mut w, r, PI, 3.0, 1.0, 5);
+    let (lf, hf, lt, ht) = (w.vertex(low_foot), w.vertex(high_foot), w.vertex(low_top), w.vertex(high_top));
+    let low = w.add(format!("EDGE_CURVE('',#{lf},#{lt},#{low_curve},.T.)"));
+    let high = w.add(format!("EDGE_CURVE('',#{hf},#{ht},#{high_curve},.T.)"));
+    let wall = w.line_edge((lf, low_foot), (hf, high_foot), true, 1.0);
+    let rim = arc_about_z(&mut w, (lt, ht), r, top);
+    let a = w.axis([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let cylinder = w.add(format!("CYLINDRICAL_SURFACE('',#{a},{})", real(r)));
+    let below = w.oe(circle, true);
+    let above = [(rim, false), (low, false), (wall, true), (high, true)].map(|(e, o)| w.oe(e, o));
+    let bounds = [w.bound(&[below], true, true), w.bound(&above, false, true)];
+    let face = w.face(&bounds, cylinder, true);
+    let open = w.add(format!("OPEN_SHELL('',(#{face}))"));
+    let model = w.add(format!("SHELL_BASED_SURFACE_MODEL('crest',(#{open}))"));
+    let s = one_solid(&w.file_with_uncertainty(&[model], 0.01));
+    assert!(matches!(s.brep.faces[0].surface, solidcore_record::brep::Surface::RationalSpline { .. }), "the flank is read on its form");
+    let text = crate::write::product::bodies(
+        vec![crate::write::product::ExportBody { name: "flank".into(), record: &s.brep, color: None, faces: Vec::new() }],
+        &crate::write::product::Header::default(),
+    )
+    .unwrap();
+    assert!(text.contains("CYLINDRICAL_SURFACE("), "{}", text.lines().filter(|l| l.contains("SURFACE")).collect::<Vec<_>>().join("\n"));
+    assert!(!text.contains("B_SPLINE_SURFACE"));
+    // and the file reads again as the flank it was written from
+    let again = one_solid(&p21::parse(&text).unwrap());
+    assert_eq!(again.brep.faces.len(), s.brep.faces.len(), "{:?}", again.notes);
+    let area = |b: &Brep| solidcore_ops::body::Body::from_record(b, false).unwrap().0.mass_properties(1e-6).unwrap().area;
+    let (first, second) = (area(&s.brep), area(&again.brep));
+    assert!((first - second).abs() < 1e-3 * first, "area {first} then {second}");
+}
