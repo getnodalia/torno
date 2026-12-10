@@ -174,3 +174,49 @@ fn the_diagnosis_corpus() {
         assert!(got.minimal, "{name}");
     }
 }
+
+/// An n×n grid (origin corner fixed, rows horizontal, columns vertical, every edge a distance of
+/// 10) and, on the edge from point `at` to the next one in its row, a second distance of 11.
+/// Returns the sketch and the id of that second distance.
+fn grid_with_one_bad_edge(n: usize, at: (usize, usize)) -> (Sketch, String) {
+    let mut sk = Sketch::new();
+    let id: Vec<Vec<usize>> =
+        (0..n).map(|r| (0..n).map(|c| sk.add_point(Vec2::new(c as f64 * 10.0, r as f64 * 10.0), None).unwrap()).collect()).collect();
+    sk.add_constraint(ConstraintKind::Fix { p: id[0][0] }, None).unwrap();
+    let mut bad = String::new();
+    for r in 0..n {
+        for c in 0..n {
+            for (dr, dc, horizontal) in [(0, 1, true), (1, 0, false)] {
+                let (Some(&p), Some(&q)) = (id.get(r).and_then(|x| x.get(c)), id.get(r + dr).and_then(|x| x.get(c + dc))) else { continue };
+                let l = sk.add_line_pts(p, q, None).unwrap();
+                sk.add_constraint(if horizontal { ConstraintKind::Horizontal { l } } else { ConstraintKind::Vertical { l } }, None).unwrap();
+                sk.add_constraint(ConstraintKind::Distance { p, q, value: 10.0 }, None).unwrap();
+                if (r, c) == at && horizontal {
+                    bad = sk.add_constraint(ConstraintKind::Distance { p, q, value: 11.0 }, None).unwrap();
+                }
+            }
+        }
+    }
+    (sk, bad)
+}
+
+/// The 11 disagrees with its own edge's 10 and, around a cell, with the opposite edge too, so the
+/// sketch has several minimal conflicts; the one found must hold the bad dimension (everything
+/// else is consistent), stay small, fail alone, and recover when any member goes.
+#[test]
+fn a_grid_with_one_edge_dimensioned_twice_gives_a_small_set_holding_it() {
+    for (n, at) in [(4, (1, 2)), (8, (5, 3)), (12, (11, 10))] {
+        let (sk, bad) = grid_with_one_bad_edge(n, at);
+        let c = conflicting_set(&sk).unwrap_or_else(|| panic!("{n}×{n}: no conflict found"));
+        assert!(c.minimal, "{n}×{n}");
+        assert!(c.constraints.contains(&bad), "{n}×{n}: {:?}", c.constraints);
+        assert!(c.constraints.len() <= 8, "{n}×{n}: {:?}", c.constraints);
+        let ids: Vec<&str> = c.constraints.iter().map(String::as_str).collect();
+        let mut only = sk.clone();
+        only.constraints.retain(|k| ids.contains(&k.id.as_str()));
+        assert!(fails(&only), "{n}×{n}");
+        for id in &ids {
+            assert!(!fails(&without(&only, &[id])), "{n}×{n}: {id} is not needed");
+        }
+    }
+}
