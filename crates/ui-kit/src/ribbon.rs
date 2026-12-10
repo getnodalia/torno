@@ -81,7 +81,7 @@ pub const BUTTON_HEIGHT: f32 = 60.0;
 pub const ICON_BUTTON_HEIGHT: f32 = 36.0;
 pub const ICON_GROUP_HEIGHT: f32 = 62.0;
 
-pub const BUTTON_GAP: f32 = 3.0;
+pub const BUTTON_GAP: f32 = 6.0;
 pub const BUTTON_MIN_WIDTH: f32 = 54.0;
 pub const BUTTON_MAX_WIDTH: f32 = 76.0;
 pub const BUTTON_LABEL_PADDING: f32 = 10.0;
