@@ -9,6 +9,7 @@ use nodalia_theme::engineering as eng;
 
 use crate::app_bar::TabAction;
 use crate::design_view_ui as actions;
+use crate::ui_kit::{BackingTooltipExt as _, Container, Edge, Surface};
 use crate::{SolveApp, documents};
 
 /// The strip's height.
@@ -31,7 +32,8 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let mut chosen: Option<TabAction> = None;
     let mut rename_done: Option<(u64, Option<String>)> = None;
     let views: Vec<(u64, String, bool)> = app.docs.views.views().iter().map(|v| (v.id, v.name.clone(), v.id == app.docs.views.active().id)).collect();
-    egui::Panel::top("sc_view_strip").exact_size(HEIGHT).show_separator_line(false).frame(frame).show(ui, |ui| {
+    let panel = Container::new(ui.ctx(), Surface::ApplicationBar).edge("sc_view_strip", Edge::Top).exact_size(HEIGHT).show_separator_line(false);
+    Container::new(ui.ctx(), Surface::ApplicationBar).show_edge(ui, panel, frame, |ui| {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (place, (id, name, active)) in views.iter().enumerate() {
@@ -57,7 +59,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 if resp.middle_clicked() {
                     chosen = Some(TabAction::CloseView(place));
                 }
-                resp.context_menu(|ui| {
+                Container::new(ui.ctx(), Surface::Popup).context_menu(&resp).show(|ui| {
                     for (row, label) in [
                         (actions::VIEW_RENAME, "Rename view"),
                         (actions::VIEW_DUPLICATE, "Duplicate view"),
@@ -82,8 +84,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             }
             let plus = icon_button(ui, "plus", torno_ui_text::tr_label("Open as a view"), 26.0, 16.0, &look);
             torno_ui_registry::publish_target("tab:view_new", plus.rect);
-            plus.context_menu(|_| {});
-            egui::Popup::menu(&plus).show(|ui| {
+            Container::new(ui.ctx(), Surface::Popup).menu(&plus).show(|ui| {
                 for (row, label) in [
                     ("plus.model", "Model"),
                     ("plus.sketch", "Sketch"),
@@ -125,5 +126,5 @@ fn icon_button(ui: &mut egui::Ui, icon: &str, name: &str, side: f32, glyph: f32,
         let r = egui::Rect::from_center_size(rect.center(), vec2(glyph, glyph));
         nodalia_theme::icons::paint(ui.painter(), r, shape, nodalia_theme::icons::Style::bold(rgba(p.text_secondary)));
     }
-    resp.on_hover_text(name)
+    resp.backing_on_hover_text(name)
 }
