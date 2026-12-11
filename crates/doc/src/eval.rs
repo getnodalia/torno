@@ -4858,12 +4858,20 @@ fn apply_op(doc: &Document, state: &mut ModelState, f: &Feature, tools: Vec<Body
     apply_traced(doc, state, f, tools.into_iter().map(Traced::unnamed).collect(), op, targets)
 }
 
-/// The most cut tools [`clear_tools_as_one`] joins into one tool. The kernel's boolean takes
-/// far longer for a tool of many pieces than for several of fewer: one cut of 20 apart pieces
-/// into a ring took 0.34 s, of 40 1.75 s, of 60 6.4 s, of about 105 (a pattern of a pattern,
-/// #8765) 23 s. So more tools are joined in groups of at most this many, each cut in turn. This
-/// works around the boolean's cost; it does not change what is cut.
-const MAX_JOINED_TOOLS: usize = 32;
+/// The most cut tools [`clear_tools_as_one`] joins into one tool; more are joined in groups of at
+/// most this many, each cut in turn. This works around the boolean's cost; it does not change what
+/// is cut. Two costs pull against each other:
+/// - Each group is a boolean on the whole target, which holds the holes of the groups before it,
+///   so the groups together cost about the square of their number: in a 512-hole pattern cut in
+///   groups of 32 the first boolean took 0.24 s and the sixteenth 1.0 s.
+/// - A tool of many pieces costs more than the same pieces in several tools: one cut of 20 apart
+///   pieces into a ring took 0.34 s, of 60 6.4 s, of about 105 23 s (#8765), measured when this
+///   limit was 32. A 16 by 32 grid of through holes and a ring of 192 holes now cost no more as
+///   one tool than in groups of 32.
+///
+/// A 16 by 32 grid took 22.8 s in groups of 32, 15.0 s in groups of 128 and 16.0 s as one tool;
+/// a 64 by 32 grid took 35 s in groups of 128 or of 512 and, as one tool, gave no result.
+const MAX_JOINED_TOOLS: usize = 128;
 
 #[cfg(test)]
 thread_local! {
