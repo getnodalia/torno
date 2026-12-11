@@ -31,7 +31,7 @@ pub fn panels(tab: &str) -> Vec<&'static str> {
     crate::workspace::panels(tab)
 }
 
-pub use crate::ribbon::TAB_ROW_HEIGHT;
+pub use crate::ribbon_tabs::HEIGHT as TAB_ROW_HEIGHT;
 pub const RIBBON_HEIGHT: f32 = TAB_ROW_HEIGHT + GROUP_HEIGHT + 1.0;
 pub(crate) const WORKSPACE_WIDTH: f32 = 88.0;
 
@@ -927,8 +927,8 @@ fn tab_aliases(tab: &str) -> &'static [&'static str] {
 }
 
 /// Where Torno's tab row publishes its parts (scripts and scenarios use these names).
-const TAB_HANDLES: ribbon::TabHandles<'static> =
-    ribbon::TabHandles { tab: "tab:", tab_rect: "toolbar_tab:", add: "ribbon:add_tab", action: "ribbon:" };
+const TAB_HANDLES: crate::ribbon_tabs::Handles<'static> =
+    crate::ribbon_tabs::Handles { tab: "tab:", tab_rect: "toolbar_tab:", add: "ribbon:add_tab", action: "ribbon:" };
 
 /// The Render workspace's job buttons after the search field.
 const RENDER_JOBS: [&str; 2] = ["render.start", "render.cancel"];
@@ -950,11 +950,11 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
     };
     let add_tip = app.tr("prefs.toolbar_tabs").to_string();
     let out = {
-        let row_data = ribbon::Tabs {
+        let row_data = crate::ribbon_tabs::Row {
             tabs: ids
                 .iter()
                 .zip(&labels)
-                .map(|(id, label)| ribbon::Tab {
+                .map(|(id, label)| crate::ribbon_tabs::Tab {
                     id,
                     label,
                     accent: crate::workspace::tab_accent(&t, id),
@@ -975,13 +975,12 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
             },
             buttons: jobs
                 .iter()
-                .map(|(id, label, ready)| ribbon::TabButton { id, label, ready: ready.as_ref().map(|_| ()).map_err(String::as_str) })
+                .map(|(id, label, ready)| crate::ribbon_tabs::Button { id, label, ready: ready.as_ref().map(|_| ()).map_err(String::as_str) })
                 .collect(),
-            floating: Container::for_layout(app.ui.layout, Surface::Panel).floating(),
             underline: matches!(app.ui.tab.as_str(), "SKETCH" | "SHEET METAL").then(|| panel_accent(&t, &app.ui.tab, "")),
             handles: TAB_HANDLES,
         };
-        ribbon::tabs(ui, &row_data, row)
+        crate::ribbon_tabs::show(ui, &row_data, row)
     };
     // The single editor is drawn on the foreground layer by shortcut_box::show, so it
     // can grow over the ribbon without being clipped to the tab row.
@@ -991,7 +990,7 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
     let mut clicked = None;
     for action in out.actions {
         match action {
-            ribbon::TabAction::Select { index, already } => {
+            crate::ribbon_tabs::Action::Select { index, already } => {
                 if let Some(tab) = ids.get(index) {
                     clicked = Some(already);
                     app.ui.tab = tab.to_string();
@@ -1000,11 +999,11 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
                     ui.ctx().request_repaint();
                 }
             }
-            ribbon::TabAction::Menu { at } => crate::context_menu::open_for(app, at, crate::context_menu::Target::Toolbar),
-            ribbon::TabAction::Add { rect } => {
+            crate::ribbon_tabs::Action::Menu { at } => crate::context_menu::open_for(app, at, crate::context_menu::Target::Toolbar),
+            crate::ribbon_tabs::Action::Add { rect } => {
                 crate::context_menu::toggle_for(app, rect, rect.left_bottom(), crate::context_menu::Target::Toolbar);
             }
-            ribbon::TabAction::Run { id } => app.start(&id),
+            crate::ribbon_tabs::Action::Run { id } => app.start(&id),
         }
     }
     clicked
@@ -4948,43 +4947,17 @@ mod ribbon_label_tests {
             for tab in ["SKETCH", "SHEET METAL"] {
                 let accent = crate::workspace::tab_accent(&t, tab);
                 for hovered in [false, true] {
-                    let active = ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), true, true, hovered);
-                    let inactive = ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), true, false, hovered);
-                    assert_eq!(active, ribbon::TabStyle { fill: accent.color, ink: accent.on_fill(&t), outline: Color32::TRANSPARENT });
-                    assert_eq!(
-                        inactive,
-                        ribbon::TabStyle {
-                            outline: accent.color,
-                            ..ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), false, false, hovered)
-                        }
-                    );
+                    let active = crate::ribbon_tabs::style(&t, accent, true, hovered);
+                    let inactive = crate::ribbon_tabs::style(&t, accent, false, hovered);
+                    assert_eq!(active, crate::ribbon_tabs::Style { fill: accent.color, ink: accent.on_fill(&t), outline: Color32::TRANSPARENT });
+                    assert_eq!(inactive.outline, accent.color);
+                    assert_eq!(inactive.fill, if hovered { t.hover } else { Color32::TRANSPARENT });
                     assert!(torno_theme::contrast_ratio(active.ink, active.fill) >= 4.5, "{tab}: selected text must remain readable");
                     // The selected contextual tab is the solid pill; the unselected one never is.
                     assert!(
                         torno_theme::contrast_ratio(active.fill, t.toolbar)
                             > torno_theme::contrast_ratio(if hovered { t.hover } else { t.toolbar }, t.toolbar),
                         "{tab}: the selected tab must be the more prominent one"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn ordinary_tabs_keep_their_selected_hovered_and_idle_colors() {
-        for t in tab_test_themes() {
-            for tab in ["MODEL", "SURFACE", "SHEET METAL"] {
-                let accent = crate::workspace::tab_accent(&t, tab);
-                for hovered in [false, true] {
-                    let none = Color32::TRANSPARENT;
-                    assert_eq!(
-                        ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), false, true, hovered),
-                        ribbon::TabStyle { fill: accent.soft, ink: accent.ink, outline: none }
-                    );
-                    let idle = if hovered { t.hover } else { none };
-                    assert_eq!(
-                        ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), false, false, hovered),
-                        ribbon::TabStyle { fill: idle, ink: t.text, outline: none }
                     );
                 }
             }

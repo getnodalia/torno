@@ -353,6 +353,7 @@ pub use torno_ui_kit::theme_files;
 #[cfg(test)]
 mod theme_files_tests;
 use torno_ui_kit::theme_options;
+pub mod ribbon_tabs;
 #[cfg(test)]
 mod thin_extrude_tests;
 pub mod tickets;
