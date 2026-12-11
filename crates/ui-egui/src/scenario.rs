@@ -384,6 +384,28 @@ impl Harness {
         Err(format!("widget `{text}` could not be revealed in its page"))
     }
 
+    /// A Preferences handle below or above the page's visible body (a long page's last section,
+    /// say) is scrolled into view with the wheel before it is clicked, like a person would.
+    pub fn reveal_handle(&mut self, name: &str) {
+        if !self.app.prefs_window.shell.open {
+            return;
+        }
+        for _ in 0..32 {
+            let (Some(rect), Some(page)) = (rect_of(name), rect_of("prefs:page_body")) else { return };
+            if !page.x_range().contains(rect.center().x) || page.contains(rect.center()) {
+                return;
+            }
+            let delta = if rect.center().y < page.top() { 100 } else { -100 };
+            self.call("ui.scroll", json!({"x":page.center().x,"y":page.center().y,"delta":delta}));
+            for _ in 0..120 {
+                if self.ctx.input(|input| !input.is_scrolling()) {
+                    break;
+                }
+                self.frame();
+            }
+        }
+    }
+
     /// Centres of the visible widgets whose label or value is `text`, with click targets first.
     pub fn widgets(&self, text: &str) -> Vec<[f64; 2]> {
         let Some(tree) = self.output.accesskit_update.as_ref() else { return Vec::new() };
@@ -396,6 +418,9 @@ impl Harness {
             let x = v.get(0).and_then(Value::as_f64).ok_or_else(|| format!("not a point: {v}"))?;
             let y = v.get(1).and_then(Value::as_f64).ok_or_else(|| format!("not a point: {v}"))?;
             return Ok([x, y]);
+        }
+        if let Some(name) = v.get("handle").and_then(Value::as_str) {
+            self.reveal_handle(name);
         }
         let r = self.call("ui.at", v.clone());
         let p = &r["result"];

@@ -2392,14 +2392,22 @@ fn the_status_toast_closes_with_its_x_and_shows_its_time_left() {
     let toast = crate::scenario::rect_of("toast").expect("the status toast");
     let close = crate::scenario::handle_at("toast:status:close").expect("its ×");
     assert!(toast.contains(close) && close.x > toast.center().x && close.y <= toast.center().y + 1.0, "top right: {close:?} in {toast:?}");
-    fn ring(shape: &Shape, ink: Color32) -> Option<Vec<Pos2>> {
+    // Only a path round the × counts: the title bar draws open paths in the same ink.
+    fn ring(shape: &Shape, ink: Color32, near: Rect) -> Option<Vec<Pos2>> {
         match shape {
-            Shape::Path(p) if !p.closed && p.stroke.color == egui::epaint::ColorMode::Solid(ink) && p.points.len() >= 2 => Some(p.points.clone()),
-            Shape::Vec(shapes) => shapes.iter().find_map(|s| ring(s, ink)),
+            Shape::Path(p)
+                if !p.closed
+                    && p.stroke.color == egui::epaint::ColorMode::Solid(ink)
+                    && p.points.len() >= 2
+                    && p.points.iter().all(|q| near.contains(*q)) =>
+            {
+                Some(p.points.clone())
+            }
+            Shape::Vec(shapes) => shapes.iter().find_map(|s| ring(s, ink, near)),
             _ => None,
         }
     }
-    let arc = h.shapes.iter().find_map(|s| ring(&s.shape, t.text_dim)).expect("the ring is drawn");
+    let arc = h.shapes.iter().find_map(|s| ring(&s.shape, t.text_dim, toast)).expect("the ring is drawn");
     assert!((swept(&arc, close) - 0.5).abs() < 0.05, "about half a turn left: {}", swept(&arc, close));
     assert!(h.widget("Close").is_some(), "the × has an accessible name");
     // Behind an issue report it does nothing.

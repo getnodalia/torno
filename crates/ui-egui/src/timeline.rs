@@ -3268,9 +3268,10 @@ mod tests {
                 assert_eq!(chips.len(), 2);
                 for (i, chip) in chips.iter().enumerate() {
                     let opacity = if i >= marker_index { 0.42 } else { 1.0 };
-                    let (fill, edge) = if selected == Some(i) { (accent.soft, accent.color) } else { (t.timeline_item, t.border) };
+                    let fill = if selected == Some(i) { accent.soft } else { t.timeline_item };
                     assert_eq!(chip.fill, fill.gamma_multiply(opacity), "marker={marker_position:?}, selected={selected:?}, chip={i}");
-                    assert_eq!(chip.stroke.color, edge.gamma_multiply(opacity));
+                    // NDL: a healthy chip is a flat surface with no outline (#99).
+                    assert_eq!(chip.stroke.width, 0.0, "marker={marker_position:?}, selected={selected:?}, chip={i}");
                     let dot_center = egui::pos2(chip.rect.center().x, chip.rect.bottom() + t.space_3);
                     let has_dot = out.shapes.iter().any(|s| {
                         matches!(&s.shape, egui::Shape::Circle(c)

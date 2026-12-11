@@ -263,10 +263,10 @@ fn save_prompt_frames_dont_save_and_clicking_it_discards_for_close_and_quit() {
         for shape in &output.shapes {
             crate::test_support::each_shape(&shape.shape, &mut |s| {
                 framed |= matches!(s, egui::Shape::Rect(r) if r.rect == discard
-                    && r.fill == t.control_fill && r.stroke.width > 0.0 && r.stroke.color == t.control_border);
+                    && r.fill == t.control_fill.lerp_to_gamma(t.form_ink, 0.16) && r.stroke.color == egui::Color32::TRANSPARENT);
             });
         }
-        assert!(framed, "Don't Save needs a visible secondary button frame before hover or selection");
+        assert!(framed, "Don't Save needs a visible secondary button surface (filled, no outline) before hover or selection");
         if let Ok(dir) = std::env::var("TORNO_SAVE_PROMPT_EVIDENCE") {
             let bounds = scenario::rect_of("dialog:header").unwrap().union(scenario::rect_of("dialog:footer").unwrap()).expand(t.space_24);
             let image = crate::ui_kit::test_raster(&h.ctx, output.shapes, output.pixels_per_point, bounds, &textures);
