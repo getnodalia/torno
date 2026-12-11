@@ -1076,13 +1076,13 @@ fn a_to_object_extrude_to_another_component_moves_rigidly_with_its_slider() {
 }
 
 /// The design as it was saved before the format that pins a To Object extrude's placements
-/// (format 57, `v57/extrude-to-object-keeps-picked-placements.rs`): that step runs as it opens,
-/// whatever changes are pending after it, and no list of the changes it has says otherwise.
+/// (format 57, `v57/extrude-to-object-keeps-picked-placements.rs`): that step runs as it opens.
+/// The file keeps the `format_pending` this build wrote, so the changes still pending are taken
+/// as already in it, which they are: the file is this build's own, and a pending step written for
+/// a file from before its change may refuse one that has it, which failed these tests in the
+/// batches that carried such a change.
 fn as_last_release_saved(file: &mut Value) {
     file["format"] = json!("solidcraft/56");
-    if let Some(o) = file.as_object_mut() {
-        o.remove("format_pending");
-    }
 }
 
 /// A design saved before the pick kept the placements it was made against opens with the post
