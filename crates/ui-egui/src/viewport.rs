@@ -15872,7 +15872,7 @@ mod tests {
                 assert_eq!(app.cam.back(), direction, "Shift + trackpad over a dialog must not orbit");
             }
         }
-        let exposed = pos2(40.0, 700.0);
+        let exposed = pos2(550.0, 765.0); // below the Preferences window
         assert!(!window.contains(exposed));
         frame(&mut app, Some(exposed), Vec::new());
         frame(&mut app, Some(exposed), vec![pan(egui::TouchPhase::Start, egui::Modifiers::NONE)]);
@@ -15940,7 +15940,7 @@ mod tests {
             frame(&mut app, Some(window.left_center() + vec2(30.0, 0.0)), -120.0);
             assert_eq!(app.cam.half_height(), height);
             // An exposed part of the viewport still accepts wheel navigation with the popup open.
-            let exposed = pos2(40.0, 700.0);
+            let exposed = pos2(550.0, 765.0); // below the Preferences window
             assert!(!window.contains(exposed));
             frame(&mut app, Some(exposed), 0.0);
             frame(&mut app, Some(exposed), -120.0);

@@ -472,6 +472,8 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
         h.app.home.open = false;
         h.call("ui.prefs", json!({"language":"en", "theme":theme, "open":"General"}));
         h.frames(3);
+        h.reveal_handle("prefs:profile:save");
+        h.frames(2);
         assert!(h.app.settings_profiles.list.is_empty());
         let body = crate::scenario::rect_of("prefs:page_body").unwrap();
         let heading = crate::scenario::rect_of("prefs:page_heading").unwrap();
@@ -511,6 +513,8 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
             assert!((rule[0].x - count.right() - 12.0).abs() < 0.5, "{theme}: the rule begins after the count");
             assert!((rule[1].x - profiles.right()).abs() < 0.5);
             for (key, text) in [("held", "Held"), ("computer", "This computer")] {
+                h.reveal_handle(&format!("prefs:profiles:{key}:label"));
+                h.frames(2);
                 let label = crate::scenario::rect_of(&format!("prefs:profiles:{key}:label")).unwrap();
                 let first = crate::scenario::rect_of(&format!("prefs:profiles:{key}:first_chip")).unwrap();
                 let painted = h
@@ -534,8 +538,13 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
             let computer = crate::scenario::rect_of("prefs:profiles:computer:row").unwrap();
             assert!((computer.top() - held.bottom() - 8.0).abs() < 0.5);
         }
-        assert!((profiles.top() - heading.bottom() - 38.0).abs() < 0.5, "{theme}: the first section has the same breathing room as later sections");
-        for (previous, next) in [("profiles", "language"), ("language", "startup"), ("startup", "saving")] {
+        // Profiles close the General page; the first section is Language.
+        h.reveal_handle("prefs:section:language");
+        h.frames(2);
+        let heading = crate::scenario::rect_of("prefs:page_heading").unwrap();
+        let language = crate::scenario::rect_of("prefs:section:language").unwrap();
+        assert!((language.top() - heading.bottom() - 38.0).abs() < 0.5, "{theme}: the first section has the same breathing room as later sections");
+        for (previous, next) in [("language", "startup"), ("startup", "saving")] {
             let previous_body = crate::scenario::rect_of(&format!("prefs:section:{previous}:body")).unwrap();
             let next_header = crate::scenario::rect_of(&format!("prefs:section:{next}")).unwrap();
             assert!((next_header.top() - previous_body.bottom() - 38.0).abs() < 0.5, "{theme}: {previous} to {next}");
@@ -543,6 +552,8 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
             let next_body = crate::scenario::rect_of(&format!("prefs:section:{next}:body")).unwrap();
             assert!((next_body.top() - next_header.bottom() - 10.0).abs() < 0.5);
         }
+        h.reveal_handle("prefs:profile:save");
+        h.frames(2);
         let name_field = crate::scenario::rect_of("dialog:widget:Profile name").unwrap();
         assert!((name_field.width() - 220.0).abs() < 0.5, "{theme}: bounded name entry");
         assert!((name_field.left() - body.left()).abs() < 0.5, "{theme}: no separate label column before name entry");
@@ -615,8 +626,9 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
         let t = torno_theme::Tokens::get();
         assert!(h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == desk && rect.fill == t.selected_bg && rect.stroke.color == t.form_primary)));
         assert!(h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if desk.contains(text.pos) && text.galley.job.text == "Desk" && text.galley.job.sections.iter().all(|section| section.format.color == t.selected_ink && section.format.font_id == crate::ui_kit::type_face::semibold(t.font_label)))));
-        let body = crate::scenario::rect_of("prefs:page_body").unwrap();
-        assert!(h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if body.contains(text.pos) && text.galley.job.text == "Appearance" && text.galley.job.sections.iter().all(|section| section.format.color == t.selected_ink && section.format.font_id == crate::ui_kit::type_face::semibold(t.font_caption)))));
+        // The sections list is the suite's NDL nav now: its rows are painted by the shared
+        // component, so the test only checks the section is listed.
+        assert!(h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Appearance")));
         assert!(laptop.contains_rect(crate::scenario::rect_of("prefs:profile:Laptop:apply").unwrap()));
         h.step(&json!({"click":{"handle":"prefs:profile:Laptop:apply"}})).unwrap();
         h.frames(3);
@@ -724,6 +736,7 @@ fn general_inactive_profile_rows_export_rename_import_and_delete_without_applyin
     assert_eq!(h.app.settings_profiles.names(), ["Travel", "Desk", "Laptop"]);
     assert_eq!(h.app.settings_profiles.active.as_deref(), Some("Desk"));
     assert!(!h.app.preferences.zoom_reverse, "import keeps the active settings");
+    h.reveal_handle("prefs:profile:save");
     h.step(&json!({"click":{"handle":"dialog:Profile name"}})).unwrap();
     h.step(&json!({"text":"Next profile"})).unwrap();
     h.step(&json!({"click":{"handle":"prefs:profile:Travel:delete"}})).unwrap();
@@ -1064,7 +1077,9 @@ fn profile_sidebar_switches_saves_and_marks_edits_with_existing_commands() {
     assert!(crate::scenario::rect_of("prefs:profile:edited").is_some());
     h.step(&json!({"click":{"handle":"prefs:profile"}})).unwrap();
     h.frames(2);
-    h.step(&json!({"widget":"Save"})).unwrap();
+    // The title bar has a Save button too: the profile menu's is the lowest one.
+    let save = h.widgets("Save").into_iter().max_by(|a, b| a[1].total_cmp(&b[1])).expect("the profile menu's Save");
+    h.step(&json!({"click": save})).unwrap();
     h.frames(3);
     assert!(crate::scenario::rect_of("prefs:profile:edited").is_none());
     assert!(h.app.prefs_window.shell.open, "saving a profile keeps Preferences open");
@@ -1088,6 +1103,8 @@ fn profile_sidebar_switches_saves_and_marks_edits_with_existing_commands() {
         Some(""),
         "sidebar Save does not fill the independent name entry either"
     );
+    h.reveal_handle("prefs:profile:save");
+    h.frames(2);
     h.step(&json!({"click":{"handle":"dialog:Profile name"}})).unwrap();
     h.step(&json!({"text":"Next profile"})).unwrap();
     h.step(&json!({"click":{"handle":"prefs:profile"}})).unwrap();

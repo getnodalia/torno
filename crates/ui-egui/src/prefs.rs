@@ -4976,7 +4976,8 @@ pub(crate) fn reveal_preference(h: &mut crate::scenario::Harness, handle: &str) 
         if visible {
             return;
         }
-        h.call("ui.scroll", json!({"x":page.center().x,"y":page.center().y,"delta":-100}));
+        let above = crate::scenario::rect_of(handle).is_some_and(|r| r.center().y < page.top());
+        h.call("ui.scroll", json!({"x":page.center().x,"y":page.center().y,"delta":if above { 100 } else { -100 }}));
         h.frames(20);
     }
     panic!(
@@ -10108,10 +10109,12 @@ mod tests {
                     "prefs:profiles:held:row",
                     "prefs:profiles:computer:row",
                 ] {
+                    h.reveal_handle(target);
                     let rect = crate::scenario::rect_of(target).unwrap();
                     assert!(initial_body.contains_rect(rect), "{theme} {width}: {target} {rect:?} leaves {initial_body:?}");
                 }
                 if width == 480 {
+                    h.reveal_handle("prefs:profile:save");
                     let name = crate::scenario::rect_of("dialog:widget:Profile name").unwrap();
                     let save = crate::scenario::rect_of("prefs:profile:save").unwrap();
                     let import = crate::scenario::rect_of("prefs:profile:import").unwrap();

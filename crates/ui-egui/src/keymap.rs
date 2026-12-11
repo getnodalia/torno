@@ -1953,15 +1953,14 @@ mod tests {
         assert!(h.app.ui.palette_open, "its new key does");
         h.call("ui.palette", json!({"open": false}));
         h.frames(2);
-        // The closed field shows the key command search has now, and no key once it has none.
-        let width = || crate::scenario::rect_of("ribbon:search").map(|r| r.width());
+        // The closed field lives in the NDL title bar, at the width the bar gives it; the key
+        // command search has now is what it shows, and no key once it has none.
         let shown = display_for(&h.app, "ui.palette");
         assert_eq!(shown.as_deref(), Some("Shift+J"));
-        assert_eq!(width(), Some(crate::ui_kit::CommandSearch::closed_width(&h.ctx, shown.as_deref())));
-        assert!(width() > Some(crate::ui_kit::CommandSearch::closed_width(&h.ctx, Some("S"))), "not the old S");
+        assert!(crate::scenario::rect_of("ribbon:search").is_some());
         bind(&mut h.app, "ui.palette", "", false).unwrap();
         h.frames(2);
-        assert_eq!(width(), Some(crate::ui_kit::CommandSearch::closed_width(&h.ctx, None)));
+        assert_eq!(display_for(&h.app, "ui.palette"), None);
         bind(&mut h.app, "ui.palette", "Shift+J", true).unwrap();
         h.frames(2);
         bind(&mut h.app, "solid.box", "S", true).unwrap();
