@@ -400,20 +400,26 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
         Target::Workspace => {
             let rendering = crate::render_workspace::active(app);
             let drawing = crate::drawing_workspace::active(app);
-            let mut v = vec![
-                act("ui.workspace.design", "Design", "ws_design").with(json!({"workspace":"design"})).key(if rendering || drawing {
-                    ""
-                } else {
-                    "current"
-                }),
-                act("ui.workspace.render", "Render", "ws_render")
-                    .with(json!({"workspace":"render"}))
-                    .key(if rendering { "current" } else { "" })
-                    .on(crate::render_workspace::entry_open(app)),
-            ];
-            for (w, icon) in [("Animation", "ws_animate"), ("Simulation", ""), ("Manufacture", "")] {
+            let manufacturing = crate::workspace::manufacture_active(app);
+            let mut v =
+                vec![
+                    act("ui.workspace.design", "Design", "ws_design")
+                        .with(json!({"workspace":"design"}))
+                        .key(if rendering || drawing || manufacturing { "" } else { "current" }),
+                    act("ui.workspace.render", "Render", "ws_render")
+                        .with(json!({"workspace":"render"}))
+                        .key(if rendering { "current" } else { "" })
+                        .on(crate::render_workspace::entry_open(app)),
+                ];
+            for (w, icon) in [("Animation", "ws_animate"), ("Simulation", "")] {
                 v.push(act("ui.workspace", w, icon).key("coming later").on(false));
             }
+            v.push(
+                act("ui.workspace.manufacture", "Manufacture", "measure")
+                    .with(json!({"workspace":"manufacture"}))
+                    .key(if manufacturing { "current" } else { "" })
+                    .on(app.session.active_sketch.is_none() && app.tool.is_none() && app.dialog.is_none() && !app.file_load.busy()),
+            );
             // Drawings are a preview, turned on in Preferences > Design; off, Drawing stays
             // "coming later" as before.
             if crate::drawing_workspace::enabled(app) {
@@ -1975,7 +1981,7 @@ pub fn run_item(app: &mut SolveApp, item: &Item, at: Pos2) {
             }
         }
         "ui.historyShowHidden" => app.tree.history_show_hidden = p["show"].as_bool().unwrap_or(false),
-        "ui.workspace" | "ui.workspace.design" | "ui.workspace.render" | "ui.workspace.drawing" => {
+        "ui.workspace" | "ui.workspace.design" | "ui.workspace.render" | "ui.workspace.manufacture" | "ui.workspace.drawing" => {
             let result = p.get("workspace").and_then(Value::as_str).map_or(Ok(()), |workspace| crate::workspace::enter(app, workspace));
             if let Err(error) = result {
                 app.set_status(error, true);
@@ -3127,7 +3133,12 @@ fn workspace_style(item: &Item) -> Option<crate::ui_kit::WorkspaceStyle> {
         },
         "Animation" => planned("animation", "ui.workspace_animation_description"),
         "Simulation" => planned("simulation", "ui.workspace_simulation_description"),
-        "Manufacture" => planned("manufacture", "ui.workspace_manufacture_description"),
+        "Manufacture" => WorkspaceStyle {
+            slug: "manufacture",
+            description: "ui.workspace_manufacture_description",
+            tabs: Some("ui.workspace_manufacture_tabs"),
+            ramp: None,
+        },
         "Drawing" => planned("drawing", "ui.workspace_drawing_description"),
         _ => return None,
     })
@@ -3834,7 +3845,9 @@ mod workspace_menu_tests {
         assert!(rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()));
         assert!(rows[0].top() > opener.bottom());
         assert_eq!(rows[0].width(), 450.0);
-        assert!(items(&h.app, &Target::Workspace).iter().skip(2).all(|item| !item.enabled));
+        let manufacture = |app: &SolveApp| items(app, &Target::Workspace).into_iter().find(|i| i.id == "ui.workspace.manufacture").unwrap();
+        assert!(items(&h.app, &Target::Workspace).iter().skip(2).filter(|item| item.id != "ui.workspace.manufacture").all(|item| !item.enabled));
+        assert!(manufacture(&h.app).enabled, "Manufacture is a workspace of its own, not a planned one");
         h.step(&json!({"click":{"handle":"workspace:menu:animation"}})).unwrap();
         assert!(!crate::render_workspace::active(&h.app));
         assert!(h.app.viewport.context_menu.is_some());
@@ -3850,6 +3863,39 @@ mod workspace_menu_tests {
         h.step(&json!({"click":{"handle":"workspace:menu:render"}})).unwrap();
         assert!(!crate::render_workspace::active(&h.app));
         assert!(h.app.viewport.context_menu.is_some());
+    }
+
+    /// 0.6.0 announced Manufacture while the workspace menu still listed it as planned and greyed
+    /// out, and its tab sat in the design's ribbon. It is a workspace of its own now: choosing it
+    /// swaps the ribbon for its own tab, and Design brings the design's tabs back.
+    #[test]
+    fn manufacture_row_opens_the_manufacture_tab_and_design_leaves_it() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width":1200,"height":1000}));
+        h.app.run("solid.box", json!({"body_name":"Block", "operation":"new", "length":20, "width":20, "height":10})).unwrap();
+        h.settle();
+        assert!(!crate::workspace::visible_tabs(&h.app).contains(&"MANUFACTURE"), "the design's ribbon does not list it");
+        let row = |app: &SolveApp| items(app, &Target::Workspace).into_iter().find(|i| i.id == "ui.workspace.manufacture").unwrap();
+        assert_eq!(row(&h.app).shortcut, "", "no \"coming later\" badge");
+        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"workspace:menu:manufacture"}})).unwrap();
+        assert_eq!(h.app.ui.tab, "MANUFACTURE", "{:?}", h.app.status);
+        assert_eq!(crate::workspace::visible_tabs(&h.app), ["MANUFACTURE"], "the workspace shows only its own tab, as Render and Drawing do");
+        assert!(crate::workspace::manufacture_active(&h.app));
+        assert_eq!(row(&h.app).shortcut, "current");
+        assert_eq!(items(&h.app, &Target::Workspace).iter().find(|i| i.id == "ui.workspace.design").unwrap().shortcut, "");
+        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"workspace:menu:design"}})).unwrap();
+        assert_ne!(h.app.ui.tab, "MANUFACTURE");
+        assert!(!crate::workspace::manufacture_active(&h.app));
+        assert!(crate::workspace::visible_tabs(&h.app).contains(&"MODEL"), "the design's tabs are back");
+        assert_eq!(h.call("ui.workspace", json!({"workspace":"manufacture"}))["result"]["workspace"], "manufacture");
+        assert_eq!(h.call("ui.workspace", json!({"workspace":"design"}))["result"]["workspace"], "design");
+        // A running sketch holds the switcher, as for Render.
+        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
+        h.frames(2);
+        assert!(!row(&h.app).enabled);
+        assert!(crate::workspace::enter(&mut h.app, "manufacture").is_err());
     }
 
     /// Isocurve Analysis leaves its face-picking tool running. That tool edits nothing, so the

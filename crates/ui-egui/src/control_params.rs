@@ -308,6 +308,7 @@ pub(crate) struct Shortcut {
 pub(crate) enum Workspace {
     Design,
     Render,
+    Manufacture,
     Drawing,
 }
 
@@ -316,6 +317,7 @@ impl Workspace {
         match self {
             Workspace::Design => "design",
             Workspace::Render => "render",
+            Workspace::Manufacture => "manufacture",
             Workspace::Drawing => "drawing",
         }
     }

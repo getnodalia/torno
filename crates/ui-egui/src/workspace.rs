@@ -59,12 +59,33 @@ pub fn enter(app: &mut crate::SolveApp, workspace: &str) -> Result<(), String> {
             crate::drawing_workspace::enter(app, true)
         }
         "design" if crate::drawing_workspace::active(app) => crate::drawing_workspace::enter(app, false),
+        // Manufacture is a workspace of its own, like Render and Drawing: it works on the same
+        // design and shows only its own tab, which the design's ribbon does not list.
+        "manufacture" => {
+            if app.session.active_sketch.is_some() || app.tool.is_some() || app.dialog.is_some() {
+                return Err("Finish the current operation before entering Manufacture".into());
+            }
+            crate::drawing_workspace::enter(app, false)?;
+            crate::render_workspace::enter(app, false)?;
+            app.ui.tab = "MANUFACTURE".into();
+            Ok(())
+        }
         "design" | "render" => {
             crate::drawing_workspace::enter(app, false)?;
-            crate::render_workspace::enter(app, workspace == "render")
+            crate::render_workspace::enter(app, workspace == "render")?;
+            if workspace == "design" && manufacture_active(app) {
+                app.ui.tab = home_tab(app).into();
+            }
+            Ok(())
         }
-        _ => Err("workspace must be design, render or drawing".into()),
+        _ => Err("workspace must be design, render, manufacture or drawing".into()),
     }
+}
+
+/// Whether the Manufacture workspace is on: its single tab is selected. The design's ribbon never
+/// lists that tab, so only the workspace menu reaches it.
+pub fn manufacture_active(app: &crate::SolveApp) -> bool {
+    app.ui.tab == "MANUFACTURE" && !crate::render_workspace::active(app) && !crate::drawing_workspace::active(app)
 }
 
 /// Every tab's exact registry name with its accent: the contextual and specialty tabs, and the
@@ -894,11 +915,8 @@ pub struct SpecialtyTab {
     pub icon: &'static str,
 }
 
-pub const SPECIALTY_TABS: &[SpecialtyTab] = &[
-    SpecialtyTab { tab: "SHEET METAL", icon: "sheet" },
-    SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" },
-    SpecialtyTab { tab: "MANUFACTURE", icon: "measure" },
-];
+pub const SPECIALTY_TABS: &[SpecialtyTab] =
+    &[SpecialtyTab { tab: "SHEET METAL", icon: "sheet" }, SpecialtyTab { tab: "WELDMENTS", icon: "frame_member" }];
 
 /// A tab's row in the toolbar menu: the icon of the command that leads the tab (Model › Create ›
 /// Extrude, Inspect › Measure, View › Views and so on).
@@ -911,6 +929,7 @@ pub fn tab_icon(tab: &str) -> &'static str {
         "INSPECT" => "measure",
         "MANAGE" => "params",
         "VIEW" => "camera",
+        "MANUFACTURE" => "measure",
         _ => SPECIALTY_TABS.iter().find(|o| o.tab == tab).map_or("", |o| o.icon),
     }
 }
@@ -945,6 +964,9 @@ pub fn visible_tabs(app: &crate::SolveApp) -> Vec<&'static str> {
     if crate::render_workspace::active(app) {
         return Vec::new();
     }
+    if manufacture_active(app) {
+        return vec!["MANUFACTURE"];
+    }
     let mut tabs: Vec<_> = TABS.iter().copied().filter(|tab| tab_turned_on(app, tab)).collect();
     if app.preferences.sketch_tab_always {
         // Right after MODEL, whether a sketch is open or not (#7904).
@@ -977,7 +999,7 @@ pub fn starts_a_sketch(app: &crate::SolveApp, id: &str) -> bool {
 /// other tabs to remain usable for the rest of that context. Sketch takes precedence over sheet
 /// metal, and sheet metal over weldments.
 pub fn sync_context(app: &mut crate::SolveApp) {
-    if crate::render_workspace::active(app) || crate::drawing_workspace::active(app) {
+    if crate::render_workspace::active(app) || crate::drawing_workspace::active(app) || manufacture_active(app) {
         return;
     }
     let context = app
@@ -1428,7 +1450,7 @@ mod tests {
     fn contextual_tabs_follow_the_active_body_and_allow_other_tabs() {
         let mut h = crate::scenario::Harness::new();
         let mut fresh = TABS.to_vec();
-        fresh.extend(["SHEET METAL", "WELDMENTS", "MANUFACTURE"]);
+        fresh.extend(["SHEET METAL", "WELDMENTS"]);
         assert_eq!(visible_tabs(&h.app), fresh, "SHEET METAL and WELDMENTS are reachable before any sheet body or member exists");
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         assert_eq!(h.app.ui.tab, "SKETCH");
@@ -1579,7 +1601,7 @@ mod tests {
         let rows: Vec<_> = crate::toolbar_custom::toolbar_items(&h.app).into_iter().filter(|i| i.id == "ui.toolbarTab").collect();
         assert_eq!(
             rows.iter().map(|i| i.label.as_str()).collect::<Vec<_>>(),
-            ["Model", "Surface", "Assemble", "Insert", "Inspect", "Manage", "View", "Sheet Metal", "Weldments", "Manufacture"]
+            ["Model", "Surface", "Assemble", "Insert", "Inspect", "Manage", "View", "Sheet Metal", "Weldments"]
         );
         assert!(rows.iter().all(|i| i.shortcut == "current"), "all existing tabs stay on by default");
         h.step(&json!({"click":{"handle":"ribbon:add_tab"}})).unwrap();
