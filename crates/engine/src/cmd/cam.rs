@@ -89,11 +89,11 @@ pub static COMMANDS: &[CommandSpec] = &[
     op!("cam.chamfer", "Chamfer", chamfer, "chamfer", "2D MILLING", "chamfer"),
     op!("cam.drill", "Drill", drill, "drill", "DRILLING", "hole"),
     op!("cam.bore", "Bore", bore, "bore", "DRILLING", "circle"),
-    CommandSpec::new("cam.feeds_speeds", "Feeds and speeds", feeds_speeds).noundo().read_only().any_part().params(
+    CommandSpec::new("cam.feeds_speeds", "Feeds and speeds", feeds_speeds).icon("graph").noundo().read_only().any_part().params(
         "material: \"aluminium\" | \"brass\" | \"mild_steel\" | \"stainless_steel\" | \"plastic\" | \"hardwood\"; diameter (mm); flutes? (default 2); max_rpm? (default 24000) \
          → tool {diameter, feed, plunge_feed, spindle_rpm}: starting values for a carbide end mill, not a validated cutting model",
     ),
-    CommandSpec::new("cam.setup_sheet", "Setup sheet", setup_sheet).noundo().read_only().any_part().params(
+    CommandSpec::new("cam.setup_sheet", "Setup sheet", setup_sheet).icon("sheet").noundo().read_only().any_part().params(
         "title?; setup? {wcs, travel?}; stock? [x, y, z] (mm); operations: [{name, tool: {diameter, feed, plunge_feed, spindle_rpm}, depth, length_mm, seconds}] → text",
     ),
 ];
