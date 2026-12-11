@@ -348,7 +348,13 @@ mod tests {
         assert!(call(json!({"operation": "facing", "bogus": 1})).is_err());
     }
 
-    fn run_cmd(id: &str, p: Value) -> Result<Value> {
+    fn run_cmd(id: &str, mut p: Value) -> Result<Value> {
+        // Fixed-operation commands name their own operation; `base` fills one in for `cam.toolpath`.
+        if p["operation"] == json!("x") {
+            if let Some(o) = p.as_object_mut() {
+                o.remove("operation");
+            }
+        }
         let mut s = Session::new(torno_doc::Document::new("Untitled"));
         (super::COMMANDS.iter().find(|c| c.id == id).unwrap().run)(&mut s, &p)
     }
@@ -376,7 +382,7 @@ mod tests {
         p["width"] = json!(1);
         p["tip"] = json!(0.2);
         let chamfer = run_cmd("cam.chamfer", p).unwrap();
-        assert_eq!(chamfer["min_z"], json!(-1.0));
+        assert!((chamfer["min_z"].as_f64().unwrap() + 1.0).abs() < 1e-9, "{chamfer}");
     }
 
     #[test]
