@@ -1190,7 +1190,7 @@ Other `ui.prefs` parameters:
 - the dialog's buttons are the handles `stand_up:stand`, `stand_up:leave` and `stand_up:never`
 
 `ui.workspace {workspace?: "design" | "render" | "manufacture" | "drawing"}` reads or changes the active workspace.
-Manufacture is a workspace of its own with the Toolpath tab, working on the same design.
+Manufacture is a workspace of its own with the SETUP, 2D MILLING and DRILLING groups (`cam.*` commands), working on the same design.
 Entering Render or Manufacture requires finishing the current modelling operation; returning restores
 the Design camera. See [the integrated Render workspace](render-workspace.md).
 Drawing currently exposes the native UI scaffold with a blank canvas. Planned

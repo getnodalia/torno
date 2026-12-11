@@ -2601,10 +2601,8 @@ impl SolveApp {
             sketch_report::open(self);
             return;
         }
-        if id == "cam.toolpath" {
-            if self.cam_panel.is_none() {
-                cam_panel::open(self);
-            }
+        if let Some(operation) = cam_panel::operation_for(id) {
+            cam_panel::open(self, operation);
             return;
         }
         if id == "assembly.bom" {

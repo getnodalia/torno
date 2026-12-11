@@ -20,7 +20,7 @@ pub enum Side {
     On,
 }
 
-fn check_outline(pts: &[P]) -> Result<(), CamError> {
+pub(crate) fn check_outline(pts: &[P]) -> Result<(), CamError> {
     if pts.len() < 3 {
         return Err(invalid("An outline needs at least three points."));
     }
@@ -37,7 +37,7 @@ fn check_outline(pts: &[P]) -> Result<(), CamError> {
 }
 
 /// Counter-clockwise copy of an outline.
-fn ccw(pts: &[P]) -> Vec<P> {
+pub(crate) fn ccw(pts: &[P]) -> Vec<P> {
     let mut v = pts.to_vec();
     if area(&v) < 0.0 {
         v.reverse();
@@ -46,14 +46,14 @@ fn ccw(pts: &[P]) -> Vec<P> {
 }
 
 /// Clockwise copy of an outline.
-fn cw(pts: &[P]) -> Vec<P> {
+pub(crate) fn cw(pts: &[P]) -> Vec<P> {
     let mut v = ccw(pts);
     v.reverse();
     v
 }
 
 /// Cuts one chain at `z`: plunge from the safe height, follow it, retract.
-fn run_chain(tp: &mut Toolpath, c: &Chain, z: f64, tool: &Tool, safe_z: f64) {
+pub(crate) fn run_chain(tp: &mut Toolpath, c: &Chain, z: f64, tool: &Tool, safe_z: f64) {
     let Some(first) = c.points.first() else { return };
     tp.rapid([first[0], first[1], safe_z]);
     tp.feed([first[0], first[1], z], tool.plunge_feed);
