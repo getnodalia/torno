@@ -344,6 +344,10 @@ fn bodies_out_of_the_view_are_not_drawn() {
 fn theme_switches_refresh_cached_viewport_colours_without_remeshing() {
     let mut h = crate::scenario::Harness::new();
     h.app.home.open = false;
+    // Display refinement starts after 200 ms of wall time at rest and swaps its plans in from a
+    // worker, which changes the scene's key between two frames of a slow run; this test compares
+    // the keys of fixed-time frames.
+    h.app.viewport.suspend_refinement = true;
     h.app.ui.ground_shadow = false;
     h.app.set_origin_shown(false);
     h.app.run("solid.box", json!({"length": 20, "width": 15, "height": 10})).unwrap();
