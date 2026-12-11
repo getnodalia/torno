@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{Move, Tool, Toolpath};
+use crate::{CamError, Move, P, Setup, Tool, Toolpath, arc_sweep};
 
 /// The flavour of G-code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,12 +25,79 @@ fn comment(s: &str) -> String {
     s.chars().filter(|c| !matches!(c, '(' | ')' | '\n' | '\r' | ';')).take(60).collect()
 }
 
-/// The program for one operation. `name` goes in the first comment line.
+/// The smallest and largest value each axis reaches along the path, arcs' bulges included.
+fn extents(path: &Toolpath) -> Option<([f64; 3], [f64; 3])> {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut grow = |p: [f64; 3]| {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    };
+    let mut at: Option<[f64; 3]> = None;
+    for m in &path.moves {
+        if let (Move::Arc { to, center, ccw, .. }, Some(a)) = (m, at) {
+            let r = (a[0] - center[0]).hypot(a[1] - center[1]);
+            let sweep = arc_sweep([a[0], a[1]], [to[0], to[1]], *center, *ccw);
+            let a0 = (a[1] - center[1]).atan2(a[0] - center[0]);
+            for q in 0..4 {
+                // Where the circle's extreme points fall, measured along the direction of travel.
+                let target = q as f64 * std::f64::consts::FRAC_PI_2;
+                let mut d = if *ccw { target - a0 } else { a0 - target };
+                while d < 0.0 {
+                    d += std::f64::consts::TAU;
+                }
+                while d >= std::f64::consts::TAU {
+                    d -= std::f64::consts::TAU;
+                }
+                if d <= sweep {
+                    grow([center[0] + r * target.cos(), center[1] + r * target.sin(), to[2]]);
+                }
+            }
+        }
+        grow(m.end());
+        at = Some(m.end());
+    }
+    lo[0].is_finite().then_some((lo, hi))
+}
+
+/// [`post`] with a work offset and a check against the machine's travel: a program that leaves
+/// the box is an error naming the axis and the reach, never G-code.
+pub fn post_with(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> Result<String, CamError> {
+    setup.check()?;
+    if let (Some(t), Some((lo, hi))) = (&setup.travel, extents(path)) {
+        let eps = 1e-6;
+        for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
+            if lo[k] < t.min[k] - eps || hi[k] > t.max[k] + eps {
+                return Err(CamError::Unsupported(format!(
+                    "The program reaches {axis} {} to {}, outside the machine's travel of {} to {}.",
+                    num(lo[k]),
+                    num(hi[k]),
+                    num(t.min[k]),
+                    num(t.max[k])
+                )));
+            }
+        }
+        if safe_z > t.max[2] + eps {
+            return Err(CamError::Unsupported(format!("The safe height Z {} is above the machine's travel of Z {}.", num(safe_z), num(t.max[2]))));
+        }
+    }
+    Ok(render(name, tool, path, safe_z, dialect, setup))
+}
+
+/// The program for one operation, on work offset G54 with no travel check. `name` goes in the
+/// first comment line.
 pub fn post(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect) -> String {
+    render(name, tool, path, safe_z, dialect, &Setup::default())
+}
+
+fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "({})", comment(name));
     let _ = writeln!(out, "(Made by Torno; units millimetres, stock top at Z0)");
     let _ = writeln!(out, "G21 G90 G17 G94");
+    let _ = writeln!(out, "G{}", setup.wcs);
     let _ = writeln!(out, "G0 Z{}", num(safe_z));
     if dialect == Dialect::Iso {
         let _ = writeln!(out, "T1 M6 (diameter {})", num(tool.diameter));
@@ -40,18 +107,25 @@ pub fn post(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dial
     let mut mode = 0u8;
     let mut feed = f64::NAN;
     for m in &path.moves {
-        let (code, p, f) = match m {
-            Move::Rapid(p) => (0u8, *p, None),
-            Move::Feed(p, f) => (1u8, *p, Some(*f)),
+        let (code, p, f, arc) = match m {
+            Move::Rapid(p) => (0u8, *p, None, None),
+            Move::Feed(p, f) => (1u8, *p, Some(*f), None),
+            Move::Arc { to, center, ccw, feed } => (if *ccw { 3u8 } else { 2u8 }, *to, Some(*feed), Some(*center)),
         };
         let mut line = String::new();
         if code != mode {
             let _ = write!(line, "G{code} ");
         }
-        for (axis, (new, old)) in ["X", "Y", "Z"].iter().zip(p.iter().zip(at.iter())) {
-            if num(*new) != num(*old) || old.is_nan() {
+        for (k, (axis, (new, old))) in ["X", "Y", "Z"].iter().zip(p.iter().zip(at.iter())).enumerate() {
+            // An arc always names X and Y: an arc that ends where it began is a full circle.
+            if num(*new) != num(*old) || old.is_nan() || (arc.is_some() && k < 2) {
                 let _ = write!(line, "{axis}{} ", num(*new));
             }
+        }
+        if let Some(c) = arc {
+            // The centre is given from the start as the control reads it, the rounded one.
+            let from: P = [num(at[0]).parse().unwrap_or(0.0), num(at[1]).parse().unwrap_or(0.0)];
+            let _ = write!(line, "I{} J{} ", num(c[0] - from[0]), num(c[1] - from[1]));
         }
         if let Some(f) = f
             && f != feed

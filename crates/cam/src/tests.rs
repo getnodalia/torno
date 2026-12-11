@@ -194,3 +194,240 @@ fn time_and_length_follow_the_feed() {
     assert!(tp.estimated_seconds(5000.0) > tp.cutting_length() / 800.0 * 60.0 * 0.9);
     assert_eq!(Toolpath::default().estimated_seconds(0.0), 0.0);
 }
+
+// ---- Cycle 1 of the Manufacture workspace: arcs, slots, chamfers, bores, setup, feeds ----
+
+/// What a G-code reader sees: the position after each motion line, and every arc checked for a
+/// consistent radius (the controls refuse an arc whose two radii disagree).
+fn replay(gcode: &str) -> Vec<[f64; 3]> {
+    let (mut at, mut mode) = ([0.0f64; 3], 0u32);
+    let mut out = Vec::new();
+    for line in gcode.lines().filter(|l| !l.starts_with('(')) {
+        let words: Vec<&str> = line.split_whitespace().take_while(|w| !w.starts_with('(')).collect();
+        let (mut to, mut ij, mut moved) = (at, [0.0f64; 2], false);
+        for w in &words {
+            let (letter, rest) = w.split_at(1);
+            let Ok(v) = rest.parse::<f64>() else { continue };
+            match letter {
+                "G" if (0.0..=3.0).contains(&v) => mode = v as u32,
+                "X" => (to[0], moved) = (v, true),
+                "Y" => (to[1], moved) = (v, true),
+                "Z" => (to[2], moved) = (v, true),
+                "I" => ij[0] = v,
+                "J" => ij[1] = v,
+                _ => {}
+            }
+        }
+        if !moved {
+            continue;
+        }
+        if mode >= 2 {
+            let c = [at[0] + ij[0], at[1] + ij[1]];
+            let (r0, r1) = ((at[0] - c[0]).hypot(at[1] - c[1]), (to[0] - c[0]).hypot(to[1] - c[1]));
+            assert!((r0 - r1).abs() < 5e-3, "arc radii disagree ({r0} vs {r1}) in `{line}`");
+        }
+        at = to;
+        out.push(at);
+    }
+    out
+}
+
+#[test]
+fn an_arc_is_as_long_as_its_curve_and_a_helix_is_longer() {
+    let mut half = Toolpath::default();
+    half.rapid([10.0, 0.0, 0.0]);
+    half.arc([-10.0, 0.0, 0.0], [0.0, 0.0], true, 600.0);
+    assert!((half.cutting_length() - std::f64::consts::PI * 10.0).abs() < 1e-9);
+    assert!((half.estimated_seconds(0.0) - std::f64::consts::PI * 10.0 / 600.0 * 60.0).abs() < 1e-9);
+    // The same half turn going down 5 mm is the hypotenuse of the unrolled curve.
+    let mut helix = Toolpath::default();
+    helix.rapid([10.0, 0.0, 0.0]);
+    helix.arc([-10.0, 0.0, -5.0], [0.0, 0.0], true, 600.0);
+    assert!((helix.cutting_length() - (std::f64::consts::PI * 10.0).hypot(5.0)).abs() < 1e-9);
+    // Clockwise from the other side is the other half; equal ends are a full turn.
+    let mut full = Toolpath::default();
+    full.rapid([10.0, 0.0, 0.0]);
+    full.arc([10.0, 0.0, 0.0], [0.0, 0.0], false, 600.0);
+    assert!((full.cutting_length() - std::f64::consts::TAU * 10.0).abs() < 1e-9);
+}
+
+#[test]
+fn bore_spirals_down_inside_the_hole_and_never_touches_the_wall() {
+    let t = Tool { diameter: 6.0, ..tool() };
+    let tp = bore(&t, &cut(6.0), [20.0, 10.0], 10.0).unwrap();
+    // The tool centre stays on a circle of radius (10 - 6) / 2 = 2, so the cutter's edge reaches
+    // exactly the hole's wall at radius 5.
+    let mut z_prev = 0.0;
+    for m in &tp.moves {
+        if let Move::Arc { to, center, .. } = m {
+            assert!((center[0] - 20.0).abs() < 1e-9 && (center[1] - 10.0).abs() < 1e-9);
+            assert!(((to[0] - 20.0).hypot(to[1] - 10.0) - 2.0).abs() < 1e-9, "{to:?} is off the circle");
+            assert!(to[2] <= z_prev + 1e-12, "the spiral went back up");
+            z_prev = to[2];
+        }
+    }
+    assert!((tp.min_z().unwrap() + 6.0).abs() < 1e-9);
+    // Three turns of 2 mm pitch, then one flat clean-up turn: eight half turns.
+    assert_eq!(tp.moves.iter().filter(|m| matches!(m, Move::Arc { .. })).count(), 8);
+    assert!(tp.cutting_length() > 2.0 * std::f64::consts::PI * 2.0 * 3.0);
+}
+
+#[test]
+fn bore_refuses_holes_the_tool_cannot_make_by_one_ring() {
+    let t = Tool { diameter: 6.0, ..tool() };
+    assert!(matches!(bore(&t, &cut(2.0), [0.0, 0.0], 6.0), Err(CamError::Unsupported(_))), "a hole as wide as the tool is a drill");
+    assert!(bore(&t, &cut(2.0), [0.0, 0.0], 5.0).is_err());
+    assert!(matches!(bore(&t, &cut(2.0), [0.0, 0.0], 12.5), Err(CamError::Unsupported(_))), "past twice the tool leaves a core: pocket it");
+    assert!(bore(&t, &cut(2.0), [f64::NAN, 0.0], 8.0).is_err());
+    assert!(bore(&t, &cut(2.0), [0.0, 0.0], f64::INFINITY).is_err());
+}
+
+#[test]
+fn arcs_come_out_as_g2_and_g3_a_controller_would_accept() {
+    let t = Tool { diameter: 6.0, ..tool() };
+    let tp = bore(&t, &cut(4.0), [20.0, 10.0], 10.0).unwrap();
+    let g = post("bore", &t, &tp, 5.0, Dialect::Iso);
+    assert!(g.contains("G3 X18 Y10"), "{g}");
+    assert!(g.contains(" I-2 J0"), "{g}");
+    let seen = replay(&g);
+    let last = seen.last().copied().unwrap();
+    assert_eq!(last, [20.0, 10.0, 5.0], "the program ends at the safe height over the hole");
+    // The replay of every arc end lands on the toolpath's own ends.
+    let ends: Vec<[f64; 3]> = tp.moves.iter().map(Move::end).collect();
+    for e in &ends {
+        assert!(seen.iter().any(|s| (s[0] - e[0]).abs() < 1e-3 && (s[1] - e[1]).abs() < 1e-3 && (s[2] - e[2]).abs() < 1e-3), "{e:?} is missing");
+    }
+}
+
+fn stadium(a: P, b: P, w: f64) -> Vec<P> {
+    // A polygon of the slot, for checking: its walls are w / 2 from the centre line.
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l = dx.hypot(dy);
+    let (nx, ny) = (-dy / l * w / 2.0, dx / l * w / 2.0);
+    vec![[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]
+}
+
+#[test]
+fn a_slot_as_wide_as_the_tool_is_one_line_in_depth_passes() {
+    let tp = slot(&tool(), &cut(4.0), [0.0, 0.0], [30.0, 0.0], 6.0).unwrap();
+    assert!((tp.min_z().unwrap() + 4.0).abs() < 1e-9);
+    assert!(cutting_points(&tp).iter().all(|p| p[1].abs() < 1e-9 && p[0] >= -1e-9 && p[0] <= 30.0 + 1e-9));
+    // Two passes of 2 mm, one each way; the plunges are 7 mm from the safe height, then 2 mm.
+    assert!((tp.cutting_length() - (2.0 * 30.0 + 7.0 + 2.0)).abs() < 1e-6, "{}", tp.cutting_length());
+}
+
+#[test]
+fn a_wide_slot_is_cleared_to_its_rounded_ends_and_no_further() {
+    let (a, b, w) = ([0.0, 0.0], [40.0, 10.0], 14.0);
+    let tp = slot(&tool(), &cut(2.0), a, b, w).unwrap();
+    let axis_dist = |p: P| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let t = (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (p[0] - a[0] - dx * t).hypot(p[1] - a[1] - dy * t)
+    };
+    for p in cutting_points(&tp) {
+        assert!(axis_dist(p) <= (w - 6.0) / 2.0 + 0.05, "{p:?} gouges the wall of the slot");
+    }
+    // Everything inside the slot is within the cutter's reach.
+    let poly = stadium(a, b, w);
+    for gx in 0..=40 {
+        for gy in -8..=18 {
+            let p = [gx as f64, gy as f64];
+            if axis_dist(p) < w / 2.0 - 0.1 && dist_to_poly(p, &poly) > 0.0 && axis_dist(p) <= w / 2.0 - 0.1 {
+                assert!(near_path(&tp, p) <= 3.0 + 0.05, "{p:?} left uncut");
+            }
+        }
+    }
+}
+
+#[test]
+fn slots_narrower_than_the_tool_or_without_length_are_refused() {
+    assert!(matches!(slot(&tool(), &cut(2.0), [0.0, 0.0], [20.0, 0.0], 5.0), Err(CamError::Unsupported(_))));
+    assert!(slot(&tool(), &cut(2.0), [3.0, 3.0], [3.0, 3.0], 8.0).is_err());
+    assert!(slot(&tool(), &cut(2.0), [0.0, f64::NAN], [3.0, 3.0], 8.0).is_err());
+}
+
+#[test]
+fn an_outside_chamfer_puts_the_cone_where_the_edge_breaks() {
+    // A 90 degree V cutter with a 0.2 mm flat tip breaking a 1 mm chamfer on a square part.
+    let part = rect(20.0, 20.0);
+    let t = Tool { diameter: 12.0, ..tool() };
+    let tp = chamfer(&t, 5.0, &part, Side::Outside, 1.0, 90.0, 0.2).unwrap();
+    // The tip goes 1 mm down (width over tan of half the angle) and runs half the flat out from
+    // the edge, so the cone's wall passes through the edge at the chamfer's foot.
+    assert!((tp.min_z().unwrap() + 1.0).abs() < 1e-9);
+    for p in cutting_points(&tp) {
+        assert!((dist_to_poly(p, &part) - 0.1).abs() < 0.02, "{p:?}");
+    }
+    // At the stock top the cone is 0.1 + 1 = 1.1 mm wide, 1.0 mm of it over the part: the width asked.
+    let top_radius = 0.1 + 1.0 * (45.0f64.to_radians()).tan();
+    assert!((top_radius - 0.1 - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_steeper_cutter_goes_deeper_for_the_same_width_and_a_small_one_is_refused() {
+    let part = rect(20.0, 20.0);
+    let t = Tool { diameter: 12.0, ..tool() };
+    let deep = chamfer(&t, 5.0, &part, Side::Inside, 1.0, 60.0, 0.0).unwrap();
+    assert!((deep.min_z().unwrap() + 1.0 / 30.0f64.to_radians().tan()).abs() < 1e-9);
+    // A sharp V runs on the edge itself.
+    assert!(cutting_points(&deep).iter().all(|p| dist_to_poly(*p, &part) < 1e-9));
+    assert!(matches!(chamfer(&Tool { diameter: 2.0, ..tool() }, 5.0, &part, Side::Outside, 1.0, 90.0, 0.2), Err(CamError::Unsupported(_))));
+    assert!(chamfer(&t, 5.0, &part, Side::On, 1.0, 90.0, 0.0).is_err());
+    assert!(chamfer(&t, 5.0, &part, Side::Outside, 1.0, 0.0, 0.0).is_err());
+    assert!(chamfer(&t, 5.0, &part, Side::Outside, 1.0, 180.0, 0.0).is_err());
+    assert!(chamfer(&t, 5.0, &part, Side::Outside, -1.0, 90.0, 0.0).is_err());
+    assert!(chamfer(&t, 5.0, &part, Side::Outside, 1.0, 90.0, 12.0).is_err());
+}
+
+#[test]
+fn the_program_names_its_work_offset_and_refuses_what_the_machine_cannot_reach() {
+    let tp = contour(&tool(), &cut(2.0), &rect(20.0, 20.0), Side::On).unwrap();
+    let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 55, travel: None }).unwrap();
+    assert!(g.contains("\nG55\n"), "{g}");
+    assert!(post("p", &tool(), &tp, 5.0, Dialect::Iso).contains("\nG54\n"));
+    let small = Setup { wcs: 54, travel: Some(Travel { min: [0.0, 0.0, -10.0], max: [15.0, 100.0, 10.0] }) };
+    let e = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &small).unwrap_err();
+    assert!(e.to_string().contains('X'), "{e}");
+    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 60, travel: None }).is_err());
+    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 53, travel: None }).is_err());
+    // An arc's bulge counts, not only its end points.
+    let t = Tool { diameter: 6.0, ..tool() };
+    let bored = bore(&t, &cut(2.0), [10.0, 10.0], 10.0).unwrap();
+    let tight = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 11.5, 10.0] }) };
+    let e = post_with("b", &t, &bored, 5.0, Dialect::Iso, &tight).unwrap_err();
+    assert!(e.to_string().contains('Y'), "only the arc's bulge leaves the box: {e}");
+    let roomy = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 12.5, 10.0] }) };
+    assert!(post_with("b", &t, &bored, 5.0, Dialect::Iso, &roomy).is_ok());
+}
+
+#[test]
+fn feeds_and_speeds_start_from_surface_speed_and_chip_load() {
+    let t = feeds_speeds(Material::Aluminium, 6.0, 2, 24000.0).unwrap();
+    // 250 m/min over a 6 mm circumference.
+    assert!((t.spindle_rpm - 250.0 * 1000.0 / (std::f64::consts::PI * 6.0)).abs() < 1.0, "{}", t.spindle_rpm);
+    assert!(t.feed > t.plunge_feed && t.plunge_feed > 0.0);
+    // The spindle's top speed caps the speed and the feed follows it down.
+    let slow = feeds_speeds(Material::Aluminium, 6.0, 2, 8000.0).unwrap();
+    assert_eq!(slow.spindle_rpm, 8000.0);
+    assert!(slow.feed < t.feed);
+    // Harder material, slower.
+    let steel = feeds_speeds(Material::StainlessSteel, 6.0, 2, 24000.0).unwrap();
+    assert!(steel.spindle_rpm < t.spindle_rpm && steel.feed < t.feed);
+    assert!(feeds_speeds(Material::Aluminium, 0.0, 2, 24000.0).is_err());
+    assert!(feeds_speeds(Material::Aluminium, 6.0, 0, 24000.0).is_err());
+    assert!(feeds_speeds(Material::Aluminium, 6.0, 2, f64::NAN).is_err());
+    assert!(feeds_speeds(Material::Aluminium, 6.0, 2, -5.0).is_err());
+}
+
+#[test]
+fn the_setup_sheet_lists_the_job_and_the_operations() {
+    let line = SheetLine { name: "Pocket (1)".to_string(), tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
+    let s = setup_sheet("Bracket", &Setup { wcs: 54, travel: None }, Some([80.0, 60.0, 12.0]), std::slice::from_ref(&line));
+    for want in ["Bracket", "G54", "80 x 60 x 12", "Pocket (1)", "6 mm", "8000", "800", "1 min 15 s", "321"] {
+        assert!(s.contains(want), "missing `{want}` in\n{s}");
+    }
+    assert!(!s.contains("NaN"));
+    let empty = setup_sheet("Nothing", &Setup::default(), None, &[]);
+    assert!(empty.contains("No operations"));
+}

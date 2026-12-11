@@ -473,7 +473,9 @@ pub const SECTIONS: &[Section] = &[
             "inspect.continuity",
         ],
     },
-    Section { tab: "MANUFACTURE", panel: "TOOLPATH", promoted: 1, ids: &["cam.toolpath"] },
+    Section { tab: "MANUFACTURE", panel: "SETUP", promoted: 1, ids: &["cam.setup"] },
+    Section { tab: "MANUFACTURE", panel: "2D MILLING", promoted: 4, ids: &["cam.facing", "cam.contour", "cam.pocket", "cam.slot", "cam.chamfer"] },
+    Section { tab: "MANUFACTURE", panel: "DRILLING", promoted: 2, ids: &["cam.drill", "cam.bore"] },
     Section { tab: "INSPECT", panel: "HISTORY", promoted: 3, ids: &["timeline.play", "timeline.dependents", "document.inspect"] },
     Section {
         tab: "MANAGE",

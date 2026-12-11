@@ -1,7 +1,6 @@
 {
   "en": {
     "cmd.cam_toolpath": "Toolpath",
-    "help.cam.toolpath": "Opens the Manufacturing window: set up facing, contour, pocket or drilling with a tool and cut settings, and read the toolpath and the G-code it makes. Use it to cut a stock rectangle or a hole pattern on a CNC mill.",
     "ui.heading_toolpath": "TOOLPATH",
     "ui.heading_manufacture": "MANUFACTURE",
     "ui.tab_manufacture": "Manufacture",
@@ -32,7 +31,6 @@
   },
   "es": {
     "cmd.cam_toolpath": "Trayectoria",
-    "help.cam.toolpath": "Abre la ventana de Fabricación: prepara un careado, un contorneado, un vaciado o un taladrado con la herramienta y los datos de corte, y muestra la trayectoria y el código G que resulta. Úsalo para mecanizar un rectángulo de material o una serie de agujeros en una fresadora CNC.",
     "ui.heading_toolpath": "TRAYECTORIA",
     "ui.heading_manufacture": "FABRICACIÓN",
     "ui.tab_manufacture": "Fabricación",
@@ -63,7 +61,6 @@
   },
   "ar": {
     "cmd.cam_toolpath": "مسار الأداة",
-    "help.cam.toolpath": "يفتح نافذة التصنيع: جهّز التسوية أو التحديد أو التجويف أو الثقب بأداة وإعدادات القطع، واطّلع على مسار الأداة وشيفرة G الناتجة. استخدمه لقطع مستطيل من الخام أو نمط ثقوب على ماكينة CNC.",
     "ui.heading_toolpath": "مسار الأداة",
     "ui.heading_manufacture": "التصنيع",
     "ui.tab_manufacture": "التصنيع",
@@ -94,7 +91,6 @@
   },
   "he": {
     "cmd.cam_toolpath": "מסלול כלי",
-    "help.cam.toolpath": "פותח את חלון הייצור: הגדרת כרסום פנים, מתאר, כיס או קידוח עם כלי והגדרות חיתוך, וקריאת מסלול הכלי וקוד ה-G שנוצר. השתמשו בו לחיתוך מלבן חומר או תבנית חורים במכונת CNC.",
     "ui.heading_toolpath": "מסלול כלי",
     "ui.heading_manufacture": "ייצור",
     "ui.tab_manufacture": "ייצור",
@@ -125,7 +121,6 @@
   },
   "ja": {
     "cmd.cam_toolpath": "ツールパス",
-    "help.cam.toolpath": "製造ウィンドウを開きます。工具と切削条件を使って面削り、輪郭、ポケット、穴あけを設定し、生成されるツールパスと G コードを確認します。CNC フライス盤で材料の矩形や穴パターンを加工するときに使います。",
     "ui.heading_toolpath": "ツールパス",
     "ui.heading_manufacture": "製造",
     "ui.tab_manufacture": "製造",
@@ -156,7 +151,6 @@
   },
   "vi": {
     "cmd.cam_toolpath": "Đường chạy dao",
-    "help.cam.toolpath": "Mở cửa sổ Chế tạo: thiết lập phay mặt, phay biên dạng, phay túi hoặc khoan với dao và thông số cắt, rồi xem đường chạy dao và mã G tạo ra. Dùng để gia công một hình chữ nhật phôi hoặc một mẫu lỗ trên máy phay CNC.",
     "ui.heading_toolpath": "ĐƯỜNG CHẠY DAO",
     "ui.heading_manufacture": "CHẾ TẠO",
     "ui.tab_manufacture": "Chế tạo",
@@ -187,7 +181,6 @@
   },
   "zh": {
     "cmd.cam_toolpath": "刀具路径",
-    "help.cam.toolpath": "打开制造窗口:用刀具和切削参数设置平面铣、轮廓、型腔或钻孔,并查看生成的刀具路径和 G 代码。用于在 CNC 铣床上加工坯料矩形或孔阵列。",
     "ui.heading_toolpath": "刀具路径",
     "ui.heading_manufacture": "制造",
     "ui.tab_manufacture": "制造",

@@ -1,8 +1,10 @@
-//! The Manufacturing window: one 2.5D milling operation (facing, contour, pocket or drill) set up
-//! with numbers, and the toolpath and G-code `cam.toolpath` returns for it. The ribbon's
-//! Manufacture tab opens it (`ui.start` of `cam.toolpath`); `engine.execute` still only returns the
-//! JSON. The result follows every edit of the fields. Nothing in the design changes, so closing the
-//! window leaves no undo step. Outlines come from the rectangle or the hole list typed here; taking
+//! The Manufacturing window: one 2.5D milling operation (facing, contour, pocket, slot, chamfer,
+//! bore or drill) set up with numbers, and the toolpath and G-code `cam.<operation>` returns for
+//! it. Each button of the Manufacture workspace opens it with its operation chosen
+//! (`ui.start` of `cam.facing` … `cam.bore`); `engine.execute` still only returns the JSON. The
+//! job (work offset, machine travel, stock) sits at the top and applies to every operation. The
+//! result follows every edit of the fields. Nothing in the design changes, so closing the window
+//! leaves no undo step. Outlines come from the rectangle, points or hole list typed here; taking
 //! them from sketches and faces is the next step.
 
 use serde_json::{Value, json};
@@ -12,23 +14,59 @@ use crate::ui_kit;
 
 /// Lines of G-code shown before the list scrolls.
 const CODE_ROWS: f32 = 10.0;
-const OPERATIONS: [&str; 4] = ["facing", "contour", "pocket", "drill"];
+/// The operations in the order of the choice; each is also the `cam.<name>` command.
+const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
+const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Bore", "Drill"];
 const SIDES: [&str; 3] = ["outside", "inside", "on"];
 const DIALECTS: [&str; 2] = ["iso", "grbl"];
+const WCS: [&str; 6] = ["G54", "G55", "G56", "G57", "G58", "G59"];
+/// The material's name for `cam.feeds_speeds` and its label.
+const MATERIALS: [(&str, &str); 6] = [
+    ("aluminium", "Aluminium"),
+    ("brass", "Brass"),
+    ("mild_steel", "Mild steel"),
+    ("stainless_steel", "Stainless steel"),
+    ("plastic", "Plastic"),
+    ("hardwood", "Hardwood"),
+];
 
-/// The open window: what was typed, and what the command answered to it.
-pub struct CamPanel {
+/// What the buttons open: the operation index a ribbon command stands for, or `None` for a command
+/// that is not a window one. `cam.setup` and `cam.toolpath` keep the operation the window has.
+pub fn operation_for(id: &str) -> Option<Option<usize>> {
+    match id {
+        "cam.toolpath" | "cam.setup" => Some(None),
+        other => other.strip_prefix("cam.").and_then(|name| OPERATIONS.iter().position(|o| *o == name)).map(Some),
+    }
+}
+
+/// Everything typed or chosen. The answer is a function of these alone.
+#[derive(Clone, Debug, PartialEq)]
+struct Fields {
     operation: usize,
     side: usize,
     dialect: usize,
-    /// The rectangle to face, cut round or pocket: lower-left corner and size, mm.
+    material: usize,
+    wcs: usize,
+    /// The rectangle to face, cut round, pocket or chamfer: lower-left corner and size, mm.
     x: String,
     y: String,
     width: String,
     height: String,
     /// Hole centres for a drill: `x,y; x,y`, mm.
     holes: String,
+    /// A slot's end centres, `x,y`, and its width.
+    from: String,
+    to: String,
+    slot_width: String,
+    /// A bore's centre, `x,y`, and its diameter.
+    centre: String,
+    hole_diameter: String,
+    /// A chamfer's width across the top face, the cutter's included angle and its flat tip.
+    chamfer_width: String,
+    angle: String,
+    tip: String,
     diameter: String,
+    flutes: String,
     feed: String,
     plunge_feed: String,
     spindle_rpm: String,
@@ -36,23 +74,37 @@ pub struct CamPanel {
     step_down: String,
     safe_z: String,
     stepover: String,
-    /// The last answer, or why there is none, with the fields it was made from.
-    result: Option<(String, Result<Value, String>)>,
+    /// The machine's reach in work coordinates, `x,y,z` each; both empty means no check.
+    travel_min: String,
+    travel_max: String,
+    /// The stock block for the setup sheet, `x,y,z`, or empty.
+    stock: String,
 }
 
-impl Default for CamPanel {
+impl Default for Fields {
     fn default() -> Self {
         let s = |v: &str| v.to_string();
         Self {
             operation: 2,
             side: 0,
             dialect: 0,
+            material: 0,
+            wcs: 0,
             x: s("0"),
             y: s("0"),
             width: s("40"),
             height: s("30"),
             holes: s("10,10; 30,10; 30,20"),
+            from: s("5,15"),
+            to: s("35,15"),
+            slot_width: s("10"),
+            centre: s("20,15"),
+            hole_diameter: s("10"),
+            chamfer_width: s("1"),
+            angle: s("90"),
+            tip: s("0"),
             diameter: s("6"),
+            flutes: s("2"),
             feed: s("800"),
             plunge_feed: s("300"),
             spindle_rpm: s("8000"),
@@ -60,8 +112,25 @@ impl Default for CamPanel {
             step_down: s("2"),
             safe_z: s("5"),
             stepover: s("0.4"),
-            result: None,
+            travel_min: String::new(),
+            travel_max: String::new(),
+            stock: String::new(),
         }
+    }
+}
+
+/// The open window: what was typed, and what the command answered to it.
+pub struct CamPanel {
+    fields: Fields,
+    /// The last answer, or why there is none, with the fields it was made from.
+    result: Option<(Fields, Result<Value, String>)>,
+    /// Why the last "suggest feeds and speeds" gave nothing.
+    suggest_error: Option<String>,
+}
+
+impl Default for CamPanel {
+    fn default() -> Self {
+        Self { fields: Fields::default(), result: None, suggest_error: None }
     }
 }
 
@@ -73,6 +142,26 @@ fn number(label: &str, text: &str) -> Result<f64, String> {
         .ok()
         .filter(|v| v.is_finite())
         .ok_or_else(|| format!("{}: {}", torno_ui_text::tr_label(label), torno_ui_text::tr("ui.cam.not_a_number")))
+}
+
+/// Exactly `n` numbers from `a,b,c` style text.
+fn numbers(label: &str, text: &str, n: usize) -> Result<Vec<f64>, String> {
+    let items: Vec<&str> = text.split(',').map(str::trim).collect();
+    if items.len() != n {
+        let key = if n == 2 { "ui.cam.bad_point" } else { "ui.cam.bad_triplet" };
+        return Err(format!("{}: {}", torno_ui_text::tr_label(label), torno_ui_text::tr(key)));
+    }
+    items.into_iter().map(|v| number(label, v)).collect()
+}
+
+fn point(label: &str, text: &str) -> Result<[f64; 2], String> {
+    let v = numbers(label, text, 2)?;
+    Ok([v[0], v[1]])
+}
+
+fn triple(label: &str, text: &str) -> Result<[f64; 3], String> {
+    let v = numbers(label, text, 3)?;
+    Ok([v[0], v[1], v[2]])
 }
 
 /// Hole centres from `x,y; x,y`, at most [`MAX_HOLES`].
@@ -92,18 +181,39 @@ fn holes(text: &str) -> Result<Vec<[f64; 2]>, String> {
     Ok(out)
 }
 
-impl CamPanel {
-    /// The `cam.toolpath` call the fields describe.
+impl Fields {
+    fn operation_name(&self) -> &'static str {
+        OPERATIONS.get(self.operation).copied().unwrap_or("pocket")
+    }
+
+    fn tool(&self) -> Result<Value, String> {
+        Ok(json!({
+            "diameter": number("Tool diameter", &self.diameter)?,
+            "feed": number("Feed", &self.feed)?,
+            "plunge_feed": number("Plunge feed", &self.plunge_feed)?,
+            "spindle_rpm": number("Spindle speed", &self.spindle_rpm)?,
+        }))
+    }
+
+    /// The job: the work offset, and the machine's reach when it was typed.
+    fn setup(&self) -> Result<Value, String> {
+        let mut s = json!({"wcs": 54 + self.wcs.min(5)});
+        match (self.travel_min.trim().is_empty(), self.travel_max.trim().is_empty()) {
+            (true, true) => {}
+            (false, false) => {
+                s["travel"] = json!({"min": triple("Machine minimum", &self.travel_min)?, "max": triple("Machine maximum", &self.travel_max)?});
+            }
+            _ => return Err(torno_ui_text::tr("ui.cam.travel_both").to_string()),
+        }
+        Ok(s)
+    }
+
+    /// The `cam.<operation>` call the fields describe.
     fn params(&self) -> Result<Value, String> {
-        let operation = OPERATIONS.get(self.operation).copied().unwrap_or("pocket");
+        let operation = self.operation_name();
         let mut p = json!({
             "operation": operation,
-            "tool": {
-                "diameter": number("Tool diameter", &self.diameter)?,
-                "feed": number("Feed", &self.feed)?,
-                "plunge_feed": number("Plunge feed", &self.plunge_feed)?,
-                "spindle_rpm": number("Spindle speed", &self.spindle_rpm)?,
-            },
+            "tool": self.tool()?,
             "cut": {
                 "depth": number("Depth", &self.depth)?,
                 "step_down": number("Step down", &self.step_down)?,
@@ -111,66 +221,108 @@ impl CamPanel {
                 "stepover": number("Stepover", &self.stepover)?,
             },
             "dialect": DIALECTS.get(self.dialect).copied().unwrap_or("iso"),
+            "setup": self.setup()?,
             "name": operation,
         });
-        if operation == "drill" {
-            p["points"] = json!(holes(&self.holes)?);
-        } else {
-            let (x, y) = (number("X", &self.x)?, number("Y", &self.y)?);
-            let (w, h) = (number("Width", &self.width)?, number("Height", &self.height)?);
-            if w <= 0.0 || h <= 0.0 {
-                return Err(torno_ui_text::tr("ui.cam.size_positive").to_string());
+        match operation {
+            "drill" => p["points"] = json!(holes(&self.holes)?),
+            "slot" => {
+                p["from"] = json!(point("From", &self.from)?);
+                p["to"] = json!(point("To", &self.to)?);
+                p["width"] = json!(number("Slot width", &self.slot_width)?);
             }
-            if operation == "facing" {
-                p["rect"] = json!([x, y, x + w, y + h]);
-            } else {
-                p["outline"] = json!([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
-                if operation == "contour" {
-                    p["side"] = json!(SIDES.get(self.side).copied().unwrap_or("outside"));
+            "bore" => {
+                p["center"] = json!(point("Centre", &self.centre)?);
+                p["hole_diameter"] = json!(number("Hole diameter", &self.hole_diameter)?);
+            }
+            _ => {
+                let (x, y) = (number("X", &self.x)?, number("Y", &self.y)?);
+                let (w, h) = (number("Width", &self.width)?, number("Height", &self.height)?);
+                if w <= 0.0 || h <= 0.0 {
+                    return Err(torno_ui_text::tr("ui.cam.size_positive").to_string());
+                }
+                if operation == "facing" {
+                    p["rect"] = json!([x, y, x + w, y + h]);
+                } else {
+                    p["outline"] = json!([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+                    match operation {
+                        "contour" => p["side"] = json!(SIDES.get(self.side).copied().unwrap_or("outside")),
+                        "chamfer" => {
+                            // A chamfer has no "on the line": it breaks an edge from one side.
+                            p["side"] = json!(SIDES.get(self.side.min(1)).copied().unwrap_or("outside"));
+                            p["width"] = json!(number("Chamfer width", &self.chamfer_width)?);
+                            p["angle"] = json!(number("Cutter angle", &self.angle)?);
+                            p["tip"] = json!(number("Flat tip", &self.tip)?);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }
         Ok(p)
     }
 
-    /// A key that changes whenever any field does.
-    fn key(&self) -> String {
-        format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-            self.operation,
-            self.side,
-            self.dialect,
-            self.x,
-            self.y,
-            self.width,
-            self.height,
-            self.holes,
-            self.diameter,
-            self.feed,
-            self.plunge_feed,
-            self.spindle_rpm,
-            self.depth,
-            self.step_down,
-            self.safe_z,
-            self.stepover
-        )
+    /// The `cam.setup_sheet` call for the answer to these fields.
+    fn sheet(&self, answer: &Value) -> Result<Value, String> {
+        let stock = if self.stock.trim().is_empty() { Value::Null } else { json!(triple("Stock size", &self.stock)?) };
+        let mut call = json!({
+            "title": torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket")),
+            "setup": self.setup()?,
+            "operations": [{
+                "name": torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket")),
+                "tool": self.tool()?,
+                "depth": answer["min_z"].as_f64().map_or(0.0, |z| -z),
+                "length_mm": answer["cutting_length_mm"].as_f64().unwrap_or(0.0),
+                "seconds": answer["estimated_seconds"].as_f64().unwrap_or(0.0),
+            }],
+        });
+        if !stock.is_null() {
+            call["stock"] = stock;
+        }
+        Ok(call)
     }
 }
 
-/// Open the window with its defaults.
-pub fn open(app: &mut SolveApp) {
-    let mut panel = CamPanel::default();
+/// Open the window with its defaults, or bring it to `operation` when it is open.
+pub fn open(app: &mut SolveApp, operation: Option<usize>) {
+    let mut panel = app.cam_panel.take().unwrap_or_default();
+    if let Some(op) = operation.filter(|o| *o < OPERATIONS.len()) {
+        panel.fields.operation = op;
+    }
     recompute(app, &mut panel);
     app.cam_panel = Some(panel);
 }
 
 fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
-    let key = panel.key();
-    if panel.result.as_ref().is_some_and(|(k, _)| *k == key) {
+    if panel.result.as_ref().is_some_and(|(k, _)| *k == panel.fields) {
         return;
     }
-    let result = panel.params().and_then(|p| app.session.execute("cam.toolpath", &p).map_err(|e| e.to_string()));
-    panel.result = Some((key, result));
+    let id = format!("cam.{}", panel.fields.operation_name());
+    let result = panel.fields.params().and_then(|p| app.session.execute(&id, &p).map_err(|e| e.to_string()));
+    panel.result = Some((panel.fields.clone(), result));
+}
+
+/// Fills the feed and spindle fields from the material, the tool and its flutes.
+fn suggest(app: &mut SolveApp, panel: &mut CamPanel) {
+    let f = &panel.fields;
+    let call = (|| -> Result<Value, String> {
+        Ok(json!({
+            "material": MATERIALS.get(f.material).map_or("aluminium", |m| m.0),
+            "diameter": number("Tool diameter", &f.diameter)?,
+            "flutes": number("Flutes", &f.flutes)?.max(0.0) as u32,
+        }))
+    })();
+    let answer = call.and_then(|c| app.session.execute("cam.feeds_speeds", &c).map_err(|e| e.to_string()));
+    match answer {
+        Ok(v) => {
+            let n = |k: &str| v["tool"][k].as_f64().map_or_else(String::new, |x| format!("{x:.0}"));
+            panel.fields.feed = n("feed");
+            panel.fields.plunge_feed = n("plunge_feed");
+            panel.fields.spindle_rpm = n("spindle_rpm");
+            panel.suggest_error = None;
+        }
+        Err(e) => panel.suggest_error = Some(e),
+    }
 }
 
 /// "1 234 moves" style numbers need no thousands logic: the report shows plain values.
@@ -186,61 +338,111 @@ fn duration(seconds: f64) -> String {
     format!("{}:{:02}", total / 60, total % 60)
 }
 
-fn save(app: &mut SolveApp, gcode: String) {
-    let ext = "nc";
-    app.pick_save("toolpath.nc", &[ext], move |app, path| {
+fn save(app: &mut SolveApp, name: &'static str, ext: &'static str, text: String) {
+    app.pick_save(name, &[ext], move |app, path| {
         let Some(path) = path else { return };
-        if let Err(e) = std::fs::write(&path, gcode.as_bytes()) {
+        if let Err(e) = std::fs::write(&path, text.as_bytes()) {
             let text = format!("{}: {e}", torno_ui_text::tr("ui.cam.save_failed"));
             app.set_status(text, true);
         }
     });
 }
 
+/// The setup sheet's text for the current answer, or why there is none.
+fn sheet_text(app: &mut SolveApp, panel: &CamPanel) -> Result<String, String> {
+    let Some((_, Ok(answer))) = &panel.result else { return Err(torno_ui_text::tr("ui.cam.no_toolpath").to_string()) };
+    let call = panel.fields.sheet(answer)?;
+    let sheet = app.session.execute("cam.setup_sheet", &call).map_err(|e| e.to_string())?;
+    sheet["text"].as_str().map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string())
+}
+
 /// Draw the window when it is open. Called once per frame.
 pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(mut panel) = app.cam_panel.take() else { return };
     let title = torno_ui_text::tr_label("Toolpath");
-    let mut save_code: Option<String> = None;
-    let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "measure", title)
+    let (mut save_code, mut copy_sheet, mut save_sheet, mut want_suggest) = (None::<String>, false, false, false);
+    let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
         .fields()
         .actions("", torno_ui_text::tr("ui.close"), None)
         .show(ctx, true, |ui| {
-            let ops: Vec<&str> = ["Facing", "Contour", "Pocket", "Drill"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-            ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut panel.operation, &ops);
-            let drill = panel.operation == 3;
-            if drill {
-                ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut panel.holes, "x,y; x,y");
-            } else {
-                ui_kit::section_heading(ui, "Stock");
-                for (label, value) in [("X", &mut panel.x), ("Y", &mut panel.y), ("Width", &mut panel.width), ("Height", &mut panel.height)] {
-                    ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, "mm");
+            let f = &mut panel.fields;
+            ui_kit::section_heading(ui, "Job setup");
+            ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, "x,y,z");
+            let ops: Vec<&str> = LABELS.iter().map(|l| torno_ui_text::tr_label(l)).collect();
+            ui_kit::section_heading(ui, "Operation");
+            ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
+            let operation = f.operation_name();
+            match operation {
+                "drill" => {
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
+                }
+                "slot" => {
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("From"), &mut f.from, "x,y");
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("To"), &mut f.to, "x,y");
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("Slot width"), &mut f.slot_width, "mm");
+                }
+                "bore" => {
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("Centre"), &mut f.centre, "x,y");
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
+                }
+                _ => {
+                    ui_kit::section_heading(ui, "Shape");
+                    for (label, value) in [("X", &mut f.x), ("Y", &mut f.y), ("Width", &mut f.width), ("Height", &mut f.height)] {
+                        ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, "mm");
+                    }
                 }
             }
-            if panel.operation == 1 {
+            if operation == "contour" {
                 let sides: Vec<&str> = ["Outside", "Inside", "On the line"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-                ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut panel.side, &sides);
+                ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
+            }
+            if operation == "chamfer" {
+                let sides: Vec<&str> = ["Outside", "Inside"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
+                ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
+                for (label, value, hint) in
+                    [("Chamfer width", &mut f.chamfer_width, "mm"), ("Cutter angle", &mut f.angle, "deg"), ("Flat tip", &mut f.tip, "mm")]
+                {
+                    ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
+                }
             }
             ui_kit::section_heading(ui, "Tool");
+            let mats: Vec<&str> = MATERIALS.iter().map(|m| torno_ui_text::tr_label(m.1)).collect();
+            ui_kit::choice_row(ui, torno_ui_text::tr_label("Material"), "cam_material", &mut f.material, &mats);
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Flutes"), &mut f.flutes, "1 - 12");
             for (label, value, hint) in [
-                ("Tool diameter", &mut panel.diameter, "mm"),
-                ("Feed", &mut panel.feed, "mm/min"),
-                ("Plunge feed", &mut panel.plunge_feed, "mm/min"),
-                ("Spindle speed", &mut panel.spindle_rpm, "rpm"),
+                ("Tool diameter", &mut f.diameter, "mm"),
+                ("Feed", &mut f.feed, "mm/min"),
+                ("Plunge feed", &mut f.plunge_feed, "mm/min"),
+                ("Spindle speed", &mut f.spindle_rpm, "rpm"),
             ] {
                 ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
             }
+            if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Suggest feeds and speeds"), "settings", true, false).clicked() {
+                want_suggest = true;
+            }
+            if let Some(e) = &panel.suggest_error {
+                ui_kit::text(ui, e, ui_kit::Text::Error("cam_suggest_error"));
+            }
+            let f = &mut panel.fields;
             ui_kit::section_heading(ui, "Cut");
-            for (label, value, hint) in [
-                ("Depth", &mut panel.depth, "mm"),
-                ("Step down", &mut panel.step_down, "mm"),
-                ("Safe height", &mut panel.safe_z, "mm"),
-                ("Stepover", &mut panel.stepover, "0 - 0.5"),
-            ] {
+            let chamfer = operation == "chamfer";
+            let mut rows: Vec<(&str, &mut String, &str)> = Vec::new();
+            if !chamfer {
+                rows.push(("Depth", &mut f.depth, "mm"));
+                rows.push(("Step down", &mut f.step_down, "mm"));
+            }
+            rows.push(("Safe height", &mut f.safe_z, "mm"));
+            if !chamfer {
+                rows.push(("Stepover", &mut f.stepover, "0 - 0.5"));
+            }
+            for (label, value, hint) in rows {
                 ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
             }
             let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-            ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut panel.dialect, &dialects);
+            ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
             ui_kit::section_heading(ui, "Toolpath");
             match &panel.result {
                 None => {}
@@ -264,16 +466,32 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                     if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
                         save_code = Some(code.to_string());
                     }
+                    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
+                        copy_sheet = true;
+                    }
+                    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
+                        save_sheet = true;
+                    }
                 }
             }
         });
     if closed || action != ui_kit::Action::None {
         return;
     }
+    if want_suggest {
+        suggest(app, &mut panel);
+    }
     recompute(app, &mut panel);
+    if copy_sheet || save_sheet {
+        match sheet_text(app, &panel) {
+            Ok(text) if copy_sheet => ctx.copy_text(text),
+            Ok(text) => save(app, "setup-sheet.txt", "txt", text),
+            Err(e) => app.set_status(e, true),
+        }
+    }
     app.cam_panel = Some(panel);
     if let Some(code) = save_code {
-        save(app, code);
+        save(app, "toolpath.nc", "nc", code);
     }
 }
 
@@ -283,22 +501,24 @@ mod tests {
 
     #[test]
     fn the_defaults_make_a_pocket() {
-        let p = CamPanel::default().params().unwrap();
+        let p = CamPanel::default().fields.params().unwrap();
         assert_eq!(p["operation"], "pocket");
         assert_eq!(p["outline"].as_array().map(Vec::len), Some(4));
+        assert_eq!(p["setup"]["wcs"], json!(54));
+        assert!(p["setup"].get("travel").is_none(), "no machine travel typed, none checked");
     }
 
     #[test]
     fn typed_numbers_are_checked_and_commas_are_decimal_points() {
-        let mut p = CamPanel { diameter: "6,5".into(), ..CamPanel::default() };
-        assert_eq!(p.params().unwrap()["tool"]["diameter"], json!(6.5));
-        p.diameter = "abc".into();
-        assert!(p.params().is_err());
-        p.diameter = "nan".into();
-        assert!(p.params().is_err(), "a non-finite number is refused");
-        p.diameter = "6".into();
-        p.width = "0".into();
-        assert!(p.params().is_err(), "a rectangle needs a size");
+        let mut f = Fields { diameter: "6,5".into(), ..Fields::default() };
+        assert_eq!(f.params().unwrap()["tool"]["diameter"], json!(6.5));
+        f.diameter = "abc".into();
+        assert!(f.params().is_err());
+        f.diameter = "nan".into();
+        assert!(f.params().is_err(), "a non-finite number is refused");
+        f.diameter = "6".into();
+        f.width = "0".into();
+        assert!(f.params().is_err(), "a rectangle needs a size");
     }
 
     #[test]
@@ -311,32 +531,158 @@ mod tests {
     }
 
     #[test]
+    fn points_and_triples_need_exactly_their_numbers() {
+        assert_eq!(point("From", "1, 2").unwrap(), [1.0, 2.0]);
+        assert_eq!(triple("Stock size", "80,60,12.5").unwrap(), [80.0, 60.0, 12.5]);
+        assert!(point("From", "1").is_err());
+        assert!(point("From", "1,2,3").is_err());
+        assert!(triple("Stock size", "1,2").is_err());
+        assert!(point("From", "1,inf").is_err());
+    }
+
+    #[test]
+    fn the_job_carries_the_offset_and_the_machine_reach_only_when_both_ends_are_typed() {
+        let mut f = Fields { wcs: 2, ..Fields::default() };
+        assert_eq!(f.setup().unwrap()["wcs"], json!(56));
+        f.travel_min = "0,0,-50".into();
+        assert!(f.setup().is_err(), "a minimum without a maximum is a mistake");
+        f.travel_max = "300,200,50".into();
+        assert_eq!(f.setup().unwrap()["travel"]["max"], json!([300.0, 200.0, 50.0]));
+        f.travel_max = "300,200".into();
+        assert!(f.setup().is_err());
+    }
+
+    #[test]
+    fn each_button_names_the_operation_it_opens() {
+        assert_eq!(operation_for("cam.slot"), Some(Some(3)));
+        assert_eq!(operation_for("cam.drill"), Some(Some(6)));
+        assert_eq!(operation_for("cam.setup"), Some(None));
+        assert_eq!(operation_for("cam.toolpath"), Some(None));
+        assert_eq!(operation_for("cam.feeds_speeds"), None);
+        assert_eq!(operation_for("sketch.line"), None);
+        for (i, name) in OPERATIONS.iter().enumerate() {
+            assert_eq!(operation_for(&format!("cam.{name}")), Some(Some(i)));
+        }
+    }
+
+    #[test]
     fn each_operation_is_described_and_runs() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
         for operation in 0..OPERATIONS.len() {
             for side in 0..SIDES.len() {
-                let panel = CamPanel { operation, side, ..CamPanel::default() };
-                let call = panel.params().unwrap();
-                let r = h.app.session.execute("cam.toolpath", &call).unwrap();
+                let f = Fields { operation, side, ..Fields::default() };
+                let call = f.params().unwrap();
+                let id = format!("cam.{}", OPERATIONS[operation]);
+                let r = h.app.session.execute(&id, &call).unwrap_or_else(|e| panic!("{id}: {e}"));
                 assert!(r["gcode"].as_str().is_some_and(|g| g.contains("G0")), "{operation} {side}");
             }
         }
     }
 
     #[test]
-    fn the_ribbon_button_opens_the_window_and_closing_changes_nothing() {
+    fn the_bore_makes_arcs_and_the_machine_limit_stops_a_program_that_does_not_fit() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let f = Fields { operation: 5, ..Fields::default() };
+        let r = h.app.session.execute("cam.bore", &f.params().unwrap()).unwrap();
+        assert!(r["gcode"].as_str().unwrap().contains("G3 "));
+        let small = Fields { travel_min: "0,0,-10".into(), travel_max: "10,10,10".into(), ..f };
+        let e = h.app.session.execute("cam.bore", &small.params().unwrap()).unwrap_err();
+        assert!(e.to_string().contains("machine"), "{e}");
+    }
+
+    #[test]
+    fn feeds_and_speeds_fill_the_tool_fields_and_a_bad_tool_says_why() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel { fields: Fields { feed: "1".into(), spindle_rpm: "1".into(), ..Fields::default() }, ..CamPanel::default() };
+        suggest(&mut h.app, &mut panel);
+        assert!(panel.suggest_error.is_none());
+        assert!(panel.fields.spindle_rpm.parse::<f64>().unwrap() > 10_000.0);
+        assert!(panel.fields.feed.parse::<f64>().unwrap() > 100.0);
+        panel.fields.diameter = "0".into();
+        suggest(&mut h.app, &mut panel);
+        assert!(panel.suggest_error.is_some());
+    }
+
+    #[test]
+    fn the_setup_sheet_follows_the_answer_and_waits_for_one() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel { fields: Fields { stock: "80,60,12".into(), ..Fields::default() }, ..CamPanel::default() };
+        assert!(sheet_text(&mut h.app, &panel).is_err(), "no toolpath yet");
+        recompute(&mut h.app, &mut panel);
+        let text = sheet_text(&mut h.app, &panel).unwrap();
+        assert!(text.contains("80 x 60 x 12") && text.contains("G54") && text.contains("6 mm"), "{text}");
+    }
+
+    #[test]
+    fn the_ribbon_button_opens_the_window_on_its_operation_and_closing_changes_nothing() {
         use serde_json::json;
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
         let undo = h.app.session.undo.len();
-        h.step(&json!({"start": "cam.toolpath"})).unwrap();
+        h.step(&json!({"start": "cam.slot"})).unwrap();
         h.frames(3);
         let panel = h.app.cam_panel.as_ref().expect("opened");
+        assert_eq!(panel.fields.operation, 3, "the slot button opens on the slot");
         assert!(matches!(panel.result, Some((_, Ok(_)))), "the first answer is already there");
+        // Another button of the workspace changes the operation of the window that is open.
+        h.step(&json!({"start": "cam.chamfer"})).unwrap();
+        h.frames(2);
+        assert_eq!(h.app.cam_panel.as_ref().map(|p| p.fields.operation), Some(4));
         h.step(&json!({"click": {"handle": "dialog:cancel"}})).unwrap();
         h.frames(2);
         assert!(h.app.cam_panel.is_none());
         assert_eq!(h.app.session.undo.len(), undo);
+    }
+
+    /// Screenshots of the Manufacture workspace for a review, written where `TORNO_CAM_EVIDENCE`
+    /// points; without it the test does nothing.
+    #[test]
+    fn evidence_screenshots_of_the_manufacture_workspace() {
+        let Ok(dir) = std::env::var("TORNO_CAM_EVIDENCE") else { return };
+        let previous = torno_theme::is_dark();
+        for dark in [false, true] {
+            torno_theme::set_dark(dark);
+            for (name, button) in [("ribbon", None), ("slot", Some("cam.slot")), ("chamfer", Some("cam.chamfer")), ("bore", Some("cam.bore"))] {
+                let mut h = crate::scenario::Harness::new();
+                h.app.home.open = false;
+                h.app.ui.dark = dark;
+                h.app.preferences.theme = if dark { "dark" } else { "light" }.into();
+                crate::workspace::enter(&mut h.app, "manufacture").unwrap();
+                if let Some(id) = button {
+                    h.step(&json!({"start": id})).unwrap();
+                }
+                h.ctx = egui::Context::default();
+                crate::fonts::setup_bundled_fonts(&h.ctx);
+                h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
+                let mut textures = std::collections::HashMap::new();
+                for frame in 0..10 {
+                    let mut output = h.ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500., 1000.))),
+                            time: Some(frame as f64 / 60.),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            h.app.logic(ui.ctx());
+                            h.app.ui(ui);
+                        },
+                    );
+                    crate::ui_kit::test_textures_update(&mut textures, &output.textures_delta);
+                    output.textures_delta.clear();
+                    if frame == 9 {
+                        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500., 1000.));
+                        let image = crate::ui_kit::test_raster(&h.ctx, output.shapes, output.pixels_per_point, bounds, &textures);
+                        std::fs::create_dir_all(&dir).unwrap();
+                        let theme = if dark { "dark" } else { "light" };
+                        image.save(std::path::Path::new(&dir).join(format!("manufacture-{name}-{theme}.png"))).unwrap();
+                    }
+                }
+            }
+        }
+        torno_theme::set_dark(previous);
     }
 }

@@ -1,9 +1,13 @@
-//! `cam.toolpath`: the toolpath and G-code of one 2.5D milling operation (facing, contour, pocket
-//! or drill) from outlines, a tool and cut settings given in the call (`nodalia-cam`). It reads
-//! no part of the design yet: taking outlines from sketches and faces is the Manufacturing
-//! workspace's next step. Nothing is changed, so it has no undo step.
+//! `cam.*`: the toolpath and G-code of one 2.5D milling operation (facing, contour, pocket, slot,
+//! chamfer, bore or drill) from outlines, a tool and cut settings given in the call
+//! (`nodalia-cam`). `cam.toolpath` takes any of them by name; `cam.facing` … `cam.drill` are the
+//! same call with the operation fixed, one per button of the Manufacture workspace. `cam.setup`
+//! checks a work offset and machine travel, `cam.feeds_speeds` suggests a tool's speeds and
+//! `cam.setup_sheet` writes the sheet an operator reads. They read no part of the design yet:
+//! taking outlines from sketches and faces is the Manufacture workspace's next step. Nothing is
+//! changed, so none of them has an undo step.
 
-use nodalia_cam::{CamError, Cut, Dialect, Side, Tool};
+use nodalia_cam::{CamError, Cut, Dialect, Material, SheetLine, Side, Tool, Travel};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -13,13 +17,86 @@ use crate::{Result, Session};
 
 const CMD: &str = "cam.toolpath";
 
-pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Toolpath", run).at("MANUFACTURE", "TOOLPATH").icon("measure").noundo().read_only().any_part().params(
-    "operation: \"facing\" | \"contour\" | \"pocket\" | \"drill\"; tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min); \
-     cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0); facing: rect [min_x, min_y, max_x, max_y]; \
-     contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
-     drill: points [[x, y], …], peck? (mm, default the step down); dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
-     → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z",
-)];
+macro_rules! operation_doc {
+    () => {
+        "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter); \
+     cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
+     facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
+     slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
+     bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down); \
+     setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
+     → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
+    };
+}
+
+macro_rules! op {
+    ($id:literal, $label:literal, $fn:ident, $name:literal, $panel:literal, $icon:literal) => {
+        CommandSpec::new($id, $label, $fn).at("MANUFACTURE", $panel).icon($icon).noundo().read_only().any_part().params(concat!(
+            "Fixes `operation` to \"",
+            $name,
+            "\"; ",
+            operation_doc!()
+        ))
+    };
+}
+
+fn facing(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.facing", "facing", p)
+}
+fn contour(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.contour", "contour", p)
+}
+fn pocket(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.pocket", "pocket", p)
+}
+fn slot(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.slot", "slot", p)
+}
+fn chamfer(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.chamfer", "chamfer", p)
+}
+fn bore(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.bore", "bore", p)
+}
+fn drill(_s: &mut Session, p: &Value) -> Result<Value> {
+    run_as("cam.drill", "drill", p)
+}
+
+/// The same call as `cam.toolpath` with `operation` set (a call that names another one is refused).
+fn run_as(cmd: &str, operation: &str, p: &Value) -> Result<Value> {
+    let mut q = p.clone();
+    let Some(obj) = q.as_object_mut() else { return Err(bad(cmd, "the parameters must be an object")) };
+    match obj.get("operation").and_then(Value::as_str) {
+        Some(o) if o != operation => return Err(bad(cmd, format!("this command is the {operation} operation, not {o}"))),
+        _ => {
+            obj.insert("operation".into(), json!(operation));
+        }
+    }
+    toolpath(cmd, &q)
+}
+
+pub static COMMANDS: &[CommandSpec] = &[
+    CommandSpec::new(CMD, "Toolpath", run).noundo().read_only().any_part().params(
+        concat!("operation: \"facing\" | \"contour\" | \"pocket\" | \"slot\" | \"chamfer\" | \"bore\" | \"drill\"; ", operation_doc!()),
+    ),
+    CommandSpec::new("cam.setup", "Job setup", setup).at("MANUFACTURE", "SETUP").icon("origin").noundo().read_only().any_part().params(
+        "wcs: 54 to 59 (the work offset the program selects); travel?: {min: [x, y, z], max: [x, y, z]} (the machine's reach in work coordinates, mm) → wcs, travel, checked",
+    ),
+    op!("cam.facing", "Facing", facing, "facing", "2D MILLING", "cam"),
+    op!("cam.contour", "Contour", contour, "contour", "2D MILLING", "offset"),
+    op!("cam.pocket", "Pocket", pocket, "pocket", "2D MILLING", "cut"),
+    op!("cam.slot", "Slot", slot, "slot", "2D MILLING", "slot"),
+    op!("cam.chamfer", "Chamfer", chamfer, "chamfer", "2D MILLING", "chamfer"),
+    op!("cam.drill", "Drill", drill, "drill", "DRILLING", "hole"),
+    op!("cam.bore", "Bore", bore, "bore", "DRILLING", "circle"),
+    CommandSpec::new("cam.feeds_speeds", "Feeds and speeds", feeds_speeds).noundo().read_only().any_part().params(
+        "material: \"aluminium\" | \"brass\" | \"mild_steel\" | \"stainless_steel\" | \"plastic\" | \"hardwood\"; diameter (mm); flutes? (default 2); max_rpm? (default 24000) \
+         → tool {diameter, feed, plunge_feed, spindle_rpm}: starting values for a carbide end mill, not a validated cutting model",
+    ),
+    CommandSpec::new("cam.setup_sheet", "Setup sheet", setup_sheet).noundo().read_only().any_part().params(
+        "title?; setup? {wcs, travel?}; stock? [x, y, z] (mm); operations: [{name, tool: {diameter, feed, plunge_feed, spindle_rpm}, depth, length_mm, seconds}] → text",
+    ),
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -30,6 +107,12 @@ struct ToolIn {
     spindle_rpm: f64,
 }
 
+impl ToolIn {
+    fn tool(&self) -> Tool {
+        Tool { diameter: self.diameter, feed: self.feed, plunge_feed: self.plunge_feed, spindle_rpm: self.spindle_rpm }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CutIn {
@@ -37,6 +120,26 @@ struct CutIn {
     step_down: f64,
     safe_z: f64,
     stepover: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TravelIn {
+    min: [f64; 3],
+    max: [f64; 3],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetupIn {
+    wcs: u8,
+    travel: Option<TravelIn>,
+}
+
+impl SetupIn {
+    fn setup(&self) -> nodalia_cam::Setup {
+        nodalia_cam::Setup { wcs: self.wcs, travel: self.travel.as_ref().map(|t| Travel { min: t.min, max: t.max }) }
+    }
 }
 
 #[derive(Deserialize)]
@@ -52,45 +155,151 @@ struct In {
     side: Option<String>,
     points: Option<Vec<[f64; 2]>>,
     peck: Option<f64>,
+    from: Option<[f64; 2]>,
+    to: Option<[f64; 2]>,
+    width: Option<f64>,
+    angle: Option<f64>,
+    tip: Option<f64>,
+    center: Option<[f64; 2]>,
+    hole_diameter: Option<f64>,
+    setup: Option<SetupIn>,
     dialect: Option<String>,
     name: Option<String>,
 }
 
 fn run(_s: &mut Session, p: &Value) -> Result<Value> {
-    let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(CMD, e.to_string()))?;
-    let tool = Tool { diameter: i.tool.diameter, feed: i.tool.feed, plunge_feed: i.tool.plunge_feed, spindle_rpm: i.tool.spindle_rpm };
+    toolpath(CMD, p)
+}
+
+fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
+    let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(cmd, e.to_string()))?;
+    let tool = i.tool.tool();
     let cut = Cut { depth: i.cut.depth, step_down: i.cut.step_down, safe_z: i.cut.safe_z, stepover: i.cut.stepover };
-    let need = |what: &str| bad(CMD, format!("`{}` needs {what}", i.operation));
-    let fail = |e: CamError| bad(CMD, e.to_string());
+    let need = |what: &str| bad(cmd, format!("`{}` needs {what}", i.operation));
+    let fail = |e: CamError| bad(cmd, e.to_string());
+    let side = |default: &str| match i.side.as_deref().unwrap_or(default) {
+        "inside" => Ok(Side::Inside),
+        "outside" => Ok(Side::Outside),
+        "on" => Ok(Side::On),
+        other => Err(bad(cmd, format!("`side` is \"inside\", \"outside\" or \"on\", not \"{other}\""))),
+    };
     let path = match i.operation.as_str() {
         "facing" => nodalia_cam::facing(&tool, &cut, i.rect.ok_or_else(|| need("`rect`"))?),
-        "contour" => {
-            let side = match i.side.as_deref().unwrap_or("outside") {
-                "inside" => Side::Inside,
-                "outside" => Side::Outside,
-                "on" => Side::On,
-                other => return Err(bad(CMD, format!("`side` is \"inside\", \"outside\" or \"on\", not \"{other}\""))),
-            };
-            nodalia_cam::contour(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, side)
-        }
+        "contour" => nodalia_cam::contour(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, side("outside")?),
         "pocket" => nodalia_cam::pocket(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, &i.islands),
+        "slot" => nodalia_cam::slot(
+            &tool,
+            &cut,
+            i.from.ok_or_else(|| need("`from`"))?,
+            i.to.ok_or_else(|| need("`to`"))?,
+            i.width.ok_or_else(|| need("`width`"))?,
+        ),
+        "chamfer" => nodalia_cam::chamfer(
+            &tool,
+            cut.safe_z,
+            i.outline.as_deref().ok_or_else(|| need("`outline`"))?,
+            side("outside")?,
+            i.width.ok_or_else(|| need("`width`"))?,
+            i.angle.unwrap_or(90.0),
+            i.tip.unwrap_or(0.0),
+        ),
+        "bore" => nodalia_cam::bore(&tool, &cut, i.center.ok_or_else(|| need("`center`"))?, i.hole_diameter.ok_or_else(|| need("`hole_diameter`"))?),
         "drill" => nodalia_cam::drill(&tool, &cut, i.points.as_deref().ok_or_else(|| need("`points`"))?, i.peck.unwrap_or(cut.step_down)),
-        other => return Err(bad(CMD, format!("`operation` is \"facing\", \"contour\", \"pocket\" or \"drill\", not \"{other}\""))),
+        other => {
+            return Err(bad(
+                cmd,
+                format!("`operation` is \"facing\", \"contour\", \"pocket\", \"slot\", \"chamfer\", \"bore\" or \"drill\", not \"{other}\""),
+            ));
+        }
     }
     .map_err(fail)?;
     let dialect = match i.dialect.as_deref().unwrap_or("iso") {
         "iso" => Dialect::Iso,
         "grbl" => Dialect::Grbl,
-        other => return Err(bad(CMD, format!("`dialect` is \"iso\" or \"grbl\", not \"{other}\""))),
+        other => return Err(bad(cmd, format!("`dialect` is \"iso\" or \"grbl\", not \"{other}\""))),
     };
+    let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
     let name = i.name.unwrap_or_else(|| i.operation.clone());
+    let gcode = nodalia_cam::post_with(&name, &tool, &path, cut.safe_z, dialect, &setup).map_err(fail)?;
     Ok(json!({
-        "gcode": nodalia_cam::post(&name, &tool, &path, cut.safe_z, dialect),
+        "gcode": gcode,
         "moves": path.moves.len(),
         "cutting_length_mm": path.cutting_length(),
         "estimated_seconds": path.estimated_seconds(5000.0),
         "min_z": path.min_z(),
     }))
+}
+
+/// `cam.setup`: the work offset and machine travel, checked and returned as they will be used.
+fn setup(_s: &mut Session, p: &Value) -> Result<Value> {
+    let i: SetupIn = serde_json::from_value(p.clone()).map_err(|e| bad("cam.setup", e.to_string()))?;
+    let s = i.setup();
+    // A program with no moves is the cheapest way to run the engine's own setup check.
+    let probe = nodalia_cam::Toolpath::default();
+    let tool = Tool { diameter: 1.0, feed: 1.0, plunge_feed: 1.0, spindle_rpm: 1.0 };
+    nodalia_cam::post_with("setup", &tool, &probe, 1.0, Dialect::Iso, &s).map_err(|e| bad("cam.setup", e.to_string()))?;
+    Ok(json!({"wcs": s.wcs, "travel": s.travel.map(|t| json!({"min": t.min, "max": t.max}))}))
+}
+
+fn feeds_speeds(_s: &mut Session, p: &Value) -> Result<Value> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct In {
+        material: String,
+        diameter: f64,
+        flutes: Option<u32>,
+        max_rpm: Option<f64>,
+    }
+    let i: In = serde_json::from_value(p.clone()).map_err(|e| bad("cam.feeds_speeds", e.to_string()))?;
+    let material = match i.material.as_str() {
+        "aluminium" | "aluminum" => Material::Aluminium,
+        "brass" => Material::Brass,
+        "mild_steel" => Material::MildSteel,
+        "stainless_steel" => Material::StainlessSteel,
+        "plastic" => Material::Plastic,
+        "hardwood" => Material::Hardwood,
+        other => {
+            return Err(bad(
+                "cam.feeds_speeds",
+                format!("`material` is \"aluminium\", \"brass\", \"mild_steel\", \"stainless_steel\", \"plastic\" or \"hardwood\", not \"{other}\""),
+            ));
+        }
+    };
+    let t = nodalia_cam::feeds_speeds(material, i.diameter, i.flutes.unwrap_or(2), i.max_rpm.unwrap_or(24_000.0))
+        .map_err(|e| bad("cam.feeds_speeds", e.to_string()))?;
+    Ok(json!({"tool": {"diameter": t.diameter, "feed": t.feed, "plunge_feed": t.plunge_feed, "spindle_rpm": t.spindle_rpm}}))
+}
+
+fn setup_sheet(_s: &mut Session, p: &Value) -> Result<Value> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Line {
+        name: String,
+        tool: ToolIn,
+        depth: f64,
+        length_mm: f64,
+        seconds: f64,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct In {
+        title: Option<String>,
+        setup: Option<SetupIn>,
+        stock: Option<[f64; 3]>,
+        operations: Vec<Line>,
+    }
+    let i: In = serde_json::from_value(p.clone()).map_err(|e| bad("cam.setup_sheet", e.to_string()))?;
+    if i.operations.len() > 500 {
+        return Err(bad("cam.setup_sheet", "at most 500 operations"));
+    }
+    let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
+    let lines: Vec<SheetLine> = i
+        .operations
+        .iter()
+        .map(|l| SheetLine { name: l.name.clone(), tool: l.tool.tool(), depth: l.depth, length_mm: l.length_mm, seconds: l.seconds })
+        .collect();
+    let text = nodalia_cam::setup_sheet(i.title.as_deref().unwrap_or("Job"), &setup, i.stock, &lines);
+    Ok(json!({"text": text}))
 }
 
 #[cfg(test)]
@@ -137,5 +346,80 @@ mod tests {
         p["tool"]["diameter"] = json!(0);
         assert!(call(p).is_err());
         assert!(call(json!({"operation": "facing", "bogus": 1})).is_err());
+    }
+
+    fn run_cmd(id: &str, p: Value) -> Result<Value> {
+        let mut s = Session::new(torno_doc::Document::new("Untitled"));
+        (super::COMMANDS.iter().find(|c| c.id == id).unwrap().run)(&mut s, &p)
+    }
+
+    #[test]
+    fn every_operation_has_its_own_command_and_the_numbers_come_back() {
+        let mut p = base("x");
+        p["from"] = json!([0, 0]);
+        p["to"] = json!([40, 10]);
+        p["width"] = json!(10);
+        let slot = run_cmd("cam.slot", p).unwrap();
+        assert!(slot["gcode"].as_str().unwrap().contains("G0"));
+        assert_eq!(slot["min_z"], json!(-4.0));
+
+        let mut p = base("x");
+        p["center"] = json!([20, 10]);
+        p["hole_diameter"] = json!(10);
+        let bore = run_cmd("cam.bore", p).unwrap();
+        let g = bore["gcode"].as_str().unwrap();
+        assert!(g.contains("G3 ") && g.contains(" I-2 J0"), "{g}");
+
+        let mut p = base("x");
+        p["tool"]["diameter"] = json!(12);
+        p["outline"] = json!([[0, 0], [30, 0], [30, 20], [0, 20]]);
+        p["width"] = json!(1);
+        p["tip"] = json!(0.2);
+        let chamfer = run_cmd("cam.chamfer", p).unwrap();
+        assert_eq!(chamfer["min_z"], json!(-1.0));
+    }
+
+    #[test]
+    fn a_command_that_fixes_its_operation_refuses_another() {
+        let mut p = base("pocket");
+        p["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        let e = run_cmd("cam.slot", p).unwrap_err();
+        assert!(e.to_string().contains("slot"), "{e}");
+        let mut p = base("x");
+        p["points"] = json!([[1, 1]]);
+        assert!(run_cmd("cam.drill", p.clone()).is_ok());
+        p["operation"] = json!("drill");
+        assert!(run_cmd("cam.drill", p).is_ok(), "naming the same operation is allowed");
+    }
+
+    #[test]
+    fn the_setup_is_checked_and_a_program_outside_the_machine_is_refused() {
+        let ok = run_cmd("cam.setup", json!({"wcs": 55, "travel": {"min": [0, 0, -50], "max": [300, 200, 50]}})).unwrap();
+        assert_eq!(ok["wcs"], json!(55));
+        assert!(run_cmd("cam.setup", json!({"wcs": 60})).is_err());
+        assert!(run_cmd("cam.setup", json!({"wcs": 54, "travel": {"min": [5, 0, 0], "max": [1, 1, 1]}})).is_err());
+        let mut p = base("pocket");
+        p["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        p["setup"] = json!({"wcs": 54, "travel": {"min": [0, 0, -10], "max": [20, 100, 10]}});
+        let e = call(p.clone()).unwrap_err();
+        assert!(e.to_string().contains("machine"), "{e}");
+        p["setup"] = json!({"wcs": 56});
+        assert!(call(p).unwrap()["gcode"].as_str().unwrap().contains("\nG56\n"));
+    }
+
+    #[test]
+    fn feeds_speeds_and_the_setup_sheet_answer_in_numbers_and_text() {
+        let r = run_cmd("cam.feeds_speeds", json!({"material": "aluminium", "diameter": 6})).unwrap();
+        assert!(r["tool"]["spindle_rpm"].as_f64().unwrap() > 10_000.0);
+        assert!(run_cmd("cam.feeds_speeds", json!({"material": "cheese", "diameter": 6})).is_err());
+        assert!(run_cmd("cam.feeds_speeds", json!({"material": "brass", "diameter": 0})).is_err());
+        let sheet = run_cmd(
+            "cam.setup_sheet",
+            json!({"title": "Bracket", "stock": [80, 60, 12], "operations": [{"name": "Pocket", "tool": {"diameter": 6, "feed": 800, "plunge_feed": 300, "spindle_rpm": 8000}, "depth": 4, "length_mm": 321, "seconds": 75}]}),
+        )
+        .unwrap();
+        let text = sheet["text"].as_str().unwrap();
+        assert!(text.contains("Bracket") && text.contains("80 x 60 x 12") && text.contains("1 min 15 s"), "{text}");
+        assert!(run_cmd("cam.setup_sheet", json!({"operations": 3})).is_err());
     }
 }

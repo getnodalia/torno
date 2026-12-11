@@ -7,20 +7,25 @@
 //! (outlines, tool sizes, depths) is hostile: bad input returns a [`CamError`] naming what is
 //! wrong, never a panic. The crate has no dependencies.
 //!
-//! Limits, stated plainly: the toolpaths are straight segments (arcs in an outline are flattened
-//! by the caller), a pocket is cleared in concentric rings with no helical entry, only a flat
-//! cutter is modelled and no stock or machine simulation exists yet.
+//! Limits, stated plainly: outlines are flattened by the caller and followed in straight
+//! segments (arcs and helixes exist only where an operation makes them: [`bore`]), a pocket is
+//! cleared in concentric rings with no helical entry, only flat and V cutters are modelled, and
+//! no stock or machine simulation exists yet.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod mill;
 mod offset;
 mod ops;
 mod post;
+mod setup;
 
 use std::fmt;
 
+pub use mill::{bore, chamfer, slot};
 pub use ops::{Side, contour, drill, facing, pocket};
-pub use post::{Dialect, post};
+pub use post::{Dialect, post, post_with};
+pub use setup::{Material, Setup, SheetLine, Travel, feeds_speeds, setup_sheet};
 
 /// A point in the XY plane.
 pub type P = [f64; 2];
@@ -122,13 +127,45 @@ pub enum Move {
     Rapid([f64; 3]),
     /// A cut at the given feed, mm/min.
     Feed([f64; 3], f64),
+    /// An arc in the XY plane about `center` (absolute), counter-clockwise when `ccw`, ending at
+    /// `to`; `to`'s `z` may differ from the start's, which makes it a helix. Ending at the start's
+    /// XY means a full turn. Feed in mm/min.
+    Arc { to: [f64; 3], center: P, ccw: bool, feed: f64 },
 }
 
 impl Move {
     pub fn end(&self) -> [f64; 3] {
         match self {
             Move::Rapid(p) | Move::Feed(p, _) => *p,
+            Move::Arc { to, .. } => *to,
         }
+    }
+}
+
+/// The angle an arc from `from` to `to` about `center` sweeps, in radians, in `(0, 2π]`.
+pub(crate) fn arc_sweep(from: P, to: P, center: P, ccw: bool) -> f64 {
+    let a0 = (from[1] - center[1]).atan2(from[0] - center[0]);
+    let a1 = (to[1] - center[1]).atan2(to[0] - center[0]);
+    let mut s = if ccw { a1 - a0 } else { a0 - a1 };
+    // Equal end points are a full turn, not no move.
+    while s <= 1e-9 {
+        s += std::f64::consts::TAU;
+    }
+    while s > std::f64::consts::TAU + 1e-9 {
+        s -= std::f64::consts::TAU;
+    }
+    s
+}
+
+/// Length of the move that goes from `at` to `m`'s end.
+fn move_len(at: [f64; 3], m: &Move) -> f64 {
+    match m {
+        Move::Arc { to, center, ccw, .. } => {
+            let r = (at[0] - center[0]).hypot(at[1] - center[1]);
+            let flat = r * arc_sweep([at[0], at[1]], [to[0], to[1]], *center, *ccw);
+            flat.hypot(to[2] - at[2])
+        }
+        other => dist3(at, other.end()),
     }
 }
 
@@ -147,13 +184,17 @@ impl Toolpath {
         self.moves.push(Move::Feed(p, f));
     }
 
+    pub(crate) fn arc(&mut self, to: [f64; 3], center: P, ccw: bool, f: f64) {
+        self.moves.push(Move::Arc { to, center, ccw, feed: f });
+    }
+
     /// Length of all cutting moves, mm.
     pub fn cutting_length(&self) -> f64 {
         let mut at: Option<[f64; 3]> = None;
         let mut total = 0.0;
         for m in &self.moves {
-            if let (Move::Feed(p, _), Some(a)) = (m, at) {
-                total += dist3(a, *p);
+            if let (Move::Feed(..) | Move::Arc { .. }, Some(a)) = (m, at) {
+                total += move_len(a, m);
             }
             at = Some(m.end());
         }
@@ -167,9 +208,9 @@ impl Toolpath {
         let mut secs = 0.0;
         for m in &self.moves {
             if let Some(a) = at {
-                let d = dist3(a, m.end());
+                let d = move_len(a, m);
                 match m {
-                    Move::Feed(_, f) if *f > 0.0 => secs += d / f * 60.0,
+                    Move::Feed(_, f) | Move::Arc { feed: f, .. } if *f > 0.0 => secs += d / f * 60.0,
                     Move::Rapid(_) if rapid > 0.0 => secs += d / rapid * 60.0,
                     _ => {}
                 }
