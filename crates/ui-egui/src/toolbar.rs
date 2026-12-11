@@ -271,13 +271,18 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                 })
                 .inner;
             publish_title_targets(&out.targets);
+            crate::design_tabs::show(app, ui, &out.targets);
             if let Some(search) = out.targets.iter().find(|(a, _)| *a == TitleAction::Search).map(|(_, r)| *r) {
                 // The palette opens from the bar's field.
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_ribbon_search"), search));
                 // The assistant button sits left of the search field.
+                let mut left = search.left() - 6.0;
                 if crate::agent_chat::app_bar_button_shown(app) {
-                    assistant_button(app, ui, Rect::from_center_size(pos2(search.left() - 22.0, r.center().y), vec2(32.0, 32.0)));
+                    assistant_button(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
+                    left -= 36.0;
                 }
+                // The document browser's toggle sits beside the assistant.
+                crate::library::title_toggle(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
             }
             let rect_of = |a: TitleAction| out.targets.iter().find(|(x, _)| *x == a).map(|(_, r)| *r);
             match out.action {
@@ -345,6 +350,9 @@ fn publish_title_targets(targets: &[(nodalia_theme::engineering::TitleAction, Re
         if *action == TitleAction::Home {
             torno_ui_registry::publish_handle("tab:home", rect.center());
             torno_ui_registry::publish_rect("titlebar:home", *rect);
+        }
+        if *action == TitleAction::NewDocument {
+            torno_ui_registry::publish_handle("tab:new", rect.center());
         }
         if *action == TitleAction::File {
             torno_ui_registry::publish_handle("appbar:file", rect.center());

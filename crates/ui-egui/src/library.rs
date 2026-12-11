@@ -835,6 +835,23 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui) -> Option<Entry> {
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| rows(app, ui)).inner
 }
 
+/// The document browser's toggle in the title bar, in `rect`. False when there is no browser to
+/// toggle (Home is open, or the app has none here).
+pub(crate) fn title_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect) -> bool {
+    if !available(app) || app.home.open {
+        return false;
+    }
+    let label = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
+    let response = crate::ui_kit::quiet_icon_button_at(ui, rect, "document_browser", label);
+    crate::scenario::publish_handle("library:toggle", rect.center());
+    crate::scenario::publish_rect("library:toggle", rect);
+    if response.clicked() {
+        response.surrender_focus();
+        app.preferences.show_document_browser = !app.preferences.show_document_browser;
+    }
+    true
+}
+
 pub fn panel(app: &mut SolveApp, ui: &mut egui::Ui) {
     if !available(app) {
         return;

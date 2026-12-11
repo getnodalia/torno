@@ -2027,7 +2027,7 @@ fn renaming_tab_state(rename: Option<&crate::context_menu::Rename>) -> bool {
 }
 
 /// Starts editing the selected design's name in its tab, with the name as shown selected.
-fn start_tab_rename(app: &mut SolveApp, name: &str, tab: Rect) {
+pub(crate) fn start_tab_rename(app: &mut SolveApp, name: &str, tab: Rect) {
     let text = torno_ui_text::Locale::for_language(&app.preferences.language).given_name(name);
     app.menu.rename = Some(crate::context_menu::Rename {
         what: crate::context_menu::RenameWhat::Component(0),
