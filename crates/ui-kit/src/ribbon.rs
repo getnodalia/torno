@@ -94,72 +94,32 @@ pub const SECTION_HEIGHT: f32 = 20.0;
 /// The » button's room at the end of the panels, kept only while some panel is in it.
 pub const MORE_ROOM: f32 = 40.0;
 
-/// Fit panels into `room`, giving up as little as it takes, one small step at a time:
-/// 1. buttons narrow from their measured label widths to their minimum, wrapping and truncating;
-/// 2. panels hand their last buttons to their drop-down one at a time, the panel showing the
-///    most buttons first (the rightmost of equals), down to one button (collapsed);
-/// 3. the last panels go into the » menu, and any room that frees goes back to buttons.
-///
-/// Each removal frees at most one button (or the fixed-width constraint gallery), so the toolbar
-/// never leaves a larger gap while something is hidden. The result depends only on `room`
-/// (no state from earlier frames), so it never flickers. Nothing is dropped.
+/// Fit panels into `room`: the rule is NDL's (`nodalia_theme::engineering::ribbon_fit`), which
+/// narrows buttons, hands the last ones to their drop-downs and then uses the » menu.
 pub fn fit(panels: &[PanelSize], room: f32) -> Vec<Plan> {
-    let room = if room.is_finite() { room } else { 0.0 };
-    if let Some(plans) = shrink(panels, room) {
-        return plans;
-    }
-    // 3. The last panels into the » menu (which takes its own room), as few as it takes; the
-    // ones left keep as many buttons as fit.
-    for kept in (0..panels.len()).rev() {
-        if let Some(mut plans) = shrink(panels.get(..kept).unwrap_or_default(), room - MORE_ROOM) {
-            plans.extend(panels.iter().skip(kept).map(|_| Plan::more()));
-            return plans;
-        }
-    }
-    panels.iter().map(|_| Plan::more()).collect()
+    use nodalia_theme::engineering::ribbon_fit as ndl;
+    let groups: Vec<ndl::Group> = panels
+        .iter()
+        .map(|p| ndl::Group { buttons: p.buttons.iter().map(|b| ndl::Button { width: b.width, min_width: b.min_width }).collect(), pinned: false })
+        .collect();
+    ndl::fit(&groups, room)
+        .into_iter()
+        .map(|plan| Plan {
+            fit: match plan.form {
+                ndl::Form::Buttons => Fit::Buttons,
+                ndl::Form::Folded => Fit::Collapsed,
+                ndl::Form::Menu => Fit::More,
+            },
+            shown: plan.shown,
+            widths: plan.widths,
+        })
+        .collect()
 }
 
 /// The room plans take on the toolbar (each panel and its separator).
-fn used(plans: &[Plan]) -> f32 {
+#[cfg(test)]
+pub(crate) fn used(plans: &[Plan]) -> f32 {
     plans.iter().filter(|p| p.fit != Fit::More).map(|p| p.width() + PANEL_GAP).sum()
-}
-
-/// Steps 1 and 2 of [`fit`]: every panel on the toolbar, or None when even one button each
-/// doesn't fit.
-fn shrink(panels: &[PanelSize], room: f32) -> Option<Vec<Plan>> {
-    let mut plans: Vec<Plan> = panels.iter().map(Plan::full).collect();
-    if used(&plans) <= room {
-        return Some(plans);
-    }
-    // 1. Narrow together in one-pixel steps, keeping each button's measured width until it
-    // reaches its minimum. The gallery's minimum equals its full width.
-    for reduction in 1..=((BUTTON_MAX_WIDTH - BUTTON_MIN_WIDTH) as usize) {
-        for (plan, panel) in plans.iter_mut().zip(panels) {
-            for (width, button) in plan.widths.iter_mut().zip(&panel.buttons) {
-                *width = (button.width - reduction as f32).max(button.min_width);
-            }
-        }
-        if used(&plans) <= room {
-            return Some(plans);
-        }
-    }
-    // 2. One button at a time into the drop-downs: from the panel showing the most (the
-    // rightmost of equals), down to one button each.
-    while used(&plans) > room {
-        let pick = plans
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.fit == Fit::Buttons && (p.shown > 1 || p.width() > COLLAPSED_WIDTH))
-            .max_by(|(i, a), (j, b)| a.shown.cmp(&b.shown).then(i.cmp(j)));
-        let (i, _) = pick?;
-        if let Some(p) = plans.get_mut(i) {
-            p.shown = p.shown.saturating_sub(1).max(1);
-            if p.shown == 1 {
-                p.fit = Fit::Collapsed;
-            }
-        }
-    }
-    Some(plans)
 }
 
 /// The width of a group's gallery of small cells, with labels.
