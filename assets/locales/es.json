@@ -6724,7 +6724,7 @@
   "ui.workspace_drawing_description": "Dibujos 2D con vistas, cotas y cajetines",
   "ui.workspace_footer": "Todos los espacios de trabajo usan el mismo diseño, historial y selección; solo cambian las pestañas de la cinta. El selector está bloqueado mientras se edita un boceto o una operación.",
   "ui.workspace_layout": "Disposición del espacio de trabajo",
-  "ui.workspace_manufacture_description": "Laminado, trayectorias de herramienta y configuración",
+  "ui.workspace_manufacture_description": "Trayectorias de fresado y código G",
   "ui.workspace_planned": "Previsto",
   "ui.workspace_render_description": "Vista previa del producto, ajustes de escena e imágenes renderizadas",
   "ui.workspace_render_tabs": "Escena · Imagen",

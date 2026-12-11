@@ -1,0 +1,23 @@
+{
+  "en": {
+    "ui.workspace_manufacture_tabs": "Toolpath"
+  },
+  "es": {
+    "ui.workspace_manufacture_tabs": "Trayectoria"
+  },
+  "ar": {
+    "ui.workspace_manufacture_tabs": "مسار الأداة"
+  },
+  "he": {
+    "ui.workspace_manufacture_tabs": "מסלול כלי"
+  },
+  "ja": {
+    "ui.workspace_manufacture_tabs": "ツールパス"
+  },
+  "vi": {
+    "ui.workspace_manufacture_tabs": "Đường chạy dao"
+  },
+  "zh": {
+    "ui.workspace_manufacture_tabs": "刀具路径"
+  }
+}
