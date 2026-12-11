@@ -2508,9 +2508,9 @@ fn copies_of_a_hole_that_come_close_are_cut_one_by_one() {
 
 #[test]
 fn many_copies_cut_in_groups_leave_what_one_cut_leaves() {
-    // 48 holes on a 40 mm circle, 5.2 mm apart: the 47 copies are more than one joined tool
-    // takes, so they are cut as two (#8765). The disc comes out as cutting all of them in one go
-    // leaves it: the same volume, the same faces, named the same.
+    // 48 holes on a 40 mm circle, 5.2 mm apart, with a joined tool limited to 24 so that the 47
+    // copies are more than one tool takes and are cut as two (#8765). The disc comes out as
+    // cutting all of them in one go leaves it: the same volume, the same faces, named the same.
     let disc = |limit: usize| {
         super::JOINED_TOOLS_LIMIT.with(|l| l.set(limit));
         let mut doc = Document::new("perforated");
@@ -2525,7 +2525,7 @@ fn many_copies_cut_in_groups_leave_what_one_cut_leaves() {
         names.sort();
         (disc_volume(&model), st.bodies[0].body.face_count(), names, work.cut_tools)
     };
-    let (volume, faces, names, tools) = disc(super::MAX_JOINED_TOOLS);
+    let (volume, faces, names, tools) = disc(24);
     let (one_volume, one_faces, one_names, one_tools) = disc(usize::MAX);
     assert_eq!((tools, one_tools), (2, 1));
     let hole = std::f64::consts::PI * 1.75 * 1.75 * 1.5;

@@ -337,8 +337,14 @@ mod native {
                     let successful = result.is_ok();
                     #[cfg(test)]
                     if disconnect_retirement && successful {
-                        // Inject an actual disconnected return/ack channel after
-                        // handing the owned proof to the ordinary UI receiver.
+                        // Inject an actual disconnected return/ack channel, and do it
+                        // before the owned proof reaches the ordinary UI receiver. Dropped
+                        // after the hand-over, the channel stayed open for as long as this
+                        // worker was descheduled: on a loaded runner the window could then
+                        // return the proof into it, and the worker's exit freed the proof
+                        // (and its credit) instead of the window keeping it.
+                        drop(retired);
+                        drop(ack);
                         if let Err(returned) = ready_tx.send(result) {
                             drop(returned);
                         }
