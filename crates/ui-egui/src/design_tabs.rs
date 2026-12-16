@@ -13,10 +13,8 @@ const MAX_NAME: usize = 128;
 
 /// Publishes the tabs' handles and gives each its gestures. `targets` are the title bar's.
 pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect)]) {
-    let closes: Vec<(usize, Rect)> = targets
-        .iter()
-        .filter_map(|(a, r)| if let TitleAction::CloseDocument(i) = a { Some((*i, *r)) } else { None })
-        .collect();
+    let closes: Vec<(usize, Rect)> =
+        targets.iter().filter_map(|(a, r)| if let TitleAction::CloseDocument(i) = a { Some((*i, *r)) } else { None }).collect();
     let count = targets.iter().filter(|(a, _)| matches!(a, TitleAction::Document(_))).count();
     let info = crate::documents::tabs_info(app);
     let mut chosen: Option<Chosen> = None;
@@ -30,7 +28,14 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
             area.set_right(close.left());
         }
         let resp = ui.interact(area, ui.id().with(("design_tab", i)), Sense::click());
-        if resp.middle_clicked() {
+        // A middle click closes the tab, over its × as well.
+        let middle = ui.input(|input| {
+            input.pointer.button_clicked(egui::PointerButton::Middle) && input.pointer.interact_pos().is_some_and(|at| rect.contains(at))
+        });
+        if resp.clicked() && !resp.double_clicked() {
+            chosen = Some(Chosen::Switch(i));
+        }
+        if middle {
             chosen = Some(Chosen::Close(i));
         }
         if resp.double_clicked() && app.preferences.tab_double_click_renames {
@@ -46,6 +51,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
             ] {
                 let _ = shortcut;
                 let row = ui.add_enabled(!needs_others || count > 1, egui::Button::new(torno_ui_text::tr_label(label)));
+                torno_ui_registry::publish_target(&format!("tab_menu:{id}"), row.rect);
                 if row.clicked() {
                     chosen = Some(Chosen::Menu(i, id));
                     ui.close();
@@ -54,6 +60,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
         });
     }
     match chosen {
+        Some(Chosen::Switch(i)) => crate::documents::switch(app, i),
         Some(Chosen::Close(i)) => crate::documents::close(app, i, false),
         Some(Chosen::Rename(i, name, rect)) => {
             crate::documents::switch(app, i);
@@ -68,6 +75,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
 }
 
 enum Chosen {
+    Switch(usize),
     Close(usize),
     Rename(usize, String, Rect),
     Menu(usize, &'static str),
@@ -76,7 +84,12 @@ enum Chosen {
 /// The field a design is renamed in, over the selected tab: Enter or a click elsewhere keeps the
 /// name, Escape gives it up, and a refused name keeps the field open with the name selected.
 fn rename_field(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect)], info: &[(String, bool)]) {
-    let Some(mut editing) = app.menu.rename.take().filter(|r| r.inline && matches!(r.what, crate::context_menu::RenameWhat::Component(0))) else {
+    let Some(mut editing) = app
+        .menu
+        .rename
+        .take()
+        .filter(|r| r.session == app.session.uid && r.inline && matches!(r.what, crate::context_menu::RenameWhat::Component(0)))
+    else {
         return;
     };
     let selected = app.docs.active.min(info.len().saturating_sub(1));
@@ -84,12 +97,7 @@ fn rename_field(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, 
         return;
     };
     let id = Id::new("design_tab_rename");
-    let width = ui
-        .painter()
-        .layout_no_wrap(editing.text.clone(), egui::FontId::proportional(14.0), egui::Color32::PLACEHOLDER)
-        .size()
-        .x
-        + 28.0;
+    let width = ui.painter().layout_no_wrap(editing.text.clone(), egui::FontId::proportional(14.0), egui::Color32::PLACEHOLDER).size().x + 28.0;
     let rect = Rect::from_min_size(tab.min, vec2(width.max(tab.width()), tab.height())).shrink2(vec2(4.0, 5.0));
     let out = ui.put(rect, egui::TextEdit::singleline(&mut editing.text).id(id).char_limit(MAX_NAME).desired_width(rect.width()));
     torno_ui_registry::publish_rect("tab:rename", out.rect);
