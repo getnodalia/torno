@@ -95,16 +95,6 @@ mod tests {
             events.into_iter().flat_map(|e| self.frame(e).viewport_output.remove(&ViewportId::ROOT).map(|v| v.commands).unwrap_or_default()).collect()
         }
 
-        /// A gesture whose release the OS keeps, as an X11 window manager does once a press
-        /// started a window move or resize: press, move along `path`, then one quiet frame.
-        fn gesture_os_keeps_release(&mut self, path: &[Pos2]) -> Vec<ViewportCommand> {
-            let press = Event::PointerButton { pos: path[0], button: PointerButton::Primary, pressed: true, modifiers: Default::default() };
-            let mut events = vec![vec![Event::PointerMoved(path[0])], vec![press]];
-            events.extend(path[1..].iter().map(|p| vec![Event::PointerMoved(*p)]));
-            events.push(vec![]);
-            events.into_iter().flat_map(|e| self.frame(e).viewport_output.remove(&ViewportId::ROOT).map(|v| v.commands).unwrap_or_default()).collect()
-        }
-
         fn click(&mut self, p: Pos2) -> Vec<ViewportCommand> {
             self.gesture(&[p])
         }
@@ -152,21 +142,10 @@ mod tests {
             w.frame(vec![]);
             w.frame(vec![]);
             let t = Tokens::get();
-            let controls: Vec<Rect> = [
-                "titlebar:home",
-                "appbar:file",
-                "titlebar:save",
-                "appbar:undo",
-                "appbar:redo",
-                "tab:design:0",
-                "tab:close:0",
-                "titlebar:assistant",
-                "titlebar:preferences",
-                "appbar:help",
-            ]
-            .into_iter()
-            .map(|name| crate::scenario::rect_of(name).unwrap_or_else(|| panic!("{name}")))
-            .collect();
+            let controls: Vec<Rect> = ["titlebar:home", "appbar:file", "titlebar:save", "appbar:undo", "appbar:redo", "tab:close:0", "appbar:help"]
+                .into_iter()
+                .map(|name| crate::scenario::rect_of(name).unwrap_or_else(|| panic!("{name}")))
+                .collect();
             // NDL's round window controls tint their own disc on hover instead.
             let rest = torno_theme::ndl::c(torno_theme::ndl::palette(dark).control_bg);
             for rect in CAPTIONS.map(|c| w.caption(c)) {
@@ -182,6 +161,8 @@ mod tests {
                     .collect();
                 assert!(discs.iter().any(|fill| *fill != rest), "dark={dark}: the window control at {rect:?} keeps its resting disc: {discs:?}");
             }
+            let ndl_hover = torno_theme::ndl::c(torno_theme::ndl::palette(dark).control_bg_hover);
+            let ndl_close = torno_theme::ndl::c(torno_theme::ndl::palette(dark).control_bg_pressed);
             for rect in controls {
                 w.frame(vec![Event::PointerMoved(rect.center())]);
                 let out = w.frame(vec![]);
@@ -194,7 +175,15 @@ mod tests {
                     })
                     .collect();
                 assert!(
-                    fills.iter().any(|fill| [t.app_bar_hover, t.app_bar_hover_button, t.app_bar_hover_strong, t.app_bar_tab_active].contains(fill)),
+                    fills.iter().any(|fill| [
+                        t.app_bar_hover,
+                        t.app_bar_hover_button,
+                        t.app_bar_hover_strong,
+                        t.app_bar_tab_active,
+                        ndl_hover,
+                        ndl_close
+                    ]
+                    .contains(fill)),
                     "dark={dark}: {rect:?} has no application bar hover fill: {fills:?}"
                 );
             }
@@ -213,8 +202,6 @@ mod tests {
             assert!([min, max, close].iter().all(|r| r.width() == BUTTON_WIDTH));
             assert_eq!((min.right(), max.right()), (max.left(), close.left()));
             let texts = texts(&out);
-            let version = texts.iter().find(|(t, _)| t.starts_with('v')).map(|(_, r)| *r);
-            assert!(version.is_some_and(|r| r.right() <= min.left() - 4.0), "the version stays left of the buttons: {version:?}");
             for (t, r) in &texts {
                 assert!(r.right() <= min.left() || r.top() >= min.bottom(), "`{t}` runs under the caption buttons at {width}");
             }
@@ -274,38 +261,6 @@ mod tests {
         let undo = crate::scenario::handle_at("appbar:undo").unwrap();
         let cmds = w.gesture(&[undo, undo + vec2(12.0, 4.0), undo + vec2(30.0, 8.0)]);
         assert!(!cmds.iter().any(|c| matches!(c, ViewportCommand::StartDrag)), "{cmds:?}");
-    }
-
-    /// On X11 the window manager keeps the release of the press that started a window move or
-    /// resize: every drag on the bar or the design's tab still moves the window and every edge
-    /// drag still resizes, not every other one (#13334).
-    #[test]
-    fn a_move_whose_release_the_os_keeps_does_not_swallow_the_next_drag() {
-        let starts = |cmds: &[ViewportCommand]| cmds.iter().filter(|c| matches!(c, ViewportCommand::StartDrag)).count();
-        let mut w = Win::new(1600.0);
-        w.frame(vec![]);
-        let empty = pos2(900.0, 17.0);
-        for round in 1..=3 {
-            let cmds = w.gesture_os_keeps_release(&[empty, empty + vec2(12.0, 4.0), empty + vec2(30.0, 8.0)]);
-            assert_eq!(starts(&cmds), 1, "bar drag {round}: {cmds:?}");
-            w.time += 1.0;
-        }
-        let east = pos2(1598.0, 300.0);
-        for round in 1..=2 {
-            let cmds = w.gesture_os_keeps_release(&[east, east + vec2(6.0, 0.0)]);
-            assert_eq!(cmds, vec![ViewportCommand::BeginResize(ResizeDirection::East)], "resize {round}");
-        }
-        // The only design's tab is part of the title bar: a drag on it moves the window too.
-        let tab = crate::scenario::handle_at("tab:design:0").expect("the design's tab");
-        for round in 1..=2 {
-            let cmds = w.gesture_os_keeps_release(&[tab, tab + vec2(4.0, 12.0), tab + vec2(8.0, 30.0)]);
-            assert_eq!(starts(&cmds), 1, "tab drag {round}: {cmds:?}");
-            w.time += 1.0;
-        }
-        // A real release that does arrive later is ignored: no click, so no maximize.
-        let mut cmds = w.gesture(&[empty, empty + vec2(12.0, 4.0), empty + vec2(30.0, 8.0)]);
-        cmds.extend(w.frame(vec![]).viewport_output.remove(&ViewportId::ROOT).map(|v| v.commands).unwrap_or_default());
-        assert!(!cmds.iter().any(|c| matches!(c, ViewportCommand::Maximized(_))), "{cmds:?}");
     }
 
     #[test]

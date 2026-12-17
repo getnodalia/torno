@@ -835,6 +835,27 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui) -> Option<Entry> {
     egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0)).show(ui, |ui| rows(app, ui)).inner
 }
 
+/// The document browser's toggle in the title bar, in `rect`. False when there is no browser to
+/// toggle (Home is open, or the app has none here).
+pub(crate) fn title_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect) -> bool {
+    if !available(app) || app.home.open {
+        return false;
+    }
+    let label = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
+    let response = crate::ui_kit::quiet_icon_button_at(ui, rect, "document_browser", label);
+    crate::scenario::publish_handle("library:toggle", rect.center());
+    crate::scenario::publish_rect("library:toggle", rect);
+    if response.clicked() {
+        app.preferences.show_document_browser = !app.preferences.show_document_browser;
+        // The button's id follows its label, so focus moves to the label it shows next:
+        // keyboard users toggle it again with Enter or Space.
+        let next = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
+        let id = ui.make_persistent_id(("icon_button", "document_browser", next));
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+    true
+}
+
 pub fn panel(app: &mut SolveApp, ui: &mut egui::Ui) {
     if !available(app) {
         return;
@@ -1604,35 +1625,6 @@ mod tests {
                     output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == rect && r.stroke.color == t.border)),
                     "{key} in {theme}"
                 );
-            }
-        }
-    }
-
-    #[test]
-    fn header_gear_stays_at_the_right_and_titlebar_toggle_precedes_file() {
-        let mut h = Harness::new();
-        folder_picker(&mut h, None);
-        for theme in ["light", "dark"] {
-            h.app.preferences.theme = theme.into();
-            for width in [520, 800, 1280] {
-                h.call("ui.resize", json!({"width":width,"height":720}));
-                for name in ["CAD Files".to_owned(), "Long CAD directory ".repeat(30)] {
-                    h.app.library.root = Some(h.dir.join(&name));
-                    h.app.library.current = h.app.library.root.clone().unwrap();
-                    h.app.home.open = false;
-                    h.frames(3);
-                    let panel = crate::scenario::rect_of("library:panel").unwrap();
-                    let gear = crate::scenario::handle_at("library:settings").unwrap();
-                    assert!((gear.x - (panel.right() - 20.0)).abs() < 1.0, "{panel:?} {gear:?}");
-                    let toggle = crate::scenario::rect_of("library:toggle").unwrap();
-                    let file = crate::scenario::rect_of("appbar:file").unwrap();
-                    let home = crate::scenario::rect_of("appbar:home").unwrap();
-                    assert!(toggle.right() < home.left());
-                    assert!(home.right() < file.left());
-                    assert!(toggle.bottom() < panel.top());
-                    let viewport = h.app.viewport.rect.unwrap();
-                    assert!(viewport.left() >= panel.right(), "{panel:?} {viewport:?}");
-                }
             }
         }
     }

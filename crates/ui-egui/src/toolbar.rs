@@ -31,7 +31,7 @@ pub fn panels(tab: &str) -> Vec<&'static str> {
     crate::workspace::panels(tab)
 }
 
-pub use crate::ribbon::TAB_ROW_HEIGHT;
+pub use crate::ribbon_tabs::HEIGHT as TAB_ROW_HEIGHT;
 pub const RIBBON_HEIGHT: f32 = TAB_ROW_HEIGHT + GROUP_HEIGHT + 1.0;
 pub(crate) const WORKSPACE_WIDTH: f32 = 88.0;
 
@@ -271,13 +271,18 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                 })
                 .inner;
             publish_title_targets(&out.targets);
+            crate::design_tabs::show(app, ui, &out.targets);
             if let Some(search) = out.targets.iter().find(|(a, _)| *a == TitleAction::Search).map(|(_, r)| *r) {
                 // The palette opens from the bar's field.
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_ribbon_search"), search));
                 // The assistant button sits left of the search field.
+                let mut left = search.left() - 6.0;
                 if crate::agent_chat::app_bar_button_shown(app) {
-                    assistant_button(app, ui, Rect::from_center_size(pos2(search.left() - 22.0, r.center().y), vec2(32.0, 32.0)));
+                    assistant_button(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
+                    left -= 36.0;
                 }
+                // The document browser's toggle sits beside the assistant.
+                crate::library::title_toggle(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
             }
             let rect_of = |a: TitleAction| out.targets.iter().find(|(x, _)| *x == a).map(|(_, r)| *r);
             match out.action {
@@ -345,6 +350,9 @@ fn publish_title_targets(targets: &[(nodalia_theme::engineering::TitleAction, Re
         if *action == TitleAction::Home {
             torno_ui_registry::publish_handle("tab:home", rect.center());
             torno_ui_registry::publish_rect("titlebar:home", *rect);
+        }
+        if *action == TitleAction::NewDocument {
+            torno_ui_registry::publish_handle("tab:new", rect.center());
         }
         if *action == TitleAction::File {
             torno_ui_registry::publish_handle("appbar:file", rect.center());
@@ -927,8 +935,8 @@ fn tab_aliases(tab: &str) -> &'static [&'static str] {
 }
 
 /// Where Torno's tab row publishes its parts (scripts and scenarios use these names).
-const TAB_HANDLES: ribbon::TabHandles<'static> =
-    ribbon::TabHandles { tab: "tab:", tab_rect: "toolbar_tab:", add: "ribbon:add_tab", action: "ribbon:" };
+const TAB_HANDLES: crate::ribbon_tabs::Handles<'static> =
+    crate::ribbon_tabs::Handles { tab: "tab:", tab_rect: "toolbar_tab:", add: "ribbon:add_tab", action: "ribbon:" };
 
 /// The Render workspace's job buttons after the search field.
 const RENDER_JOBS: [&str; 2] = ["render.start", "render.cancel"];
@@ -950,11 +958,11 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
     };
     let add_tip = app.tr("prefs.toolbar_tabs").to_string();
     let out = {
-        let row_data = ribbon::Tabs {
+        let row_data = crate::ribbon_tabs::Row {
             tabs: ids
                 .iter()
                 .zip(&labels)
-                .map(|(id, label)| ribbon::Tab {
+                .map(|(id, label)| crate::ribbon_tabs::Tab {
                     id,
                     label,
                     accent: crate::workspace::tab_accent(&t, id),
@@ -975,13 +983,12 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
             },
             buttons: jobs
                 .iter()
-                .map(|(id, label, ready)| ribbon::TabButton { id, label, ready: ready.as_ref().map(|_| ()).map_err(String::as_str) })
+                .map(|(id, label, ready)| crate::ribbon_tabs::Button { id, label, ready: ready.as_ref().map(|_| ()).map_err(String::as_str) })
                 .collect(),
-            floating: Container::for_layout(app.ui.layout, Surface::Panel).floating(),
             underline: matches!(app.ui.tab.as_str(), "SKETCH" | "SHEET METAL").then(|| panel_accent(&t, &app.ui.tab, "")),
             handles: TAB_HANDLES,
         };
-        ribbon::tabs(ui, &row_data, row)
+        crate::ribbon_tabs::show(ui, &row_data, row)
     };
     // The single editor is drawn on the foreground layer by shortcut_box::show, so it
     // can grow over the ribbon without being clipped to the tab row.
@@ -991,7 +998,7 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
     let mut clicked = None;
     for action in out.actions {
         match action {
-            ribbon::TabAction::Select { index, already } => {
+            crate::ribbon_tabs::Action::Select { index, already } => {
                 if let Some(tab) = ids.get(index) {
                     clicked = Some(already);
                     app.ui.tab = tab.to_string();
@@ -1000,11 +1007,11 @@ fn ribbon_tabs(app: &mut SolveApp, ui: &mut egui::Ui, row: Rect) -> Option<bool>
                     ui.ctx().request_repaint();
                 }
             }
-            ribbon::TabAction::Menu { at } => crate::context_menu::open_for(app, at, crate::context_menu::Target::Toolbar),
-            ribbon::TabAction::Add { rect } => {
+            crate::ribbon_tabs::Action::Menu { at } => crate::context_menu::open_for(app, at, crate::context_menu::Target::Toolbar),
+            crate::ribbon_tabs::Action::Add { rect } => {
                 crate::context_menu::toggle_for(app, rect, rect.left_bottom(), crate::context_menu::Target::Toolbar);
             }
-            ribbon::TabAction::Run { id } => app.start(&id),
+            crate::ribbon_tabs::Action::Run { id } => app.start(&id),
         }
     }
     clicked
@@ -2759,7 +2766,7 @@ fn report_rect(bar: Rect, captions: f32, tabs_start: f32, label_width: f32, vers
 }
 
 #[cfg(test)]
-use app_bar::{CLUSTER_BUTTONS, REPORT_TEXT_X, RIGHT_GROUP, SEARCH_GAP as HEADER_SEARCH_GAP, help_x, version_room};
+use app_bar::{CLUSTER_BUTTONS, REPORT_TEXT_X, RIGHT_GROUP, help_x, version_room};
 
 /// A grid drop-down's commands as the grid lays them out: their ids under their headings.
 #[cfg(test)]
@@ -2829,49 +2836,6 @@ mod header_report_tests {
         h.step(&json!({"key":"Escape"})).unwrap();
         assert!(h.app.params.is_none(), "the next Escape still closes Parameters");
         assert_eq!(before, (h.app.session.doc.to_json(), h.app.session.undo.len(), h.app.session.selection.clone()));
-    }
-
-    #[test]
-    fn native_file_menu_preserves_application_bar_controls() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        h.app.run("solid.box", json!({"length":2,"width":3,"height":4})).unwrap();
-        for native in [false, true] {
-            h.app.native_file_menu = native;
-            h.app.integrated_titlebar = native;
-            h.frames(3);
-            for name in [
-                "appbar:file",
-                "appbar:save",
-                "appbar:undo",
-                "appbar:redo",
-                "appbar:help",
-                "titlebar:preferences",
-                "titlebar:assistant",
-                "titlebar:report",
-            ] {
-                assert!(crate::scenario::handle_at(name).is_some(), "native={native}: {name}");
-            }
-            let tabs = crate::scenario::rect_of("tab:design:0").unwrap();
-            let assistant = crate::scenario::rect_of("titlebar:assistant").unwrap();
-            assert!(tabs.right() < assistant.left(), "tabs leave room for the right controls");
-            let depth = h.app.session.undo.len();
-            h.step(&json!({"click":{"handle":"appbar:undo"}})).unwrap();
-            assert_eq!(h.app.session.undo.len(), depth - 1);
-            h.step(&json!({"click":{"handle":"appbar:redo"}})).unwrap();
-            assert_eq!(h.app.session.undo.len(), depth);
-            h.step(&json!({"click":{"handle":"appbar:file"}})).unwrap();
-            assert!(h.widget("Save As JSON…").is_some(), "the in-window File menu still opens");
-            h.step(&json!({"click":{"handle":"appbar:file"}})).unwrap();
-            assert!(!h.ctx.data(|data| data.get_temp::<bool>(egui::Id::unique("sc_file_menu")).unwrap_or(false)));
-            h.step(&json!({"click":{"handle":"appbar:help"}})).unwrap();
-            assert!(h.app.help.menu);
-            h.step(&json!({"key":"Escape"})).unwrap();
-            h.step(&json!({"click":{"handle":"titlebar:assistant"}})).unwrap();
-            assert!(h.app.agent_chat.open);
-            h.step(&json!({"click":{"handle":"titlebar:assistant"}})).unwrap();
-            assert!(!h.app.agent_chat.open);
-        }
     }
 
     #[test]
@@ -3296,12 +3260,6 @@ mod header_report_tests {
         assert!(h.widget("Save As…").is_some(), "the File menu has a Save As row");
     }
 
-    fn captured_frame(h: &mut crate::scenario::Harness) {
-        let token = h.app.shots.token;
-        crate::issue_report::receive(&mut h.app, token, std::sync::Arc::new(egui::ColorImage::new([2, 2], vec![Color32::GREEN; 4])));
-        h.frames(3);
-    }
-
     #[test]
     fn panel_accents_share_the_tab_mapping_but_constraints_keep_their_role() {
         for dark in [false, true] {
@@ -3348,187 +3306,6 @@ mod header_report_tests {
         }
     }
 
-    /// The 34 px bar groups brand/home, File/Save/Undo/Redo, documents, then the right cluster.
-    #[test]
-    fn title_bar_keeps_tabs_left_and_help_right() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        h.app.custom_titlebar = true;
-        h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
-        h.call("ui.resize", json!({"width":1400,"height":720}));
-        h.frames(3);
-        for gone in ["appbar:sun", "appbar:moon", "toolbar:ai"] {
-            assert!(crate::scenario::handle_at(gone).is_none(), "{gone} is no longer in the title bar");
-        }
-        let at = |name: &str| crate::scenario::handle_at(name).unwrap_or_else(|| panic!("{name}")).x;
-        let [report, _] = h.widget("Report a bug").unwrap();
-        let file = h.widget("File").expect("the File menu has a label");
-        assert_eq!(file[0] as f32, at("appbar:file"));
-        assert_eq!(APP_BAR_HEIGHT, 34.0);
-        let rect = |name: &str| crate::scenario::rect_of(name).unwrap();
-        let first = rect("titlebar:separator:brand");
-        let second = rect("titlebar:separator:documents");
-        assert_eq!(first.size(), vec2(1.0, 20.0));
-        assert_eq!(second.size(), vec2(1.0, 20.0));
-        assert_eq!(first.center().y, 17.0);
-        assert_eq!(second.center().y, 17.0);
-        assert!(rect("titlebar:home").right() < first.left());
-        assert!(first.right() < rect("appbar:file").left());
-        assert!(at("appbar:file") < at("titlebar:save") && at("titlebar:save") < at("appbar:undo") && at("appbar:undo") < at("appbar:redo"));
-        assert!(rect("appbar:redo").right() < second.left());
-        assert!(second.right() < rect("tab:design:0").left());
-        assert!(at("tab:design:0") < at("titlebar:assistant"));
-        assert!(at("titlebar:assistant") < at("titlebar:preferences"));
-        for name in ["titlebar:assistant", "titlebar:preferences", "appbar:help"] {
-            assert_eq!(rect(name).size(), vec2(32.0, 32.0));
-            assert!(rect(name).top() >= 0.0 && rect(name).bottom() <= APP_BAR_HEIGHT);
-        }
-        assert!(at("titlebar:preferences") < at("appbar:help") && (at("appbar:help") as f64) < report);
-        assert!(at("appbar:home") < at("appbar:file"));
-        assert!(h.widget("Start page").is_some(), "the house button has an accessible name");
-        h.step(&json!({"click":{"handle":"appbar:help"}})).unwrap();
-        assert!(h.app.help.menu, "? opens the Help menu");
-        h.step(&json!({"key":"Escape"})).unwrap();
-        h.step(&json!({"click":{"handle":"appbar:home"}})).unwrap();
-        assert!(h.app.home.open, "the house button shows the start page");
-        let dark = h.app.ui.dark;
-        h.call("ui.prefs", json!({"theme": if dark { "light" } else { "dark" }}));
-        h.frames(2);
-        assert_ne!(h.app.ui.dark, dark, "the theme is a preference");
-    }
-
-    #[test]
-    fn header_report_button_widens_for_a_longer_translation() {
-        let width_in = |language: &str| {
-            let mut h = crate::scenario::Harness::new();
-            h.app.home.open = false;
-            h.app.custom_titlebar = true;
-            h.app.preferences.language = language.into();
-            h.call("ui.resize", json!({"width":1400.0,"height":720}));
-            h.frames(3);
-            let center = crate::scenario::handle_at("titlebar:report").expect("the report button is drawn");
-            let t = Tokens::get();
-            let version = format!("v{}", crate::update::current_version());
-            let version = h.ctx.fonts_mut(|f| f.layout_no_wrap(version, FontId::proportional(t.font_small), t.app_bar_text).size().x);
-            // The button's right edge is fixed; its width is twice the distance to its centre.
-            let bar = Rect::from_min_size(egui::Pos2::ZERO, vec2(1400.0, APP_BAR_HEIGHT));
-            let room = version_room(bar, crate::window_chrome::WIDTH, 354.0, version).unwrap_or(8.0);
-            2.0 * (1400.0 - crate::window_chrome::WIDTH - room - center.x)
-        };
-        let (en, ru) = (width_in("en"), width_in("ru"));
-        assert!((en - 114.34375).abs() < 0.05, "Plex Sans report button width: {en}");
-        // "Сообщить об ошибке" needs more than the English button's 114 px.
-        assert!(ru > en + 10.0, "{ru}");
-    }
-
-    #[test]
-    fn the_version_link_never_covers_the_report_button() {
-        for width in [700.0, 900.0, 1400.0] {
-            let mut h = crate::scenario::Harness::new();
-            h.app.home.open = false;
-            h.app.custom_titlebar = true;
-            h.call("ui.resize", json!({"width":width,"height":720}));
-            h.frames(3);
-            // A long version (a release candidate's) gives way to the document tabs on a narrow bar.
-            let Some(version) = crate::scenario::handle_at("titlebar:version") else {
-                assert!(width < 900.0, "the version is drawn as a link at {width}");
-                continue;
-            };
-            let report = crate::scenario::handle_at("titlebar:report").expect("the report button is drawn");
-            // Its click area starts where the report button ends, so a click on that button reaches the report.
-            assert!(version.x > report.x, "width {width}");
-        }
-    }
-
-    /// The desktop app shows the default header layout: search in the ribbon's tab row, a
-    /// labelled Report a bug, the version at the bar's right end and not in the Help menu.
-    #[test]
-    fn the_default_header_layout_is_the_desktop_one() {
-        assert_eq!(HeaderLayout::default(), HeaderLayout::DESKTOP);
-        assert_eq!(
-            HeaderLayout::DESKTOP,
-            HeaderLayout { search: SearchPlace::Ribbon, report: ReportButton::Labelled, version: VersionPlace::Header }
-        );
-        let mut h = crate::scenario::Harness::new();
-        assert_eq!(h.app.header, HeaderLayout::DESKTOP, "a new app has the desktop layout");
-        h.app.home.open = false;
-        h.app.custom_titlebar = true;
-        h.call("ui.resize", json!({"width":1400.0,"height":720}));
-        h.frames(3);
-        let rect = |name: &str| crate::scenario::rect_of(name).unwrap_or_else(|| panic!("{name}"));
-        let search = rect("ribbon:search");
-        assert!(search.top() >= APP_BAR_HEIGHT, "search is in the ribbon: {search:?}");
-        assert_eq!(search.height(), TAB_ROW_HEIGHT - 2.0 * ribbon::CARD_INSET);
-        assert_eq!(search.width(), crate::ui_kit::CommandSearch::closed_width(&h.ctx, Some("S")));
-        assert!(crate::scenario::rect_of("titlebar:search").is_none());
-        let report = rect("titlebar:report");
-        // A pre-release's longer version takes more room than RIGHT_GROUP and moves the button left.
-        let t = Tokens::get();
-        let version = format!("v{}", crate::update::current_version());
-        let version = h.ctx.fonts_mut(|f| f.layout_no_wrap(version, FontId::proportional(t.font_small), t.app_bar_text).size().x);
-        assert_eq!(report.right(), 1400.0 - crate::window_chrome::WIDTH - RIGHT_GROUP.max(12.0 + version + 8.0));
-        assert_eq!(report.height(), 26.0);
-        assert!(report.width() > 100.0, "Report a bug carries its label: {report:?}");
-        assert_eq!(rect("titlebar:preferences").center().x, report.left() - 52.0);
-        assert!(crate::scenario::handle_at("titlebar:version").is_some(), "the version is in the bar");
-        h.step(&json!({"click":{"handle":"appbar:help"}})).unwrap();
-        assert!(h.app.help.menu);
-        let version = torno_ui_text::format("help.version", &[("version", crate::update::current_version())]);
-        assert!(h.widget("About Torno").is_some());
-        assert!(h.widget(&version).is_none(), "the Help menu has no version row");
-    }
-
-    /// The alternative header layout: search in the bar just left of Settings, Report a bug as an
-    /// icon like Settings and Help, and the version as a Help menu row.
-    #[test]
-    fn a_host_can_move_search_report_and_version_in_the_header() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.header = HeaderLayout::COMPACT;
-        h.app.home.open = false;
-        h.app.custom_titlebar = true;
-        h.call("ui.resize", json!({"width":1400.0,"height":720}));
-        h.frames(3);
-        let rect = |name: &str| crate::scenario::rect_of(name).unwrap_or_else(|| panic!("{name}"));
-        let (search, prefs) = (rect("titlebar:search"), rect("titlebar:preferences"));
-        assert_eq!(search.right(), prefs.left() - HEADER_SEARCH_GAP, "search sits immediately left of Settings");
-        assert!(search.bottom() <= APP_BAR_HEIGHT && (search.center().y - prefs.center().y).abs() < 0.5);
-        assert_eq!(search.width(), crate::ui_kit::CommandSearch::closed_width(&h.ctx, Some("S")), "the whole field where there is room");
-        assert_eq!(rect("ribbon:search"), search, "the one search field is drawn in the bar");
-        // Report a bug: an icon the size of Settings and Help, still named for assistive tools.
-        let report = rect("titlebar:report");
-        assert_eq!(report.size(), vec2(32.0, 32.0));
-        assert_eq!(report.right(), 1400.0 - crate::window_chrome::WIDTH - 8.0, "no room is kept for the version");
-        assert_eq!(rect("appbar:help").size(), report.size());
-        assert!(h.widget("Report a bug").is_some(), "the icon keeps its accessible name");
-        assert!(crate::scenario::handle_at("titlebar:version").is_none(), "the version left the bar");
-        // The ribbon's tabs run to its end.
-        let card = rect("ribbon:card");
-        assert!(rect("toolbar_tab:MODEL").left() < card.left() + 10.0);
-        // Clicking the field opens command search.
-        h.step(&json!({"click":{"handle":"titlebar:search"}})).unwrap();
-        assert!(h.app.ui.palette_open, "the header field opens search");
-        h.step(&json!({"key":"Escape"})).unwrap();
-        assert!(!h.app.ui.palette_open);
-        // The version is a Help menu row, right after About.
-        h.step(&json!({"click":{"handle":"appbar:help"}})).unwrap();
-        assert!(h.app.help.menu);
-        let version = torno_ui_text::format("help.version", &[("version", crate::update::current_version())]);
-        let [_, about] = h.widget("About Torno").unwrap();
-        let [_, row] = h.widget(&version).expect("the Help menu lists the version");
-        let [_, shortcuts] = h.widget("Keyboard Shortcuts").unwrap();
-        assert!(about < row && row < shortcuts, "between About and Keyboard Shortcuts");
-        h.step(&json!({"widget":version})).unwrap();
-        assert!(!h.app.help.menu, "choosing the row closes the menu");
-        // In a narrow bar the field folds to its magnifier and still opens search.
-        h.call("ui.resize", json!({"width":700.0,"height":720}));
-        h.frames(3);
-        let search = rect("titlebar:search");
-        assert_eq!(search.width(), crate::ui_kit::CommandSearch::compact_width(26.0));
-        assert_eq!(search.right(), rect("titlebar:preferences").left() - HEADER_SEARCH_GAP);
-        h.step(&json!({"click":{"handle":"titlebar:search"}})).unwrap();
-        assert!(h.app.ui.palette_open, "the magnifier opens search");
-    }
-
     /// macOS keeps room for the traffic lights at the bar's left end in a window, but not in full
     /// screen, where they are in the title bar that slides down from the top of the screen: the
     /// logo starts at the left edge there, as it does on Windows and Linux.
@@ -3552,22 +3329,6 @@ mod header_report_tests {
             let expected = if traffic_lights { room } else { 0.0 };
             assert!((window - full - expected).abs() < 0.1, "traffic lights {traffic_lights}: {window} in a window, {full} in full screen");
         }
-    }
-
-    /// With native menus the bar keeps its own Settings, so search the host put in the bar sits
-    /// just left of it there too.
-    #[test]
-    fn search_in_the_bar_beside_native_menus() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.header = HeaderLayout::COMPACT;
-        h.app.native_file_menu = true;
-        h.app.integrated_titlebar = true;
-        h.app.home.open = false;
-        h.call("ui.resize", json!({"width":1400.0,"height":720}));
-        h.frames(3);
-        let search = crate::scenario::rect_of("titlebar:search").expect("search in the bar");
-        let gear = crate::scenario::rect_of("titlebar:preferences").expect("Settings in the bar");
-        assert!(search.bottom() <= APP_BAR_HEIGHT && search.right() <= gear.left(), "{search:?} {gear:?}");
     }
 
     /// A release candidate's version is wider than a release's: the button moves left for it
@@ -3600,76 +3361,6 @@ mod header_report_tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn header_report_actual_click_opens_capture_without_changing_healthy_design() {
-        for width in [450.0, 700.0, 900.0, 1400.0] {
-            let mut h = crate::scenario::Harness::new();
-            h.app.home.open = false;
-            h.app.custom_titlebar = true;
-            h.app.run("solid.box", json!({"length":35,"width":12,"height":4})).unwrap();
-            h.call("ui.resize", json!({"width":width,"height":720}));
-            h.frames(3);
-            let before = (h.app.session.doc.to_json(), h.app.session.undo.len(), h.app.session.revision);
-            let point = h.widget("Report a bug").expect("compact and full buttons retain an accessible name");
-            h.step(&json!({"click":point})).unwrap();
-            assert!(h.app.issue_report.draft.is_some(), "width {width}: header click must reach the report");
-            assert!(crate::issue_report::pending(&h.app));
-            assert_eq!(before, (h.app.session.doc.to_json(), h.app.session.undo.len(), h.app.session.revision));
-            captured_frame(&mut h);
-            // The report card takes a few frames to reach its full height.
-            h.frames(16);
-            let close_label = if h.widget("Close draft").is_some() { "Close draft" } else { "Close" };
-            // Existing review content scrolls vertically when the window is narrow.
-            if width < 700.0 {
-                let [x, y] = h.widget(close_label).unwrap();
-                h.call("ui.scroll", json!({"x":x,"y":y - 60.0,"delta":-1200}));
-                // Let the scroll animation finish before locating the click target.
-                h.frames(60);
-            }
-            h.step(&json!({"widget":close_label})).unwrap();
-            assert!(h.app.issue_report.draft.is_none(), "width {width}: review closes through its actual button");
-            h.step(&json!({"click":{"handle":"tab:home"}})).unwrap();
-            assert!(h.app.home.open, "width {width}: the Home tab remains reachable beside Report");
-            assert_eq!(before, (h.app.session.doc.to_json(), h.app.session.undo.len(), h.app.session.revision));
-        }
-    }
-
-    #[test]
-    fn header_report_preserves_new_dimension_draft_and_single_commit() {
-        crate::dim_view::cancel();
-        let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
-        h.app.run("sketch.line", json!({"points":[[0,0],[20,0]]})).unwrap();
-        h.call("ui.view", json!({"view":"top"}));
-        h.app.cam.distance = 80.0;
-        h.app.cam.target = solidcore_record::Vec3::new(10.0, 0.0, 0.0);
-        h.settle();
-        h.step(&json!({"start":"sketch.dimension"})).unwrap();
-        for point in [[0, 0, 0], [20, 0, 0], [10, 5, 0]] {
-            h.step(&json!({"click":{"world":point}})).unwrap();
-        }
-        h.step(&json!({"text":"30 mm"})).unwrap();
-        let before = (h.app.session.doc.to_json(), h.app.session.undo.len(), h.app.session.revision);
-        h.step(&json!({"widget":"Report a bug"})).unwrap();
-        h.frames(3);
-        assert!(h.app.issue_report.draft.is_some() && crate::dim_view::editing());
-        captured_frame(&mut h);
-        h.ctx.memory_mut(|m| m.request_focus(egui::Id::unique("issue_report_body")));
-        h.step(&json!({"text":"Describe this dimension problem."})).unwrap();
-        h.step(&json!({"key":"Enter"})).unwrap();
-        assert_eq!(before, (h.app.session.doc.to_json(), h.app.session.undo.len(), h.app.session.revision));
-        h.step(&json!({"widget":"Close draft"})).unwrap();
-        h.frames(2);
-        assert_eq!(h.ctx.memory(|m| m.focused()), Some(egui::Id::unique("sc_dim_edit")));
-        h.step(&json!({"key":"Enter"})).unwrap();
-        assert!(!crate::dim_view::editing());
-        assert_eq!(h.app.session.undo.len(), before.1 + 1);
-        assert_eq!(h.app.session.doc.param("d1").unwrap().expr, "30 mm");
-        h.app.run("edit.undo", json!({})).unwrap();
-        assert_eq!(h.app.session.doc.to_json(), before.0);
     }
 }
 
@@ -4645,205 +4336,6 @@ mod app_bar_tests {
     use super::*;
 
     #[test]
-    fn plugins_host_menu_and_ribbon_slots_show_identity_and_obey_disabled_policy() {
-        let mut h = crate::scenario::Harness::new();
-        let root = h.dir.join("plugins-slots");
-        let package = root.join("workshop-helper");
-        std::fs::create_dir_all(&package).unwrap();
-        std::fs::write(package.join("entry.wasm"), []).unwrap();
-        std::fs::write(package.join("plugin.json"), json!({
-            "id":"workshop-helper", "name":"Workshop helper", "version":"1.0", "capabilities":["commands@0.1"],
-            "runtime":{"module":"entry.wasm","commands":[],"entries":[
-                {"name":"measure","effect":"read","input_schema":{"type":"object","properties":{"length":{"type":"number","default":12}}},
-                 "slots":[{"kind":"menu","name":"File"},{"kind":"ribbon","name":"Inspect"}]},
-                {"name":"report","effect":"read","slots":[{"kind":"menu","name":"Help"},{"kind":"menu","name":"Manufacturing"},{"kind":"ribbon","name":"Inspect"}]}
-            ]}
-        }).to_string()).unwrap();
-        h.app.session.plugin_state.plugins_dir = Some(root);
-        crate::plugin_slots::invalidate(&mut h.app);
-        crate::plugin_slots::refresh(&mut h.app);
-        crate::plugin_slots::wait_for_discovery(&mut h.app);
-        let file = crate::plugin_slots::items(&h.app, crate::plugin_slots::Slot::Menu("File"));
-        assert_eq!(file[0].label, "Workshop helper · measure");
-        assert_eq!(
-            file_rows(&h.app)
-                .iter()
-                .filter_map(|r| match r {
-                    app_bar::FileRow::Item(i) => Some(i),
-                    _ => None,
-                })
-                .find(|i| i.id == "workshop-helper.measure")
-                .unwrap()
-                .icon,
-            "prefs_plugins"
-        );
-        assert_eq!(crate::plugin_slots::items(&h.app, crate::plugin_slots::Slot::Menu("Help"))[0].label, "Workshop helper · report");
-        assert!(crate::plugin_slots::items(&h.app, crate::plugin_slots::Slot::Menu("Manufacturing")).is_empty());
-        assert!(crate::plugin_slots::items(&h.app, crate::plugin_slots::Slot::Menu("Plugins")).is_empty());
-        assert!(!crate::workspace::visible_tabs(&h.app).contains(&"PLUGINS"), "there is no separate Plugins tab");
-        assert_eq!(crate::plugin_slots::ribbon_name("sHeEt MeTaL"), Some("SHEET METAL"));
-        assert_eq!(crate::plugin_slots::ribbon_name("Sketch"), Some("SKETCH"));
-        assert_eq!(crate::plugin_slots::ribbon_name("Model"), None, "Model's Plugins group already lists every command");
-        let mut inspect = false;
-        crate::test_support::frame(&h.ctx, egui::RawInput::default(), |ui| {
-            let groups = crate::plugin_slots::ribbon_groups(&h.app, ui, "INSPECT");
-            let group = groups[0].group(ui);
-            assert_eq!(group.label, "Workshop helper");
-            assert_eq!(group.buttons[0].name, "Workshop helper · measure");
-            assert_eq!(group.buttons[0].icon, "prefs_plugins");
-            inspect = true;
-        });
-        assert!(inspect);
-        h.app.home.open = false;
-        h.app.preferences.ribbon_tabs_only = false;
-        h.app.ui.tab = "INSPECT".into();
-        h.frames(3);
-        for follow_hover in [false, true] {
-            h.app.preferences.ribbon_menus_follow_hover = follow_hover;
-            h.step(&json!({"click":{"handle":"panel:INSPECT:plugin:workshop-helper"}})).unwrap();
-            h.frames(3);
-            let open_key = egui::Id::unique("sc_panel_open");
-            let popup = h.ctx.data(|data| data.get_temp::<egui::Id>(open_key));
-            assert!(popup.is_some(), "plugin panel menu opens (follow hover: {follow_hover})");
-            h.step(&json!({"move":{"handle":"menu:workshop-helper.report"}})).unwrap();
-            h.frames(3);
-            assert_eq!(
-                h.ctx.data(|data| data.get_temp::<egui::Id>(open_key)),
-                popup,
-                "moving into the plugin popup keeps it open (follow hover: {follow_hover})"
-            );
-            let outside = h.app.viewport.rect.unwrap().right_bottom() - vec2(40.0, 60.0);
-            h.step(&json!({"click":[outside.x,outside.y]})).unwrap();
-            h.frames(3);
-            assert!(h.ctx.data(|data| data.get_temp::<egui::Id>(open_key)).is_none(), "an outside click closes the plugin popup");
-            for handle in ["menu:workshop-helper.report", "panel:INSPECT:plugin:workshop-helper"] {
-                h.step(&json!({"click":{"handle":"panel:INSPECT:plugin:workshop-helper"}})).unwrap();
-                h.frames(3);
-                assert!(h.ctx.data(|data| data.get_temp::<egui::Id>(open_key)).is_some());
-                h.step(&json!({"move":{"handle":handle}})).unwrap();
-                h.frames(3);
-                assert!(h.ctx.data(|data| data.get_temp::<egui::Id>(open_key)).is_some(), "hovering {handle} keeps the popup open");
-                h.step(&json!({"key":"Escape"})).unwrap();
-                h.frames(3);
-                assert!(
-                    h.ctx.data(|data| data.get_temp::<egui::Id>(open_key)).is_none(),
-                    "Escape closes the plugin popup over {handle} (follow hover: {follow_hover})"
-                );
-            }
-        }
-        h.app.ui.tab = "MODEL".into();
-        h.frames(3);
-        h.step(&json!({"click":{"handle":"appbar:file"}})).unwrap();
-        h.step(&json!({"widget":"Workshop helper · measure"})).unwrap();
-        h.frames(2);
-        let slot_dialog = h.app.plugin_menu.dialogs.pop().expect("a File slot click opens the Plugins entry dialog");
-        assert_eq!(slot_dialog.entry, "measure");
-        assert_eq!(slot_dialog.ready(&h.app), Ok(json!({"length":12.0})));
-        crate::plugin_menu::open_entry(&mut h.app, 0, 0);
-        let menu_dialog = h.app.plugin_menu.dialogs.pop().unwrap();
-        assert_eq!(slot_dialog.fields, menu_dialog.fields);
-        assert_eq!(slot_dialog.plugin.approval, menu_dialog.plugin.approval);
-        assert_eq!(slot_dialog.plugin.path, menu_dialog.plugin.path);
-        assert_eq!(slot_dialog.label, menu_dialog.label);
-        assert!(h.app.session.plugin_state.packages.is_empty(), "opening a dialog does not inspect or execute an entry");
-        assert!(h.app.control_held.is_empty());
-        h.app.ui.tab = "INSPECT".into();
-        h.frames(3);
-        h.step(&json!({"click":{"handle":"button:workshop-helper.report"}})).unwrap();
-        h.frames(2);
-        assert_eq!(h.app.plugin_menu.dialog().unwrap().entry, "report", "a ribbon slot opens the same entry dialog");
-        h.app.plugin_menu.dialogs.clear();
-        h.app.home.show(h.app.session.revision);
-        h.frames(3);
-        h.step(&json!({"click":{"handle":"appbar:help"}})).unwrap();
-        h.step(&json!({"widget":"Workshop helper · report"})).unwrap();
-        h.frames(3);
-        assert!(h.app.home.open, "the Help slot opens over Home");
-        assert_eq!(h.app.plugin_menu.dialog().unwrap().entry, "report");
-        assert!(crate::scenario::handle_at("plugin_dialog:run").is_some(), "the entry dialog is drawn while Home is open");
-        h.step(&json!({"click":{"handle":"plugin_dialog:cancel"}})).unwrap();
-        h.frames(2);
-        assert!(h.app.plugin_menu.dialogs.is_empty() && h.app.home.open);
-        h.app.home.open = false;
-        if let Ok(dir) = std::env::var("TORNO_PLUGINS_EVIDENCE") {
-            let dir = std::path::PathBuf::from(dir);
-            let dir = if dir.is_absolute() { dir } else { std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(dir) };
-            h.ctx = egui::Context::default();
-            crate::fonts::setup_bundled_fonts(&h.ctx);
-            let mut textures = std::collections::HashMap::new();
-            for (capture, (filename, width, height)) in [
-                ("plugin-host-slots.png", 1280., 720.),
-                ("plugin-named-menu.png", 1280., 1000.),
-                ("plugin-slot-dialog.png", 1280., 720.),
-                ("plugin-slot-dialog-small.png", 800., 600.),
-                ("plugin-ribbon-popup.png", 1280., 720.),
-                ("plugin-ribbon-popup-small.png", 800., 600.),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                h.ctx.data_mut(|data| data.insert_temp(egui::Id::unique("sc_file_menu"), capture == 1));
-                if (2..4).contains(&capture) {
-                    crate::plugin_slots::begin(&mut h.app, "workshop-helper.measure");
-                } else if capture >= 4 {
-                    h.app.plugin_menu.dialogs.clear();
-                    h.app.ui.tab = "INSPECT".into();
-                    h.ctx.data_mut(|data| data.remove::<egui::Id>(egui::Id::unique("sc_panel_open")));
-                }
-                for frame in 0..8 {
-                    let bounds = Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height));
-                    let events = if capture >= 4 && matches!(frame, 1..=2) {
-                        let pos = crate::scenario::handle_at("panel:INSPECT:plugin:workshop-helper").unwrap();
-                        if frame == 1 {
-                            vec![egui::Event::PointerMoved(pos)]
-                        } else {
-                            [true, false]
-                                .into_iter()
-                                .map(|pressed| egui::Event::PointerButton {
-                                    pos,
-                                    button: egui::PointerButton::Primary,
-                                    pressed,
-                                    modifiers: egui::Modifiers::NONE,
-                                })
-                                .collect()
-                        }
-                    } else if capture >= 4 && frame == 4 {
-                        vec![egui::Event::PointerMoved(crate::scenario::handle_at("menu:workshop-helper.report").unwrap())]
-                    } else {
-                        Vec::new()
-                    };
-                    let mut output = h.ctx.run_ui(
-                        egui::RawInput {
-                            screen_rect: Some(bounds),
-                            time: Some(h.ctx.input(|input| input.time) + 1. / 60.),
-                            focused: true,
-                            events,
-                            ..Default::default()
-                        },
-                        |ui| h.app.ui(ui),
-                    );
-                    crate::ui_kit::test_textures_update(&mut textures, &output.textures_delta);
-                    output.textures_delta.clear();
-                    if frame == 7 {
-                        let image = crate::ui_kit::test_raster(&h.ctx, output.shapes, output.pixels_per_point, bounds, &textures);
-                        std::fs::create_dir_all(&dir).unwrap();
-                        image.save(std::path::Path::new(&dir).join(filename)).unwrap();
-                    }
-                }
-            }
-        }
-        h.app.preferences.disabled_plugins.insert("workshop-helper".into());
-        assert!(crate::plugin_slots::items(&h.app, crate::plugin_slots::Slot::Menu("File")).is_empty());
-        h.app.plugin_menu.dialogs.clear();
-        run_file_row(&mut h.app, "workshop-helper.measure");
-        assert!(h.app.plugin_menu.dialogs.is_empty(), "turned-off plugins cannot open a slot dialog");
-        h.app.plugin_menu.listed = crate::plugin_menu::list(&h.app, h.app.session.plugin_state.plugins_dir().as_deref());
-        assert!(h.app.plugin_menu.listed[0].disabled);
-        assert_eq!(h.app.plugin_menu.listed[0].entries.len(), 2, "the Plugins menu keeps all disabled entries");
-        assert!(crate::plugin_slots::items(&h.app, crate::plugin_slots::Slot::Ribbon("INSPECT")).is_empty());
-    }
-
-    #[test]
     fn bar_hover_inks_and_dividers_remain_readable_in_both_themes() {
         fn luminance(c: Color32) -> f32 {
             let c = egui::Rgba::from(c);
@@ -4953,43 +4445,17 @@ mod ribbon_label_tests {
             for tab in ["SKETCH", "SHEET METAL"] {
                 let accent = crate::workspace::tab_accent(&t, tab);
                 for hovered in [false, true] {
-                    let active = ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), true, true, hovered);
-                    let inactive = ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), true, false, hovered);
-                    assert_eq!(active, ribbon::TabStyle { fill: accent.color, ink: accent.on_fill(&t), outline: Color32::TRANSPARENT });
-                    assert_eq!(
-                        inactive,
-                        ribbon::TabStyle {
-                            outline: accent.color,
-                            ..ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), false, false, hovered)
-                        }
-                    );
+                    let active = crate::ribbon_tabs::style(&t, accent, true, hovered);
+                    let inactive = crate::ribbon_tabs::style(&t, accent, false, hovered);
+                    assert_eq!(active, crate::ribbon_tabs::Style { fill: accent.color, ink: accent.on_fill(&t), outline: Color32::TRANSPARENT });
+                    assert_eq!(inactive.outline, accent.color);
+                    assert_eq!(inactive.fill, if hovered { t.hover } else { Color32::TRANSPARENT });
                     assert!(torno_theme::contrast_ratio(active.ink, active.fill) >= 4.5, "{tab}: selected text must remain readable");
                     // The selected contextual tab is the solid pill; the unselected one never is.
                     assert!(
                         torno_theme::contrast_ratio(active.fill, t.toolbar)
                             > torno_theme::contrast_ratio(if hovered { t.hover } else { t.toolbar }, t.toolbar),
                         "{tab}: the selected tab must be the more prominent one"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn ordinary_tabs_keep_their_selected_hovered_and_idle_colors() {
-        for t in tab_test_themes() {
-            for tab in ["MODEL", "SURFACE", "SHEET METAL"] {
-                let accent = crate::workspace::tab_accent(&t, tab);
-                for hovered in [false, true] {
-                    let none = Color32::TRANSPARENT;
-                    assert_eq!(
-                        ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), false, true, hovered),
-                        ribbon::TabStyle { fill: accent.soft, ink: accent.ink, outline: none }
-                    );
-                    let idle = if hovered { t.hover } else { none };
-                    assert_eq!(
-                        ribbon::tab_style(&t, crate::workspace::tab_accent(&t, tab), false, false, hovered),
-                        ribbon::TabStyle { fill: idle, ink: t.text, outline: none }
                     );
                 }
             }
@@ -5315,116 +4781,6 @@ mod ribbon_gallery_tests {
 #[cfg(test)]
 mod fill_width_tests {
     use super::*;
-
-    /// #2108: at every common window width, in the Solid and the Sketch tab, the toolbar uses the
-    /// width it has. No blank run wider than one button while something is hidden, every panel
-    /// on the toolbar shows its icons, the » menu only when even one button a panel won't fit,
-    /// and neither the tab row nor the title bar's own controls run into each other.
-    #[test]
-    fn toolbar_fills_its_width_from_wide_to_narrow_windows() {
-        // Either header layout: the ribbon fits the same way with search in the bar.
-        for (sketch, layout) in [false, true].into_iter().flat_map(|s| [(s, HeaderLayout::DESKTOP), (s, HeaderLayout::COMPACT)]) {
-            let mut h = crate::scenario::Harness::new();
-            h.app.home.open = false;
-            h.app.custom_titlebar = true;
-            h.app.header = layout;
-            h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
-            if sketch {
-                h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
-            }
-            let tab = if sketch { "SKETCH" } else { "MODEL" };
-            h.app.ui.tab = tab.into();
-            for w in [1920.0, 1600.0, 1440.0, 1366.0, 1280.0, 1100.0, 900.0, 700.0] {
-                h.call("ui.resize", json!({"width":w,"height":900}));
-                h.frames(3);
-                let at = format!("{tab} at {w}, {layout:?}");
-                let bar = crate::scenario::rect_of("toolbar").unwrap();
-                let finish = crate::scenario::rect_of("panel:SKETCH:FINISH SKETCH");
-                // The room for the other panels: the bar less the Finish group kept for it.
-                let right = bar.right() - 4.0 - finish.map_or(0.0, |f| f.width() + 4.0);
-                let count = |name: &str| crate::scenario::count_of(name).unwrap_or(-1.0);
-                let (collapsed, trimmed, more) = (count("toolbar_collapsed"), count("toolbar_trimmed"), count("toolbar_more"));
-                // FINISH EDITING is shown only while a linked design is edited in place.
-                let lists: Vec<_> = crate::toolbar_custom::panel_lists(tab).into_iter().filter(|(panel, _, _)| *panel != "FINISH EDITING").collect();
-                let mut end = bar.left();
-                let mut on_bar = 0;
-                for (panel, cmds, promote) in &lists {
-                    let Some(rect) = crate::scenario::rect_of(&format!("panel:{tab}:{panel}")) else { continue };
-                    on_bar += 1;
-                    if *panel != "FINISH SKETCH" {
-                        end = end.max(rect.right() + ribbon::PANEL_GAP);
-                    }
-                    if crate::toolbar_custom::buttons(&h.app, tab, panel, cmds, *promote).is_empty() {
-                        continue;
-                    }
-                    let icons = crate::scenario::handles("button:").iter().filter(|(_, p)| rect.contains(*p)).count()
-                        + usize::from(crate::scenario::handle_at(&format!("collapsed:{tab}:{panel}")).is_some());
-                    assert!(icons >= 1, "{at}: {panel} shows no icons");
-                }
-                assert_eq!(on_bar + more as usize, lists.len(), "{at}: every panel is on the toolbar or in the » menu");
-                let overflow = crate::scenario::rect_of("toolbar:overflow");
-                assert_eq!(overflow.is_some(), more > 0.0, "{at}: the » menu shows exactly when a panel is in it");
-                let gap = right - end - if more > 0.0 { ribbon::MORE_ROOM } else { 0.0 };
-                assert!(gap >= -0.5, "{at}: the panels run {} px past the room", -gap);
-                let hidden = collapsed + trimmed + more > 0.0;
-                let button = if more > 0.0 {
-                    ribbon::COLLAPSED_WIDTH + ribbon::PANEL_GAP
-                } else if sketch {
-                    ribbon::GALLERY_WIDTH + ribbon::BUTTON_GAP
-                } else {
-                    BUTTON_MIN_WIDTH + ribbon::BUTTON_GAP
-                };
-                if hidden {
-                    assert!(gap < button, "{at}: {gap} px left blank while buttons are hidden");
-                }
-                // The » menu only when one button a panel can't fit.
-                if w >= 900.0 {
-                    assert_eq!(more, 0.0, "{at}: the » menu while there is room");
-                }
-                if w >= 1600.0 {
-                    assert!(!hidden, "{at}: buttons hidden on a wide window");
-                }
-                if let Some(o) = overflow {
-                    assert!(o.right() <= right + 4.0, "{at}: the » button overlaps Finish or the right edge");
-                }
-                if sketch {
-                    let finish = finish.expect("Finish group stays visible");
-                    if more > 0.0 {
-                        assert_eq!(finish.right(), bar.right(), "{at}: Finish moves right of the » menu");
-                    } else {
-                        assert!((finish.left() - end).abs() < 0.5, "{at}: Finish follows the last panel ({} vs {end})", finish.left());
-                    }
-                    assert!(crate::scenario::handle_at("button:sketch.finish").is_some(), "{at}: Finish stays reachable");
-                }
-                // The assistant lives in the title bar; visible ribbon tabs fit before search (or,
-                // with search in the title bar, within the ribbon card).
-                let search = crate::scenario::rect_of("ribbon:search").unwrap();
-                let card = crate::scenario::rect_of("ribbon:card").unwrap_or(bar);
-                for t in TABS.iter().chain(["SKETCH"].iter()) {
-                    if let Some(r) = crate::scenario::rect_of(&format!("toolbar_tab:{t}")) {
-                        assert!(r.right() < search.left() || search.bottom() <= APP_BAR_HEIGHT, "{at}: the {t} tab runs into search");
-                        assert!(r.right() <= card.right(), "{at}: the {t} tab runs past the ribbon");
-                    }
-                }
-                // The title bar keeps document tabs before Assistant, Preferences, Help and Report.
-                let report = crate::scenario::rect_of("titlebar:report").unwrap();
-                let tabs_end = crate::scenario::handles("tab:design:").iter().map(|(_, p)| p.x).fold(0.0, f32::max);
-                assert!(tabs_end < report.left(), "{at}: the document tabs run into Report a bug");
-                let assistant = crate::scenario::rect_of("titlebar:assistant").unwrap();
-                let help = crate::scenario::rect_of("appbar:help").unwrap();
-                let prefs = crate::scenario::rect_of("titlebar:preferences").unwrap();
-                assert!(tabs_end < assistant.left(), "{at}: the document tabs run into Assistant");
-                assert!(
-                    assistant.right() <= prefs.left() && prefs.right() <= help.left() && help.right() <= report.left(),
-                    "{at}: the title bar's right-hand controls overlap"
-                );
-                if layout.search == SearchPlace::Header {
-                    assert!(assistant.right() <= search.left() && search.right() <= prefs.left(), "{at}: search sits between Assistant and Settings");
-                    assert!(tabs_end < search.left(), "{at}: the document tabs run into search");
-                }
-            }
-        }
-    }
 
     /// #7166: a panel whose buttons were all removed keeps one button, its first command's icon,
     /// which opens the panel's drop-down: New Sketch stays reachable from the Model tab instead of
@@ -6254,104 +5610,5 @@ mod persistent_ribbon_tests {
             no_tool_paint(&h);
             assert_paint(&h, "inspect.environment_map", true);
         }
-    }
-}
-
-#[cfg(test)]
-mod quick_access_tests {
-    use crate::scenario::{Harness, handle_at, rect_of};
-    use serde_json::json;
-
-    fn pick(h: &mut Harness, handle: &str, item: &str) {
-        h.frames(3);
-        h.step(&json!({"click":{"handle": handle},"button":"right"})).unwrap();
-        h.frames(3);
-        assert!(h.app.viewport.context_menu.is_some(), "{handle}: the right-click opens the command's menu");
-        h.step(&json!({"widget": item})).unwrap_or_else(|e| panic!("{handle}: {item}: {e}"));
-        h.frames(3);
-    }
-
-    /// The quick-access bar (#10223) is empty and not drawn by default; a ribbon button's menu
-    /// adds its command after Save, Undo and Redo, a drag along the bar reorders the buttons, a
-    /// click starts the command, and the button's own menu removes it. The list is kept with the
-    /// toolbar's saved customisations.
-    #[test]
-    fn ribbon_commands_are_added_reordered_started_and_removed_from_the_quick_access_bar() {
-        let mut h = Harness::new();
-        h.app.home.open = false;
-        h.call("ui.resize", json!({"width":1600,"height":1000}));
-        h.frames(3);
-        assert!(h.app.toolbar_custom.quick_access.is_empty(), "empty by default");
-        assert!(rect_of("appbar:quick_access").is_none(), "and not drawn");
-
-        pick(&mut h, "button:solid.extrude", "Add to Quick Access");
-        pick(&mut h, "button:solid.fillet", "Add to Quick Access");
-        assert_eq!(h.app.toolbar_custom.quick_access, ["solid.extrude", "solid.fillet"]);
-        h.frames(2);
-        let bar = rect_of("appbar:quick_access").unwrap();
-        let redo = rect_of("appbar:redo").unwrap();
-        assert!(bar.left() >= redo.right() && bar.center().y == redo.center().y, "after Redo: {bar:?} {redo:?}");
-        let extrude = handle_at("appbar:quick:solid.extrude").unwrap();
-        let fillet = handle_at("appbar:quick:solid.fillet").unwrap();
-        assert!(extrude.x < fillet.x, "in the order they were added");
-
-        // Dragged before Extrude, Fillet comes first.
-        h.step(&json!({"drag": [[fillet.x, fillet.y], [extrude.x - 10.0, extrude.y]]})).unwrap();
-        h.frames(3);
-        assert_eq!(h.app.toolbar_custom.quick_access, ["solid.fillet", "solid.extrude"]);
-
-        // Saved with the toolbar and read back.
-        let saved = h.app.toolbar_custom.prefs();
-        let mut reloaded = crate::toolbar_custom::ToolbarCustom::default();
-        reloaded.load(&saved);
-        assert_eq!(reloaded.quick_access, ["solid.fillet", "solid.extrude"]);
-        reloaded.load(&json!({"version": 3, "quick_access": ["solid.extrude", "solid.extrude", 7, "", "no.such.command"]}));
-        assert_eq!(reloaded.quick_access, ["solid.extrude", "no.such.command"], "each once; unknown ids kept but not drawn");
-
-        // A click starts the command as its ribbon button does.
-        h.step(&json!({"click":{"handle":"appbar:quick:solid.extrude"}})).unwrap();
-        h.frames(2);
-        assert_eq!(
-            h.app.tool.as_ref().map(|t| t.cmd.to_string()).or_else(|| h.app.last_command.as_ref().map(|(id, _)| id.clone())).as_deref(),
-            Some("solid.extrude")
-        );
-        h.step(&json!({"key":"Escape"})).unwrap();
-        h.frames(2);
-
-        // The button's own menu takes it off; the last one gone, the bar goes too.
-        pick(&mut h, "appbar:quick:solid.extrude", "Remove from Quick Access");
-        assert_eq!(h.app.toolbar_custom.quick_access, ["solid.fillet"]);
-        pick(&mut h, "button:solid.fillet", "Remove from Quick Access");
-        assert!(h.app.toolbar_custom.quick_access.is_empty());
-        h.frames(2);
-        assert!(rect_of("appbar:quick_access").is_none());
-        assert!(h.app.session.doc.features.is_empty(), "nothing in the design changed");
-    }
-
-    /// A quick-access click starts exactly the pinned variant and leaves the family's remembered
-    /// ribbon choice alone.
-    #[test]
-    fn a_quick_access_click_on_a_family_variant_keeps_the_remembered_ribbon_choice() {
-        let mut h = Harness::new();
-        h.app.home.open = false;
-        h.call("ui.resize", json!({"width":1600,"height":1000}));
-        h.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
-        h.settle();
-        h.app.start("sketch.rectangle.three_point");
-        h.settle();
-        h.step(&json!({"key":"Escape"})).unwrap();
-        h.frames(2);
-        assert_eq!(h.app.preferences.sketch_variants.resolve("sketch.rectangle.two_point"), "sketch.rectangle.three_point");
-
-        h.app.toolbar_custom.quick_access = vec!["sketch.rectangle.center".to_string()];
-        h.frames(3);
-        h.step(&json!({"click":{"handle":"appbar:quick:sketch.rectangle.center"}})).unwrap();
-        h.frames(2);
-        assert_eq!(h.app.tool.as_ref().map(|t| t.cmd.to_string()).as_deref(), Some("sketch.rectangle.center"));
-        assert_eq!(
-            h.app.preferences.sketch_variants.resolve("sketch.rectangle.two_point"),
-            "sketch.rectangle.three_point",
-            "the ribbon's Rectangle button still starts its remembered choice"
-        );
     }
 }

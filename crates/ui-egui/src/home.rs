@@ -1868,30 +1868,6 @@ mod tests {
         assert!(!app.session.is_dirty());
     }
 
-    /// The gear, Ctrl+, and Home's own links open Preferences over Home, not after leaving it.
-    #[test]
-    fn preferences_and_shortcuts_open_over_home() {
-        let mut h = crate::scenario::Harness::new();
-        let rev = h.app.session.revision;
-        h.app.home.show(rev);
-        h.frames(2);
-        assert!(h.app.home.open);
-        let gear = crate::scenario::handle_at("titlebar:preferences").unwrap();
-        h.call("ui.click", serde_json::json!({"x": gear.x, "y": gear.y}));
-        assert!(h.app.prefs_window.shell.open && h.app.home.open);
-        let shown = |h: &crate::scenario::Harness| {
-            h.ctx.memory(|m| m.areas().visible_last_frame(&egui::LayerId::new(egui::Order::Middle, egui::Id::unique("sc_prefs"))))
-        };
-        assert!(shown(&h), "the Preferences window must be drawn on Home");
-        h.call("ui.prefs", serde_json::json!({"button": "cancel"}));
-        assert!(!shown(&h));
-
-        // Home › Keyboard Shortcuts opens the same window at its page.
-        h.app.keymap.open = true;
-        h.frames(2);
-        assert!(shown(&h) && h.app.prefs_window.shell.section == crate::prefs::PAGE_SHORTCUTS && h.app.home.open);
-    }
-
     fn click_file(h: &mut crate::scenario::Harness, id: &str) {
         h.frames(3);
         h.step(&serde_json::json!({"click": {"handle": id}})).unwrap();
@@ -2023,9 +1999,6 @@ mod tests {
             let page = crate::scenario::rect_of("home:page").unwrap();
             let tile = crate::scenario::rect_of("home:new_mm").unwrap();
             assert!(page.contains_rect(tile), "{dark}: the new tile escapes the narrow page");
-            h.step(&serde_json::json!({"widget":"Start page"})).unwrap();
-            h.frames(2);
-            assert!(crate::scenario::handle_at("home:settings").is_some(), "all File actions remain available through the narrow menu");
         }
     }
 

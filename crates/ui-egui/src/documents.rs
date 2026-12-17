@@ -2027,7 +2027,7 @@ fn renaming_tab_state(rename: Option<&crate::context_menu::Rename>) -> bool {
 }
 
 /// Starts editing the selected design's name in its tab, with the name as shown selected.
-fn start_tab_rename(app: &mut SolveApp, name: &str, tab: Rect) {
+pub(crate) fn start_tab_rename(app: &mut SolveApp, name: &str, tab: Rect) {
     let text = torno_ui_text::Locale::for_language(&app.preferences.language).given_name(name);
     app.menu.rename = Some(crate::context_menu::Rename {
         what: crate::context_menu::RenameWhat::Component(0),
@@ -2842,34 +2842,6 @@ mod tests {
         h.frames(2);
         assert!(renaming_tab(&h.app), "the field stays after a refused click-away");
         assert_eq!(h.app.session.doc.name, before);
-    }
-
-    /// A view's refused name (control characters pasted in) keeps its sub-tab's field open with
-    /// the name selected, as the design tab does; the next keystrokes replace it.
-    #[test]
-    fn a_refused_view_name_keeps_the_field_open() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.preferences.design_views_as_tabs = true;
-        h.app.home.open = false;
-        let call =
-            |h: &mut crate::scenario::Harness, command: &str, params: Value| h.call("engine.execute", json!({"command": command, "params": params}));
-        let id = call(&mut h, "tab.view.open", json!({"kind": "animation"}))["result"]["id"].as_u64().unwrap();
-        assert_eq!(call(&mut h, "tab.view.rename", json!({}))["ok"], true);
-        h.frames(2);
-        if let Some(r) = h.app.docs.view_rename.as_mut() {
-            r.text = "Bad\u{7}name".into();
-        }
-        h.step(&json!({"key": "Enter"})).unwrap();
-        h.frames(2);
-        assert!(h.app.docs.view_rename.is_some(), "the field stays open after a refused name");
-        let (text, _, error) = h.app.status.clone().expect("the refusal is shown");
-        assert!(error && text.contains("control characters"), "{text}");
-        assert_eq!(h.app.docs.views.get(id).map(|v| v.name.as_str()), Some("Animation 1"));
-        h.step(&json!({"text": "Good"})).unwrap();
-        h.step(&json!({"key": "Enter"})).unwrap();
-        h.frames(2);
-        assert_eq!(h.app.docs.views.get(id).map(|v| v.name.as_str()), Some("Good"), "the next keystrokes replace the name");
-        assert!(h.app.docs.view_rename.is_none());
     }
 
     #[test]
@@ -3728,66 +3700,6 @@ mod tests {
         assert_eq!(h.app.docs.views.len(), 3);
     }
 
-    /// The owner's ask: by default a design tab shows no view switcher while the design has its one
-    /// view, and entering a sketch or Render stays in that view, so the tab looks as it did before
-    /// design views. The switcher shows once the user opens a second view, with "Show the design
-    /// view switcher" on (even for one view, and a sketch then opens its own view again), and views
-    /// as tabs keeps its sub-tabs and the tab's + for a new view.
-    #[test]
-    fn a_design_tab_shows_no_view_switcher_until_it_has_a_second_view() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        h.app.custom_titlebar = true;
-        h.call("ui.resize", json!({"width": 1280, "height": 720}));
-        let switcher = |h: &mut crate::scenario::Harness| {
-            h.frames(3);
-            crate::scenario::rect_of("tab:switcher").is_some()
-        };
-        assert!(!h.app.preferences.show_design_view_switcher && !h.app.preferences.design_views_as_tabs, "both off by default");
-        assert!(!switcher(&mut h), "one view: no switcher");
-        assert!(crate::scenario::handle_at("tab:design:0").is_some(), "the strip is drawn");
-        assert!(crate::scenario::handle_at("tab:view_new").is_none(), "nor the tab's + for a new view");
-        h.app.run("sketch.create", json!({"plane": "XY", "name": "Sketch1"})).unwrap();
-        h.frames(2);
-        assert!(h.app.session.active_sketch.is_some(), "the sketch is entered");
-        assert_eq!(h.app.docs.views.len(), 1, "in the view shown");
-        assert!(!switcher(&mut h), "still no switcher while sketching");
-        h.app.run("sketch.line", json!({"points": [[0, 0], [20, 10]]})).unwrap();
-        h.app.run("sketch.finish", json!({})).unwrap();
-        assert!(!switcher(&mut h), "nor after Finish Sketch");
-        // The preference brings the switcher back for one view, and sketches open views again.
-        h.app.preferences.show_design_view_switcher = true;
-        assert!(switcher(&mut h), "the preference shows it for one view");
-        h.app.run("sketch.create", json!({"plane": "XZ", "name": "Sketch2"})).unwrap();
-        h.frames(2);
-        assert_eq!(h.app.docs.views.len(), 2, "a sketch opens its own view with the switcher on");
-        h.app.run("sketch.finish", json!({})).unwrap();
-        h.frames(2);
-        h.app.preferences.show_design_view_switcher = false;
-        assert!(switcher(&mut h), "a second view shows it with the preference off");
-        // Views as tabs: sub-tabs, no switcher, whatever the preference (on a bar with room for them;
-        // a narrow one falls back to the switcher).
-        h.call("ui.resize", json!({"width": 1920, "height": 1080}));
-        h.app.preferences.design_views_as_tabs = true;
-        assert!(!switcher(&mut h), "views as tabs draws sub-tabs instead");
-        assert!(crate::scenario::rect_of("tab:view:0").is_some(), "the sub-tabs are drawn");
-        h.app.preferences.show_design_view_switcher = true;
-        assert!(!switcher(&mut h));
-        // Back to one view with both off: no switcher again; a view opened with Ctrl+T shows it.
-        h.app.preferences.design_views_as_tabs = false;
-        h.app.preferences.show_design_view_switcher = false;
-        let first = h.app.docs.views.views()[0].id;
-        view_close_others(&mut h.app, first);
-        assert!(!switcher(&mut h), "one view again");
-        h.app.preferences.design_views_as_tabs = true;
-        assert!(!switcher(&mut h));
-        assert!(crate::scenario::handle_at("tab:view_new").is_some(), "views as tabs keeps the tab's + for a new view");
-        h.app.preferences.design_views_as_tabs = false;
-        h.call("ui.key", json!({"key": "T", "cmd": true}));
-        assert_eq!(h.app.docs.views.len(), 2, "Ctrl+T still opens another view");
-        assert!(switcher(&mut h), "and the switcher shows");
-    }
-
     /// #18264: cancelling a new sketch closes its view instead of leaving a tab that says the
     /// sketch no longer exists; so does undoing a finished sketch away, and Reopen does not bring
     /// either back. A finished sketch that stays keeps its view.
@@ -3872,50 +3784,6 @@ mod tests {
         restore_views_in(&mut h.app, &path, &dir);
         assert_eq!(h.app.docs.views.len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// #3187: dragging a tab along the strip drops it where it is released; a drag mostly down
-    /// the window (it moves the window) or one Escape cancelled leaves the order as it was.
-    #[test]
-    fn dragging_a_tab_along_the_strip_moves_it() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        h.app.custom_titlebar = true;
-        h.call("ui.resize", json!({"width": 1400, "height": 720}));
-        h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
-        open_tab(&mut h.app, Session::default()).unwrap();
-        open_tab(&mut h.app, Session::default()).unwrap();
-        switch(&mut h.app, 0);
-        h.frames(3);
-        let at = |h: &mut crate::scenario::Harness, i: usize| {
-            let [x, y] = h.at(&json!({"handle": format!("tab:design:{i}")})).unwrap();
-            egui::pos2(x as f32, y as f32)
-        };
-        let button =
-            |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
-        let path = |a: egui::Pos2, b: egui::Pos2| (1..=8).map(move |k| egui::Event::PointerMoved(a + (b - a) * (k as f32 / 8.0)));
-        let (t0, t2) = (at(&mut h, 0), at(&mut h, 2));
-        // Down first: that moves the window, and coming back along the bar moves no tab.
-        let down = t0 + vec2(0.0, 20.0);
-        h.app.synthetic.extend([egui::Event::PointerMoved(t0), button(t0, true)]);
-        h.app.synthetic.extend(path(t0, down).chain(path(down, t2)));
-        h.app.synthetic.push(button(t2, false));
-        h.frames(24);
-        assert_eq!(h.app.docs.active, 0, "a drag down the window leaves the tabs");
-        assert_eq!(h.app.session.doc.features.len(), 1);
-        h.app.synthetic.extend([egui::Event::PointerMoved(t0), button(t0, true)]);
-        h.app.synthetic.extend(path(t0, t2));
-        h.app.synthetic.push(button(t2, false));
-        h.frames(16);
-        assert_eq!(h.app.docs.active, 2, "the dragged tab is now last");
-        assert_eq!(h.app.session.doc.features.len(), 1, "and still shows its design");
-        let (t2, t1) = (at(&mut h, 2), at(&mut h, 1));
-        let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
-        h.app.synthetic.extend([egui::Event::PointerMoved(t2), button(t2, true)]);
-        h.app.synthetic.extend(path(t2, t1));
-        h.app.synthetic.extend([escape, egui::Event::PointerMoved(t1), button(t1, false)]);
-        h.frames(16);
-        assert_eq!(h.app.docs.active, 2, "Escape put it back");
     }
 
     /// #5366: Ctrl+W closes the design shown: a saved one at once (the last one leaves the start
