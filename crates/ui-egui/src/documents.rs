@@ -1496,31 +1496,6 @@ pub(crate) fn other_designs(app: &SolveApp) -> Vec<OpenDesign> {
         .collect()
 }
 
-/// Where each tab's design is saved, in `tabs_info`'s order (`None`: not saved yet).
-fn tab_paths(app: &SolveApp) -> Vec<Option<String>> {
-    if app.docs.slots.is_empty() {
-        return vec![app.session.path.clone()];
-    }
-    app.docs.slots.iter().map(|s| s.as_ref().map_or(&app.session, |d| &d.session).path.clone()).collect()
-}
-
-/// Where a tab's design is saved (home shortened to `~`), or that it isn't yet; below, that a
-/// saved design has changes not saved yet (`dirty`), which the bullet after a cut name no longer
-/// shows (#11408), and what its signature says. The tab puts its full name above when it cuts it
-/// short (#5868).
-fn tab_place(path: Option<&str>, dirty: bool, security: Option<&str>) -> String {
-    let mut place = path.map_or_else(|| torno_ui_text::tr_label("Not saved yet").to_string(), crate::home::friendly_path);
-    if dirty && path.is_some() {
-        place.push('\n');
-        place.push_str(torno_ui_text::tr("document.tab_unsaved_changes"));
-    }
-    if let Some(security) = security {
-        place.push('\n');
-        place.push_str(security);
-    }
-    place
-}
-
 /// The drawing each tab has open, by id and name, or null.
 fn tab_drawings(app: &SolveApp) -> Vec<Value> {
     open_sessions(app)
@@ -1528,25 +1503,6 @@ fn tab_drawings(app: &SolveApp) -> Vec<Value> {
         .map(|session| match session.drawing("ui.documents") {
             Ok(d) => json!({"id": torno_engine::doc::ids::encode(d.id), "name": d.name}),
             Err(_) => Value::Null,
-        })
-        .collect()
-}
-
-/// What a design's signature says, for its tab's tooltip: the last verification when one ran, or
-/// that the file carries records that have not been checked in this session.
-fn tab_security(app: &SolveApp) -> Vec<Option<String>> {
-    open_sessions(app)
-        .into_iter()
-        .map(|session| {
-            if let Some(report) = &session.provenance {
-                if session.is_dirty() {
-                    return Some(torno_ui_text::tr("ui.open_signature_changed").to_string());
-                }
-                let trusted = report.newest().is_some_and(|record| signer_trusted(app, record));
-                return Some(signature_line(report, trusted));
-            }
-            let signed = session.provenance_chain.as_ref().is_some_and(|chain| !chain.records.is_empty());
-            signed.then(|| torno_ui_text::tr("ui.open_signature_unverified").to_string())
         })
         .collect()
 }
@@ -1571,35 +1527,6 @@ pub(crate) fn trusted_fingerprint(trusted: &str, fingerprint: &str) -> bool {
         .filter(|entry| !entry.is_empty())
         .map(|entry| entry.chars().filter(|c| !c.is_whitespace()).collect::<String>())
         .any(|entry| entry.eq_ignore_ascii_case(fingerprint))
-}
-
-/// The shield each design tab shows, from the same last check as its tooltip.
-fn tab_badges(app: &SolveApp) -> Vec<Option<crate::app_bar::TabBadge>> {
-    use crate::app_bar::TabBadge;
-    open_sessions(app)
-        .into_iter()
-        .map(|session| {
-            if let Some(report) = &session.provenance {
-                if session.is_dirty() {
-                    return Some(TabBadge::Signed);
-                }
-                return Some(match &report.status {
-                    torno_engine::io::ProvenanceStatus::Valid => {
-                        if report.newest().is_some_and(|record| signer_trusted(app, record)) {
-                            TabBadge::Verified
-                        } else {
-                            TabBadge::Signed
-                        }
-                    }
-                    torno_engine::io::ProvenanceStatus::NotCovered => TabBadge::NotCovered,
-                    torno_engine::io::ProvenanceStatus::Invalid(_) => TabBadge::Invalid,
-                    torno_engine::io::ProvenanceStatus::Unsupported(_) => TabBadge::Unsupported,
-                });
-            }
-            let signed = session.provenance_chain.as_ref().is_some_and(|chain| !chain.records.is_empty());
-            signed.then_some(TabBadge::Signed)
-        })
-        .collect()
 }
 
 /// A verification report as one line for a tab tooltip.
@@ -1766,264 +1693,6 @@ pub fn control(app: &mut SolveApp, p: &Value) -> Value {
         "open_elsewhere": app.lock_prompts.len(),
         "changed_on_disk": app.disk_prompt,
     })
-}
-
-/// Where Torno's tab strip publishes its parts (scripts and scenarios use these names).
-const TAB_HANDLES: crate::app_bar::TabHandles<'static> = crate::app_bar::TabHandles {
-    tab: "tab:design:",
-    close: "tab:close:",
-    more: "tab:overflow",
-    new: "tab:new",
-    rename: "tab:rename",
-    menu_row: "tab_menu:",
-    more_row: "document:",
-    view: "tab:view:",
-    view_close: "tab:view_close:",
-    view_new: "tab:view_new",
-    view_more: "tab:view_more",
-    switcher: "tab:switcher",
-};
-
-/// How far below the bar (points) a design tab is released to tear it off: the distance
-/// [`crate::new_window::drag_out_is_tear_off`] uses.
-const TEAR_OFF_BELOW: f32 = 40.0;
-
-/// The footer of a design's view switcher (option B), under the list of its views.
-const SWITCHER_MENU: [crate::app_bar::TabMenuRow<'static>; 3] = [
-    crate::app_bar::TabMenuRow::new(crate::design_view_ui::SWITCHER_OPEN, "Open another view", "Ctrl+T"),
-    crate::app_bar::TabMenuRow::new(crate::design_view_ui::SWITCHER_REOPEN, "Reopen closed view", "Ctrl+Shift+T"),
-    crate::app_bar::TabMenuRow::new(crate::design_view_ui::SWITCHER_AS_TABS, "Show views as tabs", ""),
-];
-
-/// A view's name for [`crate::workspace::view_icon_colour`] and [`crate::workspace::view_accent_tab`].
-fn kind_word(kind: ViewKind) -> &'static str {
-    match kind {
-        ViewKind::Model => "Model",
-        ViewKind::Sketch => "Sketch",
-        ViewKind::Sheet => "Sheet",
-        ViewKind::Render => "Render",
-        ViewKind::Animation => "Animation",
-    }
-}
-
-/// A view's hover text: "Sketch 2 · Design workspace · Ctrl+2" (the key for the first nine views).
-fn view_tip(view: &DesignView, place: usize) -> String {
-    let workspace = torno_ui_text::tr(match view.kind {
-        ViewKind::Model | ViewKind::Sketch => "tab_strip.workspace_design",
-        ViewKind::Sheet => "tab_strip.workspace_drawing",
-        ViewKind::Render => "tab_strip.workspace_render",
-        ViewKind::Animation => "tab_strip.workspace_animation",
-    });
-    if place < 9 { format!("{} · {workspace} · Ctrl+{}", view.name, place + 1) } else { format!("{} · {workspace}", view.name) }
-}
-
-/// A view as the strip draws it: its icon in the view's colour (the bar is dark in every theme)
-/// and the same colour under it while it is shown.
-fn view_tab<'a>(view: &'a DesignView, active: bool, tip: &'a str) -> crate::app_bar::ViewTab<'a> {
-    let colour = crate::workspace::view_icon_colour(kind_word(view.kind), true);
-    crate::app_bar::ViewTab {
-        name: &view.name,
-        icon: view.kind.key(),
-        accent: colour,
-        underline: colour,
-        state: crate::app_bar::ViewState::Normal,
-        active,
-        tip,
-    }
-}
-
-/// A tab's menu: close it, the others, or all of them.
-const TAB_MENU: [crate::app_bar::TabMenuRow<'static>; 3] = [
-    crate::app_bar::TabMenuRow::new("ui.closeTab", "Close", "Ctrl+W"),
-    crate::app_bar::TabMenuRow::new("ui.closeOtherTabs", "Close Other Tabs", "").needing_others(),
-    crate::app_bar::TabMenuRow::new("ui.closeAllTabs", "Close All Tabs", ""),
-];
-
-/// The document tabs in the application bar, from `x0` to `x1` ([`crate::app_bar::tabs`]): click
-/// to switch, × to close, drag to reorder, + for the start page.
-pub fn tabs(app: &mut SolveApp, ui: &mut egui::Ui, r: Rect, x0: f32, x1: f32) {
-    let info = tabs_info(app);
-    let paths = tab_paths(app);
-    let n = info.len();
-    let locale = torno_ui_text::Locale::for_language(&app.preferences.language);
-    let names: Vec<String> = info.iter().map(|(name, _)| locale.given_name(name)).collect();
-    let security = tab_security(app);
-    let badges = tab_badges(app);
-    let places: Vec<String> = info
-        .iter()
-        .zip(&paths)
-        .zip(&security)
-        .map(|(((_, dirty), path), security)| tab_place(path.as_deref(), *dirty, security.as_deref()))
-        .collect();
-    let selected = if app.docs.slots.is_empty() { 0 } else { app.docs.active };
-    let mut rename = app.menu.rename.take();
-    let renaming = renaming_tab_state(rename.as_ref());
-    // A view being renamed shows its field only while its design is shown with its views as tabs.
-    let as_tabs = DesignTabPrefs::from(&app.preferences).views_as_tabs && app.docs.views.len() > 1;
-    let mut view_edit = app.docs.view_rename.take().filter(|r| as_tabs && !app.home.open && app.docs.views.get(r.view).is_some());
-    let view_place = view_edit.as_ref().and_then(|r| app.docs.views.views().iter().position(|v| v.id == r.view));
-    let new_tip = app.tr("ui.start_page").to_string();
-    let views_as_tabs = DesignTabPrefs::from(&app.preferences).views_as_tabs;
-    let design_views: Vec<Vec<(DesignView, bool)>> = (0..n).map(|design| views_info(app, design)).collect();
-    let view_tips: Vec<Vec<String>> =
-        design_views.iter().map(|views| views.iter().enumerate().map(|(k, (view, _))| view_tip(view, k)).collect()).collect();
-    let view_tabs: Vec<Vec<crate::app_bar::ViewTab>> = design_views
-        .iter()
-        .zip(&view_tips)
-        .map(|(views, tips)| views.iter().zip(tips).map(|((view, active), tip)| view_tab(view, *active, tip)).collect())
-        .collect();
-    let more_text = torno_ui_text::tr("tab_strip.more");
-    let plus_menu = crate::design_view_ui::plus_menu(torno_theme::is_dark());
-    let actions = {
-        let mut strip = crate::app_bar::TabStrip {
-            tabs: info
-                .iter()
-                .zip(&names)
-                .zip(&places)
-                .zip(&badges)
-                .zip(&view_tabs)
-                .map(|(((((list_name, dirty), name), place), security), views)| crate::app_bar::DocTab {
-                    name,
-                    list_name,
-                    dirty: *dirty,
-                    place,
-                    security: *security,
-                    views,
-                })
-                .collect(),
-            selected,
-            shown_selected: (!app.home.open).then_some(selected),
-            title_bar: app.custom_titlebar || app.integrated_titlebar,
-            double_click_renames: app.preferences.tab_double_click_renames,
-            rename: rename.as_mut().filter(|_| renaming).map(|r| crate::app_bar::TabRename {
-                text: &mut r.text,
-                focused: &mut r.focused,
-                max: MAX_DESIGN_NAME,
-            }),
-            menu: &TAB_MENU,
-            close_name: torno_ui_text::tr("ui.close_tab"),
-            close_tip: "Close",
-            more_tip: torno_ui_text::tr_label("All open designs"),
-            new_tip: &new_tip,
-            id: tab_strip_id(),
-            handles: TAB_HANDLES,
-            views_as_tabs,
-            switcher_always: DesignTabPrefs::from(&app.preferences).switcher_always(),
-            view_text: crate::app_bar::ViewText {
-                close_view: torno_ui_text::tr_label("Close view"),
-                close_design: torno_ui_text::tr_label("Close design"),
-                new_view: torno_ui_text::tr_label("Open another view"),
-                more: more_text,
-                switch_view: torno_ui_text::tr("tab_strip.switch_view"),
-            },
-            view_menu: &crate::design_view_ui::VIEW_MENU,
-            view_right_row: crate::design_view_ui::VIEW_CLOSE_RIGHT,
-            view_rename: view_edit.as_mut().zip(view_place).map(|(r, place)| {
-                (place, crate::app_bar::TabRename { text: &mut r.text, focused: &mut r.focused, max: crate::design_views::MAX_NAME })
-            }),
-            plus_menu: &plus_menu,
-            switcher_menu: &SWITCHER_MENU,
-            tear_off_below: TEAR_OFF_BELOW,
-        };
-        crate::app_bar::tabs(ui, &mut strip, r, x0, x1)
-    };
-    // The name typed into the selected tab: kept when it changed and isn't blank, given up on
-    // Escape, still being edited otherwise.
-    let mut kept = None;
-    for action in &actions {
-        match action {
-            crate::app_bar::TabAction::RenameDone => kept = Some(true),
-            crate::app_bar::TabAction::RenameCancelled => kept = Some(false),
-            _ => {}
-        }
-    }
-    match (kept, rename) {
-        (Some(true), Some(mut done)) => {
-            // A refused name keeps the field open, focused with the name selected; the status
-            // line says why (a name another component has takes a number, which can make it too
-            // long).
-            if names.get(selected).is_some_and(|shown| done.text.trim() != shown.trim()) && crate::context_menu::commit_rename(app, &done).is_err() {
-                done.focused = false;
-                app.menu.rename = Some(done);
-            }
-        }
-        (Some(false), _) | (_, None) => {}
-        (None, Some(editing)) => app.menu.rename = Some(editing),
-    }
-    // The same for the name typed into a view: kept on Enter, given up on Escape, else still typed.
-    let view_kept = actions.iter().find_map(|a| match a {
-        crate::app_bar::TabAction::ViewRenameDone { .. } => Some(true),
-        crate::app_bar::TabAction::ViewRenameCancelled => Some(false),
-        _ => None,
-    });
-    match (view_kept, view_edit) {
-        // A refused name (control characters pasted in) keeps the field open with the name
-        // selected, as the tab does; a blank one gives up, as it does for the tab.
-        (Some(true), Some(mut done)) => {
-            if !done.text.trim().is_empty() && !view_rename(app, done.view, &done.text) {
-                let why = app.tr("tab_strip.view_name_refused").to_string();
-                app.set_status(why, true);
-                done.focused = false;
-                app.docs.view_rename = Some(done);
-            }
-        }
-        (None, Some(editing)) => app.docs.view_rename = Some(editing),
-        _ => {}
-    }
-    // A file loading into the window keeps the tabs as they are (dragging still moves it).
-    let idle = !app.file_load_holds();
-    let (mut shut, mut pick, mut many, mut dropped) = (None, None, None, None);
-    for action in actions {
-        match action {
-            crate::app_bar::TabAction::Select(i) => pick = Some(i),
-            crate::app_bar::TabAction::Close(i) => shut = Some(i),
-            crate::app_bar::TabAction::Menu { tab, id } => match id.as_str() {
-                "ui.closeTab" => shut = Some(tab),
-                "ui.closeOtherTabs" => many = Some((0..n).filter(|k| *k != tab).collect::<Vec<_>>()),
-                "ui.closeAllTabs" => many = Some((0..n).collect()),
-                _ => {}
-            },
-            crate::app_bar::TabAction::Reorder { from, to } => dropped = Some((from, to)),
-            crate::app_bar::TabAction::StartRename { tab, rect } => {
-                if let Some((name, _)) = info.get(tab) {
-                    start_tab_rename(app, name, rect);
-                }
-            }
-            crate::app_bar::TabAction::Maximize => crate::titlebar::toggle_maximize(ui.ctx()),
-            crate::app_bar::TabAction::New => {
-                if idle {
-                    app.home.show(app.session.revision);
-                }
-            }
-            crate::app_bar::TabAction::RenameDone
-            | crate::app_bar::TabAction::RenameCancelled
-            | crate::app_bar::TabAction::ViewRenameDone { .. }
-            | crate::app_bar::TabAction::ViewRenameCancelled => {}
-            view_action => {
-                if idle {
-                    crate::design_view_ui::handle(app, view_action);
-                }
-            }
-        }
-    }
-    match (shut, pick) {
-        _ if !idle => {}
-        _ if many.is_some() => close_many(app, many.unwrap_or_default()),
-        (Some(i), _) => close(app, i, false),
-        (None, Some(i)) => switch(app, i),
-        (None, None) => {
-            if let Some((from, to)) = dropped {
-                move_tab(app, from, to);
-            }
-        }
-    }
-}
-
-/// The longest name a design takes (as `component.rename` accepts).
-const MAX_DESIGN_NAME: usize = 128;
-
-fn renaming_tab_state(rename: Option<&crate::context_menu::Rename>) -> bool {
-    rename.is_some_and(|r| r.inline && matches!(r.what, crate::context_menu::RenameWhat::Component(0)))
 }
 
 /// Starts editing the selected design's name in its tab, with the name as shown selected.
@@ -2317,28 +1986,17 @@ pub(crate) fn uses_file(app: &SolveApp, path: &str) -> bool {
         || app.docs.slots.iter().flatten().any(|slot| torno_engine::session_uses_file(&slot.session, path))
 }
 
-/// Where Torno's document tab strip keeps its state.
-fn tab_strip_id() -> egui::Id {
-    egui::Id::unique("sc_doc_tabs")
-}
-
-/// Whether the document tab strip's list of every open design is open.
-pub fn tab_list_open(ctx: &egui::Context) -> bool {
-    crate::app_bar::tab_list_open(ctx, tab_strip_id())
-}
-
-/// A tab's tooltip ([`crate::app_bar::tab_tip`] over [`tab_place`]).
-#[cfg(test)]
-fn tab_tooltip(name: &str, path: Option<&str>, cut: bool, dirty: bool) -> String {
-    crate::app_bar::tab_tip(name, &tab_place(path, dirty, None), cut)
-}
-
 #[cfg(test)]
 use crate::app_bar::{drop_slot, tab_layout as layout, tab_shape};
 #[cfg(test)]
 use egui::{pos2, vec2};
 #[cfg(test)]
 use torno_theme::Tokens;
+
+#[cfg(test)]
+fn renaming_tab_state(rename: Option<&crate::context_menu::Rename>) -> bool {
+    rename.is_some_and(|r| r.inline && matches!(r.what, crate::context_menu::RenameWhat::Component(0)))
+}
 
 /// Whether the selected tab's design name is being edited in the tab.
 #[cfg(test)]
@@ -2407,45 +2065,6 @@ mod tests {
         assert_eq!(signer_name(record), "Alice <alice@example.invalid>");
         assert!(!trusted_fingerprint("", &record.signer.fingerprint()));
         assert!(trusted_fingerprint("0123 4567 89AB CDEF", &record.signer.fingerprint()));
-    }
-
-    #[test]
-    fn tab_badges_show_the_last_check_or_that_the_file_is_signed() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        let record = torno_engine::io::ProvenanceRecord {
-            signer: torno_engine::io::ProvenanceSigner::OpenPgp { fingerprint: "0123456789ABCDEF".into(), user_id: None },
-            author: None,
-            tool: None,
-            note: None,
-            created: None,
-            app: "test".into(),
-            format: "solidcraft/55".into(),
-            pending: Vec::new(),
-            document: [0; 32],
-            container: [0; 32],
-            parts: 0,
-            signature_valid: true,
-            covered: true,
-        };
-        h.app.session.provenance = Some(torno_engine::io::ProvenanceReport {
-            chain: Default::default(),
-            records: vec![record],
-            status: torno_engine::io::ProvenanceStatus::Valid,
-        });
-        h.app.session.mark_saved();
-        h.app.preferences.trusted_signing_keys = "0123456789ABCDEF".into();
-        assert_eq!(tab_badges(&h.app), vec![Some(crate::app_bar::TabBadge::Verified)]);
-        h.app.session.provenance = Some(torno_engine::io::ProvenanceReport {
-            chain: Default::default(),
-            records: vec![],
-            status: torno_engine::io::ProvenanceStatus::Valid,
-        });
-        h.app.preferences.trusted_signing_keys.clear();
-        assert_eq!(tab_badges(&h.app), vec![Some(crate::app_bar::TabBadge::Signed)]);
-        h.app.session.provenance = None;
-        h.app.session.provenance_chain = Some(torno_engine::io::ProvenanceChain { records: vec![vec![1]], truncated: false });
-        assert_eq!(tab_badges(&h.app), vec![Some(crate::app_bar::TabBadge::Signed)]);
     }
 
     #[test]
@@ -2736,6 +2355,9 @@ mod tests {
         }
     }
 
+    /// The longest name a design takes (as `component.rename` accepts).
+    const MAX_DESIGN_NAME: usize = 128;
+
     #[test]
     fn a_name_longer_than_a_design_takes_is_cut_to_fit() {
         let mut h = design_open();
@@ -2851,31 +2473,6 @@ mod tests {
         h.frames(2);
         double_click_tab(&mut h, 0);
         assert!(!renaming_tab(&h.app) && crate::scenario::rect_of("tab:rename").is_none());
-    }
-
-    /// #5868: a tab's tooltip says where its design is saved (home as `~`), or that it isn't
-    /// yet, with the full name above when the tab cut the name short. #11408: a saved design with
-    /// changes not saved yet says so below, since a cut name hides the tab's bullet.
-    #[test]
-    fn tab_tooltip_says_where_the_design_is_saved() {
-        crate::i18n::install();
-        assert_eq!(tab_tooltip("plate", Some("/srv/designs/plate.solidcraft"), false, false), "/srv/designs/plate.solidcraft");
-        assert_eq!(tab_tooltip("a-long-name", Some("/srv/a-long-name.solidcraft"), true, false), "a-long-name\n/srv/a-long-name.solidcraft");
-        assert_eq!(tab_tooltip("Untitled", None, false, false), "Not saved yet");
-        assert_eq!(tab_tooltip("Untitled", None, true, false), "Untitled\nNot saved yet");
-        assert_eq!(tab_tooltip("plate", Some("/srv/designs/plate.solidcraft"), false, true), "/srv/designs/plate.solidcraft\nUnsaved changes");
-        assert_eq!(
-            tab_tooltip("a-long-name", Some("/srv/a-long-name.solidcraft"), true, true),
-            "a-long-name\n/srv/a-long-name.solidcraft\nUnsaved changes"
-        );
-        // A design never saved says so already, changed or not.
-        assert_eq!(tab_tooltip("Untitled", None, true, true), "Untitled\nNot saved yet");
-        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|h| !h.is_empty()) {
-            // The abbreviation keeps the relative path's native separators after `~/`.
-            let relative = std::path::Path::new("Designs").join("bracket.solidcraft");
-            let path = std::path::Path::new(&home).join(&relative);
-            assert_eq!(tab_tooltip("bracket", path.to_str(), false, false), format!("~/{}", relative.display()));
-        }
     }
 
     fn app() -> SolveApp {

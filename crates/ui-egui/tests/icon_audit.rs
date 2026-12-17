@@ -725,17 +725,6 @@ fn requested_menu_icons_have_artwork_and_match_manifest() {
     assert!(geometry.widget(geometry.app.tr("ui.clear_recent")).is_some(), "the recent-design submenu must be open");
     collect(&mut geometry, "File recent designs", &mut requested);
     escape(&mut geometry);
-    // Populate actual document slots, then click the same overflow launcher as a person.
-    let mut documents = harness();
-    for _ in 0..12 {
-        torno_ui_egui::documents::open_tab(&mut documents.app, torno_engine::Session::default()).unwrap();
-    }
-    documents.app.home.open = false;
-    documents.call("ui.resize", json!({"width":640,"height":1000}));
-    click(&mut documents, "tab:overflow");
-    documents.frames(3);
-    assert!(torno_ui_egui::documents::tab_list_open(&documents.ctx), "the document list must actually be open");
-    collect(&mut documents, "document overflow list (active icon is a selection marker)", &mut requested);
     // Diagnostic badges and Copy Error/Warning Message only appear on troubled features.
     for failing in [false, true] {
         let mut diagnostics = harness();
