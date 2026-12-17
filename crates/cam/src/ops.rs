@@ -2,7 +2,7 @@
 //! The operations: facing, contour, pocket and drill.
 
 use crate::offset::{self, Chain, area};
-use crate::{CamError, Cut, P, Tool, Toolpath, invalid};
+use crate::{CamError, Cut, Move, P, Tool, Toolpath, invalid};
 
 /// Most outline points accepted.
 const MAX_POINTS: usize = 2000;
@@ -164,8 +164,8 @@ pub fn pocket(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>]) -> Resu
     Ok(tp)
 }
 
-/// Drills each point with pecks of `peck` mm (the whole depth in one go when `peck >= depth`).
-pub fn drill(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Toolpath, CamError> {
+/// What a drilling call must satisfy, and the cut that spaces its pecks.
+fn drill_check(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Cut, CamError> {
     tool.check()?;
     let drill_cut = Cut { stepover: 0.5, step_down: peck, ..*cut };
     drill_cut.check()?;
@@ -175,6 +175,12 @@ pub fn drill(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Toolpath
     if points.iter().any(|p| !(p[0].is_finite() && p[1].is_finite() && p[0].abs() < 1e7 && p[1].abs() < 1e7)) {
         return Err(invalid("A hole position is not a usable number."));
     }
+    Ok(drill_cut)
+}
+
+/// Drills each point with pecks of `peck` mm (the whole depth in one go when `peck >= depth`).
+pub fn drill(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Toolpath, CamError> {
+    let drill_cut = drill_check(tool, cut, points, peck)?;
     let mut tp = Toolpath::default();
     for p in points {
         tp.rapid([p[0], p[1], cut.safe_z]);
@@ -186,6 +192,18 @@ pub fn drill(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Toolpath
                 tp.rapid([p[0], p[1], z + 0.5]);
             }
         }
+    }
+    Ok(tp)
+}
+
+/// The same holes as [`drill`], one canned cycle each (G81, or G83 when it pecks). Its
+/// [`Toolpath::expanded`] moves are exactly those of [`drill`].
+pub fn drill_cycles(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Toolpath, CamError> {
+    let drill_cut = drill_check(tool, cut, points, peck)?;
+    let pecks = u32::try_from(drill_cut.levels().len()).unwrap_or(u32::MAX).max(1);
+    let mut tp = Toolpath::default();
+    for p in points {
+        tp.moves.push(Move::Cycle { at: *p, retract: cut.safe_z, bottom: -cut.depth, pecks, feed: tool.plunge_feed });
     }
     Ok(tp)
 }

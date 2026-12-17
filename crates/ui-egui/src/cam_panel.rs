@@ -54,6 +54,8 @@ struct Fields {
     height: String,
     /// Hole centres for a drill: `x,y; x,y`, mm.
     holes: String,
+    /// Write each hole as one canned cycle (G81/G83) rather than as moves.
+    canned: bool,
     /// A slot's end centres, `x,y`, and its width.
     from: String,
     to: String,
@@ -95,6 +97,7 @@ impl Default for Fields {
             width: s("40"),
             height: s("30"),
             holes: s("10,10; 30,10; 30,20"),
+            canned: false,
             from: s("5,15"),
             to: s("35,15"),
             slot_width: s("10"),
@@ -231,7 +234,10 @@ impl Fields {
             p["stock"] = json!({"min": [0.0, 0.0], "max": [x, y], "thickness": z});
         }
         match operation {
-            "drill" => p["points"] = json!(holes(&self.holes)?),
+            "drill" => {
+                p["points"] = json!(holes(&self.holes)?);
+                p["canned"] = json!(self.canned);
+            }
             "slot" => {
                 p["from"] = json!(point("From", &self.from)?);
                 p["to"] = json!(point("To", &self.to)?);
@@ -412,6 +418,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             match operation {
                 "drill" => {
                     ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
+                    ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.canned"), &mut f.canned);
                 }
                 "slot" => {
                     ui_kit::text_row(ui, torno_ui_text::tr_label("From"), &mut f.from, "x,y");
@@ -665,6 +672,21 @@ mod tests {
         recompute(&mut h.app, &mut panel);
         let Some((_, Ok(v))) = &panel.result else { panic!("no answer") };
         assert!(v["simulation"].is_null(), "no stock, no simulation: {v}");
+    }
+
+    #[test]
+    fn the_canned_cycle_choice_reaches_the_gcode() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel { fields: Fields { operation: 6, ..Fields::default() }, ..CamPanel::default() };
+        assert_eq!(panel.fields.operation_name(), "drill");
+        recompute(&mut h.app, &mut panel);
+        let Some((_, Ok(v))) = &panel.result else { panic!("no answer") };
+        assert!(!v["gcode"].as_str().unwrap_or_default().contains("G8"));
+        panel.fields.canned = true;
+        recompute(&mut h.app, &mut panel);
+        let Some((_, Ok(v))) = &panel.result else { panic!("no answer") };
+        assert!(v["gcode"].as_str().unwrap_or_default().contains("G83"), "the default depth pecks, so G83: {v}");
     }
 
     #[test]
