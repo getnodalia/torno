@@ -10,7 +10,6 @@
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use torno_theme::{TabAccent, Tokens};
 use torno_ui_kit::BackingTooltipExt as _;
-use torno_ui_kit::type_face::RichTextExt as _;
 
 /// How a panel is drawn on a toolbar that may be too narrow for every button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
