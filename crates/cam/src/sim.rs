@@ -201,7 +201,7 @@ impl Simulation {
         let mut report = Report { removed_mm3: 0.0, rapid_in_material: 0, first_rapid_in_material: None, below_stock: false, min_z: None };
         let step = self.cell / 2.0;
         let mut at: Option<[f64; 3]> = None;
-        for m in &path.moves {
+        for m in &path.expanded().moves {
             let end = m.end();
             if !(end[0].is_finite() && end[1].is_finite() && end[2].is_finite()) {
                 return Err(invalid("A move has a coordinate that is not a number."));

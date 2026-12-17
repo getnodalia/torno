@@ -23,7 +23,7 @@ macro_rules! operation_doc {
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
-     bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down); \
+     bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out); \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
      stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
      → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
@@ -164,6 +164,7 @@ struct In {
     side: Option<String>,
     points: Option<Vec<[f64; 2]>>,
     peck: Option<f64>,
+    canned: Option<bool>,
     from: Option<[f64; 2]>,
     to: Option<[f64; 2]>,
     width: Option<f64>,
@@ -215,7 +216,11 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
             i.tip.unwrap_or(0.0),
         ),
         "bore" => nodalia_cam::bore(&tool, &cut, i.center.ok_or_else(|| need("`center`"))?, i.hole_diameter.ok_or_else(|| need("`hole_diameter`"))?),
-        "drill" => nodalia_cam::drill(&tool, &cut, i.points.as_deref().ok_or_else(|| need("`points`"))?, i.peck.unwrap_or(cut.step_down)),
+        "drill" => {
+            let points = i.points.as_deref().ok_or_else(|| need("`points`"))?;
+            let peck = i.peck.unwrap_or(cut.step_down);
+            if i.canned == Some(true) { nodalia_cam::drill_cycles(&tool, &cut, points, peck) } else { nodalia_cam::drill(&tool, &cut, points, peck) }
+        }
         other => {
             return Err(bad(
                 cmd,
@@ -394,6 +399,25 @@ mod tests {
         assert!(r["simulation"]["error"].is_string() && r["gcode"].is_string(), "{r}");
         p["stock"] = json!({"min": [0, 0], "max": [10, 10]});
         assert!(call(p).is_err(), "a stock without a thickness is a bad call");
+    }
+
+    #[test]
+    fn a_canned_drill_is_one_cycle_per_hole_and_measures_like_the_plain_one() {
+        let mut p = base("drill");
+        p["points"] = json!([[10, 10], [30, 10], [30, 20]]);
+        p["stock"] = json!({"min": [0, 0], "max": [50, 40], "thickness": 10});
+        let plain = call(p.clone()).unwrap();
+        p["canned"] = json!(true);
+        let canned = call(p.clone()).unwrap();
+        assert!(canned["gcode"].as_str().unwrap().contains("G83") && canned["gcode"].as_str().unwrap().contains("G80"));
+        assert!(!plain["gcode"].as_str().unwrap().contains("G83"));
+        assert_eq!(canned["moves"], json!(3), "one cycle per hole");
+        for k in ["min_z", "cutting_length_mm", "estimated_seconds"] {
+            assert_eq!(canned[k], plain[k], "{k}");
+        }
+        assert_eq!(canned["simulation"]["removed_mm3"], plain["simulation"]["removed_mm3"]);
+        p["dialect"] = json!("grbl");
+        assert!(!call(p).unwrap()["gcode"].as_str().unwrap().contains("G8"), "GRBL has no canned cycles");
     }
 
     #[test]

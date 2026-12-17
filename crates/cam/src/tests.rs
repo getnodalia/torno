@@ -593,3 +593,67 @@ fn simulation_input_is_checked() {
     assert_eq!(sim.height_at(f64::NAN, 0.0), None);
     assert_eq!(sim.height_at(1000.0, 0.0), None);
 }
+
+fn holes() -> Vec<P> {
+    vec![[10.0, 10.0], [30.0, 10.0], [50.0, 20.0]]
+}
+
+#[test]
+fn a_canned_drill_cycle_expands_to_the_moves_of_the_plain_drill() {
+    for (depth, peck) in [(6.0, 2.0), (6.0, 10.0), (7.0, 2.0)] {
+        let plain = drill(&tool(), &cut(depth), &holes(), peck).unwrap();
+        let canned = drill_cycles(&tool(), &cut(depth), &holes(), peck).unwrap();
+        assert_eq!(canned.moves.len(), holes().len(), "one cycle per hole");
+        assert_eq!(canned.expanded().moves, plain.moves, "depth {depth} peck {peck}");
+        assert_eq!(canned.min_z(), plain.min_z());
+        assert!((canned.cutting_length() - plain.cutting_length()).abs() < 1e-9);
+        assert!((canned.estimated_seconds(5000.0) - plain.estimated_seconds(5000.0)).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_canned_cycle_is_written_once_and_the_holes_follow_as_positions() {
+    let tp = drill_cycles(&tool(), &cut(6.0), &holes(), 2.0).unwrap();
+    let g = post("holes", &tool(), &tp, 5.0, Dialect::Iso);
+    assert_eq!(g.matches("G83").count(), 1, "{g}");
+    assert!(g.contains("G98 G83 X10 Y10 Z-6 R5 Q2 F300"), "{g}");
+    assert!(g.contains("\nX30 Y10\nX50 Y20\n"), "{g}");
+    let (cycle, cancel, end) = (g.find("G83").unwrap(), g.find("G80").unwrap(), g.find("M5").unwrap());
+    assert!(cycle < cancel && cancel < end, "G80 cancels the cycle before the program ends: {g}");
+    // A single pass is a plain drill cycle with no peck.
+    let single = post("holes", &tool(), &drill_cycles(&tool(), &cut(6.0), &holes(), 10.0).unwrap(), 5.0, Dialect::Iso);
+    assert!(single.contains("G98 G81 X10 Y10 Z-6 R5 F300") && !single.contains('Q'), "{single}");
+}
+
+#[test]
+fn grbl_has_no_canned_cycles_so_they_are_written_out() {
+    let canned = post("holes", &tool(), &drill_cycles(&tool(), &cut(6.0), &holes(), 2.0).unwrap(), 5.0, Dialect::Grbl);
+    let plain = post("holes", &tool(), &drill(&tool(), &cut(6.0), &holes(), 2.0).unwrap(), 5.0, Dialect::Grbl);
+    assert!(!canned.contains("G8"), "{canned}");
+    assert_eq!(canned, plain);
+}
+
+#[test]
+fn a_move_after_a_cycle_cancels_it_and_the_travel_check_sees_the_holes() {
+    let mut tp = drill_cycles(&tool(), &cut(6.0), &holes(), 2.0).unwrap();
+    tp.moves.push(Move::Rapid([0.0, 0.0, 5.0]));
+    let g = post("holes", &tool(), &tp, 5.0, Dialect::Iso);
+    let cancel = g.find("G80").unwrap();
+    assert!(g[cancel..].starts_with("G80\nG0 X0 Y0"), "{g}");
+    let setup = Setup { travel: Some(Travel { min: [0.0, 0.0, -50.0], max: [40.0, 40.0, 20.0] }), ..Setup::default() };
+    let err = post_with("holes", &tool(), &drill_cycles(&tool(), &cut(6.0), &holes(), 2.0).unwrap(), 5.0, Dialect::Iso, &setup).unwrap_err();
+    assert!(err.to_string().contains("X"), "the hole at X 50 leaves the box: {err}");
+}
+
+#[test]
+fn a_canned_cycle_is_simulated_like_the_plain_drill() {
+    let run = |tp: &Toolpath| {
+        let mut sim = Simulation::new(&block(), 0.25).unwrap();
+        sim.run(&Cutter::Flat { diameter: 6.0 }, tp).unwrap().removed_mm3
+    };
+    let plain = run(&drill(&tool(), &cut(6.0), &holes(), 2.0).unwrap());
+    let canned = run(&drill_cycles(&tool(), &cut(6.0), &holes(), 2.0).unwrap());
+    assert!(plain > 500.0 && (plain - canned).abs() < 1e-9, "{plain} {canned}");
+    assert!(drill_cycles(&tool(), &cut(6.0), &[], 2.0).is_err());
+    assert!(drill_cycles(&Tool { diameter: 0.0, ..tool() }, &cut(6.0), &holes(), 2.0).is_err());
+}
