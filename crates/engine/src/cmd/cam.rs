@@ -24,7 +24,8 @@ macro_rules! operation_doc {
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down); \
-     setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
+     setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
+     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
      → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
@@ -131,6 +132,14 @@ struct TravelIn {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct StockIn {
+    min: [f64; 2],
+    max: [f64; 2],
+    thickness: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct SetupIn {
     wcs: u8,
     travel: Option<TravelIn>,
@@ -163,6 +172,8 @@ struct In {
     center: Option<[f64; 2]>,
     hole_diameter: Option<f64>,
     setup: Option<SetupIn>,
+    stock: Option<StockIn>,
+    cell: Option<f64>,
     dialect: Option<String>,
     name: Option<String>,
 }
@@ -221,13 +232,41 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
     let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
     let name = i.name.unwrap_or_else(|| i.operation.clone());
     let gcode = nodalia_cam::post_with(&name, &tool, &path, cut.safe_z, dialect, &setup).map_err(fail)?;
-    Ok(json!({
+    let mut out = json!({
         "gcode": gcode,
         "moves": path.moves.len(),
         "cutting_length_mm": path.cutting_length(),
         "estimated_seconds": path.estimated_seconds(5000.0),
         "min_z": path.min_z(),
-    }))
+    });
+    if let Some(st) = &i.stock {
+        let cutter = if i.operation == "chamfer" {
+            nodalia_cam::Cutter::V { diameter: tool.diameter, angle: i.angle.unwrap_or(90.0), tip: i.tip.unwrap_or(0.0) }
+        } else {
+            nodalia_cam::Cutter::Flat { diameter: tool.diameter }
+        };
+        out["simulation"] = simulate(st, i.cell, &cutter, &path);
+    }
+    Ok(out)
+}
+
+/// Cuts the path in a block of stock; a stock that cannot be simulated is reported in the answer,
+/// not as a failure of the toolpath itself.
+fn simulate(st: &StockIn, cell: Option<f64>, cutter: &nodalia_cam::Cutter, path: &nodalia_cam::Toolpath) -> Value {
+    let stock = nodalia_cam::Stock { min: st.min, max: st.max, thickness: st.thickness };
+    let long = (st.max[0] - st.min[0]).max(st.max[1] - st.min[1]);
+    let cell = cell.unwrap_or(if long.is_finite() { (long / 300.0).clamp(0.05, 1.0) } else { 1.0 });
+    let run = nodalia_cam::Simulation::new(&stock, cell).and_then(|mut sim| sim.run(cutter, path).map(|r| (sim.cell_size(), r)));
+    match run {
+        Ok((cell, r)) => json!({
+            "removed_mm3": r.removed_mm3,
+            "rapid_in_material": r.rapid_in_material,
+            "first_rapid_in_material": r.first_rapid_in_material,
+            "below_stock": r.below_stock,
+            "cell_mm": cell,
+        }),
+        Err(e) => json!({"error": e.to_string()}),
+    }
 }
 
 /// `cam.setup`: the work offset and machine travel, checked and returned as they will be used.
@@ -334,6 +373,30 @@ mod tests {
     }
 
     #[test]
+    fn a_stock_adds_the_simulated_removal_to_the_answer() {
+        let mut p = base("pocket");
+        p["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        assert!(call(p.clone()).unwrap().get("simulation").is_none(), "no stock, no simulation");
+        p["stock"] = json!({"min": [-10, -10], "max": [60, 50], "thickness": 10});
+        let sim = call(p.clone()).unwrap()["simulation"].clone();
+        let removed = sim["removed_mm3"].as_f64().unwrap();
+        // A 40 x 30 pocket 4 deep, less the corner fillets the round tool leaves.
+        assert!(removed > 0.93 * 4800.0 && removed < 1.01 * 4800.0, "{sim}");
+        assert_eq!(sim["rapid_in_material"], json!(0));
+        assert_eq!(sim["below_stock"], json!(false));
+        // A stock thinner than the cut is reported, and a stock that cannot be simulated is
+        // an error in the simulation, not in the toolpath.
+        p["stock"] = json!({"min": [-10, -10], "max": [60, 50], "thickness": 2});
+        assert_eq!(call(p.clone()).unwrap()["simulation"]["below_stock"], json!(true));
+        p["stock"] = json!({"min": [0, 0], "max": [1e9, 1e9], "thickness": 2});
+        p["cell"] = json!(0.01);
+        let r = call(p.clone()).unwrap();
+        assert!(r["simulation"]["error"].is_string() && r["gcode"].is_string(), "{r}");
+        p["stock"] = json!({"min": [0, 0], "max": [10, 10]});
+        assert!(call(p).is_err(), "a stock without a thickness is a bad call");
+    }
+
+    #[test]
     fn bad_calls_are_errors_naming_the_fix() {
         assert!(call(base("pocket")).unwrap_err().to_string().contains("outline"));
         assert!(call(base("engrave")).is_err());
@@ -350,10 +413,10 @@ mod tests {
 
     fn run_cmd(id: &str, mut p: Value) -> Result<Value> {
         // Fixed-operation commands name their own operation; `base` fills one in for `cam.toolpath`.
-        if p["operation"] == json!("x") {
-            if let Some(o) = p.as_object_mut() {
-                o.remove("operation");
-            }
+        if p["operation"] == json!("x")
+            && let Some(o) = p.as_object_mut()
+        {
+            o.remove("operation");
         }
         let mut s = Session::new(torno_doc::Document::new("Untitled"));
         (super::COMMANDS.iter().find(|c| c.id == id).unwrap().run)(&mut s, &p)
