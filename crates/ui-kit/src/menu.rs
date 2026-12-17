@@ -498,7 +498,7 @@ impl<'a> MenuItem<'a> {
         }
     }
 
-    pub(crate) fn trailing_check_width(icon: Icon<'_>, checkable: bool) -> f32 {
+    pub fn trailing_check_width(icon: Icon<'_>, checkable: bool) -> f32 {
         let t = Tokens::get();
         if !icon.is_blank() && checkable { t.space_16 + t.space_8 } else { 0.0 }
     }

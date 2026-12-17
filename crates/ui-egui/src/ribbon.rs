@@ -7,10 +7,10 @@
 //! nothing of the app, and publishes its parts in the widget registry under the names the app
 //! gives ([`Handles`]).
 
-use crate::BackingTooltipExt as _;
-use crate::type_face::RichTextExt as _;
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
 use torno_theme::{TabAccent, Tokens};
+use torno_ui_kit::BackingTooltipExt as _;
+use torno_ui_kit::type_face::RichTextExt as _;
 
 /// How a panel is drawn on a toolbar that may be too narrow for every button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,7 +276,7 @@ pub fn button_galley_weight(painter: &egui::Painter, label: &str, width: f32, co
     let size = torno_theme::Tokens::get().font_body;
     let mut job = egui::text::LayoutJob::simple(
         lines.join("\n"),
-        if selected { crate::type_face::semibold(size) } else { FontId::proportional(size) },
+        if selected { torno_ui_kit::type_face::semibold(size) } else { FontId::proportional(size) },
         color,
         f32::INFINITY,
     );
@@ -508,10 +508,7 @@ pub struct Out {
     pub buttons: Vec<Drawn>,
 }
 
-/// The dropdown chevron every ribbon menu shares.
-pub fn dropdown_arrow(painter: &egui::Painter, at: Pos2, ink: Color32) {
-    crate::dropdown_indicator(painter, Rect::from_center_size(at, vec2(10.0, 10.0)), ink);
-}
+pub use torno_ui_kit::ribbon_paint::{dropdown_arrow, galley_at, text};
 
 /// The search's mark on `rect`: an outline in the accent, `strength` of the pulse, filled with
 /// its soft colour when `fill`.
@@ -529,25 +526,9 @@ pub fn paint_reveal(painter: &egui::Painter, rect: Rect, accent: &TabAccent, str
     );
 }
 
-/// A centred single line of ribbon text at `at`, on whole pixels.
-pub fn text(ui: &egui::Ui, at: Pos2, text: &str, size: f32, color: Color32, bold: bool) {
-    let text = egui::RichText::new(text).size(size).color(color);
-    let text = if bold { text.semibold() } else { text };
-    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
-    galley_at(ui, at, galley, color);
-}
-
-/// `galley` centred at `at`, on whole pixels.
-pub fn galley_at(ui: &egui::Ui, at: Pos2, galley: std::sync::Arc<egui::Galley>, color: Color32) {
-    let origin = at - galley.size() / 2.0;
-    let ppp = ui.ctx().pixels_per_point().max(0.5);
-    let origin = pos2((origin.x * ppp).round() / ppp, (origin.y * ppp).round() / ppp);
-    ui.painter().galley(origin, galley, color);
-}
-
 /// The colour a command's icon means, for a pressed gallery cell on the default accent.
 fn icon_accent(icon: &str) -> Color32 {
-    crate::icons::primary(icon, torno_theme::is_dark(), torno_theme::vision())
+    torno_ui_kit::icons::primary(icon, torno_theme::is_dark(), torno_theme::vision())
 }
 
 fn handle(prefix: &str, key: &str) -> String {
@@ -651,7 +632,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
             }
             if let Some(icon) = group.icon {
                 let icon_rect = Rect::from_center_size(br.center() - vec2(0.0, 3.0), vec2(26.0, 26.0));
-                crate::icons::paint_icon(&painter, icon_rect, icon, f32::from(t.icon.a()) / 255.0);
+                torno_ui_kit::icons::paint_icon(&painter, icon_rect, icon, f32::from(t.icon.a()) / 255.0);
             }
             dropdown_arrow(&painter, pos2(br.center().x, br.bottom() - 3.0), t.text_dim);
             if fresp.backing_on_hover_text(group.tip).clicked() && group.enabled {
@@ -701,7 +682,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
             let side = if exit { 30.0 } else { 26.0 };
             let icon_rect =
                 Rect::from_center_size(pos2(br.center().x, whole.top() + if labels { 16.0 } else { button_height / 2.0 }), vec2(side, side));
-            crate::icons::paint_icon(&painter, icon_rect, b.icon, if b.enabled && !b.planned { 1.0 } else { 0.35 });
+            torno_ui_kit::icons::paint_icon(&painter, icon_rect, b.icon, if b.enabled && !b.planned { 1.0 } else { 0.35 });
             if !b.app_paints {
                 resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled() && b.enabled, b.name));
             }
@@ -783,7 +764,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
                     paint_reveal(&painter, cell, &accent, r.strength, true);
                     torno_ui_registry::publish_rect(h.reveal, cell);
                 }
-                crate::icons::paint_icon(
+                torno_ui_kit::icons::paint_icon(
                     &painter,
                     Rect::from_center_size(cell.center(), vec2(15.0, 15.0)),
                     c.icon,
@@ -837,7 +818,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
             torno_ui_registry::publish_rect(h.reveal, lr);
         }
         let open = group.open || hidden_running;
-        let font = if open || hot { crate::type_face::semibold(t.font_caption) } else { FontId::proportional(t.font_caption) };
+        let font = if open || hot { torno_ui_kit::type_face::semibold(t.font_caption) } else { FontId::proportional(t.font_caption) };
         let label_width = painter.layout_no_wrap(group.label.to_string(), font, t.text_dim).size().x;
         let ink = if open { accent.ink } else { t.text_dim };
         text(ui, lr.center() - vec2(if exit { 0.0 } else { 6.0 }, 0.0), group.label, t.font_caption, ink, open || hot);
@@ -854,7 +835,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
         // current layer counts, so a menu covering the group is no drop target.
         let over_button = ui.input(|input| input.pointer.hover_pos()).is_some_and(|p| slots.iter().any(|slot| slot.contains(p)));
         if !over_button && ui.rect_contains_pointer(group_rect) && egui::DragAndDrop::payload::<DragPayload>(ui.ctx()).is_some() {
-            crate::insertion_marker(&painter, group_rect.right() - 4.0, top + 4.0, top + 38.0);
+            torno_ui_kit::insertion_marker(&painter, group_rect.right() - 4.0, top + 4.0, top + 38.0);
             if ui.input(|input| input.pointer.any_released())
                 && let Some(d) = egui::DragAndDrop::take_payload::<DragPayload>(ui.ctx())
             {
@@ -882,22 +863,22 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
         let at = Rect::from_min_size(pos2(px.min(right - exit_width - 40.0), top + 4.0), vec2(38.0, button_height));
         let actions = &mut out.actions;
         ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
-            let response = crate::Menu::button(ui, "»", |ui| {
+            let response = torno_ui_kit::Menu::button(ui, "»", |ui| {
                 for &gi in &overflow {
                     let Some(group) = row.groups.get(gi) else { continue };
-                    crate::Menu::button(ui, group.name, |ui| {
+                    torno_ui_kit::Menu::button(ui, group.name, |ui| {
                         if more_rows(ui, gi) {
                             return;
                         }
                         for r in &group.more {
                             let response = if r.checked.is_some() {
-                                let mut item = crate::MenuItem::new(r.id, r.label, r.icon);
+                                let mut item = torno_ui_kit::MenuItem::new(r.id, r.label, r.icon);
                                 item.shortcut = r.shortcut;
                                 item.enabled = r.enabled;
                                 item.checked = r.checked;
                                 item.show(ui)
                             } else {
-                                crate::command_menu_button(ui, r.id, r.label, r.icon, r.shortcut, r.enabled)
+                                torno_ui_kit::command_menu_button(ui, r.id, r.label, r.icon, r.shortcut, r.enabled)
                             };
                             let response = if let Some(hint) = r.hint { response.backing_on_hover_text(hint) } else { response };
                             torno_ui_registry::publish_handle(&handle(h.more_row, r.id), response.rect.center());
@@ -987,7 +968,7 @@ impl MenuStyle<'_> {
 /// step below the menu's own header, written as named, not in capitals, so it reads as part of
 /// the menu rather than above it.
 pub fn heading_font() -> FontId {
-    crate::type_face::semibold(Tokens::get().font_micro)
+    torno_ui_kit::type_face::semibold(Tokens::get().font_micro)
 }
 
 /// A group heading in a menu's list, `label` translated.
@@ -1019,7 +1000,7 @@ pub fn menu_width<'a>(ui: &egui::Ui, entries: impl IntoIterator<Item = (&'a str,
             } else {
                 ui.painter().layout_no_wrap(shortcut.to_string(), FontId::monospace(t.font_button), t.text).size().x + 24.0
             };
-            let check = crate::MenuItem::trailing_check_width(icon.into(), checkable);
+            let check = torno_ui_kit::MenuItem::trailing_check_width(icon.into(), checkable);
             6.0 + 20.0 + 8.0 + label + key + 30.0 + check
         })
         .fold(200.0, f32::max)
@@ -1055,7 +1036,7 @@ fn tip_ready(ui: &egui::Ui, resp: &egui::Response) -> bool {
 /// menu, or to its left when the right has no room, so the tip never covers the menu's rows
 /// (#10481). Returns the tip's rect when it was shown.
 pub fn menu_tip(ui: &egui::Ui, menu: Rect, resp: &egui::Response, add: impl FnOnce(&mut egui::Ui)) -> Option<Rect> {
-    use crate::{Container, Surface};
+    use torno_ui_kit::{Container, Surface};
     if !tip_ready(ui, resp) {
         return None;
     }
@@ -1107,7 +1088,7 @@ pub fn menu_row(ui: &mut egui::Ui, entry: &MenuEntry, width: f32, revealed: Opti
         torno_ui_registry::publish_handle(&handle(prefix, entry.id), rect.center());
     }
     let hot = entry.enabled && (pointer_on || resp.has_focus());
-    let mut row = crate::MenuItem::new(entry.id, entry.label, entry.icon);
+    let mut row = torno_ui_kit::MenuItem::new(entry.id, entry.label, entry.icon);
     row.enabled = entry.enabled;
     row.checked = entry.checked;
     row.highlighted = hot || revealed.is_some();
@@ -1128,7 +1109,7 @@ pub fn menu_row(ui: &mut egui::Ui, entry: &MenuEntry, width: f32, revealed: Opti
         if pin.hovered() {
             p.rect_filled(pr, t.radius_sm.saturating_sub(1), t.border.gamma_multiply(0.6));
         }
-        crate::icons::glyphs::pin_icon(p, pr, entry.pinned, if entry.pinned { t.accent } else { t.text_dim });
+        torno_ui_kit::icons::glyphs::pin_icon(p, pr, entry.pinned, if entry.pinned { t.accent } else { t.text_dim });
         torno_ui_registry::publish_handle(&handle(style.pin, entry.id), pr.center());
     }
     let tip = if entry.pinned { style.unpin_tip } else { style.pin_tip };
@@ -1504,7 +1485,7 @@ pub fn grid_cell(ui: &mut egui::Ui, entry: &MenuEntry, rect: Rect, style: &MenuS
         painter.add(neutral);
         None
     };
-    crate::icons::paint_icon(
+    torno_ui_kit::icons::paint_icon(
         &painter,
         Rect::from_center_size(rect.center(), vec2(GRID_ICON, GRID_ICON)),
         entry.icon,
@@ -1516,7 +1497,7 @@ pub fn grid_cell(ui: &mut egui::Ui, entry: &MenuEntry, rect: Rect, style: &MenuS
         if pin_hovered {
             painter.rect_filled(pr, 3.0, t.border.gamma_multiply(0.6));
         }
-        crate::icons::glyphs::pin_icon(&painter, pr.shrink(2.5), entry.pinned, if entry.pinned { t.accent } else { t.text_dim });
+        torno_ui_kit::icons::glyphs::pin_icon(&painter, pr.shrink(2.5), entry.pinned, if entry.pinned { t.accent } else { t.text_dim });
     }
     if let Some(pin) = pin {
         torno_ui_registry::publish_handle(&handle(style.pin, entry.id), pr.center());
@@ -1536,7 +1517,7 @@ pub fn grid_cell(ui: &mut egui::Ui, entry: &MenuEntry, rect: Rect, style: &MenuS
 }
 
 /// A command being dragged: off a button or cell of the row, or out of a menu.
-type DragPayload = crate::ReorderPayload<String>;
+type DragPayload = torno_ui_kit::ReorderPayload<String>;
 
 /// A command is being dragged along the ribbon or out of a menu.
 pub fn dragging(ctx: &egui::Context) -> bool {
@@ -1553,7 +1534,7 @@ fn drag_onto(painter: &egui::Painter, resp: &egui::Response, id: &str, marker: O
         && let Some(dragged) = resp.dnd_hover_payload::<DragPayload>()
         && dragged.id != id
     {
-        crate::insertion_marker(painter, at.left() - 1.0, at.top() + 2.0, at.bottom() - 2.0);
+        torno_ui_kit::insertion_marker(painter, at.left() - 1.0, at.top() + 2.0, at.bottom() - 2.0);
     }
     if let Some(dragged) = resp.dnd_release_payload::<DragPayload>()
         && dragged.id != id
@@ -1596,12 +1577,12 @@ fn drag_ghost(ui: &egui::Ui, icon: &str, at: Pos2, removing: bool, handles: &Han
     let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("ribbon_drag_ghost")));
     let r = Rect::from_center_size(at + vec2(14.0, 16.0), vec2(30.0, 30.0));
     p.rect(r, t.radius_sm, t.toolbar.gamma_multiply(0.92), Stroke::new(1.0, if removing { t.error } else { t.accent }), egui::StrokeKind::Inside);
-    crate::icons::paint_icon(&p, r.shrink(5.0), icon, f32::from(t.icon.a()) / 255.0);
+    torno_ui_kit::icons::paint_icon(&p, r.shrink(5.0), icon, f32::from(t.icon.a()) / 255.0);
     if removing {
         let s = Stroke::new(2.0, t.error);
         let x = Rect::from_center_size(r.right_top(), vec2(9.0, 9.0));
         p.circle_filled(x.center(), 7.0, t.toolbar);
-        crate::icons::glyphs::cross(&p, x, s);
+        torno_ui_kit::icons::glyphs::cross(&p, x, s);
     }
     torno_ui_registry::publish_handle(if removing { handles.drag_remove } else { handles.drag }, at);
 }
@@ -1666,9 +1647,9 @@ pub fn paint_deferred(ui: &egui::Ui, items: Vec<(Deferred, DeferredLook)>, names
         let background = if look.selected {
             count += 1;
             torno_ui_registry::publish_target(&format!("{namespace}:pressed:{}", look.id), paint.rect);
-            crate::persistent_button_shape(ui, &paint.response, paint.rect)
+            torno_ui_kit::persistent_button_shape(ui, &paint.response, paint.rect)
         } else if paint.response.has_focus() && look.focus_ring {
-            egui::Shape::Vec(vec![neutral, crate::native_button_focus(ui, &paint.response, paint.rect)])
+            egui::Shape::Vec(vec![neutral, torno_ui_kit::native_button_focus(ui, &paint.response, paint.rect)])
         } else {
             neutral
         };

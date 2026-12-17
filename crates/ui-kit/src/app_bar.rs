@@ -1986,13 +1986,13 @@ pub fn switcher(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
             egui::TextStyle::Button,
         );
         let label_width = galley.size().x;
-        crate::ribbon::galley_at(ui, pos2(ws.center().x - 6.0, ws.center().y + 1.0), galley, t.text);
-        crate::ribbon::dropdown_arrow(&painter, pos2(ws.center().x - 6.0 + label_width / 2.0 + 7.0, ws.center().y + 1.5), t.text_dim);
+        crate::ribbon_paint::galley_at(ui, pos2(ws.center().x - 6.0, ws.center().y + 1.0), galley, t.text);
+        crate::ribbon_paint::dropdown_arrow(&painter, pos2(ws.center().x - 6.0 + label_width / 2.0 + 7.0, ws.center().y + 1.5), t.text_dim);
     } else {
         let labels = data.labels;
         let icon = Rect::from_center_size(pos2(ws.center().x, ws.top() + if labels { 39.0 } else { 25.0 }), vec2(30.0, 30.0));
         crate::icons::paint_icon(&painter, icon, data.icon, 1.0);
-        crate::ribbon::text(ui, pos2(ws.center().x, ws.top() + if labels { 69.0 } else { 50.0 }), data.name, t.font_button, t.text, true);
+        crate::ribbon_paint::text(ui, pos2(ws.center().x, ws.top() + if labels { 69.0 } else { 50.0 }), data.name, t.font_button, t.text, true);
         // Long translations share the switcher's width with the arrow and its gap.
         let galley = egui::WidgetText::from(egui::RichText::new(data.caption).size(t.font_small).color(t.text_dim)).into_galley(
             ui,
@@ -2001,9 +2001,9 @@ pub fn switcher(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
             egui::TextStyle::Button,
         );
         let label_width = galley.size().x;
-        crate::ribbon::galley_at(ui, pos2(ws.center().x - 6.0, ws.top() + if labels { 89.0 } else { 70.0 }), galley, t.text_dim);
+        crate::ribbon_paint::galley_at(ui, pos2(ws.center().x - 6.0, ws.top() + if labels { 89.0 } else { 70.0 }), galley, t.text_dim);
         let arrow = pos2(ws.center().x - 6.0 + label_width / 2.0 + 7.0, ws.top() + if labels { 89.5 } else { 70.5 });
-        crate::ribbon::dropdown_arrow(&painter, arrow, t.text_dim);
+        crate::ribbon_paint::dropdown_arrow(&painter, arrow, t.text_dim);
     }
     let clicked = wresp.backing_on_hover_text(data.tip).clicked();
     torno_ui_registry::publish_rect(data.handle_rect, ws);

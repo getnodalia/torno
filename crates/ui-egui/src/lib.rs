@@ -276,7 +276,7 @@ pub mod resume_ui;
 mod revolve_edit_tests;
 #[cfg(test)]
 mod revolve_manipulator_tests;
-pub use torno_ui_kit::ribbon;
+pub mod ribbon;
 #[cfg(test)]
 mod round_pick_tests;
 mod rule_editor;
