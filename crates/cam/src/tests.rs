@@ -431,3 +431,165 @@ fn the_setup_sheet_lists_the_job_and_the_operations() {
     let empty = setup_sheet("Nothing", &Setup::default(), None, &[]);
     assert!(empty.contains("No operations"));
 }
+
+// ---- Cycle 2: material-removal simulation ----
+
+fn block() -> Stock {
+    Stock { min: [-10.0, -10.0], max: [70.0, 50.0], thickness: 10.0 }
+}
+
+fn flat6() -> Cutter {
+    Cutter::Flat { diameter: 6.0 }
+}
+
+fn inside(p: P, poly: &[P]) -> bool {
+    let mut c = false;
+    let n = poly.len();
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0] {
+            c = !c;
+        }
+    }
+    c
+}
+
+#[test]
+fn a_facing_takes_off_its_rectangle_and_the_overrun_the_tool_makes() {
+    let tp = facing(&tool(), &cut(1.0), [0.0, 0.0, 50.0, 30.0]).unwrap();
+    let mut sim = Simulation::new(&block(), 0.25).unwrap();
+    let r = sim.run(&flat6(), &tp).unwrap();
+    // The centre line runs a tool radius past each end, so the cutter's edge reaches a whole
+    // diameter beyond the rectangle there: 50 + 2 x 6 wide, less the scallops its round end leaves.
+    assert!(r.removed_mm3 > 50.0 * 30.0 && r.removed_mm3 < 62.0 * 30.0, "removed {}", r.removed_mm3);
+    assert_eq!(r.rapid_in_material, 0);
+    assert!(!r.below_stock);
+    let c = sim.compare(&|p| if p[0] > -6.0 && p[0] < 56.0 && p[1] > 0.0 && p[1] < 30.0 { -1.0 } else { 0.0 }, 0.02);
+    assert_eq!(c.overcut_cells, 0, "{c:?}");
+    // Inside the rectangle itself nothing is left standing.
+    assert!((0..50).all(|i| (0..30).all(|j| (sim.height_at(i as f64 + 0.5, j as f64 + 0.5).unwrap() + 1.0).abs() < 1e-9)));
+}
+
+#[test]
+fn a_pocket_with_an_island_clears_the_floor_and_leaves_the_island() {
+    let outline = rect(40.0, 30.0);
+    let island = vec![[15.0, 10.0], [25.0, 10.0], [25.0, 20.0], [15.0, 20.0]];
+    let tp = pocket(&tool(), &cut(4.0), &outline, std::slice::from_ref(&island)).unwrap();
+    let mut sim = Simulation::new(&block(), 0.25).unwrap();
+    let r = sim.run(&flat6(), &tp).unwrap();
+    let (o, i) = (&outline, &island);
+    let c = sim.compare(&|p| if inside(p, o) && !inside(p, i) { -4.0 } else { 0.0 }, 0.02);
+    // The cutter is round, so the pocket's inner corners keep a fillet of the tool's radius: that
+    // residue is allowed to be small, but no wall and no island may be gouged.
+    assert_eq!(c.overcut_cells, 0, "{c:?}");
+    let pocket_volume = (40.0 * 30.0 - 100.0) * 4.0;
+    assert!(c.residual_mm3 < 0.03 * pocket_volume, "residual {} of {pocket_volume}", c.residual_mm3);
+    assert!((sim.height_at(20.0, 15.0).unwrap()).abs() < 1e-9, "the island stands at the stock top");
+    assert!((sim.height_at(5.0, 5.0).unwrap() + 4.0).abs() < 1e-9);
+    assert!(r.removed_mm3 > 0.9 * pocket_volume);
+}
+
+#[test]
+fn a_contour_path_shifted_into_the_part_is_reported_as_a_gouge() {
+    // Cut the outside of a 40 x 30 part, then again with the path moved 1 mm in: the second
+    // leaves the part short, and the comparison against the part's own outline sees it.
+    let part = rect(40.0, 30.0);
+    let good = contour(&tool(), &cut(2.0), &part, Side::Outside).unwrap();
+    let mut sim = Simulation::new(&block(), 0.25).unwrap();
+    sim.run(&flat6(), &good).unwrap();
+    let p = &part;
+    let target = move |q: P| if inside(q, p) { 0.0 } else { -2.0 };
+    let ok = sim.compare(&target, 0.02);
+    assert_eq!(ok.overcut_cells, 0, "{ok:?}");
+
+    let shifted: Vec<P> = vec![[1.0, 1.0], [39.0, 1.0], [39.0, 29.0], [1.0, 29.0]];
+    let bad = contour(&tool(), &cut(2.0), &shifted, Side::Outside).unwrap();
+    let mut sim = Simulation::new(&block(), 0.25).unwrap();
+    sim.run(&flat6(), &bad).unwrap();
+    let c = sim.compare(&target, 0.02);
+    assert!(c.overcut_cells > 100 && c.max_overcut > 1.9, "{c:?}");
+    assert!(c.overcut_mm3 > 50.0, "{c:?}");
+}
+
+#[test]
+fn a_rapid_move_through_material_is_caught() {
+    let mut tp = Toolpath::default();
+    tp.rapid([0.0, 0.0, 5.0]);
+    tp.feed([0.0, 0.0, -2.0], 300.0);
+    tp.feed([20.0, 0.0, -2.0], 800.0);
+    // Back along the slot at full speed is fine; plunging by rapid into fresh stock is not.
+    tp.rapid([20.0, 0.0, 5.0]);
+    tp.rapid([20.0, 20.0, 5.0]);
+    tp.rapid([20.0, 20.0, -1.0]);
+    let mut sim = Simulation::new(&block(), 0.5).unwrap();
+    let r = sim.run(&flat6(), &tp).unwrap();
+    assert!(r.rapid_in_material > 0, "{r:?}");
+    let at = r.first_rapid_in_material.unwrap();
+    assert!((at[0] - 20.0).abs() < 1e-9 && (at[1] - 20.0).abs() < 1e-9 && at[2] < 5.0 && at[2] > -1.01, "{at:?}");
+    // The same program with the final plunge as a feed is clean.
+    let mut ok = Toolpath::default();
+    ok.rapid([0.0, 0.0, 5.0]);
+    ok.rapid([20.0, 20.0, 5.0]);
+    ok.feed([20.0, 20.0, -1.0], 300.0);
+    let mut sim = Simulation::new(&block(), 0.5).unwrap();
+    assert_eq!(sim.run(&flat6(), &ok).unwrap().rapid_in_material, 0);
+}
+
+#[test]
+fn cutting_below_the_stock_is_flagged() {
+    let tp = drill(&tool(), &cut(12.0), &[[10.0, 10.0]], 2.0).unwrap();
+    let mut sim = Simulation::new(&block(), 0.5).unwrap();
+    let r = sim.run(&flat6(), &tp).unwrap();
+    assert!(r.below_stock, "{r:?}");
+    assert!((sim.height_at(10.0, 10.0).unwrap() + 10.0).abs() < 1e-9, "the table stops the cut at the stock's bottom");
+}
+
+#[test]
+fn a_helical_bore_removes_the_volume_of_its_hole() {
+    let tp = bore(&tool(), &cut(4.0), [30.0, 20.0], 10.0).unwrap();
+    let mut sim = Simulation::new(&block(), 0.2).unwrap();
+    let r = sim.run(&flat6(), &tp).unwrap();
+    let want = std::f64::consts::PI * 25.0 * 4.0;
+    assert!((r.removed_mm3 - want).abs() < 0.04 * want, "removed {} want {want}", r.removed_mm3);
+    assert_eq!(r.rapid_in_material, 0);
+    assert!((sim.height_at(30.0, 20.0).unwrap() + 4.0).abs() < 1e-9);
+    assert!(sim.height_at(30.0 + 5.6, 20.0).unwrap().abs() < 1e-9, "outside the hole stays at the top");
+}
+
+#[test]
+fn a_v_cutter_leaves_the_chamfer_it_was_asked_for() {
+    let t = Tool { diameter: 8.0, ..tool() };
+    let part = rect(40.0, 30.0);
+    let tp = chamfer(&t, 5.0, &part, Side::Outside, 1.0, 90.0, 0.2).unwrap();
+    let cutter = Cutter::V { diameter: 8.0, angle: 90.0, tip: 0.2 };
+    let mut sim = Simulation::new(&block(), 0.1).unwrap();
+    let r = sim.run(&cutter, &tp).unwrap();
+    assert_eq!(r.rapid_in_material, 0);
+    // The part's top face stays untouched: the cone breaks the edge, it does not reach 1.2 mm in.
+    assert!(sim.height_at(20.0, 15.0).unwrap().abs() < 1e-9);
+    // A little outside the edge the cut is deep, and it rises with distance (a 90 degree cone
+    // climbs 1 mm for every 1 mm out): 0.5 mm outside the top edge's foot it is ~0.5 mm lower.
+    let near = sim.height_at(20.0, -0.15).unwrap();
+    let far = sim.height_at(20.0, -0.65).unwrap();
+    assert!(near < far && far < 0.0, "near {near} far {far}");
+    assert!((far - near - 0.5).abs() < 0.15, "slope {}", far - near);
+}
+
+#[test]
+fn simulation_input_is_checked() {
+    let s = block();
+    assert!(Simulation::new(&s, 0.0).is_err());
+    assert!(Simulation::new(&s, f64::NAN).is_err());
+    assert!(Simulation::new(&Stock { thickness: 0.0, ..s }, 0.5).is_err());
+    assert!(Simulation::new(&Stock { max: [-20.0, 0.0], ..s }, 0.5).is_err());
+    assert!(matches!(Simulation::new(&Stock { min: [0.0, 0.0], max: [100000.0, 100000.0], thickness: 1.0 }, 0.01), Err(CamError::TooLarge(_))));
+    let mut sim = Simulation::new(&s, 0.5).unwrap();
+    let tp = facing(&tool(), &cut(1.0), [0.0, 0.0, 10.0, 10.0]).unwrap();
+    assert!(sim.run(&Cutter::Flat { diameter: 0.0 }, &tp).is_err());
+    assert!(sim.run(&Cutter::V { diameter: 6.0, angle: 180.0, tip: 0.0 }, &tp).is_err());
+    let mut nan = Toolpath::default();
+    nan.rapid([0.0, 0.0, f64::NAN]);
+    assert!(sim.run(&flat6(), &nan).is_err());
+    assert_eq!(sim.height_at(f64::NAN, 0.0), None);
+    assert_eq!(sim.height_at(1000.0, 0.0), None);
+}

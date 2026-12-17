@@ -10,7 +10,7 @@
 //! Limits, stated plainly: outlines are flattened by the caller and followed in straight
 //! segments (arcs and helixes exist only where an operation makes them: [`bore`]), a pocket is
 //! cleared in concentric rings with no helical entry, only flat and V cutters are modelled, and
-//! no stock or machine simulation exists yet.
+//! the stock simulation ([`Simulation`]) is a sampled height map accurate to one cell and models only flat and V cutters, and nothing has run on a real machine.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -19,6 +19,7 @@ mod offset;
 mod ops;
 mod post;
 mod setup;
+mod sim;
 
 use std::fmt;
 
@@ -26,6 +27,7 @@ pub use mill::{bore, chamfer, slot};
 pub use ops::{Side, contour, drill, facing, pocket};
 pub use post::{Dialect, post, post_with};
 pub use setup::{Material, Setup, SheetLine, Travel, feeds_speeds, setup_sheet};
+pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
 
 /// A point in the XY plane.
 pub type P = [f64; 2];

@@ -224,6 +224,12 @@ impl Fields {
             "setup": self.setup()?,
             "name": operation,
         });
+        // The stock sits with its corner at the work origin and its top at Z 0; the answer then
+        // carries the simulated removal. A stock that is not three numbers just leaves it out:
+        // the toolpath itself does not depend on it.
+        if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
+            p["stock"] = json!({"min": [0.0, 0.0], "max": [x, y], "thickness": z});
+        }
         match operation {
             "drill" => p["points"] = json!(holes(&self.holes)?),
             "slot" => {
@@ -333,6 +339,34 @@ fn stat(v: &Value, key: &str, unit: &str, digits: usize) -> String {
     }
 }
 
+/// What the simulated removal found, when a stock was given: the volume taken, and the two
+/// mistakes a program can be stopped for before it reaches a machine.
+fn simulation_rows(ui: &mut egui::Ui, sim: &Value) {
+    if sim.is_null() {
+        return;
+    }
+    if let Some(e) = sim["error"].as_str() {
+        ui_kit::row(ui, torno_ui_text::tr_label("Simulation"), |ui| ui_kit::text(ui, e, ui_kit::Text::Error("cam_sim_error")));
+        return;
+    }
+    let removed = stat(sim, "removed_mm3", "mm\u{b3}", 0);
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_removed"), |ui| ui_kit::text(ui, &removed, ui_kit::Text::Cell));
+    let rapids = match sim["rapid_in_material"].as_u64() {
+        Some(0) => torno_ui_text::tr("ui.cam.sim_none").to_string(),
+        Some(n) => {
+            let at = sim["first_rapid_in_material"].as_array().map(|a| {
+                let c: Vec<String> = a.iter().filter_map(Value::as_f64).map(|x| format!("{x:.1}")).collect();
+                c.join(", ")
+            });
+            format!("{n} ({})", at.unwrap_or_default())
+        }
+        None => "-".into(),
+    };
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_rapids"), |ui| ui_kit::text(ui, &rapids, ui_kit::Text::Cell));
+    let below = if sim["below_stock"].as_bool().unwrap_or(false) { torno_ui_text::tr("ui.cam.sim_yes") } else { torno_ui_text::tr("ui.cam.sim_no") };
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_below"), |ui| ui_kit::text(ui, below, ui_kit::Text::Cell));
+}
+
 fn duration(seconds: f64) -> String {
     let total = seconds.max(0.0).round() as u64;
     format!("{}:{:02}", total / 60, total % 60)
@@ -370,7 +404,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
             ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
             ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
-            ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, "x,y,z");
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, "x,y,z (corner at origin)");
             let ops: Vec<&str> = LABELS.iter().map(|l| torno_ui_text::tr_label(l)).collect();
             ui_kit::section_heading(ui, "Operation");
             ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
@@ -456,6 +490,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                     ui_kit::row(ui, torno_ui_text::tr_label("Cutting length"), |ui| ui_kit::text(ui, &cutting, ui_kit::Text::Cell));
                     let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
                     ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
+                    simulation_rows(ui, &v["simulation"]);
                     let code = v["gcode"].as_str().unwrap_or_default();
                     egui::ScrollArea::vertical().max_height(ui_kit::row_height() * CODE_ROWS).show(ui, |ui| {
                         ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
@@ -618,6 +653,21 @@ mod tests {
     }
 
     #[test]
+    fn a_stock_adds_the_simulated_removal_and_none_leaves_it_out() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel { fields: Fields { stock: "80,60,12".into(), ..Fields::default() }, ..CamPanel::default() };
+        recompute(&mut h.app, &mut panel);
+        let Some((_, Ok(v))) = &panel.result else { panic!("no answer: {:?}", panel.result) };
+        assert!(v["simulation"]["removed_mm3"].as_f64().unwrap_or(0.0) > 0.0, "{v}");
+        assert_eq!(v["simulation"]["rapid_in_material"], 0, "{v}");
+        panel.fields.stock = String::new();
+        recompute(&mut h.app, &mut panel);
+        let Some((_, Ok(v))) = &panel.result else { panic!("no answer") };
+        assert!(v["simulation"].is_null(), "no stock, no simulation: {v}");
+    }
+
+    #[test]
     fn the_ribbon_button_opens_the_window_on_its_operation_and_closing_changes_nothing() {
         use serde_json::json;
         let mut h = crate::scenario::Harness::new();
@@ -646,7 +696,13 @@ mod tests {
         let previous = torno_theme::is_dark();
         for dark in [false, true] {
             torno_theme::set_dark(dark);
-            for (name, button) in [("ribbon", None), ("slot", Some("cam.slot")), ("chamfer", Some("cam.chamfer")), ("bore", Some("cam.bore"))] {
+            for (name, button) in [
+                ("ribbon", None),
+                ("slot", Some("cam.slot")),
+                ("chamfer", Some("cam.chamfer")),
+                ("bore", Some("cam.bore")),
+                ("simulation", Some("cam.pocket")),
+            ] {
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
                 h.app.ui.dark = dark;
@@ -655,14 +711,20 @@ mod tests {
                 if let Some(id) = button {
                     h.step(&json!({"start": id})).unwrap();
                 }
+                if name == "simulation" {
+                    // A stock makes the window show what the program would take off.
+                    h.app.cam_panel.as_mut().unwrap().fields.stock = "80,60,12".into();
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
                 let mut textures = std::collections::HashMap::new();
+                // The simulation rows sit under the long form: a taller screen shows them.
+                let size = egui::vec2(1500., if name == "simulation" { 1500. } else { 1000. });
                 for frame in 0..10 {
                     let mut output = h.ctx.run_ui(
                         egui::RawInput {
-                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500., 1000.))),
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
                             time: Some(frame as f64 / 60.),
                             ..Default::default()
                         },
@@ -674,7 +736,7 @@ mod tests {
                     crate::ui_kit::test_textures_update(&mut textures, &output.textures_delta);
                     output.textures_delta.clear();
                     if frame == 9 {
-                        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500., 1000.));
+                        let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
                         let image = crate::ui_kit::test_raster(&h.ctx, output.shapes, output.pixels_per_point, bounds, &textures);
                         std::fs::create_dir_all(&dir).unwrap();
                         let theme = if dark { "dark" } else { "light" };
