@@ -51,3 +51,7 @@ Work: ROADMAP.md, "Where help is wanted most" in CONTRIBUTING.md, issues labelle
 | A bug report, a crash, a wrong result | `skills/torno-reporting/SKILL.md` |
 | Checking, porting, designs in git | `skills/torno-checking/SKILL.md` |
 | Assemblies, joints, motion | `skills/torno-mechanisms/SKILL.md` |
+
+## Parity and superiority directive
+
+This repository follows Foundation's [parity and superiority directive](https://github.com/getnodalia/foundation/blob/main/standards/parity-directive.md): a pull request that implements, fixes or validates a feature updates the matching rows of this repository's parity matrix in the same PR ([schema](https://github.com/getnodalia/foundation/blob/main/standards/parity-matrix-schema.md)). The matrix in this repository is the source of truth.
