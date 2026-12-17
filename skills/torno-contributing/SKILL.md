@@ -285,3 +285,7 @@ prefer a documentation or small isolated task, targeted tests and existing build
 artifacts; explain any missing checks. Preserve work before temporary storage
 expires and ask before publishing it. Always push only to the person's fork,
 never to upstream.
+
+## Parity matrix
+
+This repository follows Foundation's [parity and superiority directive](https://github.com/getnodalia/foundation/blob/main/standards/parity-directive.md): a pull request that implements, fixes or validates a feature updates the matching rows of this repository's parity matrix in the same PR ([schema](https://github.com/getnodalia/foundation/blob/main/standards/parity-matrix-schema.md)). The matrix in this repository is the source of truth.

@@ -24,7 +24,7 @@ mod sim;
 use std::fmt;
 
 pub use mill::{bore, chamfer, slot};
-pub use ops::{Side, contour, drill, facing, pocket};
+pub use ops::{Side, contour, drill, drill_cycles, facing, pocket};
 pub use post::{Dialect, post, post_with};
 pub use setup::{Material, Setup, SheetLine, Travel, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
@@ -133,6 +133,12 @@ pub enum Move {
     /// `to`; `to`'s `z` may differ from the start's, which makes it a helix. Ending at the start's
     /// XY means a full turn. Feed in mm/min.
     Arc { to: [f64; 3], center: P, ccw: bool, feed: f64 },
+    /// A canned drilling cycle at `at`: down from the retract plane `retract` to `bottom`
+    /// (negative, below the stock top) in `pecks` equal pecks at `feed`, chips cleared to the
+    /// plane between pecks, and out to the plane at the end. `pecks` of 1 is a plain drill
+    /// (G81), more is a peck drill (G83). The program writes it as one line; every other
+    /// consumer sees it as the moves [`Toolpath::expanded`] gives.
+    Cycle { at: P, retract: f64, bottom: f64, pecks: u32, feed: f64 },
 }
 
 impl Move {
@@ -140,6 +146,7 @@ impl Move {
         match self {
             Move::Rapid(p) | Move::Feed(p, _) => *p,
             Move::Arc { to, .. } => *to,
+            Move::Cycle { at, retract, .. } => [at[0], at[1], *retract],
         }
     }
 }
@@ -190,11 +197,38 @@ impl Toolpath {
         self.moves.push(Move::Arc { to, center, ccw, feed: f });
     }
 
+    /// The same program with each canned cycle written out as plain moves: rapid to the plane,
+    /// a feed to each peck depth with the chips cleared between, and out to the plane. Borrowed
+    /// when there is no cycle.
+    pub fn expanded(&self) -> std::borrow::Cow<'_, Toolpath> {
+        if !self.moves.iter().any(|m| matches!(m, Move::Cycle { .. })) {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut out = Toolpath::default();
+        for m in &self.moves {
+            let Move::Cycle { at, retract, bottom, pecks, feed } = *m else {
+                out.moves.push(*m);
+                continue;
+            };
+            let n = pecks.max(1);
+            out.rapid([at[0], at[1], retract]);
+            for i in 1..=n {
+                let z = bottom * f64::from(i) / f64::from(n);
+                out.feed([at[0], at[1], z], feed);
+                out.rapid([at[0], at[1], retract]);
+                if i < n {
+                    out.rapid([at[0], at[1], z + 0.5]);
+                }
+            }
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
     /// Length of all cutting moves, mm.
     pub fn cutting_length(&self) -> f64 {
         let mut at: Option<[f64; 3]> = None;
         let mut total = 0.0;
-        for m in &self.moves {
+        for m in &self.expanded().moves {
             if let (Move::Feed(..) | Move::Arc { .. }, Some(a)) = (m, at) {
                 total += move_len(a, m);
             }
@@ -208,7 +242,7 @@ impl Toolpath {
     pub fn estimated_seconds(&self, rapid: f64) -> f64 {
         let mut at: Option<[f64; 3]> = None;
         let mut secs = 0.0;
-        for m in &self.moves {
+        for m in &self.expanded().moves {
             if let Some(a) = at {
                 let d = move_len(a, m);
                 match m {
@@ -224,7 +258,7 @@ impl Toolpath {
 
     /// The lowest `z` the tool reaches.
     pub fn min_z(&self) -> Option<f64> {
-        self.moves.iter().map(|m| m.end()[2]).reduce(f64::min)
+        self.expanded().moves.iter().map(|m| m.end()[2]).reduce(f64::min)
     }
 }
 

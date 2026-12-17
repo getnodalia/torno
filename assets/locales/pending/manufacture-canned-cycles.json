@@ -1,0 +1,23 @@
+{
+  "en": {
+    "ui.cam.canned": "Canned drill cycle (G81, G83)"
+  },
+  "es": {
+    "ui.cam.canned": "Ciclo de taladrado fijo (G81, G83)"
+  },
+  "ar": {
+    "ui.cam.canned": "دورة ثقب جاهزة (G81, G83)"
+  },
+  "he": {
+    "ui.cam.canned": "מחזור קידוח מובנה (G81, G83)"
+  },
+  "ja": {
+    "ui.cam.canned": "固定サイクルで穴あけ（G81、G83）"
+  },
+  "vi": {
+    "ui.cam.canned": "Chu trình khoan có sẵn (G81, G83)"
+  },
+  "zh": {
+    "ui.cam.canned": "钻孔固定循环（G81、G83）"
+  }
+}
