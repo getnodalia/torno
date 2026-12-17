@@ -35,6 +35,16 @@ browser.rename_group              the browser tree: order, groups and folding
 browser.toggle_planes             the browser: crates/engine/src/cmd/browser.rs tests
 browser.toggle_reference          the browser: crates/engine/src/cmd/browser.rs tests
 browser.ungroup                   the browser tree: order, groups and folding
+cam.bore                          CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.chamfer                       CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.contour                       CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.drill                         CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.facing                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.feeds_speeds                  CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.pocket                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.setup                         CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.setup_sheet                   CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.slot                          CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.toolpath                      CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 canvas.calibrate                  reference images, and sketches traced from them (sketch only)
 canvas.decal                      reference images, and sketches traced from them (sketch only)
