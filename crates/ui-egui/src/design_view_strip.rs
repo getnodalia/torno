@@ -7,7 +7,7 @@
 use egui::{Sense, vec2};
 use nodalia_theme::engineering as eng;
 
-use crate::app_bar::TabAction;
+use crate::bar_layout::TabAction;
 use crate::design_view_ui as actions;
 use crate::ui_kit::{BackingTooltipExt as _, Container, Edge, Surface};
 use crate::{SolveApp, documents};

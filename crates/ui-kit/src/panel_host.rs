@@ -442,7 +442,14 @@ pub fn paint_panel_tab(ui: &egui::Ui, bounds: egui::Rect, label: &str, active: b
     let t = Tokens::get();
     let chip = bounds.shrink2(egui::vec2((t.space_2 / 2.0).min(bounds.width() / 2.0), t.space_4.min(bounds.height() / 2.0)));
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(chip));
-    crate::app_bar::tab_shape(&painter, &t, chip, active || incoming, lit);
+    let tab_fill = if active || incoming {
+        t.app_bar_tab_active
+    } else if lit {
+        t.app_bar_hover
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    painter.rect_filled(chip, t.radius_md, tab_fill);
     if incoming {
         painter.rect_stroke(chip, t.radius_md, t.control_border_stroke(t.form_primary), egui::StrokeKind::Inside);
     }
