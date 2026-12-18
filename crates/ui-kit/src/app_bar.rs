@@ -7,7 +7,7 @@
 //! are published in the widget registry under the names the app gives ([`Handles`]).
 
 use crate::BackingTooltipExt as _;
-use egui::{Painter, Pos2, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Painter, Rect, Sense, pos2, vec2};
 use torno_theme::Tokens;
 
 /// The bar's height: the window's title bar on desktop builds.
@@ -33,9 +33,7 @@ pub mod brand {
 /// A bar narrower than this shows no product name, no Undo and Redo, and narrower file actions.
 const COMPACT: f32 = 640.0;
 /// Space the File menu keeps below its rows for its frame and a gap above the window's bottom.
-const FILE_MENU_BOTTOM_GAP: f32 = 24.0;
 /// The least height the File menu's rows get, about three rows, however short the window.
-const FILE_MENU_MIN_ROOM: f32 = 100.0;
 
 /// A link pill before Report a bug: a flat coloured capsule with a mark, a label while the bar is
 /// wide and a small × on its right that asks to hide it.
@@ -238,102 +236,6 @@ pub fn tab_shape(painter: &Painter, t: &Tokens, r: Rect, active: bool, hovered: 
         egui::Color32::TRANSPARENT
     };
     painter.rect_filled(r, t.radius_md, fill);
-}
-
-/// A row of the File menu: what it runs (its `id`), its label, shortcut and kit icon.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FileItem {
-    pub id: String,
-    pub label: String,
-    pub key: String,
-    pub icon: String,
-    pub enabled: bool,
-}
-
-/// The File menu's rows, in order.
-#[derive(Clone, Debug, PartialEq)]
-pub enum FileRow {
-    /// A menu row with its shortcut.
-    Item(FileItem),
-    /// A plain button row, with an optional hover text.
-    Button {
-        item: FileItem,
-        tip: Option<String>,
-    },
-    /// A submenu of rows (Open Recent).
-    Sub {
-        label: String,
-        rows: Vec<FileRow>,
-    },
-    Separator,
-}
-
-/// The File menu drawn: the row chosen (its id), and whether the menu closes (a row was chosen or
-/// a click landed elsewhere).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct FileMenuOut {
-    pub chosen: Option<String>,
-    pub close: bool,
-}
-
-fn file_rows(ui: &mut egui::Ui, rows: &[FileRow], chosen: &mut Option<String>, in_sub: bool) {
-    for row in rows {
-        match row {
-            FileRow::Item(item) => {
-                let row = crate::Item::action(&item.label, &item.label, &item.icon).key(&item.key).on_if(item.enabled);
-                if crate::menu::list_row(ui, &row).is_some() {
-                    *chosen = Some(item.id.clone());
-                    if in_sub {
-                        ui.close();
-                    }
-                }
-            }
-            FileRow::Button { item, tip } => {
-                let response = crate::menu::button(ui, &item.label, &item.icon);
-                let response = match tip {
-                    Some(tip) => response.backing_on_hover_text(tip),
-                    None => response,
-                };
-                if response.clicked() {
-                    *chosen = Some(item.id.clone());
-                    if in_sub {
-                        ui.close();
-                    }
-                }
-            }
-            FileRow::Sub { label, rows } => {
-                crate::Menu::button(ui, label, |ui| file_rows(ui, rows, chosen, true));
-            }
-            FileRow::Separator => {
-                ui.separator();
-            }
-        }
-    }
-}
-
-/// Draws the File menu's `rows` at `at` (under the File button) in the area `id`. `just_opened`:
-/// the click that opened it this pass is not a click elsewhere. The rows scroll when the menu would
-/// run past the window's bottom, so every row stays reachable in a short window.
-pub fn file_menu(ctx: &egui::Context, rows: &[FileRow], at: Pos2, id: egui::Id, just_opened: bool) -> FileMenuOut {
-    use crate::{Container, Surface};
-    let mut chosen = None;
-    // Room below `at` for the rows, less the menu frame's margins; never under three rows.
-    let room = (ctx.content_rect().bottom() - at.y - FILE_MENU_BOTTOM_GAP).max(FILE_MENU_MIN_ROOM);
-    let resp = Container::new(ctx, Surface::Popup).area(id).fixed_pos(at).order(egui::Order::Foreground).show(ctx, |ui| {
-        crate::Menu::show_frame(ui, crate::Menu::frame(), |ui| {
-            ui.set_min_width(190.0);
-            ui.visuals_mut().widgets.inactive.weak_bg_fill = egui::Color32::TRANSPARENT;
-            ui.visuals_mut().widgets.inactive.bg_stroke = Stroke::NONE;
-            ui.visuals_mut().widgets.hovered.weak_bg_fill = Tokens::get().hover;
-            // `min_scrolled_height` lets the rows grow past the size the area kept from an earlier,
-            // shorter list, as the panel drop-downs do (#874); they still shrink to fit their content.
-            egui::ScrollArea::vertical().id_salt("file_menu_rows").max_height(room).min_scrolled_height(room).show(ui, |ui| {
-                file_rows(ui, rows, &mut chosen, false);
-            });
-        });
-    });
-    let close = chosen.is_some() || (!just_opened && resp.response.clicked_elsewhere());
-    FileMenuOut { chosen, close }
 }
 
 /// The workspace switcher at the ribbon's left end: the workspace's icon and name over a caption

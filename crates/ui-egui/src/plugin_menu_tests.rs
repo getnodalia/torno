@@ -269,7 +269,7 @@ fn listed(id: &str, entries: Vec<torno_engine::plugin::Entry>) -> Listed {
 
 #[test]
 fn the_menu_lists_install_then_entries_with_a_submenu_for_several() {
-    use crate::app_bar::FileRow;
+    use crate::file_menu::FileRow;
     let mut app = SolveApp::new(torno_engine::Session::default(), Default::default());
     let empty = rows(&app);
     assert!(matches!(&empty[0], FileRow::Item(i) if i.id == INSTALL));
@@ -293,7 +293,7 @@ fn the_menu_lists_install_then_entries_with_a_submenu_for_several() {
 /// name) and its own ribbon button, and a plugin turned off in Preferences shows in neither.
 #[test]
 fn each_plugin_command_has_its_own_menu_row_and_ribbon_button_and_a_disabled_plugin_is_hidden() {
-    use crate::app_bar::FileRow;
+    use crate::file_menu::FileRow;
     let mut app = SolveApp::new(torno_engine::Session::default(), Default::default());
     app.plugin_menu.listed = vec![
         listed("gears", vec![entry("spur", "edit", json!([]))]),
@@ -374,12 +374,12 @@ fn file_plugins_row_opens_preferences_on_the_plugins_page() {
     let item = rows
         .iter()
         .find_map(|r| match r {
-            crate::app_bar::FileRow::Item(i) if i.id == "plugins.preferences" => Some(i),
+            crate::file_menu::FileRow::Item(i) if i.id == "plugins.preferences" => Some(i),
             _ => None,
         })
         .expect("File has a Plugins… row");
     assert_eq!(item.label, format!("{}…", app.tr("ui.plugins")));
-    assert!(!rows.iter().any(|r| matches!(r, crate::app_bar::FileRow::Sub { label, .. } if label == app.tr("ui.plugins"))), "no Plugins submenu");
+    assert!(!rows.iter().any(|r| matches!(r, crate::file_menu::FileRow::Sub { label, .. } if label == app.tr("ui.plugins"))), "no Plugins submenu");
     crate::toolbar::run_file_row(&mut app, "plugins.preferences");
     assert!(app.prefs_window.shell.open);
 }

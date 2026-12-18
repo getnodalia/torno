@@ -513,7 +513,7 @@ fn file_menu(app: &mut SolveApp, ctx: &egui::Context) {
     let rows = file_rows(app);
     let at = pos2(ctx.data(|d| d.get_temp::<f32>(egui::Id::unique("sc_file_menu_x"))).unwrap_or(100.0), APP_BAR_HEIGHT);
     let just_opened = ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("sc_file_menu_opened"))) == Some(ctx.cumulative_pass_nr());
-    let out = app_bar::file_menu(ctx, &rows, at, egui::Id::unique("sc_file_area"), just_opened);
+    let out = crate::file_menu::show(ctx, &rows, at, egui::Id::unique("sc_file_area"), just_opened);
     if let Some(chosen) = out.chosen {
         run_file_row(app, &chosen);
     }
@@ -523,8 +523,8 @@ fn file_menu(app: &mut SolveApp, ctx: &egui::Context) {
 }
 
 /// The File menu's rows, each named by what it runs ([`run_file_row`]).
-pub(crate) fn file_rows(app: &SolveApp) -> Vec<app_bar::FileRow> {
-    use app_bar::{FileItem, FileRow};
+pub(crate) fn file_rows(app: &SolveApp) -> Vec<crate::file_menu::FileRow> {
+    use crate::file_menu::{FileItem, FileRow};
     let row = |id: &str, label: &str, key: &str, icon: &str, enabled: bool| {
         FileRow::Item(FileItem { id: id.to_string(), label: label.to_string(), key: key.to_string(), icon: icon.to_string(), enabled })
     };

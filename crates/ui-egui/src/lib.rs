@@ -78,6 +78,7 @@ pub mod easyprint_ui;
 pub mod edit_clipboard;
 pub mod edit_in_place;
 mod feature_edit;
+pub mod file_menu;
 #[cfg(test)]
 mod font_literals_tests;
 pub mod fonts;
