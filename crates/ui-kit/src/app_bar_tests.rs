@@ -1,5 +1,6 @@
 //! The application bar from plain data, no app: what each click returns.
 use super::*;
+use egui::Pos2;
 
 /// The switcher returns its click and publishes where it is.
 #[test]
