@@ -606,8 +606,8 @@ pub(crate) fn list(app: &SolveApp, dir: Option<&Path>) -> Vec<Listed> {
 }
 
 /// The menu's rows: Install plugin…, Last import report…, a separator, then each plugin's entries.
-pub(crate) fn rows(app: &SolveApp) -> Vec<crate::app_bar::FileRow> {
-    use crate::app_bar::{FileItem, FileRow};
+pub(crate) fn rows(app: &SolveApp) -> Vec<crate::file_menu::FileRow> {
+    use crate::file_menu::{FileItem, FileRow};
     let item = |id: String, label: String, enabled: bool| FileRow::Item(FileItem { id, label, key: String::new(), icon: String::new(), enabled });
     let mut rows = vec![
         item(INSTALL.into(), app.tr("ui.plugin_menu_install").into(), true),
@@ -684,9 +684,9 @@ pub(crate) fn menu(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     let rows = rows(app);
-    let at = egui::pos2(app.plugin_menu.x, app.plugin_menu.y.unwrap_or(crate::app_bar::HEIGHT));
+    let at = egui::pos2(app.plugin_menu.x, app.plugin_menu.y.unwrap_or(crate::file_menu::HEIGHT));
     let just_opened = app.plugin_menu.opened_pass == ctx.cumulative_pass_nr();
-    let out = crate::app_bar::file_menu(ctx, &rows, at, egui::Id::unique("sc_plugins_area"), just_opened);
+    let out = crate::file_menu::show(ctx, &rows, at, egui::Id::unique("sc_plugins_area"), just_opened);
     if out.close {
         app.plugin_menu.open = false;
     }
