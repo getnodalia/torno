@@ -236,4 +236,3 @@ pub fn tab_shape(painter: &Painter, t: &Tokens, r: Rect, active: bool, hovered: 
     };
     painter.rect_filled(r, t.radius_md, fill);
 }
-
