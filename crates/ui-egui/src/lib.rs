@@ -82,6 +82,7 @@ pub mod file_menu;
 #[cfg(test)]
 mod font_literals_tests;
 pub mod fonts;
+pub mod workspace_switcher;
 pub use torno_ui_kit::frame;
 pub mod frame_rate;
 pub mod gizmo;
