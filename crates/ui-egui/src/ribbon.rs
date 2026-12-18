@@ -8,8 +8,71 @@
 //! gives ([`Handles`]).
 
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
-use torno_theme::{TabAccent, Tokens};
+use nodalia_theme::Rgba;
+use nodalia_theme::engineering::{layout, size};
+use torno_theme::TabAccent;
 use torno_ui_kit::BackingTooltipExt as _;
+
+fn rgba(c: Rgba) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+}
+
+/// The size of a button's label. A step under NDL's body size (12.5): the translated labels
+/// (German, Arabic…) have to fit their buttons, which the tests check in every language.
+const LABEL_SIZE: f32 = 12.0;
+
+/// What the ribbon is drawn with: NDL's palette, type scale and corner radius
+/// (`nodalia_theme::engineering`), so no colour, size or radius here is the app's own.
+struct Ink {
+    text: Color32,
+    text_dim: Color32,
+    hover: Color32,
+    border: Color32,
+    panel: Color32,
+    toolbar: Color32,
+    accent: Color32,
+    accent_soft: Color32,
+    selected_ink: Color32,
+    error: Color32,
+    radius_sm: u8,
+    font_micro: f32,
+    font_small: f32,
+    font_caption: f32,
+    font_body: f32,
+    font_button: f32,
+}
+
+impl Ink {
+    fn get() -> Self {
+        let p = torno_theme::ndl::palette(torno_theme::is_dark());
+        Self {
+            text: rgba(p.text_primary),
+            text_dim: rgba(p.text_secondary),
+            hover: rgba(p.control_bg_hover),
+            border: rgba(p.border_default),
+            panel: rgba(p.surface_panel),
+            toolbar: rgba(p.surface_raised),
+            accent: rgba(p.accent_default),
+            accent_soft: rgba(p.accent_subtle),
+            selected_ink: rgba(p.accent_text),
+            error: rgba(p.status_danger_fg),
+            radius_sm: layout::ROW_RADIUS as u8,
+            font_micro: size::CAPTION - 1.0,
+            font_small: size::CAPTION,
+            font_caption: size::CAPTION,
+            font_body: LABEL_SIZE,
+            font_button: LABEL_SIZE,
+        }
+    }
+
+    fn secondary_line(&self, painter: &egui::Painter, points: [Pos2; 2], color: Color32) {
+        painter.line_segment(points, Stroke::new(1.0, color));
+    }
+
+    fn tertiary_border(&self, color: Color32) -> Stroke {
+        Stroke::new(1.0, color)
+    }
+}
 
 /// How a panel is drawn on a toolbar that may be too narrow for every button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,9 +222,9 @@ pub fn button_lines(painter: &egui::Painter, label: &str, width: f32) -> Vec<Str
 pub fn label_width(painter: &egui::Painter, text: &str) -> f32 {
     let mut job = egui::text::LayoutJob::simple(
         text.to_owned(),
-        FontId::proportional(torno_theme::Tokens::get().font_body),
+        FontId::proportional(Ink::get().font_body),
         // Measured only: the colour plays no part in the width.
-        torno_theme::Tokens::get().text,
+        Ink::get().text,
         f32::INFINITY,
     );
     job.halign = egui::Align::Center;
@@ -272,7 +335,7 @@ pub fn button_galley(painter: &egui::Painter, label: &str, width: f32, color: Co
 pub fn button_galley_weight(painter: &egui::Painter, label: &str, width: f32, color: Color32, selected: bool) -> std::sync::Arc<egui::Galley> {
     let lines = button_lines(painter, label, width);
     // Explicit newlines only: egui must never split an oversized word.
-    let size = torno_theme::Tokens::get().font_body;
+    let size = Ink::get().font_body;
     let mut job = egui::text::LayoutJob::simple(
         lines.join("\n"),
         if selected { torno_ui_kit::type_face::semibold(size) } else { FontId::proportional(size) },
@@ -515,7 +578,7 @@ pub fn paint_reveal(painter: &egui::Painter, rect: Rect, accent: &TabAccent, str
     if strength <= 0.0 {
         return;
     }
-    let t = Tokens::get();
+    let t = Ink::get();
     painter.rect(
         rect,
         t.radius_sm,
@@ -539,7 +602,7 @@ fn handle(prefix: &str, key: &str) -> String {
 /// group's rows in the » menu itself: given the group's place, it returns true when it did (the
 /// row then lists none of its own).
 pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut egui::Ui, usize) -> bool) -> Out {
-    let t = Tokens::get();
+    let t = Ink::get();
     let painter = ui.painter().clone();
     let labels = row.labels;
     let h = &row.handles;
@@ -631,7 +694,7 @@ pub fn show(ui: &mut egui::Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(
             }
             if let Some(icon) = group.icon {
                 let icon_rect = Rect::from_center_size(br.center() - vec2(0.0, 3.0), vec2(26.0, 26.0));
-                torno_ui_kit::icons::paint_icon(&painter, icon_rect, icon, f32::from(t.icon.a()) / 255.0);
+                torno_ui_kit::icons::paint_icon(&painter, icon_rect, icon, 1.0);
             }
             dropdown_arrow(&painter, pos2(br.center().x, br.bottom() - 3.0), t.text_dim);
             if fresp.backing_on_hover_text(group.tip).clicked() && group.enabled {
@@ -967,19 +1030,19 @@ impl MenuStyle<'_> {
 /// step below the menu's own header, written as named, not in capitals, so it reads as part of
 /// the menu rather than above it.
 pub fn heading_font() -> FontId {
-    torno_ui_kit::type_face::semibold(Tokens::get().font_micro)
+    torno_ui_kit::type_face::semibold(Ink::get().font_micro)
 }
 
 /// A group heading in a menu's list, `label` translated.
 pub fn section_heading(ui: &mut egui::Ui, label: &str, width: f32) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
     ui.painter().text(rect.left_center() + vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, label, heading_font(), t.text_dim);
 }
 
 /// The note under a menu (how pinning works), translated.
 pub fn section_footer(ui: &mut egui::Ui, message: &str) {
-    let t = Tokens::get();
+    let t = Ink::get();
     ui.separator();
     ui.add_space(4.0);
     ui.add(egui::Label::new(egui::RichText::new(message).size(t.font_small).color(t.text_dim)).wrap());
@@ -988,7 +1051,7 @@ pub fn section_footer(ui: &mut egui::Ui, message: &str) {
 
 /// The widest menu row, at least 200, including space for a checkmark beside icon-bearing entries.
 pub fn menu_width<'a>(ui: &egui::Ui, entries: impl IntoIterator<Item = (&'a str, &'a str, &'a str, bool)>) -> f32 {
-    let t = Tokens::get();
+    let t = Ink::get();
     let font = FontId::proportional(t.font_button);
     entries
         .into_iter()
@@ -1061,7 +1124,7 @@ pub fn menu_tip(ui: &egui::Ui, menu: Rect, resp: &egui::Response, add: impl FnOn
 /// strength when the search points this row out (#7287). Returns what was chosen, with the row's
 /// response (for the app's drags and tips).
 pub fn menu_row(ui: &mut egui::Ui, entry: &MenuEntry, width: f32, revealed: Option<f32>, style: &MenuStyle) -> (Option<MenuAction>, egui::Response) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let (rect, _) = ui.allocate_exact_size(vec2(width, ROW_H), Sense::hover());
     // Every row drags onto the ribbon (to pin it there); enabled rows also start their command.
     let sense = if entry.enabled { Sense::click_and_drag() } else { Sense::drag() };
@@ -1412,7 +1475,7 @@ pub fn grid(ui: &mut egui::Ui, entries: &[(Option<&str>, MenuEntry)], loose: &[&
     egui::ScrollArea::vertical().id_salt("panel_menu_grid").max_height(height).min_scrolled_height(height).show(ui, |ui| {
         let (area, _) = ui.allocate_exact_size(vec2(width, layout.size.y), Sense::hover());
         let origin = area.left_top() + vec2(inset, 0.0);
-        let t = Tokens::get();
+        let t = Ink::get();
         for (at, w, heading) in &layout.headings {
             let clip = ui.clip_rect().intersect(Rect::from_min_size(origin + at.to_vec2(), vec2(*w, GRID_HEADING)));
             let painter = ui.painter().with_clip_rect(clip);
@@ -1440,7 +1503,7 @@ pub fn grid(ui: &mut egui::Ui, entries: &[(Option<&str>, MenuEntry)], loose: &[&
 /// One icon of a grid menu at `rect`: clicked, dragged or right-clicked like a list row; a pin in
 /// its corner says it is on the ribbon. Returns what was chosen, with the icon drawn.
 pub fn grid_cell(ui: &mut egui::Ui, entry: &MenuEntry, rect: Rect, style: &MenuStyle) -> (Option<MenuAction>, GridCell) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let sense = if entry.enabled { Sense::click_and_drag() } else { Sense::drag() };
     let resp = ui.interact(rect, style.focus_id(entry.id), sense);
     if resp.has_focus() && !ui.clip_rect().contains_rect(rect) {
@@ -1469,11 +1532,11 @@ pub fn grid_cell(ui: &mut egui::Ui, entry: &MenuEntry, rect: Rect, style: &MenuS
     let cell = rect.shrink(2.0);
     let mut neutral = Vec::new();
     if hot {
-        neutral.push(egui::Shape::rect_filled(cell, t.control_radius, t.accent_soft));
+        neutral.push(egui::Shape::rect_filled(cell, t.radius_sm, t.accent_soft));
         torno_ui_registry::publish_handle(&handle(style.hot, entry.id), rect.center());
     }
     if resp.has_focus() && !entry.app_paints {
-        neutral.push(egui::Shape::rect_stroke(cell, t.control_radius, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside));
+        neutral.push(egui::Shape::rect_stroke(cell, t.radius_sm, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside));
     }
     let neutral = egui::Shape::Vec(neutral);
     let deferred = if entry.app_paints {
@@ -1572,11 +1635,11 @@ pub fn drag_end(
 
 /// The dragged command's icon under the pointer, crossed out when releasing removes it.
 fn drag_ghost(ui: &egui::Ui, icon: &str, at: Pos2, removing: bool, handles: &Handles) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.scope_id().with("ribbon_drag_ghost")));
     let r = Rect::from_center_size(at + vec2(14.0, 16.0), vec2(30.0, 30.0));
     p.rect(r, t.radius_sm, t.toolbar.gamma_multiply(0.92), Stroke::new(1.0, if removing { t.error } else { t.accent }), egui::StrokeKind::Inside);
-    torno_ui_kit::icons::paint_icon(&p, r.shrink(5.0), icon, f32::from(t.icon.a()) / 255.0);
+    torno_ui_kit::icons::paint_icon(&p, r.shrink(5.0), icon, 1.0);
     if removing {
         let s = Stroke::new(2.0, t.error);
         let x = Rect::from_center_size(r.right_top(), vec2(9.0, 9.0));
@@ -1622,7 +1685,7 @@ pub struct DeferredLook {
 /// pressed button (`<namespace>:pressed:<id>`), the focused one (`<namespace>:focus:<id>`) and
 /// how many are pressed (`<namespace>:pressed`).
 pub fn paint_deferred(ui: &egui::Ui, items: Vec<(Deferred, DeferredLook)>, namespace: &str) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let mut count = 0;
     for (paint, look) in items {
         let ink = if !look.enabled {

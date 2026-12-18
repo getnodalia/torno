@@ -1,6 +1,7 @@
 //! The ribbon from plain data, no app: how groups fit, and what a click on the tab row or the
 //! panel row returns.
 use super::*;
+use torno_theme::Tokens;
 
 fn sizes(buttons: &[usize]) -> Vec<PanelSize> {
     buttons.iter().map(|&b| PanelSize { buttons: vec![ButtonSize { width: BUTTON_MIN_WIDTH, min_width: BUTTON_MIN_WIDTH }; b] }).collect()
