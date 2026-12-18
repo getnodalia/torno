@@ -387,7 +387,7 @@ mod viewport_details;
 mod viewport_layout;
 mod viewport_status;
 mod viewport_status_fixture;
-pub use torno_ui_kit::window_chrome;
+pub mod window_chrome;
 mod wireframe_silhouettes;
 pub mod workspace;
 

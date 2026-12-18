@@ -1,7 +1,7 @@
 //! Collected glyph artwork. Caption geometry adapted from VectorCraft (MIT OR Apache-2.0).
 use egui::{Color32, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use torno_ui_kit::icons::glyphs::Caption;
 use torno_ui_kit::icons::glyphs::Glyphs;
-use torno_ui_kit::window_chrome::Caption;
 
 /// [`Glyphs::transport`]: a history transport mark centred on `c`.
 pub fn transport_glyph(p: &egui::Painter, c: egui::Pos2, what: &str, col: Color32) {

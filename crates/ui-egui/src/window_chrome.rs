@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! Window chrome Torno's windows share: the window's settings ([`viewport`]) and its title bar,
 //! drawn from plain inputs ([`TitleBar`]) and answering with [`WindowAction`]s for the app to run.
 //!
@@ -25,10 +26,10 @@
 //!
 //! Adapted from VectorCraft's `crates/ui-egui/src/titlebar.rs` (MIT OR Apache-2.0).
 
-use crate::icons::glyphs::paint_glyph;
 use egui::{
     CursorIcon, Id, LayerId, Order, PointerButton, Pos2, Rect, ResizeDirection, Sense, Stroke, Ui, ViewportBuilder, ViewportCommand, pos2, vec2,
 };
+use torno_ui_kit::icons::glyphs::paint_glyph;
 
 pub mod native_menu;
 
@@ -62,12 +63,7 @@ pub fn viewport(title: &str, app_id: &str, custom_titlebar: bool) -> ViewportBui
         .with_app_id(app_id)
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Caption {
-    Minimize,
-    Maximize,
-    Close,
-}
+pub use torno_ui_kit::icons::glyphs::Caption;
 
 /// Left to right.
 pub const CAPTIONS: [Caption; 3] = [Caption::Minimize, Caption::Maximize, Caption::Close];
@@ -527,7 +523,7 @@ mod tests {
 
     impl Bar {
         fn new(bar: TitleBar, width: f32) -> Self {
-            Self { ctx: crate::test_support::context(), bar, width, time: 0.0, maximized: false, content: None, action: None }
+            Self { ctx: crate::fonts::test_context(), bar, width, time: 0.0, maximized: false, content: None, action: None }
         }
 
         fn rect(&self) -> Rect {
@@ -732,7 +728,7 @@ mod tests {
 
     impl Hooked {
         fn new() -> Self {
-            Self { ctx: crate::test_support::context(), time: 0.0 }
+            Self { ctx: crate::fonts::test_context(), time: 0.0 }
         }
 
         fn frame(&mut self, events: Vec<Event>, focused: bool, add: impl FnMut(&mut egui::Ui)) -> Vec<Event> {
@@ -858,7 +854,7 @@ mod tests {
 
     #[test]
     fn focus_or_pointer_return_asks_the_window_to_set_its_cursor_again() {
-        let ctx = crate::test_support::context();
+        let ctx = crate::fonts::test_context();
         let run = |events: Vec<Event>| {
             let raw =
                 RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))), time: Some(0.1), events, ..Default::default() };
