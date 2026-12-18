@@ -14,6 +14,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod library;
 mod mill;
 mod offset;
 mod ops;
@@ -23,6 +24,7 @@ mod sim;
 
 use std::fmt;
 
+pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
 pub use ops::{Side, contour, drill, drill_cycles, facing, pocket};
 pub use post::{Dialect, post, post_with};

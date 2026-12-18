@@ -129,11 +129,27 @@ pub struct CamPanel {
     result: Option<(Fields, Result<Value, String>)>,
     /// Why the last "suggest feeds and speeds" gave nothing.
     suggest_error: Option<String>,
+    /// The shop's saved tools (`cam.tools`), by name.
+    library: Vec<Value>,
+    /// Which of them the choice shows: 0 is none, `n` is `library[n - 1]`.
+    library_pick: usize,
+    /// The name a tool is saved under.
+    tool_name: String,
+    /// Why the library could not be read or changed, last time.
+    library_error: Option<String>,
 }
 
 impl Default for CamPanel {
     fn default() -> Self {
-        Self { fields: Fields::default(), result: None, suggest_error: None }
+        Self {
+            fields: Fields::default(),
+            result: None,
+            suggest_error: None,
+            library: Vec::new(),
+            library_pick: 0,
+            tool_name: String::new(),
+            library_error: None,
+        }
     }
 }
 
@@ -297,9 +313,13 @@ impl Fields {
 
 /// Open the window with its defaults, or bring it to `operation` when it is open.
 pub fn open(app: &mut SolveApp, operation: Option<usize>) {
+    let fresh = app.cam_panel.is_none();
     let mut panel = app.cam_panel.take().unwrap_or_default();
     if let Some(op) = operation.filter(|o| *o < OPERATIONS.len()) {
         panel.fields.operation = op;
+    }
+    if fresh {
+        refresh_library(app, &mut panel);
     }
     recompute(app, &mut panel);
     app.cam_panel = Some(panel);
@@ -312,6 +332,87 @@ fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
     let id = format!("cam.{}", panel.fields.operation_name());
     let result = panel.fields.params().and_then(|p| app.session.execute(&id, &p).map_err(|e| e.to_string()));
     panel.result = Some((panel.fields.clone(), result));
+}
+
+/// A number as typed back into a field: no trailing zeros.
+fn typed(v: &Value, key: &str) -> String {
+    v[key].as_f64().map_or_else(String::new, |x| format!("{x}"))
+}
+
+/// Reads the saved tools again, keeping the same tool chosen when it is still there.
+fn refresh_library(app: &mut SolveApp, panel: &mut CamPanel) {
+    let chosen = panel.library_pick.checked_sub(1).and_then(|i| panel.library.get(i)).and_then(|t| t["name"].as_str().map(str::to_string));
+    match app.session.execute("cam.tools", &json!({})) {
+        Ok(v) => {
+            panel.library = v["tools"].as_array().cloned().unwrap_or_default();
+            panel.library_error = None;
+        }
+        Err(e) => {
+            panel.library.clear();
+            panel.library_error = Some(e.to_string());
+        }
+    }
+    panel.library_pick = chosen.and_then(|n| panel.library.iter().position(|t| t["name"].as_str() == Some(n.as_str()))).map_or(0, |i| i + 1);
+}
+
+/// Fills the tool fields from the saved tool the choice shows.
+fn pick_tool(panel: &mut CamPanel) {
+    let Some(t) = panel.library_pick.checked_sub(1).and_then(|i| panel.library.get(i)).cloned() else { return };
+    let f = &mut panel.fields;
+    f.diameter = typed(&t, "diameter");
+    f.feed = typed(&t, "feed");
+    f.plunge_feed = typed(&t, "plunge_feed");
+    f.spindle_rpm = typed(&t, "spindle_rpm");
+    f.flutes = typed(&t, "flutes");
+    if t["kind"].as_str() == Some("v_cutter") {
+        f.angle = typed(&t, "angle");
+    }
+    panel.tool_name = t["name"].as_str().unwrap_or_default().to_string();
+}
+
+/// Saves the tool the fields describe under the typed name, replacing a saved tool of that name.
+fn save_tool(app: &mut SolveApp, panel: &mut CamPanel) {
+    let f = &panel.fields;
+    let call = (|| -> Result<Value, String> {
+        let kind = match f.operation_name() {
+            "chamfer" => "v_cutter",
+            "drill" => "drill",
+            _ => "end_mill",
+        };
+        let mut c = f.tool()?;
+        c["name"] = json!(panel.tool_name);
+        c["kind"] = json!(kind);
+        c["flutes"] = json!(number("Flutes", &f.flutes)?.max(0.0) as u32);
+        if kind == "v_cutter" {
+            c["angle"] = json!(number("Cutter angle", &f.angle)?);
+        }
+        Ok(c)
+    })();
+    match call.and_then(|c| app.session.execute("cam.tool_save", &c).map_err(|e| e.to_string())) {
+        Ok(_) => {
+            refresh_library(app, panel);
+            panel.library_pick = panel
+                .library
+                .iter()
+                .position(|t| t["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(panel.tool_name.trim())))
+                .map_or(0, |i| i + 1);
+        }
+        Err(e) => panel.library_error = Some(e),
+    }
+}
+
+/// Takes the chosen saved tool out of the library.
+fn delete_tool(app: &mut SolveApp, panel: &mut CamPanel) {
+    let Some(name) = panel.library_pick.checked_sub(1).and_then(|i| panel.library.get(i)).and_then(|t| t["name"].as_str().map(str::to_string)) else {
+        return;
+    };
+    match app.session.execute("cam.tool_delete", &json!({"name": name})) {
+        Ok(_) => {
+            panel.library_pick = 0;
+            refresh_library(app, panel);
+        }
+        Err(e) => panel.library_error = Some(e.to_string()),
+    }
 }
 
 /// Fills the feed and spindle fields from the material, the tool and its flutes.
@@ -401,6 +502,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(mut panel) = app.cam_panel.take() else { return };
     let title = torno_ui_text::tr_label("Toolpath");
     let (mut save_code, mut copy_sheet, mut save_sheet, mut want_suggest) = (None::<String>, false, false, false);
+    let (mut lib_picked, mut lib_save, mut lib_delete) = (false, false, false);
     let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
         .fields()
         .actions("", torno_ui_text::tr("ui.close"), None)
@@ -450,6 +552,23 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                 }
             }
             ui_kit::section_heading(ui, "Tool");
+            let names: Vec<&str> = std::iter::once(torno_ui_text::tr("ui.cam.lib_none"))
+                .chain(panel.library.iter().map(|t| t["name"].as_str().unwrap_or_default()))
+                .collect();
+            let before = panel.library_pick;
+            ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.lib_pick"), "cam_library", &mut panel.library_pick, &names);
+            lib_picked = panel.library_pick != before;
+            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.lib_name"), &mut panel.tool_name, "");
+            if ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.lib_save"), "save", !panel.tool_name.trim().is_empty(), false).clicked() {
+                lib_save = true;
+            }
+            if ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.lib_delete"), "delete", panel.library_pick > 0, true).clicked() {
+                lib_delete = true;
+            }
+            if let Some(e) = &panel.library_error {
+                ui_kit::text(ui, e, ui_kit::Text::Error("cam_library_error"));
+            }
+            let f = &mut panel.fields;
             let mats: Vec<&str> = MATERIALS.iter().map(|m| torno_ui_text::tr_label(m.1)).collect();
             ui_kit::choice_row(ui, torno_ui_text::tr_label("Material"), "cam_material", &mut f.material, &mats);
             ui_kit::text_row(ui, torno_ui_text::tr_label("Flutes"), &mut f.flutes, "1 - 12");
@@ -519,6 +638,15 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         });
     if closed || action != ui_kit::Action::None {
         return;
+    }
+    if lib_picked {
+        pick_tool(&mut panel);
+    }
+    if lib_save {
+        save_tool(app, &mut panel);
+    }
+    if lib_delete {
+        delete_tool(app, &mut panel);
     }
     if want_suggest {
         suggest(app, &mut panel);
@@ -690,6 +818,41 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_is_saved_picked_back_into_the_fields_and_deleted() {
+        let dir = std::env::temp_dir().join(format!("torno-cam-panel-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        torno_engine::cmd::cam_tools::use_tools_file(Some(dir.join("cam-tools.json")));
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel::default();
+        refresh_library(&mut h.app, &mut panel);
+        assert!(panel.library.is_empty() && panel.library_error.is_none(), "no file yet is an empty library");
+
+        panel.fields.diameter = "3.5".into();
+        panel.fields.feed = "450".into();
+        panel.fields.flutes = "3".into();
+        save_tool(&mut h.app, &mut panel);
+        assert!(panel.library_error.is_some(), "a tool needs a name");
+        panel.tool_name = "3.5 mm carbide".into();
+        save_tool(&mut h.app, &mut panel);
+        assert_eq!(panel.library_error, None);
+        assert_eq!(panel.library.len(), 1);
+        assert_eq!(panel.library_pick, 1, "the saved tool is the chosen one");
+
+        panel.fields.diameter = "6".into();
+        panel.fields.feed = "800".into();
+        panel.fields.flutes = "2".into();
+        pick_tool(&mut panel);
+        assert_eq!((panel.fields.diameter.as_str(), panel.fields.feed.as_str(), panel.fields.flutes.as_str()), ("3.5", "450", "3"));
+        assert_eq!(panel.fields.params().unwrap()["tool"]["diameter"], json!(3.5), "the picked tool is what the toolpath uses");
+
+        delete_tool(&mut h.app, &mut panel);
+        assert!(panel.library.is_empty() && panel.library_pick == 0);
+        torno_engine::cmd::cam_tools::use_tools_file(None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_ribbon_button_opens_the_window_on_its_operation_and_closing_changes_nothing() {
         use serde_json::json;
         let mut h = crate::scenario::Harness::new();
@@ -724,6 +887,7 @@ mod tests {
                 ("chamfer", Some("cam.chamfer")),
                 ("bore", Some("cam.bore")),
                 ("simulation", Some("cam.pocket")),
+                ("library", Some("cam.pocket")),
             ] {
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
@@ -737,12 +901,28 @@ mod tests {
                     // A stock makes the window show what the program would take off.
                     h.app.cam_panel.as_mut().unwrap().fields.stock = "80,60,12".into();
                 }
+                if name == "library" {
+                    // Two saved tools, the first chosen: the Tool group as a shop would see it.
+                    let file = std::env::temp_dir().join(format!("torno-cam-evidence-{}.json", std::process::id()));
+                    let _ = std::fs::remove_file(&file);
+                    torno_engine::cmd::cam_tools::use_tools_file(Some(file));
+                    for (name, d, feed, flutes) in [("6 mm carbide, 2 flutes", 6.0, 800.0, 2), ("3 mm carbide, 3 flutes", 3.0, 450.0, 3)] {
+                        let call =
+                            json!({"name": name, "diameter": d, "feed": feed, "plunge_feed": feed / 3.0, "spindle_rpm": 8000, "flutes": flutes});
+                        h.app.session.execute("cam.tool_save", &call).unwrap();
+                    }
+                    let mut panel = h.app.cam_panel.take().unwrap();
+                    refresh_library(&mut h.app, &mut panel);
+                    panel.library_pick = 1;
+                    pick_tool(&mut panel);
+                    h.app.cam_panel = Some(panel);
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
                 let mut textures = std::collections::HashMap::new();
                 // The simulation rows sit under the long form: a taller screen shows them.
-                let size = egui::vec2(1500., if name == "simulation" { 1500. } else { 1000. });
+                let size = egui::vec2(1500., if name == "simulation" || name == "library" { 1500. } else { 1000. });
                 for frame in 0..10 {
                     let mut output = h.ctx.run_ui(
                         egui::RawInput {
@@ -767,6 +947,7 @@ mod tests {
                 }
             }
         }
+        torno_engine::cmd::cam_tools::use_tools_file(None);
         torno_theme::set_dark(previous);
     }
 }

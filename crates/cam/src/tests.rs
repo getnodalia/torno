@@ -657,3 +657,54 @@ fn a_canned_cycle_is_simulated_like_the_plain_drill() {
     assert!(drill_cycles(&tool(), &cut(6.0), &[], 2.0).is_err());
     assert!(drill_cycles(&Tool { diameter: 0.0, ..tool() }, &cut(6.0), &holes(), 2.0).is_err());
 }
+
+fn endmill(name: &str, diameter: f64) -> LibraryTool {
+    LibraryTool { name: name.to_string(), kind: ToolKind::EndMill, tool: Tool { diameter, ..tool() }, flutes: 2, angle: 0.0 }
+}
+
+#[test]
+fn a_library_keeps_tools_by_name_and_replaces_a_repeated_one() {
+    let mut lib = Library::new();
+    lib.save(endmill("6 mm carbide", 6.0)).unwrap();
+    lib.save(endmill("3 mm carbide", 3.0)).unwrap();
+    assert_eq!(lib.tools().iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["3 mm carbide", "6 mm carbide"]);
+    // The same name in other case and with spaces is the same tool: it is replaced, not added.
+    lib.save(endmill("  6 MM Carbide ", 6.35)).unwrap();
+    assert_eq!(lib.tools().len(), 2);
+    assert_eq!(lib.get("6 mm carbide").unwrap().tool.diameter, 6.35);
+    assert_eq!(lib.get("6 mm carbide").unwrap().name, "6 MM Carbide");
+}
+
+#[test]
+fn a_library_refuses_a_tool_that_cannot_cut_and_says_why() {
+    let mut lib = Library::new();
+    assert!(lib.save(endmill("", 6.0)).is_err(), "no name");
+    assert!(lib.save(endmill("a\nb", 6.0)).is_err(), "control character in the name");
+    assert!(lib.save(endmill(&"x".repeat(MAX_NAME + 1), 6.0)).is_err(), "name too long");
+    assert!(lib.save(endmill("zero", 0.0)).is_err(), "no diameter");
+    assert!(lib.save(endmill("nan", f64::NAN)).is_err());
+    let mut t = endmill("no flutes", 6.0);
+    t.flutes = 0;
+    assert!(lib.save(t).is_err());
+    let mut v = endmill("v", 6.0);
+    v.kind = ToolKind::VCutter;
+    v.angle = 180.0;
+    assert!(lib.save(v.clone()).is_err(), "a V cutter needs an angle under 180");
+    v.angle = 90.0;
+    assert!(lib.save(v).is_ok());
+    assert_eq!(lib.tools().len(), 1, "the refused ones left nothing behind");
+}
+
+#[test]
+fn a_library_is_bounded_and_removes_by_name() {
+    let tools: Vec<LibraryTool> = (0..=MAX_TOOLS).map(|i| endmill(&format!("t{i}"), 6.0)).collect();
+    assert!(matches!(Library::from_tools(tools), Err(CamError::TooLarge(_))));
+    let mut lib = Library::from_tools((0..MAX_TOOLS).map(|i| endmill(&format!("t{i}"), 6.0)).collect()).unwrap();
+    assert!(matches!(lib.save(endmill("one more", 6.0)), Err(CamError::TooLarge(_))));
+    assert!(lib.save(endmill("T7", 5.0)).is_ok(), "replacing a full library's tool is fine");
+    assert!(lib.remove(" t7 "));
+    assert!(!lib.remove("t7"), "already gone");
+    assert!(lib.save(endmill("one more", 6.0)).is_ok());
+    assert_eq!(ToolKind::parse("drill"), Ok(ToolKind::Drill));
+    assert!(ToolKind::parse("saw").is_err());
+}

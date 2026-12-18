@@ -19,7 +19,7 @@ const CMD: &str = "cam.toolpath";
 
 macro_rules! operation_doc {
     () => {
-        "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter); \
+        "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle); \
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
@@ -114,6 +114,14 @@ impl ToolIn {
     }
 }
 
+/// The tool of a call: the four numbers, or the name of one in the tool library.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ToolRef {
+    Name(String),
+    Values(ToolIn),
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CutIn {
@@ -155,7 +163,7 @@ impl SetupIn {
 #[serde(deny_unknown_fields)]
 struct In {
     operation: String,
-    tool: ToolIn,
+    tool: ToolRef,
     cut: CutIn,
     rect: Option<[f64; 4]>,
     outline: Option<Vec<[f64; 2]>>,
@@ -179,13 +187,17 @@ struct In {
     name: Option<String>,
 }
 
-fn run(_s: &mut Session, p: &Value) -> Result<Value> {
+pub(super) fn run(_s: &mut Session, p: &Value) -> Result<Value> {
     toolpath(CMD, p)
 }
 
 fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
     let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(cmd, e.to_string()))?;
-    let tool = i.tool.tool();
+    let (tool, library_angle) = match &i.tool {
+        ToolRef::Values(t) => (t.tool(), None),
+        ToolRef::Name(name) => super::cam_tools::resolve(cmd, name)?,
+    };
+    let angle = i.angle.or(library_angle).unwrap_or(90.0);
     let cut = Cut { depth: i.cut.depth, step_down: i.cut.step_down, safe_z: i.cut.safe_z, stepover: i.cut.stepover };
     let need = |what: &str| bad(cmd, format!("`{}` needs {what}", i.operation));
     let fail = |e: CamError| bad(cmd, e.to_string());
@@ -212,7 +224,7 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
             i.outline.as_deref().ok_or_else(|| need("`outline`"))?,
             side("outside")?,
             i.width.ok_or_else(|| need("`width`"))?,
-            i.angle.unwrap_or(90.0),
+            angle,
             i.tip.unwrap_or(0.0),
         ),
         "bore" => nodalia_cam::bore(&tool, &cut, i.center.ok_or_else(|| need("`center`"))?, i.hole_diameter.ok_or_else(|| need("`hole_diameter`"))?),
@@ -246,7 +258,7 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
     });
     if let Some(st) = &i.stock {
         let cutter = if i.operation == "chamfer" {
-            nodalia_cam::Cutter::V { diameter: tool.diameter, angle: i.angle.unwrap_or(90.0), tip: i.tip.unwrap_or(0.0) }
+            nodalia_cam::Cutter::V { diameter: tool.diameter, angle, tip: i.tip.unwrap_or(0.0) }
         } else {
             nodalia_cam::Cutter::Flat { diameter: tool.diameter }
         };
