@@ -79,6 +79,7 @@ pub mod edit_clipboard;
 pub mod edit_in_place;
 mod feature_edit;
 pub mod file_menu;
+pub mod workspace_switcher;
 #[cfg(test)]
 mod font_literals_tests;
 pub mod fonts;

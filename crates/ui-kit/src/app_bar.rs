@@ -6,8 +6,7 @@
 //! access buttons, an offer pill, the document tabs, the assistant and the search field. Its parts
 //! are published in the widget registry under the names the app gives ([`Handles`]).
 
-use crate::BackingTooltipExt as _;
-use egui::{Painter, Rect, Sense, pos2, vec2};
+use egui::{Painter, Rect, pos2, vec2};
 use torno_theme::Tokens;
 
 /// The bar's height: the window's title bar on desktop builds.
@@ -238,85 +237,3 @@ pub fn tab_shape(painter: &Painter, t: &Tokens, r: Rect, active: bool, hovered: 
     painter.rect_filled(r, t.radius_md, fill);
 }
 
-/// The workspace switcher at the ribbon's left end: the workspace's icon and name over a caption
-/// with a chevron (one line while the ribbon is folded, the stage bar's own look in a staged
-/// workspace), under an accent strip.
-pub struct Switcher<'a> {
-    pub name: &'a str,
-    pub caption: &'a str,
-    /// A kit icon name.
-    pub icon: &'a str,
-    pub tip: &'a str,
-    /// Its menu is open: drawn held.
-    pub open: bool,
-    /// On a floating card (rounder, its accent strip inset by the card's corner).
-    pub floating: bool,
-    /// The ribbon shows button labels (a taller switcher).
-    pub labels: bool,
-    /// The ribbon is folded to its tab row.
-    pub folded: bool,
-    /// The staged workspace's look.
-    pub stage: bool,
-    pub accent: egui::Color32,
-    /// Its rect, and its rect as a target.
-    pub handle_rect: &'a str,
-    pub handle_target: &'a str,
-}
-
-/// Draws the switcher in `ws`; returns whether it was clicked (the app opens its workspace menu
-/// from `ws`).
-pub fn switcher(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
-    let t = Tokens::get();
-    let painter = ui.painter().clone();
-    let wresp = ui.interact(ws, ui.scope_id().with("workspace_switcher"), Sense::click());
-    if wresp.hovered() || data.open {
-        painter.rect_filled(ws, if data.floating { t.radius_lg } else { 0 }, t.hover);
-    }
-    // NDL Engineering: no accent strip across the top. The workspace is a quiet rounded tile whose
-    // icon alone carries the colour.
-    if data.floating && !(wresp.hovered() || data.open) {
-        painter.rect_filled(ws.shrink(2.0), t.radius_lg, t.hover.gamma_multiply(0.4));
-    }
-    if !data.floating {
-        t.secondary_line(&painter, [ws.right_top(), ws.right_bottom()], t.border);
-    }
-    let caption_room = (ws.width() - 2.0 * t.space_8 - t.space_12).max(0.0);
-    if data.stage {
-        crate::StageBar::workspace(ui, ws, data.icon, data.name, data.caption);
-    } else if data.folded {
-        // Folded to the tab row: the workspace's name and its arrow, on one line.
-        let galley = egui::WidgetText::from(egui::RichText::new(data.name).size(t.font_button).color(t.text)).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            caption_room,
-            egui::TextStyle::Button,
-        );
-        let label_width = galley.size().x;
-        crate::ribbon_paint::galley_at(ui, pos2(ws.center().x - 6.0, ws.center().y + 1.0), galley, t.text);
-        crate::ribbon_paint::dropdown_arrow(&painter, pos2(ws.center().x - 6.0 + label_width / 2.0 + 7.0, ws.center().y + 1.5), t.text_dim);
-    } else {
-        let labels = data.labels;
-        let icon = Rect::from_center_size(pos2(ws.center().x, ws.top() + if labels { 39.0 } else { 25.0 }), vec2(30.0, 30.0));
-        crate::icons::paint_icon(&painter, icon, data.icon, 1.0);
-        crate::ribbon_paint::text(ui, pos2(ws.center().x, ws.top() + if labels { 69.0 } else { 50.0 }), data.name, t.font_button, t.text, true);
-        // Long translations share the switcher's width with the arrow and its gap.
-        let galley = egui::WidgetText::from(egui::RichText::new(data.caption).size(t.font_small).color(t.text_dim)).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Truncate),
-            caption_room,
-            egui::TextStyle::Button,
-        );
-        let label_width = galley.size().x;
-        crate::ribbon_paint::galley_at(ui, pos2(ws.center().x - 6.0, ws.top() + if labels { 89.0 } else { 70.0 }), galley, t.text_dim);
-        let arrow = pos2(ws.center().x - 6.0 + label_width / 2.0 + 7.0, ws.top() + if labels { 89.5 } else { 70.5 });
-        crate::ribbon_paint::dropdown_arrow(&painter, arrow, t.text_dim);
-    }
-    let clicked = wresp.backing_on_hover_text(data.tip).clicked();
-    torno_ui_registry::publish_rect(data.handle_rect, ws);
-    torno_ui_registry::publish_target(data.handle_target, ws);
-    clicked
-}
-
-#[cfg(test)]
-#[path = "app_bar_tests.rs"]
-mod tests;
