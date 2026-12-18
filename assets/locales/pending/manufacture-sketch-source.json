@@ -1,0 +1,37 @@
+{
+  "en": {
+    "ui.cam.sketch_pick": "Outline from",
+    "ui.cam.sketch_typed": "Typed values",
+    "ui.cam.sketch_profile": "Profile number"
+  },
+  "es": {
+    "ui.cam.sketch_pick": "Contorno desde",
+    "ui.cam.sketch_typed": "Valores escritos",
+    "ui.cam.sketch_profile": "Número de perfil"
+  },
+  "ar": {
+    "ui.cam.sketch_pick": "المحيط من",
+    "ui.cam.sketch_typed": "قيم مكتوبة",
+    "ui.cam.sketch_profile": "رقم المقطع"
+  },
+  "he": {
+    "ui.cam.sketch_pick": "קווי המתאר מתוך",
+    "ui.cam.sketch_typed": "ערכים מוקלדים",
+    "ui.cam.sketch_profile": "מספר פרופיל"
+  },
+  "ja": {
+    "ui.cam.sketch_pick": "輪郭の取得元",
+    "ui.cam.sketch_typed": "入力した値",
+    "ui.cam.sketch_profile": "プロファイル番号"
+  },
+  "vi": {
+    "ui.cam.sketch_pick": "Lấy đường viền từ",
+    "ui.cam.sketch_typed": "Giá trị đã nhập",
+    "ui.cam.sketch_profile": "Số hồ sơ"
+  },
+  "zh": {
+    "ui.cam.sketch_pick": "轮廓来自",
+    "ui.cam.sketch_typed": "输入的数值",
+    "ui.cam.sketch_profile": "轮廓编号"
+  }
+}

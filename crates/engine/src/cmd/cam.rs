@@ -3,9 +3,9 @@
 //! (`nodalia-cam`). `cam.toolpath` takes any of them by name; `cam.facing` … `cam.drill` are the
 //! same call with the operation fixed, one per button of the Manufacture workspace. `cam.setup`
 //! checks a work offset and machine travel, `cam.feeds_speeds` suggests a tool's speeds and
-//! `cam.setup_sheet` writes the sheet an operator reads. They read no part of the design yet:
-//! taking outlines from sketches and faces is the Manufacture workspace's next step. Nothing is
-//! changed, so none of them has an undo step.
+//! `cam.setup_sheet` writes the sheet an operator reads. An operation reads the design only through
+//! `sketch` (and `profile`), see `cam_sketch`; faces are the next step. Nothing is changed, so
+//! none of them has an undo step.
 
 use nodalia_cam::{CamError, Cut, Dialect, Material, SheetLine, Side, Tool, Travel};
 use serde::Deserialize;
@@ -24,6 +24,7 @@ macro_rules! operation_doc {
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out); \
+     sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
      stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
      → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
@@ -41,30 +42,30 @@ macro_rules! op {
     };
 }
 
-fn facing(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.facing", "facing", p)
+fn facing(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.facing", "facing", p)
 }
-fn contour(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.contour", "contour", p)
+fn contour(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.contour", "contour", p)
 }
-fn pocket(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.pocket", "pocket", p)
+fn pocket(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.pocket", "pocket", p)
 }
-fn slot(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.slot", "slot", p)
+fn slot(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.slot", "slot", p)
 }
-fn chamfer(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.chamfer", "chamfer", p)
+fn chamfer(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.chamfer", "chamfer", p)
 }
-fn bore(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.bore", "bore", p)
+fn bore(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.bore", "bore", p)
 }
-fn drill(_s: &mut Session, p: &Value) -> Result<Value> {
-    run_as("cam.drill", "drill", p)
+fn drill(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.drill", "drill", p)
 }
 
 /// The same call as `cam.toolpath` with `operation` set (a call that names another one is refused).
-fn run_as(cmd: &str, operation: &str, p: &Value) -> Result<Value> {
+fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
     let mut q = p.clone();
     let Some(obj) = q.as_object_mut() else { return Err(bad(cmd, "the parameters must be an object")) };
     match obj.get("operation").and_then(Value::as_str) {
@@ -73,6 +74,7 @@ fn run_as(cmd: &str, operation: &str, p: &Value) -> Result<Value> {
             obj.insert("operation".into(), json!(operation));
         }
     }
+    let q = super::cam_sketch::resolve(s, cmd, operation, &q)?;
     toolpath(cmd, &q)
 }
 
@@ -187,8 +189,10 @@ struct In {
     name: Option<String>,
 }
 
-pub(super) fn run(_s: &mut Session, p: &Value) -> Result<Value> {
-    toolpath(CMD, p)
+pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
+    let operation = p.get("operation").and_then(Value::as_str).unwrap_or_default();
+    let q = super::cam_sketch::resolve(s, CMD, operation, p)?;
+    toolpath(CMD, &q)
 }
 
 fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
@@ -526,5 +530,114 @@ mod tests {
         let text = sheet["text"].as_str().unwrap();
         assert!(text.contains("Bracket") && text.contains("80 x 60 x 12") && text.contains("1 min 15 s"), "{text}");
         assert!(run_cmd("cam.setup_sheet", json!({"operations": 3})).is_err());
+    }
+
+    /// A plate sketch with a round hole in it, on the plane `plane`, in a session of its own.
+    fn plate(plane: &str) -> Session {
+        let mut s = Session::default();
+        let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        run(&mut s, "sketch.create", json!({"plane": plane, "name": "Plate"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], [40, 0], [40, 30], [0, 30]], "closed": true}));
+        run(&mut s, "sketch.circle.center", json!({"center": [20, 15], "radius": 5}));
+        run(&mut s, "sketch.finish", json!({}));
+        s
+    }
+
+    fn exec(s: &mut Session, id: &str, p: Value) -> Result<Value> {
+        s.execute(id, &p)
+    }
+
+    #[test]
+    fn a_pocket_takes_its_outline_and_its_island_from_a_sketch() {
+        let mut s = plate("XY");
+        let mut typed = base("pocket");
+        typed["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        let circle: Vec<[f64; 2]> = (0..64)
+            .map(|k| {
+                let a = k as f64 * std::f64::consts::TAU / 64.0;
+                [20.0 + 5.0 * a.cos(), 15.0 + 5.0 * a.sin()]
+            })
+            .collect();
+        typed["islands"] = json!([circle]);
+        let by_hand = exec(&mut s, "cam.pocket", typed).unwrap();
+        let mut p = base("pocket");
+        p["sketch"] = json!("Plate");
+        let drawn = exec(&mut s, "cam.pocket", p).unwrap();
+        let (a, b) = (by_hand["cutting_length_mm"].as_f64().unwrap(), drawn["cutting_length_mm"].as_f64().unwrap());
+        assert!(b > 150.0 && (a - b).abs() / a < 0.1, "typed {a} mm against sketched {b} mm");
+        assert_eq!(drawn["min_z"], json!(-4.0));
+        // The hole is an island: the same pocket without it cuts through the middle and is longer.
+        let mut plain = base("pocket");
+        plain["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        let without = exec(&mut s, "cam.pocket", plain).unwrap();
+        assert_ne!(without["cutting_length_mm"], drawn["cutting_length_mm"]);
+    }
+
+    #[test]
+    fn a_drill_and_a_bore_take_the_centre_of_a_profile_from_a_sketch() {
+        let mut s = plate("XY");
+        let mut typed = base("drill");
+        typed["points"] = json!([[20, 15]]);
+        let by_hand = exec(&mut s, "cam.drill", typed).unwrap();
+        // Both profiles of the plate are centred on (20, 15): the outline and the round hole.
+        for pick in [json!(0), json!(1)] {
+            let mut p = base("drill");
+            p["sketch"] = json!("Plate");
+            p["profile"] = pick.clone();
+            assert_eq!(exec(&mut s, "cam.drill", p).unwrap()["gcode"], by_hand["gcode"], "profile {pick}");
+        }
+        let mut all = base("drill");
+        all["sketch"] = json!("Plate");
+        assert!(
+            exec(&mut s, "cam.drill", all).unwrap()["moves"].as_u64() > by_hand["moves"].as_u64(),
+            "no `profile` drills every profile: two holes take more moves than one"
+        );
+        let mut typed = base("bore");
+        typed["center"] = json!([20, 15]);
+        typed["hole_diameter"] = json!(10);
+        let by_hand = exec(&mut s, "cam.bore", typed).unwrap();
+        let mut p = base("bore");
+        p["sketch"] = json!("Plate");
+        p["profile"] = json!(1);
+        p["hole_diameter"] = json!(10);
+        assert_eq!(exec(&mut s, "cam.bore", p).unwrap()["gcode"], by_hand["gcode"]);
+    }
+
+    #[test]
+    fn a_sketch_that_is_not_flat_on_xy_or_is_misused_is_refused_with_the_reason() {
+        let mut front = plate("XZ");
+        let mut p = base("contour");
+        p["sketch"] = json!("Plate");
+        assert!(exec(&mut front, "cam.contour", p).unwrap_err().to_string().contains("XY"));
+
+        let mut s = plate("XY");
+        let mut p = base("contour");
+        p["sketch"] = json!("Nothing");
+        assert!(exec(&mut s, "cam.contour", p.clone()).unwrap_err().to_string().contains("no sketch"));
+        p["sketch"] = json!("Plate");
+        p["outline"] = json!([[0, 0], [1, 0], [1, 1]]);
+        assert!(exec(&mut s, "cam.contour", p.clone()).unwrap_err().to_string().contains("outline"));
+        p.as_object_mut().unwrap().remove("outline");
+        for bad_profile in [json!(7), json!(-1), json!(1.5), json!("a"), json!([0])] {
+            p["profile"] = bad_profile;
+            assert!(exec(&mut s, "cam.contour", p.clone()).is_err());
+        }
+        let mut orphan = base("contour");
+        orphan["profile"] = json!(0);
+        assert!(exec(&mut s, "cam.contour", orphan).unwrap_err().to_string().contains("sketch"));
+        let mut slot = base("slot");
+        slot["sketch"] = json!("Plate");
+        assert!(exec(&mut s, "cam.slot", slot).unwrap_err().to_string().contains("slot"));
+    }
+
+    #[test]
+    fn facing_covers_the_bounds_of_the_sketched_profile() {
+        let mut s = plate("XY");
+        let mut typed = base("facing");
+        typed["rect"] = json!([0, 0, 40, 30]);
+        let by_hand = exec(&mut s, "cam.facing", typed).unwrap();
+        let mut p = base("facing");
+        p["sketch"] = json!("Plate");
+        assert_eq!(exec(&mut s, "cam.facing", p).unwrap()["gcode"], by_hand["gcode"]);
     }
 }

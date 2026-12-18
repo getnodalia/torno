@@ -81,6 +81,12 @@ struct Fields {
     travel_max: String,
     /// The stock block for the setup sheet, `x,y,z`, or empty.
     stock: String,
+    /// The sketch (by feature id) the outline, bore centre or holes are read from, or none for the
+    /// typed values; and which of its profiles (empty: the first, and every one for a drill).
+    sketch: Option<u64>,
+    profile: String,
+    /// A fingerprint of that sketch as the design has it now, so the answer follows the design.
+    design: u64,
 }
 
 impl Default for Fields {
@@ -118,6 +124,9 @@ impl Default for Fields {
             travel_min: String::new(),
             travel_max: String::new(),
             stock: String::new(),
+            sketch: None,
+            profile: String::new(),
+            design: 0,
         }
     }
 }
@@ -137,6 +146,8 @@ pub struct CamPanel {
     tool_name: String,
     /// Why the library could not be read or changed, last time.
     library_error: Option<String>,
+    /// The sketches of the design, `(feature id, name)`, for the outline to be taken from.
+    sketches: Vec<(u64, String)>,
 }
 
 impl Default for CamPanel {
@@ -149,6 +160,7 @@ impl Default for CamPanel {
             library_pick: 0,
             tool_name: String::new(),
             library_error: None,
+            sketches: Vec::new(),
         }
     }
 }
@@ -249,9 +261,19 @@ impl Fields {
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
             p["stock"] = json!({"min": [0.0, 0.0], "max": [x, y], "thickness": z});
         }
+        if let Some(id) = self.sketch.filter(|_| operation != "slot") {
+            p["sketch"] = json!(id);
+            let n = self.profile.trim();
+            if !n.is_empty() {
+                p["profile"] = json!(n.parse::<u64>().map_err(|_| torno_ui_text::tr("ui.cam.sketch_profile").to_string())?);
+            }
+        }
+        let sketched = p.get("sketch").is_some();
         match operation {
             "drill" => {
-                p["points"] = json!(holes(&self.holes)?);
+                if !sketched {
+                    p["points"] = json!(holes(&self.holes)?);
+                }
                 p["canned"] = json!(self.canned);
             }
             "slot" => {
@@ -260,9 +282,21 @@ impl Fields {
                 p["width"] = json!(number("Slot width", &self.slot_width)?);
             }
             "bore" => {
-                p["center"] = json!(point("Centre", &self.centre)?);
+                if !sketched {
+                    p["center"] = json!(point("Centre", &self.centre)?);
+                }
                 p["hole_diameter"] = json!(number("Hole diameter", &self.hole_diameter)?);
             }
+            _ if sketched => match operation {
+                "contour" => p["side"] = json!(SIDES.get(self.side).copied().unwrap_or("outside")),
+                "chamfer" => {
+                    p["side"] = json!(SIDES.get(self.side.min(1)).copied().unwrap_or("outside"));
+                    p["width"] = json!(number("Chamfer width", &self.chamfer_width)?);
+                    p["angle"] = json!(number("Cutter angle", &self.angle)?);
+                    p["tip"] = json!(number("Flat tip", &self.tip)?);
+                }
+                _ => {}
+            },
             _ => {
                 let (x, y) = (number("X", &self.x)?, number("Y", &self.y)?);
                 let (w, h) = (number("Width", &self.width)?, number("Height", &self.height)?);
@@ -321,8 +355,19 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     if fresh {
         refresh_library(app, &mut panel);
     }
+    refresh_sketches(app, &mut panel);
     recompute(app, &mut panel);
     app.cam_panel = Some(panel);
+}
+
+/// The design's sketches for the outline choice, and a fingerprint of the one picked so the
+/// answer is made again when the sketch changes. A sketch that is gone is let go of.
+fn refresh_sketches(app: &SolveApp, panel: &mut CamPanel) {
+    panel.sketches = torno_engine::cmd::cam_sketch::sketches(&app.session);
+    if panel.fields.sketch.is_some_and(|id| !panel.sketches.iter().any(|(s, _)| *s == id)) {
+        panel.fields.sketch = None;
+    }
+    panel.fields.design = panel.fields.sketch.map_or(0, |id| torno_engine::cmd::cam_sketch::fingerprint(&app.session, id));
 }
 
 fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
@@ -517,7 +562,28 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             ui_kit::section_heading(ui, "Operation");
             ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
             let operation = f.operation_name();
+            let mut from_sketch = false;
+            if operation != "slot" && !panel.sketches.is_empty() {
+                let f = &mut panel.fields;
+                let names: Vec<&str> =
+                    std::iter::once(torno_ui_text::tr("ui.cam.sketch_typed")).chain(panel.sketches.iter().map(|s| s.1.as_str())).collect();
+                let mut pick = f.sketch.and_then(|id| panel.sketches.iter().position(|s| s.0 == id)).map_or(0, |i| i + 1);
+                ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
+                f.sketch = pick.checked_sub(1).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
+                if f.sketch.is_some() {
+                    ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
+                }
+                from_sketch = f.sketch.is_some();
+            }
+            let f = &mut panel.fields;
             match operation {
+                "drill" if from_sketch => {
+                    ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.canned"), &mut f.canned);
+                }
+                "bore" if from_sketch => {
+                    ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
+                }
+                _ if from_sketch => {}
                 "drill" => {
                     ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
                     ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.canned"), &mut f.canned);
@@ -651,6 +717,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if want_suggest {
         suggest(app, &mut panel);
     }
+    refresh_sketches(app, &mut panel);
     recompute(app, &mut panel);
     if copy_sheet || save_sheet {
         match sheet_text(app, &panel) {
@@ -777,6 +844,42 @@ mod tests {
     }
 
     #[test]
+    fn a_sketch_replaces_the_typed_shape_and_the_answer_follows_the_design() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let sk = run(&mut h, "sketch.create", json!({"plane": "XY", "name": "Plate"}))["sketch"].as_u64().unwrap();
+        run(&mut h, "sketch.line", json!({"points": [[0, 0], [60, 0], [60, 20], [0, 20]], "closed": true}));
+        run(&mut h, "sketch.finish", json!({}));
+
+        let mut panel = CamPanel::default();
+        refresh_sketches(&h.app, &mut panel);
+        assert_eq!(panel.sketches, vec![(sk, "Plate".to_string())]);
+        // Typed values first: the 40 x 30 default rectangle.
+        recompute(&mut h.app, &mut panel);
+        let typed = panel.result.clone().unwrap().1.unwrap()["cutting_length_mm"].as_f64().unwrap();
+        // The sketch's 60 x 20 plate instead, whatever is typed in the shape fields.
+        panel.fields.sketch = Some(sk);
+        panel.fields.width = "not a number".into();
+        refresh_sketches(&h.app, &mut panel);
+        assert!(panel.fields.params().unwrap()["sketch"] == json!(sk) && panel.fields.params().unwrap().get("outline").is_none());
+        recompute(&mut h.app, &mut panel);
+        let drawn = panel.result.clone().unwrap().1.unwrap()["cutting_length_mm"].as_f64().unwrap();
+        assert!((drawn - typed).abs() > 1.0, "typed {typed} mm, sketched {drawn} mm");
+        // Drawing more in the sketch makes the next answer again.
+        let key = panel.fields.design;
+        run(&mut h, "sketch.edit", json!({"sketch": sk}));
+        run(&mut h, "sketch.line", json!({"points": [[70, 0], [90, 0], [90, 20], [70, 20]], "closed": true}));
+        run(&mut h, "sketch.finish", json!({}));
+        refresh_sketches(&h.app, &mut panel);
+        assert_ne!(panel.fields.design, key, "the fingerprint follows the sketch");
+        // A sketch that is no longer in the design is let go of and the typed values are back.
+        run(&mut h, "selection.delete", json!({"items": [{"type": "feature", "id": sk}]}));
+        refresh_sketches(&h.app, &mut panel);
+        assert!(panel.fields.sketch.is_none() && panel.sketches.is_empty());
+    }
+
+    #[test]
     fn the_setup_sheet_follows_the_answer_and_waits_for_one() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
@@ -888,6 +991,7 @@ mod tests {
                 ("bore", Some("cam.bore")),
                 ("simulation", Some("cam.pocket")),
                 ("library", Some("cam.pocket")),
+                ("sketch", Some("cam.pocket")),
             ] {
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
@@ -917,12 +1021,25 @@ mod tests {
                     pick_tool(&mut panel);
                     h.app.cam_panel = Some(panel);
                 }
+                if name == "sketch" {
+                    // A bracket plate with a round hole, drawn in the design and picked as the outline.
+                    let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
+                    let sk = run(&mut h, "sketch.create", json!({"plane": "XY", "name": "Bracket plate"}))["sketch"].as_u64().unwrap();
+                    run(&mut h, "sketch.line", json!({"points": [[5, 5], [75, 5], [75, 55], [5, 55]], "closed": true}));
+                    run(&mut h, "sketch.circle.center", json!({"center": [40, 30], "radius": 10}));
+                    run(&mut h, "sketch.finish", json!({}));
+                    let mut panel = h.app.cam_panel.take().unwrap();
+                    panel.fields.sketch = Some(sk);
+                    panel.fields.stock = "80,60,12".into();
+                    h.app.cam_panel = Some(panel);
+                    open(&mut h.app, None);
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
                 let mut textures = std::collections::HashMap::new();
                 // The simulation rows sit under the long form: a taller screen shows them.
-                let size = egui::vec2(1500., if name == "simulation" || name == "library" { 1500. } else { 1000. });
+                let size = egui::vec2(1500., if name == "simulation" || name == "library" || name == "sketch" { 1500. } else { 1000. });
                 for frame in 0..10 {
                     let mut output = h.ctx.run_ui(
                         egui::RawInput {
