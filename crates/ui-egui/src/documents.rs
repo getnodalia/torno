@@ -1987,7 +1987,7 @@ pub(crate) fn uses_file(app: &SolveApp, path: &str) -> bool {
 }
 
 #[cfg(test)]
-use crate::app_bar::{drop_slot, tab_layout as layout, tab_shape};
+use crate::bar_layout::{drop_slot, tab_layout as layout};
 #[cfg(test)]
 use egui::{pos2, vec2};
 #[cfg(test)]
@@ -2507,7 +2507,17 @@ mod tests {
             let r = Rect::from_min_size(pos2(10.0, 5.0), vec2(80.0, 30.0));
             for (active, hovered) in [(false, false), (false, true), (true, false)] {
                 let ctx = crate::fonts::test_context();
-                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| tab_shape(ui.painter(), &t, r, active, hovered));
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    // The fills `panel_host`'s tab chips use.
+                    let fill = if active {
+                        t.app_bar_tab_active
+                    } else if hovered {
+                        t.app_bar_hover
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    ui.painter().rect_filled(r, t.radius_md, fill);
+                });
                 out.textures_delta.clear();
                 let rects: Vec<_> = out
                     .shapes

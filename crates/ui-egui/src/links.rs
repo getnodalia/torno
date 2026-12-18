@@ -58,24 +58,6 @@ pub fn title_bar(app: &SolveApp) -> impl Iterator<Item = &'static Link> + '_ {
     LINKS.iter().filter(|l| (l.shown)(&app.preferences))
 }
 
-/// The title bar's pills, left to right; `wide` gives the named ones their name.
-pub fn pills(app: &SolveApp, wide: bool) -> Vec<torno_ui_kit::app_bar::Pill<'static>> {
-    title_bar(app)
-        .map(|l| torno_ui_kit::app_bar::Pill {
-            id: l.id,
-            icon: l.icon,
-            label: if l.named { torno_ui_text::tr(l.button) } else { "" },
-            labelled: l.named && wide,
-            tip: torno_ui_text::tr(l.tip),
-            hide_tip: torno_ui_text::tr(l.hide_tip),
-            name: torno_ui_text::tr(l.name),
-            hide_name: torno_ui_text::tr(l.hide_name),
-            fill: l.fill,
-            ink: egui::Color32::WHITE,
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

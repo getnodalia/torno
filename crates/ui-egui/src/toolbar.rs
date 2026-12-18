@@ -6,7 +6,7 @@ use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::ribbon::{self, BUTTON_MIN_WIDTH, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
-use crate::{SolveApp, app_bar, icons};
+use crate::{SolveApp, bar_layout, icons};
 use torno_theme::Tokens;
 
 pub use crate::workspace::TABS;
@@ -2757,15 +2757,15 @@ fn view_place(key: egui::Key) -> Option<u8> {
         .and_then(|i| u8::try_from(i).ok())
 }
 
-/// The Report a bug button for this header layout ([`app_bar::report_rect`]).
+/// The Report a bug button for this header layout ([`bar_layout::report_rect`]).
 #[cfg(test)]
 fn report_rect(bar: Rect, captions: f32, tabs_start: f32, label_width: f32, version_width: f32, layout: HeaderLayout) -> (Rect, bool) {
     let version = (layout.version == VersionPlace::Header).then_some(version_width);
-    app_bar::report_rect(bar, captions, tabs_start, label_width, version, layout.report == ReportButton::Icon)
+    bar_layout::report_rect(bar, captions, tabs_start, label_width, version, layout.report == ReportButton::Icon)
 }
 
 #[cfg(test)]
-use app_bar::{CLUSTER_BUTTONS, REPORT_TEXT_X, RIGHT_GROUP, help_x, version_room};
+use bar_layout::{CLUSTER_BUTTONS, REPORT_TEXT_X, RIGHT_GROUP, help_x, version_room};
 
 /// A grid drop-down's commands as the grid lays them out: their ids under their headings.
 #[cfg(test)]

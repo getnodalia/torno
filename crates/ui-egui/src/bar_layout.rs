@@ -1,13 +1,8 @@
-//! The application bar as components: the bar ([`show`]) and its document tabs ([`tabs`]). The bar: the app's mark and name, Home, the File button, the file
-//! actions (Save, Undo, Redo…), room for the app's quick-access buttons, and at the right Help,
-//! Settings, Report a bug, the command search's place and the version. The app describes the bar
-//! as plain data ([`AppBar`]); [`show`] draws it inside the title bar's content rect and returns
-//! what was chosen ([`BarAction`]) with the places it leaves to the app ([`BarOut`]): its quick
-//! access buttons, an offer pill, the document tabs, the assistant and the search field. Its parts
-//! are published in the widget registry under the names the app gives ([`Handles`]).
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Title-bar geometry the app still shares: the right-hand group's widths, where Report a bug and
+//! the version sit, the document tabs' layout and drop slot, and the actions of a tab's menu.
 
-use egui::{Painter, Rect, pos2, vec2};
-use torno_theme::Tokens;
+use egui::{Rect, pos2, vec2};
 
 /// The bar's height: the window's title bar on desktop builds.
 pub const HEIGHT: f32 = 34.0;
@@ -22,36 +17,10 @@ const TABS_KEPT: f32 = 124.0;
 const MIN_TAB: f32 = 90.0;
 /// Where the Report a bug text starts, from the button's left edge.
 pub const REPORT_TEXT_X: f32 = 29.0;
-/// The fills of the bar's pills. They are the services' own colours (Ko-fi coral, Discord
-/// blurple), the same in every theme; both take white ink.
-pub mod brand {
-    use egui::Color32;
-    pub const KOFI: Color32 = Color32::from_rgb(0xFF, 0x5E, 0x5B);
-    pub const DISCORD: Color32 = Color32::from_rgb(0x58, 0x65, 0xF2);
-}
 /// A bar narrower than this shows no product name, no Undo and Redo, and narrower file actions.
 const COMPACT: f32 = 640.0;
 /// Space the File menu keeps below its rows for its frame and a gap above the window's bottom.
 /// The least height the File menu's rows get, about three rows, however short the window.
-
-/// A link pill before Report a bug: a flat coloured capsule with a mark, a label while the bar is
-/// wide and a small × on its right that asks to hide it.
-#[derive(Clone, Copy, Debug)]
-pub struct Pill<'a> {
-    /// Its name in handles and in the actions it returns.
-    pub id: &'a str,
-    pub icon: &'a str,
-    /// Shown beside the mark on a wide bar (`labelled`); empty for an icon-only pill.
-    pub label: &'a str,
-    pub labelled: bool,
-    pub tip: &'a str,
-    pub hide_tip: &'a str,
-    /// The accessible names of the pill and of its ×.
-    pub name: &'a str,
-    pub hide_name: &'a str,
-    pub fill: egui::Color32,
-    pub ink: egui::Color32,
-}
 
 /// The room right of Report a bug for the version (`version_width`, measured), or None where the
 /// bar shows none. The version sits 12 points from the caption buttons with a gap before the
@@ -223,16 +192,4 @@ pub fn drop_slot(left: f32, x0: f32, widths: &[f32], first: usize, from: usize) 
         at += w.unwrap_or(0.0);
     }
     first + best.0
-}
-
-/// Tabs are rounded chips on the bar; the selected one has the stronger fill.
-pub fn tab_shape(painter: &Painter, t: &Tokens, r: Rect, active: bool, hovered: bool) {
-    let fill = if active {
-        t.app_bar_tab_active
-    } else if hovered {
-        t.app_bar_hover
-    } else {
-        egui::Color32::TRANSPARENT
-    };
-    painter.rect_filled(r, t.radius_md, fill);
 }

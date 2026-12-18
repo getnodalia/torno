@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use crate::app_bar::{TabAction, TabMenuRow};
+use crate::bar_layout::{TabAction, TabMenuRow};
 use crate::design_views::ViewKind;
 use crate::{SolveApp, documents, new_window, ui_kit};
 

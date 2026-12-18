@@ -13,7 +13,7 @@ pub mod access;
 pub mod agent_chat;
 pub mod agent_cursor;
 pub mod ai_connect;
-pub use torno_ui_kit::app_bar;
+pub mod bar_layout;
 pub use torno_ui_kit::blur;
 pub mod bom_panel;
 pub mod browser;

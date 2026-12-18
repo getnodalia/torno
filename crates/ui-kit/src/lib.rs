@@ -7,7 +7,6 @@
 //! Geometry, typography and colours come from `torno_theme::Tokens`. See `docs/ui-kit.md`.
 
 // Components: each takes plain data and returns the action chosen.
-pub mod app_bar;
 pub mod blur;
 pub mod browser;
 pub mod frame;
