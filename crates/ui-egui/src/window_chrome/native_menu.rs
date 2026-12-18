@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
 //! The macOS menu bar, built from the kit's menu entries ([`Item`]) and answering with the id
 //! (and parameters) of the entry chosen, for the app to run through its own command table.
 //!
@@ -10,8 +11,8 @@
 //! same everywhere; only macOS turns it into native menus ([`NativeMenu`]); Windows and Linux keep
 //! their default (no menu bar).
 
-use crate::Item;
 use serde_json::Value;
+use torno_ui_kit::Item;
 
 /// The id of the app's Window menu: the system's window entries are added to it.
 pub const WINDOW: &str = "menu.window";
@@ -177,10 +178,10 @@ pub use native::NativeMenu;
 #[cfg(target_os = "macos")]
 mod native {
     use super::{MenuBar, MenuTable, Row, System};
-    use crate::Item;
     use muda::{AboutMetadata, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu, accelerator::Accelerator};
     use serde_json::Value;
     use std::sync::mpsc::{Receiver, sync_channel};
+    use torno_ui_kit::Item;
 
     /// The app's menu bar while it lives; dropping it takes the bar down.
     pub struct NativeMenu {

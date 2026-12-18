@@ -9,7 +9,13 @@ use std::sync::OnceLock;
 use egui::{Color32, Painter, Pos2, Rect, Stroke, Ui};
 use torno_theme::Tokens;
 
-use crate::window_chrome::Caption;
+/// A title-bar caption button.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Caption {
+    Minimize,
+    Maximize,
+    Close,
+}
 
 /// The host's glyph painters.
 #[derive(Clone, Copy)]
