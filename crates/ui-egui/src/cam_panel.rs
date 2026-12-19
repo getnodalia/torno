@@ -17,6 +17,21 @@ const CODE_ROWS: f32 = 10.0;
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
 const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
 const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Bore", "Drill"];
+/// The drill operation's rows: which cycle each hole gets, and what it needs.
+fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
+    let names: Vec<&str> = ["ui.cam.cycle_drill", "ui.cam.cycle_tap", "ui.cam.cycle_bore"].iter().map(|k| torno_ui_text::tr(k)).collect();
+    ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.cycle"), "cam_cycle", &mut f.cycle, &names);
+    match f.cycle {
+        1 => {
+            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.pitch"), &mut f.pitch, "mm");
+        }
+        2 => {}
+        _ => {
+            ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.canned"), &mut f.canned);
+        }
+    }
+}
+
 const SIDES: [&str; 3] = ["outside", "inside", "on"];
 const DIALECTS: [&str; 2] = ["iso", "grbl"];
 const WCS: [&str; 6] = ["G54", "G55", "G56", "G57", "G58", "G59"];
@@ -56,6 +71,9 @@ struct Fields {
     holes: String,
     /// Write each hole as one canned cycle (G81/G83) rather than as moves.
     canned: bool,
+    /// What each hole gets: a drill, a tap (G84) or a bore (G85); and the tap's thread pitch, mm.
+    cycle: usize,
+    pitch: String,
     /// A slot's end centres, `x,y`, and its width.
     from: String,
     to: String,
@@ -106,6 +124,8 @@ impl Default for Fields {
             height: s("30"),
             holes: s("10,10; 30,10; 30,20"),
             canned: false,
+            cycle: 0,
+            pitch: s("1"),
             from: s("5,15"),
             to: s("35,15"),
             slot_width: s("10"),
@@ -280,7 +300,14 @@ impl Fields {
                 if !sketched {
                     p["points"] = json!(holes(&self.holes)?);
                 }
-                p["canned"] = json!(self.canned);
+                match self.cycle {
+                    1 => {
+                        p["cycle"] = json!("tap");
+                        p["pitch"] = json!(number("Thread pitch", &self.pitch)?);
+                    }
+                    2 => p["cycle"] = json!("bore"),
+                    _ => p["canned"] = json!(self.canned),
+                }
             }
             "slot" => {
                 p["from"] = json!(point("From", &self.from)?);
@@ -583,16 +610,14 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             }
             let f = &mut panel.fields;
             match operation {
-                "drill" if from_sketch => {
-                    ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.canned"), &mut f.canned);
-                }
+                "drill" if from_sketch => cycle_rows(ui, f),
                 "bore" if from_sketch => {
                     ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
                 }
                 _ if from_sketch => {}
                 "drill" => {
                     ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
-                    ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.canned"), &mut f.canned);
+                    cycle_rows(ui, f);
                 }
                 "slot" => {
                     ui_kit::text_row(ui, torno_ui_text::tr_label("From"), &mut f.from, "x,y");
@@ -952,6 +977,33 @@ mod tests {
     }
 
     #[test]
+    fn a_tap_or_a_bore_cycle_reaches_the_gcode_and_a_bad_pitch_says_so() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel =
+            CamPanel { fields: Fields { operation: 6, cycle: 1, spindle_rpm: "400".to_string(), ..Fields::default() }, ..CamPanel::default() };
+        recompute(&mut h.app, &mut panel);
+        let Some((_, Ok(v))) = &panel.result else { panic!("no answer: {:?}", panel.result) };
+        let g = v["gcode"].as_str().unwrap_or_default();
+        assert!(g.contains("G84") && g.contains("F400"), "pitch 1 at 400 rev/min: {g}");
+        panel.fields.pitch = "9".to_string();
+        recompute(&mut h.app, &mut panel);
+        assert!(matches!(&panel.result, Some((_, Err(e))) if e.contains("pitch")), "{:?}", panel.result);
+        panel.fields.pitch = "abc".to_string();
+        recompute(&mut h.app, &mut panel);
+        assert!(matches!(&panel.result, Some((_, Err(_)))), "a pitch that is not a number is an error, not a guess");
+        panel.fields.cycle = 2;
+        recompute(&mut h.app, &mut panel);
+        let Some((_, Ok(v))) = &panel.result else { panic!("no answer: {:?}", panel.result) };
+        assert!(v["gcode"].as_str().unwrap_or_default().contains("G85"), "{v}");
+        panel.fields.dialect = 1;
+        panel.fields.cycle = 1;
+        panel.fields.pitch = "1".to_string();
+        recompute(&mut h.app, &mut panel);
+        assert!(matches!(&panel.result, Some((_, Err(e))) if e.contains("GRBL")), "GRBL cannot tap: {:?}", panel.result);
+    }
+
+    #[test]
     fn a_tool_is_saved_picked_back_into_the_fields_and_deleted() {
         let dir = std::env::temp_dir().join(format!("torno-cam-panel-tools-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1024,6 +1076,7 @@ mod tests {
                 ("library", Some("cam.pocket")),
                 ("sketch", Some("cam.pocket")),
                 ("ramp", Some("cam.pocket")),
+                ("tap", Some("cam.drill")),
             ] {
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
@@ -1053,6 +1106,11 @@ mod tests {
                     pick_tool(&mut panel);
                     h.app.cam_panel = Some(panel);
                 }
+                if name == "tap" {
+                    let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
+                    (f.cycle, f.spindle_rpm, f.depth, f.stock) = (1, "400".into(), "8".into(), "80,60,12".into());
+                    open(&mut h.app, None);
+                }
                 if name == "ramp" {
                     h.app.cam_panel.as_mut().unwrap().fields.ramp = "3".into();
                     open(&mut h.app, None);
@@ -1075,7 +1133,8 @@ mod tests {
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
                 let mut textures = std::collections::HashMap::new();
                 // The simulation rows sit under the long form: a taller screen shows them.
-                let size = egui::vec2(1500., if name == "simulation" || name == "library" || name == "sketch" { 1500. } else { 1000. });
+                let size =
+                    egui::vec2(1500., if name == "simulation" || name == "library" || name == "sketch" || name == "tap" { 1500. } else { 1000. });
                 for frame in 0..10 {
                     let mut output = h.ctx.run_ui(
                         egui::RawInput {

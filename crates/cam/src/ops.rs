@@ -2,7 +2,7 @@
 //! The operations: facing, contour, pocket and drill.
 
 use crate::offset::{self, Chain, area};
-use crate::{CamError, Cut, Move, P, Tool, Toolpath, invalid};
+use crate::{CamError, Cut, CycleKind, Move, P, Tool, Toolpath, invalid};
 
 /// Most outline points accepted.
 const MAX_POINTS: usize = 2000;
@@ -305,7 +305,44 @@ pub fn drill_cycles(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<T
     let pecks = u32::try_from(drill_cut.levels().len()).unwrap_or(u32::MAX).max(1);
     let mut tp = Toolpath::default();
     for p in points {
-        tp.moves.push(Move::Cycle { at: *p, retract: cut.safe_z, bottom: -cut.depth, pecks, feed: tool.plunge_feed });
+        tp.moves.push(Move::Cycle { kind: CycleKind::Drill, at: *p, retract: cut.safe_z, bottom: -cut.depth, pecks, feed: tool.plunge_feed });
     }
     Ok(tp)
+}
+
+/// Largest and smallest thread pitch a tap may have, mm.
+pub const PITCH_RANGE: (f64, f64) = (0.05, 10.0);
+
+fn cycle_each(kind: CycleKind, cut: &Cut, points: &[P], feed: f64) -> Toolpath {
+    let mut tp = Toolpath::default();
+    for p in points {
+        tp.moves.push(Move::Cycle { kind, at: *p, retract: cut.safe_z, bottom: -cut.depth, pecks: 1, feed });
+    }
+    tp
+}
+
+/// Taps each point, one G84 cycle per hole: down to the depth and back out at the feed that
+/// matches the thread, `pitch` times the spindle speed. The tool's diameter is the thread's
+/// nominal one; its feeds are not used. The control must be able to tap rigidly: nothing here
+/// has run on one.
+pub fn tap(tool: &Tool, cut: &Cut, points: &[P], pitch: f64) -> Result<Toolpath, CamError> {
+    let tap_cut = drill_check(tool, cut, points, cut.depth)?;
+    if !(pitch.is_finite() && (PITCH_RANGE.0..=PITCH_RANGE.1).contains(&pitch)) {
+        return Err(invalid("The thread pitch must be between 0.05 and 10 mm."));
+    }
+    if pitch >= tool.diameter {
+        return Err(CamError::Unsupported("The pitch is not smaller than the tap's diameter.".to_string()));
+    }
+    let feed = pitch * tool.spindle_rpm;
+    if !(feed.is_finite() && feed > 0.0 && feed <= 100_000.0) {
+        return Err(CamError::Unsupported("The pitch times the spindle speed is not a usable feed.".to_string()));
+    }
+    Ok(cycle_each(CycleKind::Tap, &tap_cut, points, feed))
+}
+
+/// Bores each point with one G85 cycle: in at the tool's plunge feed and out at the same feed,
+/// for a hole that already exists. The tool's diameter is the bar's cutting diameter.
+pub fn bore_cycles(tool: &Tool, cut: &Cut, points: &[P]) -> Result<Toolpath, CamError> {
+    let bore_cut = drill_check(tool, cut, points, cut.depth)?;
+    Ok(cycle_each(CycleKind::Bore, &bore_cut, points, tool.plunge_feed))
 }

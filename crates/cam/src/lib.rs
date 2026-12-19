@@ -27,7 +27,7 @@ use std::fmt;
 
 pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
-pub use ops::{Entry, RAMP_RANGE, Side, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with};
+pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
 pub use post::{Dialect, post, post_with};
 pub use setup::{Material, Setup, SheetLine, Travel, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
@@ -136,12 +136,25 @@ pub enum Move {
     /// `to`; `to`'s `z` may differ from the start's, which makes it a helix. Ending at the start's
     /// XY means a full turn. Feed in mm/min.
     Arc { to: [f64; 3], center: P, ccw: bool, feed: f64 },
-    /// A canned drilling cycle at `at`: down from the retract plane `retract` to `bottom`
-    /// (negative, below the stock top) in `pecks` equal pecks at `feed`, chips cleared to the
-    /// plane between pecks, and out to the plane at the end. `pecks` of 1 is a plain drill
-    /// (G81), more is a peck drill (G83). The program writes it as one line; every other
-    /// consumer sees it as the moves [`Toolpath::expanded`] gives.
-    Cycle { at: P, retract: f64, bottom: f64, pecks: u32, feed: f64 },
+    /// A canned cycle at `at`: down from the retract plane `retract` to `bottom` (negative,
+    /// below the stock top) at `feed`, and out to the plane at the end. For a [`CycleKind::Drill`]
+    /// it goes in `pecks` equal pecks with the chips cleared to the plane between them; `pecks`
+    /// of 1 is a plain drill (G81), more is a peck drill (G83). A tap (G84) or a bore (G85)
+    /// goes in once and comes out at the same feed, and ignores `pecks`. The program writes it
+    /// as one line; every other consumer sees it as the moves [`Toolpath::expanded`] gives.
+    Cycle { kind: CycleKind, at: P, retract: f64, bottom: f64, pecks: u32, feed: f64 },
+}
+
+/// What a canned cycle does at the bottom and on the way out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CycleKind {
+    /// Drilling: G81, or G83 when it pecks. Out at the rapid rate.
+    Drill,
+    /// Tapping, G84: the spindle reverses at the bottom and the tap backs out at the same feed.
+    /// Needs a control with rigid tapping; the feed is the pitch times the spindle speed.
+    Tap,
+    /// Boring, G85: in at the feed and out at the feed, so the bar leaves a clean wall.
+    Bore,
 }
 
 impl Move {
@@ -209,10 +222,16 @@ impl Toolpath {
         }
         let mut out = Toolpath::default();
         for m in &self.moves {
-            let Move::Cycle { at, retract, bottom, pecks, feed } = *m else {
+            let Move::Cycle { kind, at, retract, bottom, pecks, feed } = *m else {
                 out.moves.push(*m);
                 continue;
             };
+            if kind != CycleKind::Drill {
+                out.rapid([at[0], at[1], retract]);
+                out.feed([at[0], at[1], bottom], feed);
+                out.feed([at[0], at[1], retract], feed);
+                continue;
+            }
             let n = pecks.max(1);
             out.rapid([at[0], at[1], retract]);
             for i in 1..=n {

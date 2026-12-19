@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{CamError, Move, P, Setup, Tool, Toolpath, arc_sweep};
+use crate::{CamError, CycleKind, Move, P, Setup, Tool, Toolpath, arc_sweep};
 
 /// The flavour of G-code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,10 +62,19 @@ fn extents(path: &Toolpath) -> Option<([f64; 3], [f64; 3])> {
     lo[0].is_finite().then_some((lo, hi))
 }
 
+fn has_tap(path: &Toolpath) -> bool {
+    path.moves.iter().any(|m| matches!(m, Move::Cycle { kind: CycleKind::Tap, .. }))
+}
+
 /// [`post`] with a work offset and a check against the machine's travel: a program that leaves
 /// the box is an error naming the axis and the reach, never G-code.
 pub fn post_with(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> Result<String, CamError> {
     setup.check()?;
+    if dialect == Dialect::Grbl && has_tap(path) {
+        return Err(CamError::Unsupported(
+            "GRBL cannot tap: it cannot reverse the spindle in step with the feed. Use the iso dialect on a control with rigid tapping.".to_string(),
+        ));
+    }
     if let (Some(t), Some((lo, hi))) = (&setup.travel, extents(&path.expanded())) {
         let eps = 1e-6;
         for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
@@ -106,16 +115,31 @@ fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialec
     let mut at = [f64::NAN; 3];
     let mut mode = 0u8;
     let mut feed = f64::NAN;
-    // GRBL has no canned cycles: they are written out as moves there.
-    let path = if dialect == Dialect::Grbl { path.expanded() } else { std::borrow::Cow::Borrowed(path) };
+    // GRBL has no canned cycles: they are written out as moves there. A tap is not: moving the
+    // axis without the spindle reversing would wreck the tap, so the program says it is missing.
+    let grbl_tap = dialect == Dialect::Grbl && has_tap(path);
+    let path = if dialect == Dialect::Grbl && !grbl_tap { path.expanded() } else { std::borrow::Cow::Borrowed(path) };
+    if grbl_tap {
+        let _ = writeln!(out, "(NOT WRITTEN: GRBL cannot tap; use the iso dialect)");
+        let _ = writeln!(out, "M5");
+        let _ = writeln!(out, "M2");
+        return out;
+    }
     // The canned cycle in force (its numbers), until G80 cancels it.
-    let mut canned: Option<(f64, f64, u32, f64)> = None;
+    let mut canned: Option<(CycleKind, f64, f64, u32, f64)> = None;
     for m in &path.moves {
-        if let Move::Cycle { at: xy, retract, bottom, pecks, feed: f } = *m {
-            let key = (bottom, retract, pecks, f);
+        if let Move::Cycle { kind, at: xy, retract, bottom, pecks, feed: f } = *m {
+            let pecks = if kind == CycleKind::Drill { pecks } else { 1 };
+            let key = (kind, bottom, retract, pecks, f);
             let mut line = String::new();
             if canned != Some(key) {
-                let _ = write!(line, "G98 G{} ", if pecks > 1 { 83 } else { 81 });
+                let code = match kind {
+                    CycleKind::Drill if pecks > 1 => 83,
+                    CycleKind::Drill => 81,
+                    CycleKind::Tap => 84,
+                    CycleKind::Bore => 85,
+                };
+                let _ = write!(line, "G98 G{code} ");
             }
             let _ = write!(line, "X{} Y{} ", num(xy[0]), num(xy[1]));
             if canned != Some(key) {

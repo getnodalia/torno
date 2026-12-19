@@ -658,6 +658,83 @@ fn a_canned_cycle_is_simulated_like_the_plain_drill() {
     assert!(drill_cycles(&Tool { diameter: 0.0, ..tool() }, &cut(6.0), &holes(), 2.0).is_err());
 }
 
+// ---- Cycle 7: tapping (G84) and boring (G85) cycles ----
+
+fn tapper() -> Tool {
+    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 500.0 }
+}
+
+#[test]
+fn a_tap_goes_in_and_out_at_the_thread_feed() {
+    let tp = tap(&tapper(), &cut(8.0), &holes(), 1.0).unwrap();
+    assert_eq!(tp.moves.len(), holes().len(), "one cycle per hole");
+    let Move::Cycle { kind, bottom, retract, feed, .. } = tp.moves[0] else { panic!("not a cycle") };
+    assert_eq!((kind, bottom, retract), (CycleKind::Tap, -8.0, 5.0));
+    assert!((feed - 500.0).abs() < 1e-9, "pitch times rpm: {feed}");
+    // Written out, each hole is a rapid down to the plane, a feed to the bottom and a feed out.
+    let moves = tp.expanded();
+    assert_eq!(moves.moves.len(), holes().len() * 3);
+    assert_eq!(moves.moves[1], Move::Feed([10.0, 10.0, -8.0], 500.0));
+    assert_eq!(moves.moves[2], Move::Feed([10.0, 10.0, 5.0], 500.0));
+    assert_eq!(tp.min_z(), Some(-8.0));
+    // The way out is cutting too, so it counts in the length and the time.
+    assert!((tp.cutting_length() - holes().len() as f64 * 26.0).abs() < 1e-9, "{}", tp.cutting_length());
+}
+
+#[test]
+fn a_tap_is_written_as_one_g84_cycle_and_grbl_refuses_it() {
+    let tp = tap(&tapper(), &cut(8.0), &holes(), 1.0).unwrap();
+    let g = post("threads", &tapper(), &tp, 5.0, Dialect::Iso);
+    assert_eq!(g.matches("G84").count(), 1, "{g}");
+    assert!(g.contains("G98 G84 X10 Y10 Z-8 R5 F500"), "{g}");
+    assert!(g.contains("\nX30 Y10\nX50 Y20\n") && !g.contains('Q'), "{g}");
+    assert!(g.find("G84").unwrap() < g.find("G80").unwrap() && g.find("G80").unwrap() < g.find("M5").unwrap(), "{g}");
+    let err = post_with("threads", &tapper(), &tp, 5.0, Dialect::Grbl, &Setup::default()).unwrap_err();
+    assert!(err.to_string().contains("GRBL cannot tap"), "{err}");
+    // The plain writer cannot fail, so it writes no motion at all rather than a tap that would
+    // move without the spindle reversing.
+    let plain = post("threads", &tapper(), &tp, 5.0, Dialect::Grbl);
+    assert!(plain.contains("NOT WRITTEN") && !plain.contains("G1 ") && !plain.contains("G0 X"), "{plain}");
+}
+
+#[test]
+fn a_thread_pitch_that_makes_no_sense_is_refused() {
+    for pitch in [0.0, -1.0, 0.01, 10.5, 6.0, 8.0, f64::NAN, f64::INFINITY] {
+        assert!(tap(&tapper(), &cut(8.0), &holes(), pitch).is_err(), "pitch {pitch}");
+    }
+    assert!(tap(&tapper(), &cut(8.0), &[], 1.0).is_err());
+    assert!(tap(&Tool { diameter: 0.0, ..tapper() }, &cut(8.0), &holes(), 1.0).is_err());
+    let fast = Tool { spindle_rpm: 1e9, ..tapper() };
+    assert!(matches!(tap(&fast, &cut(8.0), &holes(), 1.0), Err(CamError::Unsupported(_))), "a feed beyond any machine");
+}
+
+#[test]
+fn a_bore_cycle_feeds_out_and_grbl_writes_it_as_moves() {
+    let tp = bore_cycles(&tool(), &cut(10.0), &holes()).unwrap();
+    let g = post("bores", &tool(), &tp, 5.0, Dialect::Iso);
+    assert!(g.contains("G98 G85 X10 Y10 Z-10 R5 F300") && g.contains("\nX30 Y10\nX50 Y20\n"), "{g}");
+    let moves = tp.expanded();
+    assert_eq!(moves.moves[1], Move::Feed([10.0, 10.0, -10.0], 300.0));
+    assert_eq!(moves.moves[2], Move::Feed([10.0, 10.0, 5.0], 300.0), "out at the feed, not at the rapid rate");
+    let grbl = post_with("bores", &tool(), &tp, 5.0, Dialect::Grbl, &Setup::default()).unwrap();
+    assert!(!grbl.contains("G8"), "{grbl}");
+    assert!(bore_cycles(&tool(), &cut(10.0), &[]).is_err());
+}
+
+#[test]
+fn a_tap_and_a_bore_are_simulated_and_checked_against_the_travel_like_a_drill() {
+    let run = |tp: &Toolpath| {
+        let mut sim = Simulation::new(&block(), 0.25).unwrap();
+        sim.run(&Cutter::Flat { diameter: 6.0 }, tp).unwrap().removed_mm3
+    };
+    let drilled = run(&drill(&tool(), &cut(6.0), &holes(), 10.0).unwrap());
+    assert!((run(&tap(&tapper(), &cut(6.0), &holes(), 1.0).unwrap()) - drilled).abs() < 1e-9);
+    assert!((run(&bore_cycles(&tool(), &cut(6.0), &holes()).unwrap()) - drilled).abs() < 1e-9);
+    let setup = Setup { travel: Some(Travel { min: [0.0, 0.0, -50.0], max: [40.0, 40.0, 20.0] }), ..Setup::default() };
+    let err = post_with("t", &tapper(), &tap(&tapper(), &cut(6.0), &holes(), 1.0).unwrap(), 5.0, Dialect::Iso, &setup).unwrap_err();
+    assert!(err.to_string().contains("X"), "{err}");
+}
+
 fn endmill(name: &str, diameter: f64) -> LibraryTool {
     LibraryTool { name: name.to_string(), kind: ToolKind::EndMill, tool: Tool { diameter, ..tool() }, flutes: 2, angle: 0.0 }
 }

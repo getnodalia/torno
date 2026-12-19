@@ -23,7 +23,7 @@ macro_rules! operation_doc {
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
-     bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out); \
+     bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
      stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
@@ -176,6 +176,8 @@ struct In {
     peck: Option<f64>,
     ramp: Option<f64>,
     canned: Option<bool>,
+    cycle: Option<String>,
+    pitch: Option<f64>,
     from: Option<[f64; 2]>,
     to: Option<[f64; 2]>,
     width: Option<f64>,
@@ -215,6 +217,19 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
     if i.ramp.is_some() && !matches!(i.operation.as_str(), "contour" | "pocket") {
         return Err(bad(cmd, "`ramp` applies to a contour or a pocket"));
     }
+    let cycle = i.cycle.as_deref().unwrap_or("drill");
+    if i.operation == "drill" && !matches!(cycle, "drill" | "tap" | "bore") {
+        return Err(bad(cmd, format!("`cycle` is \"drill\", \"tap\" or \"bore\", not \"{cycle}\"")));
+    }
+    if i.operation != "drill" && (i.cycle.is_some() || i.pitch.is_some()) {
+        return Err(bad(cmd, "`cycle` and `pitch` apply to a drill"));
+    }
+    if i.pitch.is_some() && cycle != "tap" {
+        return Err(bad(cmd, "`pitch` applies to `cycle` \"tap\""));
+    }
+    if cycle != "drill" && i.peck.is_some() {
+        return Err(bad(cmd, format!("a {cycle} cycle goes in once: `peck` applies to a drill")));
+    }
     let entry = i.ramp.map_or(nodalia_cam::Entry::Plunge, nodalia_cam::Entry::Ramp);
     let path = match i.operation.as_str() {
         "facing" => nodalia_cam::facing(&tool, &cut, i.rect.ok_or_else(|| need("`rect`"))?),
@@ -240,7 +255,12 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
         "drill" => {
             let points = i.points.as_deref().ok_or_else(|| need("`points`"))?;
             let peck = i.peck.unwrap_or(cut.step_down);
-            if i.canned == Some(true) { nodalia_cam::drill_cycles(&tool, &cut, points, peck) } else { nodalia_cam::drill(&tool, &cut, points, peck) }
+            match cycle {
+                "tap" => nodalia_cam::tap(&tool, &cut, points, i.pitch.ok_or_else(|| need("`pitch` for a tap"))?),
+                "bore" => nodalia_cam::bore_cycles(&tool, &cut, points),
+                _ if i.canned == Some(true) => nodalia_cam::drill_cycles(&tool, &cut, points, peck),
+                _ => nodalia_cam::drill(&tool, &cut, points, peck),
+            }
         }
         other => {
             return Err(bad(
@@ -463,6 +483,45 @@ mod tests {
         assert_eq!(canned["simulation"]["removed_mm3"], plain["simulation"]["removed_mm3"]);
         p["dialect"] = json!("grbl");
         assert!(!call(p).unwrap()["gcode"].as_str().unwrap().contains("G8"), "GRBL has no canned cycles");
+    }
+
+    #[test]
+    fn a_tap_or_a_bore_is_one_cycle_per_hole_and_grbl_refuses_the_tap() {
+        let mut p = base("drill");
+        p["points"] = json!([[10, 10], [30, 10]]);
+        p["tool"]["spindle_rpm"] = json!(400);
+        p["cut"]["depth"] = json!(8);
+        p["cycle"] = json!("tap");
+        assert!(call(p.clone()).unwrap_err().to_string().contains("pitch"), "a tap needs its pitch");
+        p["pitch"] = json!(1.0);
+        p["stock"] = json!({"min": [0, 0], "max": [50, 40], "thickness": 10});
+        let tap = call(p.clone()).unwrap();
+        let g = tap["gcode"].as_str().unwrap();
+        assert!(g.contains("G84") && g.contains("F400") && g.contains("G80"), "{g}");
+        assert_eq!(tap["moves"], json!(2));
+        assert!(tap["simulation"]["removed_mm3"].as_f64().unwrap() > 100.0, "{tap}");
+        p["peck"] = json!(2.0);
+        assert!(call(p.clone()).unwrap_err().to_string().contains("peck"));
+        p.as_object_mut().unwrap().remove("peck");
+        p["dialect"] = json!("grbl");
+        assert!(call(p.clone()).unwrap_err().to_string().contains("GRBL cannot tap"));
+        p["pitch"] = json!(7.0);
+        p["dialect"] = json!("iso");
+        assert!(call(p.clone()).is_err(), "a pitch as coarse as the tap is wide");
+        let mut b = base("drill");
+        b["points"] = json!([[10, 10]]);
+        b["cycle"] = json!("bore");
+        let g = call(b.clone()).unwrap()["gcode"].as_str().unwrap().to_string();
+        assert!(g.contains("G85") && g.contains("G80"), "{g}");
+        b["pitch"] = json!(1.0);
+        assert!(call(b.clone()).unwrap_err().to_string().contains("pitch"), "only a tap has a pitch");
+        b.as_object_mut().unwrap().remove("pitch");
+        b["cycle"] = json!("ream");
+        assert!(call(b).unwrap_err().to_string().contains("cycle"));
+        let mut c = base("contour");
+        c["outline"] = json!([[0, 0], [10, 0], [10, 10]]);
+        c["cycle"] = json!("tap");
+        assert!(call(c).unwrap_err().to_string().contains("drill"));
     }
 
     #[test]

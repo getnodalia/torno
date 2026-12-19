@@ -1,0 +1,51 @@
+{
+  "en": {
+    "ui.cam.cycle": "Cycle",
+    "ui.cam.cycle_drill": "Drill",
+    "ui.cam.cycle_tap": "Tap (G84)",
+    "ui.cam.cycle_bore": "Bore (G85)",
+    "ui.cam.pitch": "Thread pitch"
+  },
+  "es": {
+    "ui.cam.cycle": "Ciclo",
+    "ui.cam.cycle_drill": "Taladrar",
+    "ui.cam.cycle_tap": "Roscar (G84)",
+    "ui.cam.cycle_bore": "Mandrinar (G85)",
+    "ui.cam.pitch": "Paso de rosca"
+  },
+  "ar": {
+    "ui.cam.cycle": "الدورة",
+    "ui.cam.cycle_drill": "ثقب",
+    "ui.cam.cycle_tap": "قلاوظة (G84)",
+    "ui.cam.cycle_bore": "تجويف (G85)",
+    "ui.cam.pitch": "خطوة السنّ"
+  },
+  "he": {
+    "ui.cam.cycle": "מחזור",
+    "ui.cam.cycle_drill": "קידוח",
+    "ui.cam.cycle_tap": "הברגה (G84)",
+    "ui.cam.cycle_bore": "קידוח עדין (G85)",
+    "ui.cam.pitch": "פסיעת תבריג"
+  },
+  "ja": {
+    "ui.cam.cycle": "サイクル",
+    "ui.cam.cycle_drill": "穴あけ",
+    "ui.cam.cycle_tap": "タップ (G84)",
+    "ui.cam.cycle_bore": "ボーリング (G85)",
+    "ui.cam.pitch": "ねじピッチ"
+  },
+  "vi": {
+    "ui.cam.cycle": "Chu trình",
+    "ui.cam.cycle_drill": "Khoan",
+    "ui.cam.cycle_tap": "Taro (G84)",
+    "ui.cam.cycle_bore": "Doa (G85)",
+    "ui.cam.pitch": "Bước ren"
+  },
+  "zh": {
+    "ui.cam.cycle": "循环",
+    "ui.cam.cycle_drill": "钻孔",
+    "ui.cam.cycle_tap": "攻丝 (G84)",
+    "ui.cam.cycle_bore": "镗孔 (G85)",
+    "ui.cam.pitch": "螺距"
+  }
+}
