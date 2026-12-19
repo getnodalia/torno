@@ -33,7 +33,7 @@ pub fn panels(tab: &str) -> Vec<&'static str> {
 
 pub use crate::ribbon_tabs::HEIGHT as TAB_ROW_HEIGHT;
 pub const RIBBON_HEIGHT: f32 = TAB_ROW_HEIGHT + GROUP_HEIGHT + 1.0;
-pub(crate) const WORKSPACE_WIDTH: f32 = 88.0;
+pub(crate) const WORKSPACE_WIDTH: f32 = 134.0;
 
 /// The same height drives shell reservations and ribbon painting in either layout.
 pub(crate) fn ribbon_height(labels: bool) -> f32 {
@@ -1547,8 +1547,13 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
             handle_rect: "workspace_switcher",
             handle_target: "ribbon:workspace",
         };
-        if crate::workspace_switcher::show(ui, &switcher, ws) {
-            crate::context_menu::toggle_for(app, ws, ws.left_bottom(), crate::context_menu::Target::Workspace);
+        if folded || render {
+            crate::scenario::publish_rect("ribbon:workspace_menu", ws);
+            if crate::workspace_switcher::show(ui, &switcher, ws) {
+                crate::context_menu::toggle_for(app, ws, ws.left_bottom(), crate::context_menu::Target::Workspace);
+            }
+        } else {
+            workspace_rail(app, ui, ws, &switcher);
         }
         crate::scenario::publish_rect("toolbar", r);
         if render {
@@ -4066,7 +4071,7 @@ mod dropdown_toggle_tests {
     fn a_second_click_on_its_button_closes_a_drop_down() {
         let mut h = Harness::new();
         h.frames(3);
-        let ws = rect_of("workspace_switcher").unwrap().center();
+        let ws = rect_of("ribbon:workspace_menu").unwrap().center();
         h.step(&json!({"click": [ws.x, ws.y]})).unwrap();
         assert!(h.app.viewport.context_menu.is_some(), "the first click opens the workspace menu");
         h.step(&json!({"click": [ws.x, ws.y]})).unwrap();
@@ -5609,5 +5614,44 @@ mod persistent_ribbon_tests {
             no_tool_paint(&h);
             assert_paint(&h, "inspect.environment_map", true);
         }
+    }
+}
+
+/// The workspaces as a column of buttons at the ribbon's left end.
+fn workspace_rail(app: &mut SolveApp, ui: &mut egui::Ui, ws: Rect, switcher: &crate::workspace_switcher::Switcher) {
+    use crate::context_menu::{Target, items};
+    let all = items(app, &Target::Workspace);
+    let shown: Vec<_> = all
+        .into_iter()
+        .filter(|item| {
+            matches!(item.id.as_str(), "ui.workspace.design" | "ui.workspace.render" | "ui.workspace.manufacture" | "ui.workspace.drawing")
+        })
+        .collect();
+    let drawing = crate::drawing_workspace::active(app);
+    let manufacture = crate::workspace::manufacture_active(app);
+    let labels: Vec<String> = shown.iter().map(|item| app.tr_label(&item.label).to_string()).collect();
+    let rows: Vec<_> = shown
+        .iter()
+        .zip(&labels)
+        .map(|(item, label)| {
+            let (icon, handle, current) = match item.id.as_str() {
+                "ui.workspace.render" => ("ws_render", "ribbon:workspace:render", false),
+                "ui.workspace.manufacture" => ("measure", "ribbon:workspace:manufacture", manufacture),
+                "ui.workspace.drawing" => ("ws_drawing", "ribbon:workspace:drawing", drawing),
+                _ => ("ws_design", "ribbon:workspace:design", !drawing && !manufacture),
+            };
+            crate::workspace_switcher::RailRow { label, icon, current, enabled: item.enabled, handle }
+        })
+        .collect();
+    let out = crate::workspace_switcher::rail(ui, ws, &rows, switcher.caption, switcher.tip, switcher.open, "ribbon:workspace_menu");
+    crate::scenario::publish_rect("workspace_switcher", ws);
+    crate::scenario::publish_rect("ribbon:workspace", ws);
+    if let Some(index) = out.picked
+        && let Some(item) = shown.get(index)
+    {
+        crate::context_menu::run_item(app, item, ws.center());
+    }
+    if out.menu {
+        crate::context_menu::toggle_for(app, ws, ws.left_bottom(), Target::Workspace);
     }
 }

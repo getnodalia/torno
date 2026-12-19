@@ -157,7 +157,7 @@ fn docked_ribbon_geometry_and_search() {
         h.step(&json!({"click":{"handle":"ribbon:section:MODEL:CREATE"}})).unwrap();
         assert!(rect_of("toolbar_dropdown").is_some());
         h.step(&json!({"key":"Escape"})).unwrap();
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         assert!(h.app.viewport.context_menu.is_some());
     }
 }
