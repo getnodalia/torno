@@ -13,7 +13,9 @@ use crate::SolveApp;
 use crate::ui_kit;
 
 /// Lines of G-code shown before the list scrolls.
-const CODE_ROWS: f32 = 10.0;
+const CODE_ROWS: f32 = 12.0;
+/// The form's tabs, by the English names of what each holds; the toolpath stays beside them.
+const TABS: [&str; 4] = ["Operation", "Tool", "Cut", "Job setup"];
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
 const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
 const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Bore", "Drill"];
@@ -171,6 +173,8 @@ pub struct CamPanel {
     library_error: Option<String>,
     /// The sketches of the design, `(feature id, name)`, for the outline to be taken from.
     sketches: Vec<(u64, String)>,
+    /// Which tab of the form shows (see `TABS`). Not part of the answer.
+    page: usize,
 }
 
 impl Default for CamPanel {
@@ -184,6 +188,7 @@ impl Default for CamPanel {
             tool_name: String::new(),
             library_error: None,
             sketches: Vec::new(),
+            page: 0,
         }
     }
 }
@@ -575,194 +580,244 @@ fn sheet_text(app: &mut SolveApp, panel: &CamPanel) -> Result<String, String> {
     sheet["text"].as_str().map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string())
 }
 
+/// The tab strip and the tab chosen.
+fn form(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
+    ui_kit::segmented(ui, &mut panel.page, &TABS, Default::default());
+    panel.page = panel.page.min(TABS.len() - 1);
+    match panel.page {
+        0 => operation_tab(ui, panel),
+        1 => tool_tab(ui, panel, asked),
+        2 => cut_tab(ui, &mut panel.fields),
+        _ => job_tab(ui, &mut panel.fields),
+    }
+}
+
+fn job_tab(ui: &mut egui::Ui, f: &mut Fields) {
+    ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, "x,y,z (corner at origin)");
+    let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
+    ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
+}
+
+fn cut_tab(ui: &mut egui::Ui, f: &mut Fields) {
+    let chamfer = f.operation_name() == "chamfer";
+    let mut rows: Vec<(&str, &mut String, &str)> = Vec::new();
+    if !chamfer {
+        rows.push(("Depth", &mut f.depth, "mm"));
+        rows.push(("Step down", &mut f.step_down, "mm"));
+    }
+    rows.push(("Safe height", &mut f.safe_z, "mm"));
+    if !chamfer {
+        rows.push(("Stepover", &mut f.stepover, "0 - 0.5"));
+    }
+    for (label, value, hint) in rows {
+        ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
+    }
+}
+
+fn tool_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
+    let names: Vec<&str> =
+        std::iter::once(torno_ui_text::tr("ui.cam.lib_none")).chain(panel.library.iter().map(|t| t["name"].as_str().unwrap_or_default())).collect();
+    let before = panel.library_pick;
+    ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.lib_pick"), "cam_library", &mut panel.library_pick, &names);
+    asked.lib_picked = panel.library_pick != before;
+    ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.lib_name"), &mut panel.tool_name, "");
+    ui.horizontal(|ui| {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.lib_save"), "save", !panel.tool_name.trim().is_empty(), false).clicked() {
+            asked.lib_save = true;
+        }
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.lib_delete"), "delete", panel.library_pick > 0, true).clicked() {
+            asked.lib_delete = true;
+        }
+    });
+    if let Some(e) = &panel.library_error {
+        ui_kit::text(ui, e, ui_kit::Text::Error("cam_library_error"));
+    }
+    let f = &mut panel.fields;
+    let mats: Vec<&str> = MATERIALS.iter().map(|m| torno_ui_text::tr_label(m.1)).collect();
+    ui_kit::choice_row(ui, torno_ui_text::tr_label("Material"), "cam_material", &mut f.material, &mats);
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Flutes"), &mut f.flutes, "1 - 12");
+    for (label, value, hint) in [
+        ("Tool diameter", &mut f.diameter, "mm"),
+        ("Feed", &mut f.feed, "mm/min"),
+        ("Plunge feed", &mut f.plunge_feed, "mm/min"),
+        ("Spindle speed", &mut f.spindle_rpm, "rpm"),
+    ] {
+        ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
+    }
+    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Suggest feeds and speeds"), "settings", true, false).clicked() {
+        asked.suggest = true;
+    }
+    if let Some(e) = &panel.suggest_error {
+        ui_kit::text(ui, e, ui_kit::Text::Error("cam_suggest_error"));
+    }
+}
+
+fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel) {
+    let f = &mut panel.fields;
+    let ops: Vec<&str> = LABELS.iter().map(|l| torno_ui_text::tr_label(l)).collect();
+    ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
+    let operation = f.operation_name();
+    let mut from_sketch = false;
+    if operation != "slot" && !panel.sketches.is_empty() {
+        let f = &mut panel.fields;
+        let names: Vec<&str> = std::iter::once(torno_ui_text::tr("ui.cam.sketch_typed")).chain(panel.sketches.iter().map(|s| s.1.as_str())).collect();
+        let mut pick = f.sketch.and_then(|id| panel.sketches.iter().position(|s| s.0 == id)).map_or(0, |i| i + 1);
+        ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
+        f.sketch = pick.checked_sub(1).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
+        if f.sketch.is_some() {
+            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
+        }
+        from_sketch = f.sketch.is_some();
+    }
+    let f = &mut panel.fields;
+    match operation {
+        "drill" if from_sketch => cycle_rows(ui, f),
+        "bore" if from_sketch => {
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
+        }
+        _ if from_sketch => {}
+        "drill" => {
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
+            cycle_rows(ui, f);
+        }
+        "slot" => {
+            ui_kit::text_row(ui, torno_ui_text::tr_label("From"), &mut f.from, "x,y");
+            ui_kit::text_row(ui, torno_ui_text::tr_label("To"), &mut f.to, "x,y");
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Slot width"), &mut f.slot_width, "mm");
+        }
+        "bore" => {
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Centre"), &mut f.centre, "x,y");
+            ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
+        }
+        _ => {
+            ui_kit::section_heading(ui, "Shape");
+            for (label, value) in [("X", &mut f.x), ("Y", &mut f.y), ("Width", &mut f.width), ("Height", &mut f.height)] {
+                ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, "mm");
+            }
+        }
+    }
+    if matches!(operation, "pocket" | "contour") {
+        ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, "deg (empty: plunge)");
+    }
+    let f = &mut panel.fields;
+    if operation == "contour" {
+        let sides: Vec<&str> = ["Outside", "Inside", "On the line"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
+        ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
+    }
+    if operation == "chamfer" {
+        let sides: Vec<&str> = ["Outside", "Inside"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
+        ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
+        for (label, value, hint) in
+            [("Chamfer width", &mut f.chamfer_width, "mm"), ("Cutter angle", &mut f.angle, "deg"), ("Flat tip", &mut f.tip, "mm")]
+        {
+            ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
+        }
+    }
+}
+
+/// The toolpath's numbers, the simulation and the G-code, with what can be done with them.
+fn answer(ui: &mut egui::Ui, ctx: &egui::Context, panel: &CamPanel, asked: &mut Asked) {
+    ui_kit::section_heading(ui, "Toolpath");
+    match &panel.result {
+        None => {}
+        Some((_, Err(e))) => {
+            ui_kit::text(ui, e, ui_kit::Text::Error("cam_error"));
+        }
+        Some((_, Ok(v))) => {
+            let moves = v["moves"].as_u64().map_or_else(|| "-".to_string(), |m| m.to_string());
+            ui_kit::row(ui, torno_ui_text::tr_label("Moves"), |ui| ui_kit::text(ui, &moves, ui_kit::Text::Cell));
+            let cutting = stat(v, "cutting_length_mm", "mm", 0);
+            ui_kit::row(ui, torno_ui_text::tr_label("Cutting length"), |ui| ui_kit::text(ui, &cutting, ui_kit::Text::Cell));
+            let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
+            ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
+            simulation_rows(ui, &v["simulation"]);
+            let code = v["gcode"].as_str().unwrap_or_default();
+            let height = ui_kit::row_height() * CODE_ROWS;
+            egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show(ui, |ui| {
+                ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", true, false).clicked() {
+                    ctx.copy_text(code.to_string());
+                }
+                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
+                    asked.save_code = Some(code.to_string());
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
+                    asked.copy_sheet = true;
+                }
+                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
+                    asked.save_sheet = true;
+                }
+            });
+        }
+    }
+}
+
+/// What the buttons of the window asked for during one frame.
+#[derive(Default)]
+struct Asked {
+    save_code: Option<String>,
+    copy_sheet: bool,
+    save_sheet: bool,
+    suggest: bool,
+    lib_picked: bool,
+    lib_save: bool,
+    lib_delete: bool,
+}
+
 /// Draw the window when it is open. Called once per frame.
 pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(mut panel) = app.cam_panel.take() else { return };
     let title = torno_ui_text::tr_label("Toolpath");
-    let (mut save_code, mut copy_sheet, mut save_sheet, mut want_suggest) = (None::<String>, false, false, false);
-    let (mut lib_picked, mut lib_save, mut lib_delete) = (false, false, false);
+    let mut asked = Asked::default();
     let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
         .fields()
+        .cards(3.6)
         .actions("", torno_ui_text::tr("ui.close"), None)
         .show(ctx, true, |ui| {
-            let f = &mut panel.fields;
-            ui_kit::section_heading(ui, "Job setup");
-            ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
-            ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
-            ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
-            ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, "x,y,z (corner at origin)");
-            let ops: Vec<&str> = LABELS.iter().map(|l| torno_ui_text::tr_label(l)).collect();
-            ui_kit::section_heading(ui, "Operation");
-            ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
-            let operation = f.operation_name();
-            let mut from_sketch = false;
-            if operation != "slot" && !panel.sketches.is_empty() {
-                let f = &mut panel.fields;
-                let names: Vec<&str> =
-                    std::iter::once(torno_ui_text::tr("ui.cam.sketch_typed")).chain(panel.sketches.iter().map(|s| s.1.as_str())).collect();
-                let mut pick = f.sketch.and_then(|id| panel.sketches.iter().position(|s| s.0 == id)).map_or(0, |i| i + 1);
-                ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
-                f.sketch = pick.checked_sub(1).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
-                if f.sketch.is_some() {
-                    ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
-                }
-                from_sketch = f.sketch.is_some();
-            }
-            let f = &mut panel.fields;
-            match operation {
-                "drill" if from_sketch => cycle_rows(ui, f),
-                "bore" if from_sketch => {
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
-                }
-                _ if from_sketch => {}
-                "drill" => {
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
-                    cycle_rows(ui, f);
-                }
-                "slot" => {
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("From"), &mut f.from, "x,y");
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("To"), &mut f.to, "x,y");
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("Slot width"), &mut f.slot_width, "mm");
-                }
-                "bore" => {
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("Centre"), &mut f.centre, "x,y");
-                    ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
-                }
-                _ => {
-                    ui_kit::section_heading(ui, "Shape");
-                    for (label, value) in [("X", &mut f.x), ("Y", &mut f.y), ("Width", &mut f.width), ("Height", &mut f.height)] {
-                        ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, "mm");
-                    }
-                }
-            }
-            if matches!(operation, "pocket" | "contour") {
-                ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, "deg (empty: plunge)");
-            }
-            let f = &mut panel.fields;
-            if operation == "contour" {
-                let sides: Vec<&str> = ["Outside", "Inside", "On the line"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-                ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
-            }
-            if operation == "chamfer" {
-                let sides: Vec<&str> = ["Outside", "Inside"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-                ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
-                for (label, value, hint) in
-                    [("Chamfer width", &mut f.chamfer_width, "mm"), ("Cutter angle", &mut f.angle, "deg"), ("Flat tip", &mut f.tip, "mm")]
-                {
-                    ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
-                }
-            }
-            ui_kit::section_heading(ui, "Tool");
-            let names: Vec<&str> = std::iter::once(torno_ui_text::tr("ui.cam.lib_none"))
-                .chain(panel.library.iter().map(|t| t["name"].as_str().unwrap_or_default()))
-                .collect();
-            let before = panel.library_pick;
-            ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.lib_pick"), "cam_library", &mut panel.library_pick, &names);
-            lib_picked = panel.library_pick != before;
-            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.lib_name"), &mut panel.tool_name, "");
-            if ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.lib_save"), "save", !panel.tool_name.trim().is_empty(), false).clicked() {
-                lib_save = true;
-            }
-            if ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.lib_delete"), "delete", panel.library_pick > 0, true).clicked() {
-                lib_delete = true;
-            }
-            if let Some(e) = &panel.library_error {
-                ui_kit::text(ui, e, ui_kit::Text::Error("cam_library_error"));
-            }
-            let f = &mut panel.fields;
-            let mats: Vec<&str> = MATERIALS.iter().map(|m| torno_ui_text::tr_label(m.1)).collect();
-            ui_kit::choice_row(ui, torno_ui_text::tr_label("Material"), "cam_material", &mut f.material, &mats);
-            ui_kit::text_row(ui, torno_ui_text::tr_label("Flutes"), &mut f.flutes, "1 - 12");
-            for (label, value, hint) in [
-                ("Tool diameter", &mut f.diameter, "mm"),
-                ("Feed", &mut f.feed, "mm/min"),
-                ("Plunge feed", &mut f.plunge_feed, "mm/min"),
-                ("Spindle speed", &mut f.spindle_rpm, "rpm"),
-            ] {
-                ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
-            }
-            if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Suggest feeds and speeds"), "settings", true, false).clicked() {
-                want_suggest = true;
-            }
-            if let Some(e) = &panel.suggest_error {
-                ui_kit::text(ui, e, ui_kit::Text::Error("cam_suggest_error"));
-            }
-            let f = &mut panel.fields;
-            ui_kit::section_heading(ui, "Cut");
-            let chamfer = operation == "chamfer";
-            let mut rows: Vec<(&str, &mut String, &str)> = Vec::new();
-            if !chamfer {
-                rows.push(("Depth", &mut f.depth, "mm"));
-                rows.push(("Step down", &mut f.step_down, "mm"));
-            }
-            rows.push(("Safe height", &mut f.safe_z, "mm"));
-            if !chamfer {
-                rows.push(("Stepover", &mut f.stepover, "0 - 0.5"));
-            }
-            for (label, value, hint) in rows {
-                ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
-            }
-            let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-            ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
-            ui_kit::section_heading(ui, "Toolpath");
-            match &panel.result {
-                None => {}
-                Some((_, Err(e))) => {
-                    ui_kit::text(ui, e, ui_kit::Text::Error("cam_error"));
-                }
-                Some((_, Ok(v))) => {
-                    let moves = v["moves"].as_u64().map_or_else(|| "-".to_string(), |m| m.to_string());
-                    ui_kit::row(ui, torno_ui_text::tr_label("Moves"), |ui| ui_kit::text(ui, &moves, ui_kit::Text::Cell));
-                    let cutting = stat(v, "cutting_length_mm", "mm", 0);
-                    ui_kit::row(ui, torno_ui_text::tr_label("Cutting length"), |ui| ui_kit::text(ui, &cutting, ui_kit::Text::Cell));
-                    let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
-                    ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
-                    simulation_rows(ui, &v["simulation"]);
-                    let code = v["gcode"].as_str().unwrap_or_default();
-                    egui::ScrollArea::vertical().max_height(ui_kit::row_height() * CODE_ROWS).show(ui, |ui| {
-                        ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
-                    });
-                    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", true, false).clicked() {
-                        ctx.copy_text(code.to_string());
-                    }
-                    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
-                        save_code = Some(code.to_string());
-                    }
-                    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
-                        copy_sheet = true;
-                    }
-                    if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
-                        save_sheet = true;
-                    }
-                }
-            }
+            // The form on the left, one tab at a time; the answer stays on the right while it is typed.
+            let gap = ui.spacing().item_spacing.x * 3.0;
+            let width = ui.available_width();
+            let (left, right) = (((width - gap) * 0.46).max(0.0), ((width - gap) * 0.54).max(0.0));
+            ui.horizontal_top(|ui| {
+                let top_down = egui::Layout::top_down(egui::Align::Min);
+                ui.allocate_ui_with_layout(egui::vec2(left, 0.0), top_down, |ui| form(ui, &mut panel, &mut asked));
+                ui.add_space(gap);
+                ui.allocate_ui_with_layout(egui::vec2(right, 0.0), top_down, |ui| answer(ui, ctx, &panel, &mut asked));
+            });
         });
     if closed || action != ui_kit::Action::None {
         return;
     }
-    if lib_picked {
+    if asked.lib_picked {
         pick_tool(&mut panel);
     }
-    if lib_save {
+    if asked.lib_save {
         save_tool(app, &mut panel);
     }
-    if lib_delete {
+    if asked.lib_delete {
         delete_tool(app, &mut panel);
     }
-    if want_suggest {
+    if asked.suggest {
         suggest(app, &mut panel);
     }
     refresh_sketches(app, &mut panel);
     recompute(app, &mut panel);
-    if copy_sheet || save_sheet {
+    if asked.copy_sheet || asked.save_sheet {
         match sheet_text(app, &panel) {
-            Ok(text) if copy_sheet => ctx.copy_text(text),
+            Ok(text) if asked.copy_sheet => ctx.copy_text(text),
             Ok(text) => save(app, "setup-sheet.txt", "txt", text),
             Err(e) => app.set_status(e, true),
         }
     }
     app.cam_panel = Some(panel);
-    if let Some(code) = save_code {
+    if let Some(code) = asked.save_code {
         save(app, "toolpath.nc", "nc", code);
     }
 }
@@ -1104,6 +1159,7 @@ mod tests {
                     refresh_library(&mut h.app, &mut panel);
                     panel.library_pick = 1;
                     pick_tool(&mut panel);
+                    panel.page = 1;
                     h.app.cam_panel = Some(panel);
                 }
                 if name == "tap" {
@@ -1133,8 +1189,7 @@ mod tests {
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
                 let mut textures = std::collections::HashMap::new();
                 // The simulation rows sit under the long form: a taller screen shows them.
-                let size =
-                    egui::vec2(1500., if name == "simulation" || name == "library" || name == "sketch" || name == "tap" { 1500. } else { 1000. });
+                let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
                     let mut output = h.ctx.run_ui(
                         egui::RawInput {
