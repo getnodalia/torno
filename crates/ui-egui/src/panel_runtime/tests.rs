@@ -13473,6 +13473,7 @@ fn production_content_harness(combined_history: bool, assistant: bool) -> crate:
     h.app.ui.show_browser = true;
     h.app.ui.show_timeline = true;
     h.app.preferences.timeline_left = false;
+    h.app.preferences.history_island = false;
     h.app.preferences.history_in_browser = combined_history;
     h.app.preferences.ai_features = assistant;
     h.app.agent_chat.open = assistant;
@@ -13905,7 +13906,7 @@ fn production_history_compatibility_command_updates_the_shared_layout() {
 
 #[test]
 fn production_fixed_bottom_history_ignores_a_legacy_collapsed_preference() {
-    let mut h = crate::scenario::Harness::new();
+    let mut h = crate::scenario::Harness::with_docked_history();
     h.app.home.open = false;
     h.app.ui.show_timeline = true;
     h.app.preferences.timeline_left = false;
@@ -14279,4 +14280,32 @@ fn header_content_takes_the_titles_place_after_the_grip() {
         assert!(c.tab_strip.is_some() && c.header_content.is_none(), "a group keeps its tabs in the header");
         raw.host.set_header_content(id("lone"), None);
     }
+}
+
+#[test]
+fn production_history_floats_as_a_centred_island_by_default() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    h.app.ui.show_timeline = true;
+    h.app.preferences.timeline_left = false;
+    h.frames(6);
+    let frame = h.app.universal_panel_frame().unwrap();
+    let history = frame.layout.sections.iter().find(|card| card.instance == id("history")).unwrap();
+    assert_eq!(history.zone, Zone::Floating);
+    let area = h.app.viewport.rect.unwrap();
+    let bounds = egui_rect(history.outer);
+    assert!((bounds.center().x - area.center().x).abs() < 24.0, "{bounds:?} {area:?}");
+    assert!(bounds.bottom() <= area.bottom() + 1.0 && bounds.bottom() > area.bottom() - 40.0, "{bounds:?} {area:?}");
+}
+
+#[test]
+fn production_history_docks_along_the_bottom_when_the_island_is_off() {
+    let mut h = crate::scenario::Harness::with_docked_history();
+    h.app.home.open = false;
+    h.app.ui.show_timeline = true;
+    h.app.preferences.timeline_left = false;
+    h.frames(6);
+    let frame = h.app.universal_panel_frame().unwrap();
+    let history = frame.layout.sections.iter().find(|card| card.instance == id("history")).unwrap();
+    assert_eq!(history.zone, Zone::Bottom);
 }

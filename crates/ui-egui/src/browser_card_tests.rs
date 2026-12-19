@@ -428,7 +428,7 @@ fn browser_sketches_after_history_marker_are_not_listed() {
 
 #[test]
 fn browser_card_shrinks_and_scrolls_without_covering_history() {
-    let mut h = Harness::new();
+    let mut h = Harness::with_docked_history();
     h.call("ui.resize", json!({"width":1400,"height":900}));
     h.settle();
     let short = rect_of("browser:card").unwrap();

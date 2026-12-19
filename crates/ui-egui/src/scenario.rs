@@ -148,7 +148,16 @@ impl Drop for Harness {
 }
 
 impl Harness {
+    /// A harness whose history is docked along the bottom, as before it became an island.
+    pub fn with_docked_history() -> Harness {
+        Self::build(false)
+    }
+
     pub fn new() -> Harness {
+        Self::build(true)
+    }
+
+    fn build(island: bool) -> Harness {
         // Test-owned reuse store: never the developer's per-user data folder.
         torno_engine::use_import_cache_dir(std::env::temp_dir().join(format!("torno-scenario-imports-{}", std::process::id())));
         torno_ui_text::pin_system_language();
@@ -170,6 +179,7 @@ impl Harness {
             cam_mark: None,
         };
         WIDTHS.with(|m| m.borrow_mut().clear());
+        h.app.preferences.history_island = island;
         h.install();
         h.ctx.enable_accesskit();
         h.frames(3);

@@ -5635,10 +5635,10 @@ fn workspace_rail(app: &mut SolveApp, ui: &mut egui::Ui, ws: Rect, switcher: &cr
         .zip(&labels)
         .map(|(item, label)| {
             let (icon, handle, current) = match item.id.as_str() {
-                "ui.workspace.render" => ("ws_render", "ribbon:workspace:render", false),
-                "ui.workspace.manufacture" => ("measure", "ribbon:workspace:manufacture", manufacture),
-                "ui.workspace.drawing" => ("ws_drawing", "ribbon:workspace:drawing", drawing),
-                _ => ("ws_design", "ribbon:workspace:design", !drawing && !manufacture),
+                "ui.workspace.render" => ("ws_render", "menu:ui.workspace.render", false),
+                "ui.workspace.manufacture" => ("measure", "menu:ui.workspace.manufacture", manufacture),
+                "ui.workspace.drawing" => ("ws_drawing", "menu:ui.workspace.drawing", drawing),
+                _ => ("ws_design", "menu:ui.workspace.design", !drawing && !manufacture),
             };
             crate::workspace_switcher::RailRow { label, icon, current, enabled: item.enabled, handle }
         })
