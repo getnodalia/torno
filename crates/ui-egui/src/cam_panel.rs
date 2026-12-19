@@ -63,6 +63,8 @@ struct Fields {
     /// A bore's centre, `x,y`, and its diameter.
     centre: String,
     hole_diameter: String,
+    /// A pocket's or contour's ramp angle in degrees; empty plunges straight down.
+    ramp: String,
     /// A chamfer's width across the top face, the cutter's included angle and its flat tip.
     chamfer_width: String,
     angle: String,
@@ -109,6 +111,7 @@ impl Default for Fields {
             slot_width: s("10"),
             centre: s("20,15"),
             hole_diameter: s("10"),
+            ramp: String::new(),
             chamfer_width: s("1"),
             angle: s("90"),
             tip: s("0"),
@@ -260,6 +263,9 @@ impl Fields {
         // the toolpath itself does not depend on it.
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
             p["stock"] = json!({"min": [0.0, 0.0], "max": [x, y], "thickness": z});
+        }
+        if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
+            p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
         }
         if let Some(id) = self.sketch.filter(|_| operation != "slot") {
             p["sketch"] = json!(id);
@@ -604,6 +610,10 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                     }
                 }
             }
+            if matches!(operation, "pocket" | "contour") {
+                ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, "deg (empty: plunge)");
+            }
+            let f = &mut panel.fields;
             if operation == "contour" {
                 let sides: Vec<&str> = ["Outside", "Inside", "On the line"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
                 ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
@@ -880,6 +890,27 @@ mod tests {
     }
 
     #[test]
+    fn a_ramp_angle_reaches_the_pocket_and_a_bad_one_says_so() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel::default();
+        recompute(&mut h.app, &mut panel);
+        let plunge = panel.result.clone().unwrap().1.unwrap()["gcode"].clone();
+        panel.fields.ramp = "3".into();
+        assert_eq!(panel.fields.params().unwrap()["ramp"], json!(3.0));
+        recompute(&mut h.app, &mut panel);
+        assert_ne!(panel.result.clone().unwrap().1.unwrap()["gcode"], plunge, "the ramp changes the program");
+        panel.fields.ramp = "abc".into();
+        assert!(panel.fields.params().is_err());
+        panel.fields.ramp = "80".into();
+        recompute(&mut h.app, &mut panel);
+        assert!(panel.result.clone().unwrap().1.unwrap_err().contains("ramp angle"));
+        // A drill has no ramp: the field is not sent.
+        panel.fields.operation = OPERATIONS.iter().position(|o| *o == "drill").unwrap();
+        assert!(panel.fields.params().unwrap().get("ramp").is_none());
+    }
+
+    #[test]
     fn the_setup_sheet_follows_the_answer_and_waits_for_one() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
@@ -992,6 +1023,7 @@ mod tests {
                 ("simulation", Some("cam.pocket")),
                 ("library", Some("cam.pocket")),
                 ("sketch", Some("cam.pocket")),
+                ("ramp", Some("cam.pocket")),
             ] {
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
@@ -1020,6 +1052,10 @@ mod tests {
                     panel.library_pick = 1;
                     pick_tool(&mut panel);
                     h.app.cam_panel = Some(panel);
+                }
+                if name == "ramp" {
+                    h.app.cam_panel.as_mut().unwrap().fields.ramp = "3".into();
+                    open(&mut h.app, None);
                 }
                 if name == "sketch" {
                     // A bracket plate with a round hole, drawn in the design and picked as the outline.

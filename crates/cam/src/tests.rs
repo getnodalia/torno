@@ -708,3 +708,80 @@ fn a_library_is_bounded_and_removes_by_name() {
     assert_eq!(ToolKind::parse("drill"), Ok(ToolKind::Drill));
     assert!(ToolKind::parse("saw").is_err());
 }
+
+/// Feed moves that go down, as (xy length, z drop, end z).
+fn descents(tp: &Toolpath) -> Vec<(f64, f64, f64)> {
+    let mut out = Vec::new();
+    let mut at: Option<[f64; 3]> = None;
+    for m in &tp.moves {
+        if let (Move::Feed(q, _), Some(a)) = (m, at)
+            && q[2] < a[2] - 1e-12
+        {
+            out.push(((q[0] - a[0]).hypot(q[1] - a[1]), a[2] - q[2], q[2]));
+        }
+        at = Some(m.end());
+    }
+    out
+}
+
+#[test]
+fn a_ramped_pocket_never_plunges_into_uncut_material_and_slopes_at_the_angle() {
+    let outline = rect(40.0, 30.0);
+    let plunged = pocket(&tool(), &cut(4.0), &outline, &[]).unwrap();
+    let ramped = pocket_with(&tool(), &cut(4.0), &outline, &[], Entry::Ramp(3.0)).unwrap();
+    // A plunge goes straight down to each pass's depth: some vertical feed ends at -4.
+    assert!(descents(&plunged).iter().any(|(l, _, z)| *l < 1e-9 && (*z + 4.0).abs() < 1e-9));
+    // A ramp goes down along the path: the only vertical feeds end at a depth already cut (the
+    // stock top or the pass before), and no slope is steeper than the angle.
+    let slope = 3.0_f64.to_radians().tan();
+    for (len, drop, z) in descents(&ramped) {
+        if len < 1e-9 {
+            assert!(z > -2.0 - 1e-9, "a vertical feed down to {z}");
+        } else {
+            assert!(drop / len <= slope * 1.001, "slope {} over {len} mm", drop / len);
+        }
+    }
+    assert!((ramped.min_z().unwrap() + 4.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_ramp_leaves_the_same_part_as_a_plunge() {
+    let outline = rect(40.0, 30.0);
+    let island = vec![[15.0, 10.0], [25.0, 10.0], [25.0, 20.0], [15.0, 20.0]];
+    let volume = |entry| {
+        let tp = pocket_with(&tool(), &cut(4.0), &outline, std::slice::from_ref(&island), entry).unwrap();
+        let mut sim = Simulation::new(&block(), 0.25).unwrap();
+        let r = sim.run(&flat6(), &tp).unwrap();
+        assert_eq!(r.rapid_in_material, 0);
+        assert!(!r.below_stock);
+        r.removed_mm3
+    };
+    let (a, b) = (volume(Entry::Plunge), volume(Entry::Ramp(5.0)));
+    assert!((a - b).abs() / a < 0.02, "plunged {a} mm3, ramped {b} mm3");
+}
+
+#[test]
+fn a_ramp_that_needs_many_laps_still_gets_down_and_a_bad_angle_is_refused() {
+    // A 12 mm square has a 36 mm path (tool 6 mm): 10 mm deep at 1 degree needs about 570 mm.
+    let tiny = rect(12.0, 12.0);
+    let c = Cut { depth: 10.0, step_down: 10.0, safe_z: 5.0, stepover: 0.4 };
+    let tp = contour_with(&tool(), &c, &tiny, Side::Outside, Entry::Ramp(1.0)).unwrap();
+    assert!((tp.min_z().unwrap() + 10.0).abs() < 1e-9);
+    assert!(descents(&tp).iter().all(|(l, d, _)| *l < 1e-9 || d / l <= 1.0_f64.to_radians().tan() * 1.001));
+    // Too many laps for the bound: the path plunges instead of writing thousands of moves.
+    let steep_free = contour_with(&tool(), &Cut { depth: 1000.0, step_down: 1000.0, ..c }, &tiny, Side::Outside, Entry::Ramp(0.5)).unwrap();
+    assert!(steep_free.moves.len() < 100, "fell back to a plunge: {} moves", steep_free.moves.len());
+    for bad in [0.0, -3.0, 0.4, 46.0, f64::NAN, f64::INFINITY] {
+        assert!(pocket_with(&tool(), &cut(4.0), &rect(40.0, 30.0), &[], Entry::Ramp(bad)).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_ramp_follows_the_inside_and_the_on_line_paths_too() {
+    for side in [Side::Inside, Side::Outside, Side::On] {
+        let tp = contour_with(&tool(), &cut(4.0), &rect(40.0, 30.0), side, Entry::Ramp(4.0)).unwrap();
+        let plain = contour(&tool(), &cut(4.0), &rect(40.0, 30.0), side).unwrap();
+        assert!((tp.min_z().unwrap() - plain.min_z().unwrap()).abs() < 1e-9);
+        assert!(tp.cutting_length() > plain.cutting_length(), "the ramp adds the way down");
+    }
+}
