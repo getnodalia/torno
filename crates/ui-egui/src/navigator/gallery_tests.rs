@@ -51,7 +51,7 @@ const ELEMENTS: &[Element] = &[
             })
             .response
             .rect;
-        ui.expand_to_include_rect(popup + torno_ui_kit::Container::menu_frame().shadow.margin());
+        ui.expand_to_include_rect(egui::Rect::from_min_max(popup.min - vec2(24.0, 24.0), popup.max + vec2(48.0, 48.0)));
     }),
     element!("navigation_settings", |ui, state| {
         settings_section(ui, "gallery_navigation", "Navigation bar", |ui| {
