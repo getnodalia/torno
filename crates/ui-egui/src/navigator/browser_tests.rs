@@ -2,10 +2,10 @@
 //! its own selection, visibility and folds, and applies the panel's events after each frame, as an
 //! app does.
 use super::*;
-use crate::menu::Item;
 use egui::{Event as Input, Modifiers, PointerButton, RawInput};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
+use torno_ui_kit::menu::Item;
 
 const BODIES: [(NodeId, &str); 3] = [(2, "A"), (3, "B"), (4, "C")];
 const GROUP: NodeId = 5;
@@ -189,7 +189,7 @@ struct Rig {
 impl Rig {
     fn new() -> Rig {
         let rig = Rig {
-            ctx: crate::test_support::context(),
+            ctx: crate::fonts::test_context(),
             time: Cell::new(0.0),
             host: RefCell::new(Host::default()),
             state: RefCell::new(BrowserState::default()),
@@ -220,7 +220,7 @@ impl Rig {
             ..Default::default()
         };
         let mut out = Output::default();
-        let _ = crate::test_support::raw_frame(&self.ctx, input, |ui| {
+        let _ = crate::ui_kit::test_support::raw_frame(&self.ctx, input, |ui| {
             ui.set_width(280.0);
             let host = self.host.borrow();
             let mut state = self.state.borrow_mut();
@@ -480,7 +480,7 @@ fn another_kind_of_drag_passes_over_the_rows_untouched() {
 
 #[test]
 fn a_document_switch_cancels_only_its_own_drag() {
-    let ctx = crate::test_support::context();
+    let ctx = crate::fonts::test_context();
     egui::DragAndDrop::set_payload(&ctx, Dragged { source: Source { scope: 7, presentation: 0 }, class: 0, ids: vec![2], data: None });
     cancel_drag(&ctx, 8);
     assert!(egui::DragAndDrop::payload::<Dragged>(&ctx).is_some());

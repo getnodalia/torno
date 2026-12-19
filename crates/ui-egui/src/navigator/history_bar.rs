@@ -9,9 +9,11 @@
 //! Slots count the steps the bar shows: slot `k` is the gap before the `k`-th of them, slot
 //! `steps` the end. The marker sits in one; a drop lands in one, on one side of the marker.
 
-use crate::{BackingTooltipExt as _, HistoryChip, HistoryStyle};
+use super::{HistoryChip, HistoryStyle};
+use crate::ink::Ink;
 use egui::{Painter, Pos2, Rect, Sense, UiBuilder, pos2, vec2};
-use torno_theme::{TabAccent, Tokens};
+use torno_theme::TabAccent;
+use torno_ui_kit::BackingTooltipExt as _;
 
 /// Where the bar publishes its parts in the widget registry.
 #[derive(Clone, Copy, Debug)]
@@ -58,7 +60,7 @@ pub struct Step<'a> {
     pub ink: Option<egui::Color32>,
     /// The hover text, written only while it shows: its name and type, its error and warning,
     /// then the rest (#8834).
-    pub tip: &'a dyn Fn() -> crate::StatusTip,
+    pub tip: &'a dyn Fn() -> torno_ui_kit::StatusTip,
     /// Its handle's name ([`Handles::step`] followed by the label) when the app keeps it ready,
     /// so a long bar publishes its steps without building their names every frame; `None` builds it.
     pub handle: Option<&'a std::sync::Arc<str>>,
@@ -86,7 +88,7 @@ pub enum Action {
     /// A double click on a step.
     Edit(u64),
     /// A step's menu, opened at `at`; the app shows its own items in its own menu. A host
-    /// without a menu system can draw its items with `crate::Menu` at `at`.
+    /// without a menu system can draw its items with `super::Menu` at `at`.
     Menu { step: u64, at: Pos2 },
     /// A step dropped in `slot`; `before` as for [`Action::Seek`].
     Reorder { step: u64, slot: usize, before: bool },
@@ -166,7 +168,7 @@ pub fn strip(
 }
 
 fn lay_out(ui: &mut egui::Ui, bar: Bar, rect: Rect, contents: &mut dyn Contents) -> StripOut {
-    let t = Tokens::get();
+    let t = Ink::get();
     let drag_id = ui.scope_id().with("tl_drag");
     let drag: Option<Drag> = ui.data(|d| d.get_temp(drag_id));
     let pointer = ui.input(|i| i.pointer.hover_pos());
@@ -206,7 +208,7 @@ fn lay_out(ui: &mut egui::Ui, bar: Bar, rect: Rect, contents: &mut dyn Contents)
         if resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
-        crate::history_marker(&p, mr, false, bar.accent);
+        super::history_marker(&p, mr, false, bar.accent);
         resp.backing_on_hover_text(bar.marker_tip);
     }
     let content_end = contents.trailing(ui, &p, end, rect);
@@ -243,7 +245,7 @@ fn lay_out(ui: &mut egui::Ui, bar: Bar, rect: Rect, contents: &mut dyn Contents)
         };
         // Kept inside the strip so the slot before the first step stays visible.
         let sx = sx.max(origin + t.space_2);
-        crate::history_drop_bar(
+        super::history_drop_bar(
             &p,
             Rect::from_min_max(pos2(sx, rect.top() + 3.0), pos2(sx, rect.bottom() - 3.0)),
             false,
@@ -275,7 +277,7 @@ fn lay_out(ui: &mut egui::Ui, bar: Bar, rect: Rect, contents: &mut dyn Contents)
 
 /// The marker's rect at `x` in the bar `rect`.
 fn marker_at(rect: Rect, x: f32) -> Rect {
-    let t = Tokens::get();
+    let t = Ink::get();
     Rect::from_min_size(pos2(x, rect.top() + 5.0), vec2(t.space_12, rect.height() - 10.0))
 }
 
@@ -311,7 +313,7 @@ impl Strip<'_, '_> {
     fn marker_here(&mut self) {
         if self.marker_rect.is_none() {
             self.marker_rect = Some(marker_at(self.rect, self.x));
-            self.x += Tokens::get().space_16;
+            self.x += Ink::get().space_16;
         }
     }
 
@@ -367,7 +369,7 @@ impl Strip<'_, '_> {
         }
         .paint(&self.painter, br, HistoryStyle::Bottom);
         if self.bar.floating && step.state.last_done {
-            let t = Tokens::get();
+            let t = Ink::get();
             self.painter.circle_filled(pos2(br.center().x, br.bottom() + t.space_3), t.space_2, self.bar.accent.color);
         }
         if self.bar.reorder && resp.drag_started() {
@@ -399,7 +401,7 @@ impl Strip<'_, '_> {
         }
         if open {
             self.trays.push((self.x, self.painter.add(egui::Shape::Noop), depth));
-            self.x += crate::HISTORY_TRAY_PAD;
+            self.x += super::HISTORY_TRAY_PAD;
         }
         let at = pos2(self.x, self.rect.top() + 6.0);
         let width = draw(self.ui, &self.painter, at);
@@ -416,8 +418,8 @@ impl Strip<'_, '_> {
     /// Ends the innermost open tray here.
     pub fn end_tray(&mut self) {
         if let Some((left, tray, depth)) = self.trays.pop() {
-            let right = self.x - 4.0 + crate::HISTORY_TRAY_PAD;
-            self.painter.set(tray, crate::history_tray(left, right, self.rect.top() + 6.0, depth, self.bar.accent));
+            let right = self.x - 4.0 + super::HISTORY_TRAY_PAD;
+            self.painter.set(tray, super::history_tray(left, right, self.rect.top() + 6.0, depth, self.bar.accent));
             self.x = right + 4.0;
         }
     }

@@ -1,9 +1,10 @@
 //! Preference compositions for the approved Navigation bar board.
-use super::{Container, Surface, navigation::*};
-use crate::BackingTooltipExt as _;
-use crate::icons;
+use super::navigation::*;
+use crate::ink::Ink;
 use egui::{FontId, Rect, Response, Sense, Ui, pos2, vec2};
-use torno_theme::Tokens;
+use torno_ui_kit::BackingTooltipExt as _;
+use torno_ui_kit::icons;
+use torno_ui_kit::{Container, Surface};
 
 pub const NAV_STAGE_HEIGHT: f32 = 96.0;
 pub const NAV_STAGE_GRID: f32 = 16.0;
@@ -22,27 +23,26 @@ const NAV_TILE_RADIUS: u8 = 7;
 
 /// The preview stage is a miniature of the 3D view: its background gradient and ground-grid colours.
 pub fn navigation_stage(ui: &mut Ui, width: f32) -> Rect {
-    let t = Tokens::get();
-    let view = Tokens::view();
+    let t = Ink::get();
+    let view = Ink::get();
     let (rect, _) = ui.allocate_exact_size(vec2(width.max(0.0), NAV_STAGE_HEIGHT), Sense::hover());
     let inner = rect.shrink(NAV_BORDER);
-    let outline = super::preferences::rounded_perimeter(inner, f32::from(NAV_STAGE_RADIUS));
+    let outline = torno_ui_kit::preferences::rounded_perimeter(inner, f32::from(NAV_STAGE_RADIUS));
     paint_view_backdrop(ui.painter(), inner, &outline, &view);
     paint_view_grid(ui.painter(), inner, f32::from(NAV_STAGE_RADIUS), &view);
     ui.painter().add(egui::Shape::closed_line(outline, egui::Stroke::new(NAV_BORDER, t.dialog_border)));
     rect
 }
 
-/// Fills the rounded outline with the view's vertical gradient (a fan from the centre).
-fn paint_view_backdrop(painter: &egui::Painter, rect: Rect, outline: &[egui::Pos2], view: &Tokens) {
+/// Fills the rounded outline with the view's flat colour (a fan from the centre).
+fn paint_view_backdrop(painter: &egui::Painter, rect: Rect, outline: &[egui::Pos2], view: &Ink) {
     if outline.len() < 3 || rect.height() <= 0.0 {
         return;
     }
     let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(rect.center(), view.viewport_top.lerp_to_gamma(view.viewport_bottom, 0.5));
+    mesh.colored_vertex(rect.center(), view.viewport);
     for point in outline {
-        let along = ((point.y - rect.top()) / rect.height()).clamp(0.0, 1.0);
-        mesh.colored_vertex(*point, view.viewport_top.lerp_to_gamma(view.viewport_bottom, along));
+        mesh.colored_vertex(*point, view.viewport);
     }
     let count = outline.len() as u32;
     for index in 0..count {
@@ -61,7 +61,7 @@ fn corner_inset(distance_from_side: f32, radius: f32) -> f32 {
 }
 
 /// The viewport's grid, flat: minor lines every [`NAV_STAGE_GRID`], a major line every fourth.
-fn paint_view_grid(painter: &egui::Painter, rect: Rect, radius: f32, view: &Tokens) {
+fn paint_view_grid(painter: &egui::Painter, rect: Rect, radius: f32, view: &Ink) {
     let centre = rect.center();
     let lines = |origin: f32, low: f32, high: f32| -> Vec<(f32, bool)> {
         let first = ((low - origin) / NAV_STAGE_GRID).ceil() as i32;
@@ -81,17 +81,17 @@ fn paint_view_grid(painter: &egui::Painter, rect: Rect, radius: f32, view: &Toke
 
 /// The anchor field's miniature, measured from the shared spacing tokens.
 pub fn navigation_anchor_size() -> egui::Vec2 {
-    let t = Tokens::get();
+    let t = Ink::get();
     vec2(t.space_24 * 5.0 + t.space_4, t.space_24 * 3.0)
 }
 
 /// Six anchors (left, centre, right on the top and bottom edge) on a miniature of the view.
 /// Returns the clicked anchor, row-major: 0-2 along the top, 3-5 along the bottom.
 pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: &[&str; 6]) -> Option<usize> {
-    let t = Tokens::get();
-    let view = Tokens::view();
+    let t = Ink::get();
+    let view = Ink::get();
     let (rect, _) = ui.allocate_exact_size(navigation_anchor_size(), Sense::hover());
-    let outline = super::preferences::rounded_perimeter(rect.shrink(NAV_BORDER), f32::from(t.control_radius));
+    let outline = torno_ui_kit::preferences::rounded_perimeter(rect.shrink(NAV_BORDER), f32::from(t.control_radius));
     paint_view_backdrop(ui.painter(), rect.shrink(NAV_BORDER), &outline, &view);
     ui.painter().add(egui::Shape::closed_line(outline, egui::Stroke::new(NAV_BORDER, t.control_border)));
     let pill_size = vec2(t.space_24 + t.space_6, t.space_10);
@@ -139,12 +139,12 @@ pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: 
 
 /// A labelled row holding the anchor picker, shaped like the other Navigation bar options.
 pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &[&str; 6]) -> Option<usize> {
-    let t = Tokens::get();
-    super::settings_form(ui, 0.0, |ui| {
-        super::layout::sized_row(ui, label, navigation_anchor_size().y + t.space_16 + t.space_4, |ui| {
+    let t = Ink::get();
+    torno_ui_kit::settings_form(ui, 0.0, |ui| {
+        torno_ui_kit::layout::sized_row(ui, label, navigation_anchor_size().y + t.space_16 + t.space_4, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = t.space_4;
-                super::settings_inline_note(ui, label);
+                torno_ui_kit::settings_inline_note(ui, label);
                 navigation_anchor_picker(ui, "anchor", selected, names)
             })
             .inner
@@ -154,7 +154,7 @@ pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &
 
 /// The source of separators: a dashed, label-only chip, apart from the tiles of functional buttons.
 pub fn navigation_separator_source(ui: &mut Ui, id: &str, label: &str, dragging: bool) -> (Response, Response) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let text = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(NAV_TEXT), t.form_dim);
     let width = (2.0 * NAV_BORDER + NAV_TILE_INSET + NAV_TILE_ICON + NAV_TILE_GAP + text.size().x + NAV_TILE_GAP + NAV_TILE_ADD + t.space_4)
         .min(ui.max_rect().width().max(0.0));
@@ -170,7 +170,7 @@ pub fn navigation_separator_source(ui: &mut Ui, id: &str, label: &str, dragging:
     if response.hovered() {
         painter.rect_filled(rect, NAV_TILE_RADIUS, t.nav_hover);
     }
-    let mut outline = super::preferences::rounded_perimeter(rect.shrink(NAV_BORDER / 2.0), f32::from(NAV_TILE_RADIUS));
+    let mut outline = torno_ui_kit::preferences::rounded_perimeter(rect.shrink(NAV_BORDER / 2.0), f32::from(NAV_TILE_RADIUS));
     if let Some(first) = outline.first().copied() {
         outline.push(first);
     }
@@ -199,7 +199,7 @@ pub fn navigation_separator_source(ui: &mut Ui, id: &str, label: &str, dragging:
 }
 
 pub fn navigation_tile(ui: &mut Ui, id: &str, label: &str, icon: &str, dragging: bool) -> (Response, Response) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let text = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(NAV_TEXT), t.form_ink);
     let width = (2.0 * NAV_BORDER + NAV_TILE_INSET + NAV_TILE_ICON + NAV_TILE_GAP + text.size().x + NAV_TILE_GAP + NAV_TILE_ADD + t.space_4)
         .min(ui.max_rect().width().max(0.0));
@@ -244,7 +244,7 @@ pub fn navigation_tile(ui: &mut Ui, id: &str, label: &str, icon: &str, dragging:
 
 pub fn navigation_drag_ghost(ui: &Ui, at: egui::Pos2, button: NavigationButton<'_>, size: NavigationSize) {
     let ctx = ui.ctx();
-    let t = Tokens::get();
+    let t = Ink::get();
     let metrics = NavigationMetrics::for_size(size);
     let width =
         if button.menu { metrics.icon + NAV_MENU_LEFT + NAV_MENU_RIGHT + NAV_MENU_GAP + NAV_CHEVRON + 2.0 * NAV_BORDER } else { metrics.button };

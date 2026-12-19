@@ -1,9 +1,9 @@
 //! Shared Browser tree rows; feature modules supply content and dispatch commands.
-use crate::BackingTooltipExt as _;
-use crate::icons;
-use crate::icons::glyphs::badge;
+use crate::ink::Ink;
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
-use torno_theme::Tokens;
+use torno_ui_kit::BackingTooltipExt as _;
+use torno_ui_kit::icons;
+use torno_ui_kit::icons::glyphs::badge;
 const ROW_H: f32 = super::TREE_ROW_HEIGHT;
 const INDENT: f32 = 14.0;
 const DIM_ICON_OPACITY: f32 = 0.4;
@@ -67,7 +67,7 @@ pub struct Row<'a> {
     /// the row's end, the message in [`Row::status_tip`].
     pub status: Option<Status>,
     /// What [`Row::status`] says: the row's tooltip, in place of [`Row::tip`] (#8834).
-    pub status_tip: Option<&'a crate::StatusTip>,
+    pub status_tip: Option<&'a torno_ui_kit::StatusTip>,
     /// Optional document appearance and shared trailing text slots.
     pub swatch: Option<Color32>,
     pub secondary: &'a str,
@@ -174,7 +174,7 @@ pub fn eye_drag_id() -> egui::Id {
 
 /// Geometry used by Browser culling and the shared row painter.
 pub fn tree_row_rect(ui: &egui::Ui, row: &Row<'_>) -> Rect {
-    let t = Tokens::get();
+    let t = Ink::get();
     let row_height = if row.compact { t.control_height } else { ROW_H };
     let height = row_height + if row.compact || row.subtitle.is_empty() { 0.0 } else { t.font_small + t.space_4 };
     Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height))
@@ -182,7 +182,7 @@ pub fn tree_row_rect(ui: &egui::Ui, row: &Row<'_>) -> Rect {
 
 pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
     let handle = row.handle.unwrap_or(row.label);
-    let t = Tokens::get();
+    let t = Ink::get();
     // Rows scrolled out of view only take their space: no widgets, no painting.
     let r = tree_row_rect(ui, row);
     let height = r.height();
@@ -222,7 +222,7 @@ pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
             .push_id(action.target, |ui| {
                 ui.add_enabled_ui(action.reason.is_none(), |ui| {
                     if show {
-                        super::quiet_icon_button_at(ui, rect, action.icon, action.label)
+                        torno_ui_kit::quiet_icon_button_at(ui, rect, action.icon, action.label)
                     } else {
                         ui.interact(rect, ui.scope_id().with(action.target), Sense::hover())
                     }
@@ -283,7 +283,7 @@ pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
     let hover_on = resp.hover_pos().map_or(0, at);
     // Fold arrow.
     if let Some(open) = row.fold {
-        crate::disclosure(ui.painter(), pos2(x + 6.0, cy), open, if hover_on == 1 { t.text } else { t.text_dim });
+        torno_ui_kit::disclosure(ui.painter(), pos2(x + 6.0, cy), open, if hover_on == 1 { t.text } else { t.text_dim });
         out.fold = resp.clicked() && click_on == 1;
         out.fold_at = Some(fold_r.center());
         torno_ui_registry::publish_handle(&format!("fold:{handle}"), fold_r.center());
@@ -360,7 +360,7 @@ pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
     let col =
         if row.selected { torno_theme::TabAccent::current(ui.ctx()).ink } else { row.color.unwrap_or(if row.dim { t.text_dim } else { t.text }) };
     let label_display = row_text(row.label, row.name);
-    let font = if row.selected { crate::type_face::semibold(t.font_label) } else { FontId::proportional(t.font_label) };
+    let font = if row.selected { torno_ui_kit::type_face::semibold(t.font_label) } else { FontId::proportional(t.font_label) };
     // The label stops before the badges and the card's edge; a longer name ends in an ellipsis
     // and its full text is in the tooltip.
     let badges_width = row.badges.len() as f32 * 15.0;
@@ -403,7 +403,7 @@ pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
     let mut job = match emphasis {
         Some(span) => {
             let plain = egui::TextFormat::simple(font, col);
-            let strong = egui::TextFormat::simple(crate::type_face::semibold(t.font_label), col);
+            let strong = egui::TextFormat::simple(torno_ui_kit::type_face::semibold(t.font_label), col);
             let mut job = egui::text::LayoutJob::default();
             job.append(label_display.get(..span.start).unwrap_or_default(), 0.0, plain.clone());
             job.append(label_display.get(span.clone()).unwrap_or_default(), 0.0, strong);
@@ -491,14 +491,16 @@ pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
 
 /// Tree-card title band with compact lens controls and a quiet search action.
 pub fn tree_header(ui: &mut egui::Ui, title: &str, lens: &mut usize, labels: &[&str], search_label: &str) -> bool {
-    let t = Tokens::get();
+    let t = Ink::get();
     let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.form_header_height), Sense::hover());
     let search = Rect::from_center_size(pos2(band.right() - t.space_8 - t.space_12, band.center().y), vec2(t.space_24, t.space_24));
-    let response = super::quiet_icon_button_at(ui, search, "zoom", search_label);
+    let response = torno_ui_kit::quiet_icon_button_at(ui, search, "zoom", search_label);
     torno_ui_registry::publish_target("render:tree:search", search);
     let lens_width = labels
         .iter()
-        .map(|label| ui.painter().layout_no_wrap((*label).into(), crate::type_face::semibold(t.font_small), t.text).size().x + t.space_16 + t.space_4)
+        .map(|label| {
+            ui.painter().layout_no_wrap((*label).into(), torno_ui_kit::type_face::semibold(t.font_small), t.text).size().x + t.space_16 + t.space_4
+        })
         .sum::<f32>();
     let lens_rect = Rect::from_min_max(
         pos2((search.left() - t.space_8 - lens_width).max(band.left() + t.space_24 * 2.0), band.center().y - (t.control_height - t.space_4) / 2.0),
@@ -507,11 +509,11 @@ pub fn tree_header(ui: &mut egui::Ui, title: &str, lens: &mut usize, labels: &[&
     // The header band already owns this space. A scoped layout would advance the
     // parent's cursor to the shorter lens control and pull the first row into the header.
     let mut lens_ui = ui.new_child(egui::UiBuilder::new().max_rect(lens_rect).id_salt("tree_header_lens"));
-    super::segmented(
+    torno_ui_kit::segmented(
         &mut lens_ui,
         lens,
         labels,
-        super::Segments {
+        torno_ui_kit::Segments {
             small: true,
             compact: true,
             workspace_accent: true,
@@ -522,7 +524,7 @@ pub fn tree_header(ui: &mut egui::Ui, title: &str, lens: &mut usize, labels: &[&
     );
     let title_rect =
         Rect::from_min_max(band.min + vec2(t.space_12, 0.0), pos2((lens_rect.left() - t.space_8).max(band.left() + t.space_12), band.bottom()));
-    super::text::paint_text(ui, title_rect, title, crate::type_face::semibold(t.font_heading), t.text, false);
+    torno_ui_kit::text::paint_text(ui, title_rect, title, torno_ui_kit::type_face::semibold(t.font_heading), t.text, false);
     t.secondary_hline(ui.painter(), band.x_range(), band.bottom(), t.dialog_rule);
     response.clicked()
 }

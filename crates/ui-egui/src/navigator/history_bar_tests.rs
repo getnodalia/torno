@@ -12,11 +12,10 @@ thread_local! {
 }
 
 fn bar(steps: usize, marker: usize) -> Bar<'static> {
-    let t = Tokens::get();
     Bar {
         marker_tip: "Drag me",
-        accent: torno_theme::TabAccent::for_ramp(&t, torno_theme::AccentRamp::Main),
-        drag_accent: torno_theme::TabAccent::for_ramp(&t, torno_theme::AccentRamp::Sketch),
+        accent: torno_theme::TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Main),
+        drag_accent: torno_theme::TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Sketch),
         marker,
         steps,
         floating: false,
@@ -71,7 +70,7 @@ impl Contents for Steps {
             }
             let tip = || {
                 TIPS.with(|tips| tips.set(tips.get() + 1));
-                crate::StatusTip { head: format!("{label} tip"), ..Default::default() }
+                torno_ui_kit::StatusTip { head: format!("{label} tip"), ..Default::default() }
             };
             let (state, error) = self.marks.get(slot).copied().unwrap_or_default();
             strip.step(&Step {
@@ -110,7 +109,7 @@ struct Rig {
 impl Rig {
     fn new(labels: &[&'static str], marker: usize) -> Rig {
         let rig = Rig {
-            ctx: crate::test_support::context(),
+            ctx: crate::fonts::test_context(),
             bar: bar(labels.len(), marker),
             rect: Rect::from_min_size(pos2(0.0, 100.0), vec2(700.0, 40.0)),
             labels: labels.to_vec(),
@@ -143,7 +142,7 @@ impl Rig {
             focused: true,
             ..Default::default()
         };
-        let output = crate::test_support::raw_frame(&self.ctx, input, |ui| {
+        let output = crate::ui_kit::test_support::raw_frame(&self.ctx, input, |ui| {
             let ready = self.ready.clone();
             let mut steps =
                 Steps { labels: self.labels.clone(), folded: self.folded, between: self.between, marks: self.marks.clone(), ready, scope: None };
@@ -287,7 +286,7 @@ fn an_empty_bar_has_the_marker_at_its_start_and_returns_only_its_drop() {
     let rig = Rig::new(&[], 0);
     assert_eq!(rig.frame(Vec::new()), Vec::new());
     let marker = rig.marker();
-    assert!((marker.x - rig.rect.left() - Tokens::get().space_12 / 2.0).abs() <= 1.0, "the empty strip starts at its marker");
+    assert!((marker.x - rig.rect.left() - Ink::get().space_12 / 2.0).abs() <= 1.0, "the empty strip starts at its marker");
     assert_eq!(rig.drag(marker, marker + vec2(80.0, 0.0)), vec![Action::Seek { slot: 0, before: false }]);
 }
 
@@ -305,7 +304,7 @@ fn a_step_after_the_marker_dropped_at_the_marker_returns_the_side_it_is_dropped_
 fn painted(output: &egui::FullOutput) -> (Vec<egui::epaint::RectShape>, Vec<egui::epaint::CircleShape>) {
     let (mut rects, mut circles) = (Vec::new(), Vec::new());
     for clipped in &output.shapes {
-        crate::test_support::each_shape(&clipped.shape, &mut |shape| match shape {
+        crate::ui_kit::test_support::each_shape(&clipped.shape, &mut |shape| match shape {
             egui::Shape::Rect(rect) => rects.push(rect.clone()),
             egui::Shape::Circle(circle) => circles.push(*circle),
             _ => {}
@@ -316,7 +315,7 @@ fn painted(output: &egui::FullOutput) -> (Vec<egui::epaint::RectShape>, Vec<egui
 
 #[test]
 fn a_steps_state_reaches_its_chip_and_the_floating_card_dots_the_last_done_step() {
-    let t = Tokens::get();
+    let t = Ink::get();
     let mut rig = Rig::new(&["A", "B", "C", "D"], 4);
     let done = StepState { last_done: true, ..StepState::default() };
     rig.marks = vec![

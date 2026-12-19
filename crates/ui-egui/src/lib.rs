@@ -14,6 +14,8 @@ pub mod agent_chat;
 pub mod agent_cursor;
 pub mod ai_connect;
 pub mod bar_layout;
+pub mod ink;
+pub mod navigator;
 pub use torno_ui_kit::blur;
 pub mod bom_panel;
 pub mod browser;
@@ -88,7 +90,7 @@ pub mod frame_rate;
 pub mod gizmo;
 pub mod gpu;
 pub mod help;
-pub use torno_ui_kit::history_bar;
+pub use navigator::history_bar;
 mod history_folds;
 pub(crate) mod history_rows;
 #[cfg(test)]
@@ -226,9 +228,9 @@ mod file_load_ui_tests;
 mod fillet_spline_handle_tests;
 pub(crate) mod import_report;
 pub mod mouse_gesture;
-use torno_ui_kit::nav_bar;
+use navigator::nav_bar;
 pub(crate) mod navigation;
-pub use torno_ui_kit::navigation_bar;
+pub use navigator::navigation_bar;
 #[cfg(test)]
 mod navigation_bar_tests;
 mod navigation_bar_view;
@@ -371,7 +373,12 @@ pub mod tool_modifiers;
 pub mod toolbar;
 pub mod toolbar_custom;
 pub mod tools;
-pub use torno_ui_kit as ui_kit;
+/// The kit's controls and the navigator drawn in this crate, under the one name the rest of the
+/// crate already uses.
+pub mod ui_kit {
+    pub use crate::navigator::*;
+    pub use torno_ui_kit::*;
+}
 #[cfg(test)]
 mod ui_kit_guard_tests;
 pub mod update;

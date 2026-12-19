@@ -2,9 +2,10 @@
 //! rule, the disclosure arrow in a well of its own. The joints, feature folders and long runs of a
 //! component's features use it. Open, a group's items show after its chip inside a tray that
 //! reaches from the chip to its last item.
-use crate::icons;
+use crate::ink::Ink;
 use egui::{Painter, Pos2, Rect, Stroke, pos2, vec2};
-use torno_theme::{TabAccent, Tokens};
+use torno_theme::TabAccent;
+use torno_ui_kit::icons;
 
 /// The arrow's square well at the chip's right end.
 pub const GROUP_ARROW_WELL: f32 = 20.0;
@@ -24,7 +25,7 @@ const TRAY_EDGE: f32 = 0.6;
 /// tray inside one the bar's own colour, so each level stands apart from the one around it;
 /// deeper trays hug the chips a little closer.
 pub fn history_tray(left: f32, right: f32, chip_top: f32, depth: usize, accent: TabAccent) -> egui::Shape {
-    let t = Tokens::get();
+    let t = Ink::get();
     let inset = (HISTORY_TRAY_PAD - depth as f32).max(1.0);
     let rect = Rect::from_min_max(pos2(left, chip_top - inset), pos2(right.max(left), chip_top + CHIP_SIDE + inset));
     let fill = if depth.is_multiple_of(2) { accent.soft } else { t.timeline };
@@ -33,11 +34,11 @@ pub fn history_tray(left: f32, right: f32, chip_top: f32, depth: usize, accent: 
 }
 
 /// The arrow between two steps of the History bar's path, from `at` (its left middle). Returns
-/// where it ends. Tokens: form_dim.
+/// where it ends. Ink: form_dim.
 pub fn history_crumb_arrow(p: &Painter, at: Pos2) -> f32 {
-    let t = Tokens::get();
+    let t = Ink::get();
     let side = t.form_section_icon_size;
-    icons::paint_ink(p, Rect::from_center_size(pos2(at.x + side / 2.0, at.y), vec2(side, side)), "chevron_right", t.form_dim);
+    torno_ui_kit::disclosure(p, pos2(at.x + side / 2.0, at.y), false, t.form_dim);
     at.x + side
 }
 
@@ -64,20 +65,20 @@ impl HistoryGroupChip<'_> {
         if self.name.is_empty() {
             return 0.0;
         }
-        let t = Tokens::get();
+        let t = Ink::get();
         let galley = p.layout_no_wrap(self.name.to_owned(), egui::FontId::proportional(t.font_small), t.text);
         galley.size().x.min(NAME_MAX) + t.space_4
     }
 
     pub fn count_text(&self, p: &Painter) -> std::sync::Arc<egui::Galley> {
-        let t = Tokens::get();
+        let t = Ink::get();
         let ink = if self.name.is_empty() { t.text } else { t.text_dim };
         p.layout_no_wrap(self.count.to_string(), egui::FontId::proportional(t.font_small), ink)
     }
 
     /// The chip's width; its height is that of a feature chip.
     pub fn width(&self, p: &Painter) -> f32 {
-        let t = Tokens::get();
+        let t = Ink::get();
         CHIP_SIDE + t.space_3 + self.name_width(p) + self.count_text(p).size().x + t.space_6 + 1.0 + t.space_3 + GROUP_ARROW_WELL + t.space_4
     }
 
@@ -87,20 +88,20 @@ impl HistoryGroupChip<'_> {
 
     /// The arrow's well in a chip drawn at `rect`.
     pub fn well(rect: Rect) -> Rect {
-        let t = Tokens::get();
+        let t = Ink::get();
         Rect::from_center_size(pos2(rect.right() - t.space_4 - GROUP_ARROW_WELL / 2.0, rect.center().y), vec2(GROUP_ARROW_WELL, GROUP_ARROW_WELL))
     }
 
     /// Whether `pointer` is on the arrow: from the rule to the chip's end.
     pub fn on_arrow(rect: Rect, pointer: Option<Pos2>) -> bool {
-        pointer.is_some_and(|q| q.x >= Self::well(rect).left() - Tokens::get().space_3)
+        pointer.is_some_and(|q| q.x >= Self::well(rect).left() - Ink::get().space_3)
     }
 
     /// Paints the chip at `rect`; `pointer` is where the pointer is while it is over the chip. The
     /// arrow's well lights up under the pointer, and the chip takes the accent while its items are
     /// shown one by one or while it holds the selection.
     pub fn paint(&self, painter: &Painter, rect: Rect, pointer: Option<Pos2>) {
-        let t = Tokens::get();
+        let t = Ink::get();
         let mut p = painter.clone();
         if self.dim {
             p.multiply_opacity(DIM_OPACITY);
@@ -142,7 +143,7 @@ impl HistoryGroupChip<'_> {
             (true, false) => t.form_ink,
             (false, false) => t.form_dim,
         };
-        crate::disclosure(&p, well.center(), self.open, ink);
+        torno_ui_kit::disclosure(&p, well.center(), self.open, ink);
         if self.error || self.warning {
             let side = t.space_10;
             let at = square.right_top() - vec2(side, 0.0);

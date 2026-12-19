@@ -1,6 +1,6 @@
 //! The bar component driven with plain data, no app: what each click returns.
+use super::super::{NavigationEdge, NavigationIdle, NavigationKind};
 use super::*;
-use crate::{NavigationEdge, NavigationIdle, NavigationKind};
 use egui::{Event, PointerButton, RawInput};
 
 fn slot(index: usize, id: &'static str, kind: NavigationKind, x: f32) -> SlotView<'static> {
@@ -68,7 +68,7 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
-        let rig = Rig { ctx: crate::test_support::context(), bar: bar() };
+        let rig = Rig { ctx: crate::fonts::test_context(), bar: bar() };
         rig.frame(Vec::new());
         rig
     }
@@ -76,7 +76,7 @@ impl Rig {
     fn frame(&self, events: Vec<Event>) -> Option<NavAction> {
         torno_ui_registry::clear_handles();
         let mut action = None;
-        crate::test_support::raw_frame(
+        crate::ui_kit::test_support::raw_frame(
             &self.ctx,
             RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 400.0))), events, focused: true, ..Default::default() },
             |ui| action = show(ui, &self.bar, menu),

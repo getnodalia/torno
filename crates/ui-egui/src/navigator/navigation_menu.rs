@@ -1,9 +1,10 @@
 //! Popup and tooltip skin from the approved navigation boards.
-use super::{Container, Surface, navigation::*};
-use crate::BackingTooltipExt as _;
-use crate::icons;
+use super::navigation::*;
+use crate::ink::Ink;
 use egui::{Align2, FontId, Rect, Response, Sense, Ui, pos2, vec2};
-use torno_theme::Tokens;
+use torno_ui_kit::BackingTooltipExt as _;
+use torno_ui_kit::icons;
+use torno_ui_kit::{Container, Surface};
 
 pub fn navigation_popup_frame() -> egui::Frame {
     Container::menu_frame().inner_margin(egui::Margin::same(NAV_POPUP_PADDING))
@@ -41,10 +42,10 @@ impl<'a> NavigationMenuRow<'a> {
         Self { id, label, icon, selected: false, enabled: true, detail: None, submenu: false }
     }
     pub fn show(self, ui: &mut Ui) -> Response {
-        let t = Tokens::get();
+        let t = Ink::get();
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), NAV_MENU_ROW), Sense::hover());
         let response = ui.interact(rect, ui.scope_id().with(self.id), if self.enabled { Sense::click() } else { Sense::hover() });
-        let ink = if self.selected { crate::layout::ink_on(&t, t.selected_bg, t.form_primary, 3.0) } else { t.form_ink };
+        let ink = if self.selected { t.ink_on(t.selected_bg, t.form_primary, 3.0) } else { t.form_ink };
         let bg = if self.selected {
             Some(t.selected_bg)
         } else if response.hovered() && self.enabled {
@@ -60,7 +61,7 @@ impl<'a> NavigationMenuRow<'a> {
                 Rect::from_center_size(pos2(rect.left() + NAV_MENU_INSET + NAV_MENU_ICON / 2.0, rect.center().y), vec2(NAV_MENU_ICON, NAV_MENU_ICON));
             icons::paint_ink(ui.painter(), icon, self.icon, if self.selected { ink } else { t.form_dim });
         }
-        let font = if self.selected { crate::type_face::semibold(NAV_TEXT) } else { FontId::proportional(NAV_TEXT) };
+        let font = if self.selected { torno_ui_kit::type_face::semibold(NAV_TEXT) } else { FontId::proportional(NAV_TEXT) };
         // The label ends before the detail and the check or chevron: one that doesn't fit is cut
         // with an ellipsis and shown whole on hover, as a long name in a list is (#8700).
         let mut end = rect.right() - NAV_MENU_INSET - if self.selected || self.submenu { t.space_14 + t.space_4 } else { 0.0 };
@@ -74,7 +75,7 @@ impl<'a> NavigationMenuRow<'a> {
                 if !self.enabled {
                     t.nav_dim
                 } else if self.selected {
-                    crate::layout::ink_on(&t, t.selected_bg, t.form_dim, 3.0)
+                    t.ink_on(t.selected_bg, t.form_dim, 3.0)
                 } else {
                     t.form_dim
                 },
@@ -89,11 +90,11 @@ impl<'a> NavigationMenuRow<'a> {
         ui.painter().galley(pos2(left, rect.center().y - galley.size().y / 2.0), galley, ink);
         let tail = Rect::from_center_size(pos2(rect.right() - NAV_MENU_INSET - t.space_14 / 2.0, rect.center().y), vec2(t.space_14, t.space_14));
         if self.selected {
-            super::checks::paint_check_glyph(ui.painter(), tail, false, ink);
+            torno_ui_kit::checks::paint_check_glyph(ui.painter(), tail, false, ink);
         } else if self.submenu {
             let arrow =
                 Rect::from_center_size(pos2(rect.right() - NAV_MENU_INSET - NAV_CHEVRON / 2.0, rect.center().y), vec2(NAV_CHEVRON, NAV_CHEVRON));
-            icons::paint_ink(ui.painter(), arrow, "chevron", t.form_dim);
+            torno_ui_kit::disclosure(ui.painter(), arrow.center(), true, t.form_dim);
         }
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, self.enabled && ui.is_enabled(), self.selected, self.label));
         if cut { response.backing_on_hover_text(self.label) } else { response }
@@ -101,16 +102,16 @@ impl<'a> NavigationMenuRow<'a> {
 }
 
 pub fn navigation_menu_heading(ui: &mut Ui, title: &str) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), NAV_MENU_HEADING), Sense::hover());
-    let mut format = egui::TextFormat::simple(crate::type_face::semibold(NAV_HEADING_TEXT), t.form_dim);
+    let mut format = egui::TextFormat::simple(torno_ui_kit::type_face::semibold(NAV_HEADING_TEXT), t.form_dim);
     format.extra_letter_spacing = NAV_HEADING_TEXT * NAV_HEADING_TRACKING;
     let galley = ui.painter().layout_job(egui::text::LayoutJob::single_section(title.to_uppercase(), format));
     ui.painter().galley(rect.min + vec2(t.space_8, t.space_6), galley, t.form_dim);
 }
 
 pub fn navigation_menu_separator(ui: &mut Ui) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), NAV_BORDER + 2.0 * t.space_4), Sense::hover());
     ui.painter().hline(rect.shrink2(vec2(t.space_2, 0.0)).x_range(), rect.center().y, egui::Stroke::new(NAV_BORDER, t.dialog_rule));
 }
@@ -130,7 +131,7 @@ pub fn navigation_tooltip(response: &Response, along: Rect, edge: NavigationEdge
         ctx.request_repaint_after(std::time::Duration::from_secs_f64((NAV_TOOLTIP_DELAY - (now - began)).clamp(0.0, NAV_TOOLTIP_DELAY)));
         return;
     }
-    let t = Tokens::get();
+    let t = Ink::get();
     let frame =
         egui::Frame::NONE.fill(t.nav_tip).corner_radius(t.control_radius).inner_margin(egui::Margin::symmetric(t.space_8 as i8, NAV_POPUP_PADDING));
     Container::new(ctx, Surface::Popup)
@@ -147,7 +148,7 @@ pub fn navigation_tooltip(response: &Response, along: Rect, edge: NavigationEdge
                 ui.spacing_mut().item_spacing.x = t.space_8;
                 ui.spacing_mut().interact_size.y = 0.0;
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(label).font(crate::type_face::medium(t.font_body)).color(t.nav_tip_ink));
+                    ui.label(egui::RichText::new(label).font(torno_ui_kit::type_face::medium(t.font_body)).color(t.nav_tip_ink));
                     if let Some(key) = shortcut {
                         egui::Frame::NONE
                             .stroke(egui::Stroke::new(NAV_BORDER, t.nav_tip_key_border))
