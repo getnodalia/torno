@@ -1887,8 +1887,6 @@ fn clicked_shot_editor_saves_camera_and_restores_design_view() {
         let camera = h.app.cam;
         let flags = (h.app.ui.show_grid, h.app.origin_shown(), h.app.ui.visual_style, h.app.ui.perspective);
         let undo = h.app.session.undo.len();
-        let at = crate::scenario::rect_of("workspace_switcher").unwrap().center();
-        h.step(&json!({"click":[at.x,at.y]})).unwrap();
         h.step(&json!({"click":{"handle":"menu:ui.workspace.render"}})).unwrap();
         assert!(active(&h.app));
         assert!(h.widget(h.app.tr("render.page_scene")).is_some(), "{language}");
@@ -6818,7 +6816,7 @@ fn render_workspace_shots_heading_matches_design_history_typography_and_strip_ba
         output.textures_delta.clear();
         appearance
     }
-    let mut h = Harness::new();
+    let mut h = Harness::with_docked_history();
     h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
     h.app.ui.layout = crate::ui_kit::LayoutMode::Docked;
     h.app.preferences.timeline_left = false;

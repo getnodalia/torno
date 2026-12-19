@@ -1066,9 +1066,20 @@ fn default_layout(app: &crate::SolveApp, placement: &crate::prefs::Prefs, worksp
         } else {
             width
         };
-        let size = Size { width, height: spec.default_size.height };
         let section = SectionId::new(format!("panel-{}", product.id()))?;
-        let location = SectionLocation::Dock { zone };
+        // The history is an island floating over the model, centred above the bottom edge, not a
+        // strip docked across the window.
+        let island = product == Product::History && zone == Zone::Bottom && placement.history_island;
+        let (zone, location, width) = if island {
+            let island_width = 760.0;
+            let area = app.viewport.rect.unwrap_or_else(|| egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1600.0, 1000.0)));
+            let x = (area.center().x - island_width * 0.5).max(area.left());
+            let y = (area.bottom() - spec.default_size.height - 14.0).max(area.top());
+            (Zone::Floating, SectionLocation::Floating { origin: Point { x, y } }, island_width)
+        } else {
+            (zone, SectionLocation::Dock { zone }, width)
+        };
+        let size = Size { width, height: spec.default_size.height };
         let column = zone.side().then(|| ColumnId(format!("panel-column-{}", product.column_owner(stacked).id())));
         if requested_open
             && let Some(column) = &column

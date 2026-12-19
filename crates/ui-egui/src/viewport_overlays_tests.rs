@@ -1125,7 +1125,7 @@ fn toast_buttons_group_by_purpose_and_wrap_as_groups() {
 
 #[test]
 fn bottom_readouts_clear_floating_history_on_the_first_frame() {
-    let mut h = Harness::new();
+    let mut h = Harness::with_docked_history();
     // The corner legend remains available through the analysis HUD compatibility setting.
     h.app.preferences.viewport_analysis_status = false;
     h.app.home.open = false;

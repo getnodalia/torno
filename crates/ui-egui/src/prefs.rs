@@ -1077,6 +1077,8 @@ preference_settings! {
     legacy {
         timeline_left: bool = false;
         timeline_left_width: f32 = 130.0;
+        // The history floats over the model as an island; off, it docks as a strip along the bottom.
+        history_island: bool = true;
         timeline_under_browser: bool = false;
         timeline_collapsed: bool = false;
         browser_share: f32 = DEFAULT_BROWSER_SHARE;

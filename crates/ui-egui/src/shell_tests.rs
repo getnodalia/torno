@@ -1289,7 +1289,7 @@ fn sketch_options_and_compass_share_measured_clearance() {
 fn short_sketch_options_paints_and_scrolls_inside_the_viewport() {
     for style in [crate::prefs::NavigatorStyle::Axes] {
         for height in [475, 385, 300] {
-            let mut h = Harness::new();
+            let mut h = Harness::with_docked_history();
             h.app.preferences.navigator_style = style;
             h.call("ui.resize", json!({"width":700,"height":height}));
             h.call("ui.prefs", json!({"ui_scale":2.0}));
@@ -1347,7 +1347,7 @@ fn selection_drag_released_over_a_card_leaves_no_rubber_band() {
 
 #[test]
 fn browser_and_history_cards_block_input_while_their_gaps_and_space_below_browser_do_not() {
-    let mut h = Harness::new();
+    let mut h = Harness::with_docked_history();
     h.call("ui.resize", json!({"width":1400,"height":900}));
     h.app.run("solid.box", json!({"length":40,"width":30,"height":20})).unwrap();
     h.settle();
