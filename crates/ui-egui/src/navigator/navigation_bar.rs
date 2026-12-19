@@ -80,11 +80,11 @@ impl Slot {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Position {
-    #[default]
     #[serde(alias = "bottom")]
     Centre,
     #[serde(alias = "bottom_left")]
     Left,
+    #[default]
     #[serde(alias = "bottom_right")]
     Right,
 }

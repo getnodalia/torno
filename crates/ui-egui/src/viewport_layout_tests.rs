@@ -877,7 +877,7 @@ fn navigation_anchors_ignore_positioned_resized_and_covering_dialogs() {
         let baseline = layout(vp, &[], scale, crate::prefs::NavigatorStyle::Axes, true);
         assert!(baseline.axis_view.is_positive() && baseline.navigation.is_positive());
         assert_eq!(baseline.axis_view.right_top(), vp.right_top());
-        assert_eq!(baseline.navigation.center().x, vp.center().x);
+        assert_eq!(baseline.navigation.right(), vp.right() - crate::ui_kit::NAV_EDGE);
         assert_eq!(baseline.navigation.bottom(), vp.bottom() - 7.0);
         let cases = [
             vec![Rect::from_min_max(pos2(width - 220.0, vp.top() + 120.0), vp.max)],
