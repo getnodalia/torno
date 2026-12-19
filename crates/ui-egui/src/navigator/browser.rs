@@ -24,12 +24,12 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use crate::ink::Ink;
 use egui::{Key, Modifiers, Pos2, Rect, Sense, Stroke, pos2, vec2};
-use torno_theme::Tokens;
 
-use crate::BackingTooltipExt as _;
-use crate::menu::{Item, Menu, MenuItem};
-use crate::{Row, RowResp, eye_drag_id, tree_row, tree_row_rect};
+use super::{Row, RowResp, eye_drag_id, tree_row, tree_row_rect};
+use torno_ui_kit::BackingTooltipExt as _;
+use torno_ui_kit::menu::{Item, Menu, MenuItem};
 
 /// A row's identity, chosen by the host and stable from frame to frame.
 pub type NodeId = u64;
@@ -591,7 +591,7 @@ impl<'s> Browser<'s> {
         if state.search_open
             && let Some(hint) = hint
         {
-            let _ = crate::search_field(ui, base.with("search"), &mut state.query, hint);
+            let _ = torno_ui_kit::search_field(ui, base.with("search"), &mut state.query, hint);
         }
         if state.collapsed && header.is_some_and(|h| h.collapsible) {
             return Output::default();
@@ -838,9 +838,9 @@ impl Rows<'_> {
         let visible = out.resp.is_some();
         if let Some(rect) = out.rect {
             if visible {
-                let fold_rect = out.fold_at.map(|at| {
-                    Rect::from_center_size(pos2(at.x, rect.center().y), vec2(Tokens::get().space_16 + Tokens::get().space_3, rect.height()))
-                });
+                let fold_rect = out
+                    .fold_at
+                    .map(|at| Rect::from_center_size(pos2(at.x, rect.center().y), vec2(Ink::get().space_16 + Ink::get().space_3, rect.height())));
                 self.done.drawn.push(Drawn { id, key: key.to_owned(), label: label.to_owned(), rect, fold: fold_rect, open });
                 self.done.pointer_owned |= out.hovered || out.resp.as_ref().is_some_and(egui::Response::contains_pointer);
             }
@@ -1095,7 +1095,7 @@ impl Rows<'_> {
             (None, None) => dragged.source.scope == self.source.scope,
         };
         let zone = zones.iter().copied().find(|zone| accepts(*zone))?;
-        let t = Tokens::get();
+        let t = Ink::get();
         match zone {
             Zone::Before => {
                 self.ui.painter().hline(r.x_range(), r.top(), Stroke::new(2.0, t.accent));
@@ -1115,9 +1115,9 @@ impl Rows<'_> {
     fn editor(&mut self, id: NodeId, out: &RowResp, handle: &str) {
         let (Some(rect), Some(row)) = (out.label_rect, out.row_id) else { return };
         let Some(mut editor) = self.state.editor.take() else { return };
-        self.ui.painter().rect_filled(rect, Tokens::get().radius_sm, Tokens::get().field);
+        self.ui.painter().rect_filled(rect, Ink::get().radius_sm, Ink::get().field);
         let field = row.with("browser_rename");
-        let response = crate::inline_name(self.ui, rect, field, &mut editor.text);
+        let response = torno_ui_kit::inline_name(self.ui, rect, field, &mut editor.text);
         torno_ui_registry::publish_handle(&format!("rename:{handle}"), rect.center());
         let was_focused = editor.focused;
         if !editor.focused {
@@ -1238,14 +1238,14 @@ fn keys(ui: &mut egui::Ui, state: &mut BrowserState) -> Vec<Event> {
 }
 
 /// The title band: the title, the count, the fold chevron (the band folds the card) and the
-/// search action. Tokens: form_header_height, font_heading/body, text/dim, space_4/6/12/24.
+/// search action. Ink: form_header_height, font_heading/body, text/dim, space_4/6/12/24.
 fn header_band(ui: &mut egui::Ui, header: &Header<'_>, state: &mut BrowserState) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.form_header_height), Sense::hover());
     let mut right = band.right() - t.space_6;
     if let Some(hint) = header.search {
         let button = Rect::from_center_size(pos2(right - t.space_12, band.center().y), vec2(t.space_24, t.space_24));
-        let response = crate::quiet_icon_button_at(ui, button, "zoom", hint);
+        let response = torno_ui_kit::quiet_icon_button_at(ui, button, "zoom", hint);
         torno_ui_registry::publish_target("browser:search", button);
         torno_ui_registry::publish_handle("browser:search", button.center());
         if response.clicked() {
@@ -1260,9 +1260,9 @@ fn header_band(ui: &mut egui::Ui, header: &Header<'_>, state: &mut BrowserState)
         let fold = Rect::from_min_max(band.min, pos2(right.max(band.left()), band.bottom()));
         let response = ui.interact(fold, ui.scope_id().with("sc_browser_header"), Sense::click());
         if response.hovered() || response.has_focus() {
-            crate::panel_header_hover(ui.painter(), fold);
+            torno_ui_kit::panel_header_hover(ui.painter(), fold);
         }
-        crate::disclosure(ui.painter(), pos2(right - t.form_section_icon_size / 2.0, band.center().y), !state.collapsed, t.text_dim);
+        torno_ui_kit::disclosure(ui.painter(), pos2(right - t.form_section_icon_size / 2.0, band.center().y), !state.collapsed, t.text_dim);
         right -= t.form_section_icon_size + t.space_6;
         torno_ui_registry::publish_handle("browser:header", fold.center());
         let tip = if state.collapsed { torno_ui_text::tr("ui.expand") } else { torno_ui_text::tr("ui.collapse") };
@@ -1277,7 +1277,7 @@ fn header_band(ui: &mut egui::Ui, header: &Header<'_>, state: &mut BrowserState)
         right -= width + t.space_6;
     }
     let title = Rect::from_min_max(pos2(band.left() + t.space_6, band.top()), pos2(right.max(band.left() + t.space_6), band.bottom()));
-    crate::paint_text(ui, title, header.title, crate::type_face::semibold(t.font_heading), t.text, false);
+    torno_ui_kit::paint_text(ui, title, header.title, torno_ui_kit::type_face::semibold(t.font_heading), t.text, false);
 }
 
 #[cfg(test)]

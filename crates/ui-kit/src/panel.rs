@@ -1386,7 +1386,7 @@ impl<'a> Window<'a> {
     pub(super) fn surface(&self, ctx: &egui::Context, modal: bool, add: impl FnOnce(&mut Ui) -> (bool, super::Action)) -> (bool, super::Action) {
         let frame = if self.page_chrome {
             // A system window covers what is behind it, like every other window (#9078).
-            super::navigation_popup_frame().inner_margin(0).fill(Tokens::get().dialog_body)
+            super::Container::menu_frame().inner_margin(0).fill(Tokens::get().dialog_body)
         } else {
             Panel::card_frame(ctx)
         };
@@ -1500,12 +1500,9 @@ fn page_list_sized<S>(
     let height = (dimension(ui.ctx().content_rect().height()) - t.form_header_height - t.form_footer_height - t.space_24 * 3.0)
         .clamp(0.0, t.control_height * rows + header_band);
     let (body, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), height), egui::Sense::hover());
-    let width = if body.width() + 2.0 * super::NAV_BORDER < WINDOW_PAGES_NARROW_AT {
-        WINDOW_PAGES_NARROW_WIDTH
-    } else {
-        t.form_label_width * 2.0 + t.space_24 * 2.0
-    }
-    .min(body.width());
+    let width =
+        if body.width() + 2.0 * 1.0 < WINDOW_PAGES_NARROW_AT { WINDOW_PAGES_NARROW_WIDTH } else { t.form_label_width * 2.0 + t.space_24 * 2.0 }
+            .min(body.width());
     let nav = egui::Rect::from_min_size(body.min, vec2(width, body.height()));
     ui.painter().rect_filled(nav, 0.0, t.dialog_footer);
     t.secondary_vline(ui.painter(), nav.right(), nav.y_range(), t.dialog_rule);

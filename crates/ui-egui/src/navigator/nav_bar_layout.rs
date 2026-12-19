@@ -1,8 +1,8 @@
 //! The navigation bar's layout: where each stored slot sits on a canvas or in the customiser's
 //! stage, and what folds into More. The host passes which slots its canvas allows and how wide
-//! each label is; [`crate::nav_bar`] draws the result.
-use crate::navigation_bar::{self, Labels, MenuDisplay, NavigationBar, Position, Slot};
-use crate::{
+//! each label is; [`super::nav_bar`] draws the result.
+use super::navigation_bar::{self, Labels, MenuDisplay, NavigationBar, Position, Slot};
+use super::{
     NAV_BORDER, NAV_BOTTOM, NAV_CHEVRON, NAV_EDGE, NAV_GAP, NAV_LABEL_GAP, NAV_LABEL_PADDING, NAV_MENU_GAP, NAV_MENU_LEFT, NAV_MENU_RIGHT,
     NAV_PADDING, NAV_SEPARATOR, NAV_STAGE_HEIGHT, NAV_STAGE_INSET, NavigationEdge, NavigationKind, NavigationMetrics,
 };

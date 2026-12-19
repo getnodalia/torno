@@ -1,7 +1,7 @@
 //! Stored navigation slots, checked against the host's slot catalogue. Their layout is
-//! [`crate::nav_bar_layout`] and the bar component [`crate::nav_bar`]; Torno's catalogue is
+//! [`super::nav_bar_layout`] and the bar component [`super::nav_bar`]; Torno's catalogue is
 //! `navigation_slots`.
-use crate::{NavigationEdge, NavigationIdle, NavigationKind, NavigationSize};
+use super::{NavigationEdge, NavigationIdle, NavigationKind, NavigationSize};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

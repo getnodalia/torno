@@ -12,7 +12,7 @@ pub(super) fn box_at(ui: &Ui, center: egui::Pos2) -> Rect {
 }
 
 /// One path for every tick, including menu rows. Mixed state uses a horizontal bar.
-pub(super) fn paint_check_glyph(painter: &egui::Painter, square: Rect, mixed: bool, ink: egui::Color32) {
+pub fn paint_check_glyph(painter: &egui::Painter, square: Rect, mixed: bool, ink: egui::Color32) {
     let t = Tokens::get();
     let mark = square.shrink(t.space_3);
     let points = if mixed { vec![mark.left_center(), mark.right_center()] } else { vec![mark.left_center(), mark.center_bottom(), mark.right_top()] };

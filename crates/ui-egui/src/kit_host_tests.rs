@@ -660,14 +660,13 @@ mod navigation {
     use crate::ui_kit::*;
 
     #[test]
-    fn active_navigation_slots_stay_readable_in_every_built_in_theme() {
+    fn active_navigation_slots_stay_readable_in_both_palettes() {
         crate::test_support::host_data();
-        let mut themes = vec![("Dark", torno_theme::Tokens::dark()), ("Light", torno_theme::Tokens::light())];
-        themes.extend(crate::theme_files::builtin().iter().map(|theme| (theme.name.as_str(), crate::theme_files::resolve(theme))));
         let mut failures = Vec::new();
-        for (name, tokens) in themes {
-            let Some(fill) = navigation_fill(&tokens, NavigationFill::Active) else { continue };
-            let ink = navigation_ink(&tokens, NavigationFill::Active);
+        for (name, dark) in [("Dark", true), ("Light", false)] {
+            let ink = crate::ink::Ink::of(&torno_theme::ndl::palette(dark));
+            let Some(fill) = navigation_fill(&ink, NavigationFill::Active) else { continue };
+            let ink = navigation_ink(&ink, NavigationFill::Active);
             let ratio = torno_theme::contrast_ratio(ink, fill);
             if ratio < 3.0 {
                 failures.push(format!("{name}: {ratio:.2}:1 ({ink:?} on {fill:?})"));

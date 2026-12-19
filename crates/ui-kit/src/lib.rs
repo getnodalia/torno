@@ -8,12 +8,7 @@
 
 // Components: each takes plain data and returns the action chosen.
 pub mod blur;
-pub mod browser;
 pub mod frame;
-pub mod history_bar;
-pub mod nav_bar;
-pub mod nav_bar_layout;
-pub mod navigation_bar;
 pub mod prefs_window;
 pub mod ribbon_paint;
 
@@ -27,7 +22,7 @@ mod actions;
 mod assistant;
 mod assistant_entry;
 mod attention;
-mod checks;
+pub mod checks;
 mod choice;
 mod color;
 mod compare;
@@ -42,21 +37,16 @@ pub mod file_view;
 mod framing;
 mod grid;
 mod grid_tsv;
-mod history;
-mod history_group;
 pub mod icons;
 mod keyboard_focus;
-mod layout;
+pub mod layout;
 mod look_chain;
 pub mod menu;
 mod metrics;
 mod name_list;
-mod navigation;
-mod navigation_menu;
-mod navigation_settings;
 pub mod panel;
 mod panel_host;
-mod preferences;
+pub mod preferences;
 mod preferences_assistant;
 #[allow(dead_code, reason = "composed by the Preferences pages of #9875 to #9883")]
 pub mod preferences_cards;
@@ -79,10 +69,9 @@ mod sphere;
 mod stages;
 mod status;
 mod table;
-mod text;
+pub mod text;
 mod text_menu;
 mod theme_picker;
-mod tree;
 pub mod type_face;
 mod value_focus;
 mod viewport_status;
@@ -111,8 +100,6 @@ pub use file_view::{FileView, RecentRow, RecoveryMessage, SampleCard};
 pub use framing::*;
 pub use grid::{CellEditor, CellKind, Edit, Gesture, Grid, GridColumn, GridOutput, GridSource, RowRef};
 pub use grid_tsv::{read_tsv, write_tsv};
-pub use history::*;
-pub use history_group::*;
 pub use keyboard_focus::*;
 pub use layout::*;
 pub use look_chain::{LookStep, look_chain};
@@ -120,10 +107,6 @@ pub use menu::{Item, ItemIcon, LIST_W};
 pub use menu::{Menu, MenuItem, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
 pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
 pub use name_list::{NameList, NameRow, name_list};
-pub use navigation::*;
-pub use navigation::{NavigationEdge, NavigationIdle, NavigationSize};
-pub use navigation_menu::*;
-pub use navigation_settings::*;
 pub use panel::{
     ComputeStatus, FeatureOptions, InspectorAction, InspectorNames, Panel, Part, StackCard, StackSlot, WindowPage, WorkspaceOptions,
     inspector_header, panel_header_hover, within,
@@ -164,7 +147,6 @@ pub use text::ellipsize_middle;
 pub use text::paint_text;
 pub use text_menu::menu_open as text_menu_open;
 pub use theme_picker::*;
-pub use tree::*;
 pub use value_focus::*;
 pub use viewport_status::*;
 

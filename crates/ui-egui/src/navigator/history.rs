@@ -1,8 +1,9 @@
 //! Shared history chips, dense name rows, drop bars and rollback markers.
-use crate::BackingTooltipExt as _;
-use crate::icons;
+use crate::ink::Ink;
 use egui::{Painter, Rect, Stroke, pos2, vec2};
-use torno_theme::{TabAccent, Tokens};
+use torno_theme::TabAccent;
+use torno_ui_kit::BackingTooltipExt as _;
+use torno_ui_kit::icons;
 
 /// Browser and named history rows use the same density.
 pub const TREE_ROW_HEIGHT: f32 = 26.0;
@@ -12,23 +13,23 @@ pub struct StripHeading(std::sync::Arc<egui::Galley>);
 
 impl StripHeading {
     pub fn new(painter: &Painter, title: &str) -> Self {
-        let t = Tokens::get();
-        Self(painter.layout_no_wrap(title.to_owned(), crate::type_face::semibold(t.font_heading), t.text))
+        let t = Ink::get();
+        Self(painter.layout_no_wrap(title.to_owned(), torno_ui_kit::type_face::semibold(t.font_heading), t.text))
     }
 
     pub fn width(&self) -> f32 {
-        self.0.size().x + Tokens::get().space_12
+        self.0.size().x + Ink::get().space_12
     }
 
     pub fn paint(&self, painter: &Painter, rect: Rect) -> Rect {
         let text = Rect::from_min_size(pos2(rect.left(), rect.center().y - self.0.size().y / 2.0), self.0.size());
-        painter.galley(text.min, self.0.clone(), Tokens::get().text);
+        painter.galley(text.min, self.0.clone(), Ink::get().text);
         text
     }
 
     pub fn show(&self, ui: &mut egui::Ui) -> egui::Response {
         let width = self.width() - ui.spacing().item_spacing.x;
-        let (rect, response) = ui.allocate_exact_size(vec2(width.max(self.0.size().x), Tokens::get().control_height), egui::Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(width.max(self.0.size().x), Ink::get().control_height), egui::Sense::hover());
         self.paint(ui.painter(), rect);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), self.0.text()));
         response
@@ -44,7 +45,7 @@ pub enum HistoryStyle {
 
 impl HistoryStyle {
     pub fn height(self) -> f32 {
-        let t = Tokens::get();
+        let t = Ink::get();
         match self {
             Self::Bottom => t.control_height,
             Self::Icons => t.control_height + t.space_10,
@@ -76,7 +77,7 @@ pub struct HistoryChip<'a> {
 impl HistoryChip<'_> {
     /// All strip variants use this painter; no connections are drawn between features.
     pub fn paint(&self, painter: &Painter, rect: Rect, style: HistoryStyle) {
-        let t = Tokens::get();
+        let t = Ink::get();
         let mut p = painter.clone();
         if self.dim || self.suppressed {
             p.multiply_opacity(0.42);
@@ -128,7 +129,7 @@ impl HistoryChip<'_> {
             } else {
                 t.text
             };
-            let font = if self.selected { crate::type_face::semibold(t.font_body) } else { egui::FontId::proportional(t.font_body) };
+            let font = if self.selected { torno_ui_kit::type_face::semibold(t.font_body) } else { egui::FontId::proportional(t.font_body) };
             let text_rect = Rect::from_min_max(
                 pos2(icon.right() + t.space_6 + 1.0, rect.top()),
                 pos2(rect.right() - if self.error || self.warning { t.space_16 } else { t.space_8 }, rect.bottom()),
@@ -154,12 +155,12 @@ pub fn history_drop_bar(p: &Painter, rect: Rect, vertical: bool, colour: egui::C
     } else {
         [pos2(rect.center().x, rect.top()), pos2(rect.center().x, rect.bottom())]
     };
-    p.line_segment(points, Stroke::new(Tokens::get().space_2, colour));
+    p.line_segment(points, Stroke::new(Ink::get().space_2, colour));
 }
 
 /// Rollback line and hollow end circle; a vertical strip uses a horizontal line.
 pub fn history_marker(p: &Painter, rect: Rect, vertical: bool, accent: TabAccent) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let outer_radius = t.space_10 / 2.0;
     let centre = if vertical { pos2(rect.right() - outer_radius, rect.center().y) } else { pos2(rect.center().x, rect.bottom() - outer_radius) };
     let direction = if vertical { vec2(1.0, 0.0) } else { vec2(0.0, 1.0) };
@@ -228,14 +229,14 @@ impl HistoryTransport {
     /// [`HistoryTransport::show`], published in the widget registry as `prefix` followed by its
     /// [`HistoryTransport::id`].
     pub fn show_as(self, ui: &mut egui::Ui, rect: Rect, playing: bool, prefix: &str, play: PlayLabels<'_>) -> egui::Response {
-        let t = Tokens::get();
+        let t = Ink::get();
         let response = ui.interact(rect, ui.scope_id().with(("history_transport", self.id())), egui::Sense::click());
         torno_ui_registry::publish_target(&format!("{prefix}{}", self.id()), rect);
         if response.hovered() {
             ui.painter().rect_filled(rect, t.radius_sm, t.hover);
         }
         let glyph = if self == Self::Play && playing { "pause" } else { self.id() };
-        crate::icons::glyphs::transport_glyph(ui.painter(), rect.center(), glyph, t.icon);
+        torno_ui_kit::icons::glyphs::transport_glyph(ui.painter(), rect.center(), glyph, t.icon);
         let label = self.label(playing, play);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
         response.on_hover_cursor(egui::CursorIcon::PointingHand).backing_on_hover_text(label)
@@ -243,32 +244,20 @@ impl HistoryTransport {
 }
 
 pub fn history_transport_width() -> f32 {
-    let t = Tokens::get();
+    let t = Ink::get();
     t.space_24 * HistoryTransport::ALL.len() as f32 + t.space_2 * (HistoryTransport::ALL.len() - 1) as f32
 }
 
 /// The width of `count` transport buttons side by side (five with Play History shown).
 pub fn history_controls_width(count: usize) -> f32 {
-    let t = Tokens::get();
+    let t = Ink::get();
     t.space_24 * count as f32 + t.space_2 * count.saturating_sub(1) as f32
 }
 
 /// Thin and minimum named widths; wider named panels retain their measured width.
 pub fn history_width(names: bool) -> f32 {
-    let t = Tokens::get();
+    let t = Ink::get();
     if names { history_transport_width() + t.space_10 * 2.0 + t.space_8 } else { t.control_height * 2.0 }
-}
-
-/// Drag handle for shared panel headers.
-pub fn panel_grip(ui: &mut egui::Ui) -> egui::Response {
-    let t = Tokens::get();
-    let (rect, response) = ui.allocate_exact_size(vec2(t.space_10, t.space_16 + t.space_2), egui::Sense::hover());
-    for row in 0..3 {
-        for col in 0..2 {
-            ui.painter().circle_filled(rect.left_top() + vec2(2.5 + col as f32 * 5.0, 4.0 + row as f32 * 5.0), 1.1, t.text_dim);
-        }
-    }
-    response
 }
 
 #[cfg(test)]
@@ -280,12 +269,12 @@ mod tests {
         let previous = torno_theme::is_dark();
         for dark in [false, true] {
             torno_theme::set_dark(dark);
-            let t = Tokens::get();
-            let accent = TabAccent::for_ramp(&t, torno_theme::AccentRamp::Surface);
+            let t = Ink::get();
+            let accent = TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Surface);
             for style in [HistoryStyle::Icons, HistoryStyle::Names] {
                 for (selected, error, dim) in [(true, false, false), (false, true, false), (true, false, true)] {
                     let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(158.0, style.height()));
-                    let ctx = crate::test_support::context();
+                    let ctx = crate::fonts::test_context();
                     let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                         HistoryChip {
                             icon: "surface_extrude",
@@ -343,9 +332,9 @@ mod tests {
         let previous = torno_theme::is_dark();
         for dark in [false, true] {
             torno_theme::set_dark(dark);
-            let t = Tokens::get();
+            let t = Ink::get();
             for style in [HistoryStyle::Bottom, HistoryStyle::Icons, HistoryStyle::Names] {
-                let ctx = crate::test_support::context();
+                let ctx = crate::fonts::test_context();
                 let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
                     for index in 0..3 {
                         let rect = Rect::from_min_size(
@@ -363,7 +352,7 @@ mod tests {
                             error: false,
                             warning: false,
                             reference: false,
-                            accent: TabAccent::for_ramp(&t, torno_theme::AccentRamp::Main),
+                            accent: TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Main),
                             ink: None,
                         }
                         .paint(ui.painter(), rect, style);
@@ -372,7 +361,7 @@ mod tests {
                 out.textures_delta.clear();
                 let mut connections = 0;
                 for clipped in out.shapes {
-                    crate::test_support::each_shape(&clipped.shape, &mut |shape| {
+                    crate::ui_kit::test_support::each_shape(&clipped.shape, &mut |shape| {
                         if matches!(shape, egui::Shape::LineSegment { .. } | egui::Shape::Path(_)) {
                             connections += 1;
                         }
@@ -386,11 +375,11 @@ mod tests {
 
     #[test]
     fn both_strip_orientations_share_the_drop_bar_and_marker_geometry() {
-        let t = Tokens::get();
-        let accent = TabAccent::for_ramp(&t, torno_theme::AccentRamp::Surface);
+        let t = Ink::get();
+        let accent = TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Surface);
         for vertical in [false, true] {
             let rect = Rect::from_min_size(pos2(20.0, 20.0), if vertical { vec2(160.0, 12.0) } else { vec2(12.0, 28.0) });
-            let ctx = crate::test_support::context();
+            let ctx = crate::fonts::test_context();
             let mut out = ctx.run_ui(egui::RawInput::default(), |ui| history_drop_bar(ui.painter(), rect, vertical, accent.color));
             out.textures_delta.clear();
             let lines: Vec<_> = out
@@ -405,12 +394,12 @@ mod tests {
         let previous = torno_theme::is_dark();
         for dark in [false, true] {
             torno_theme::set_dark(dark);
-            let t = Tokens::get();
-            let accent = TabAccent::for_ramp(&t, torno_theme::AccentRamp::Surface);
+            let t = Ink::get();
+            let accent = TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Surface);
             // Both vertical widths retain the 12 pt marker row; the bottom strip rotates it.
             for (vertical, size) in [(true, vec2(46.0, 12.0)), (true, vec2(158.0, 12.0)), (false, vec2(12.0, 28.0))] {
                 let rect = Rect::from_min_size(pos2(20.0, 20.0), size);
-                let ctx = crate::test_support::context();
+                let ctx = crate::fonts::test_context();
                 let mut out = ctx.run_ui(egui::RawInput::default(), |ui| history_marker(ui.painter(), rect, vertical, accent));
                 out.textures_delta.clear();
                 let lines: Vec<_> = out

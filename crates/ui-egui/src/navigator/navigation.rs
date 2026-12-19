@@ -1,8 +1,8 @@
 //! Navigation chrome and measurements shared by the viewport and Preferences editor.
-use crate::icons;
+use crate::ink::Ink;
 use egui::{Rect, Response, Sense, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
-use torno_theme::Tokens;
+use torno_ui_kit::icons;
 
 pub const NAV_BORDER: f32 = 1.0;
 pub const NAV_PADDING: f32 = 3.0;
@@ -132,7 +132,7 @@ pub fn navigation_visual(kind: NavigationKind, active: bool, hovered: bool, pres
     (fill, keyboard_focus)
 }
 
-pub fn navigation_fill(t: &Tokens, fill: NavigationFill) -> Option<egui::Color32> {
+pub fn navigation_fill(t: &Ink, fill: NavigationFill) -> Option<egui::Color32> {
     match fill {
         NavigationFill::None => None,
         NavigationFill::Hover => Some(t.nav_hover),
@@ -144,7 +144,7 @@ pub fn navigation_fill(t: &Tokens, fill: NavigationFill) -> Option<egui::Color32
 /// The label and icon colour of a slot. An active slot keeps the accent ink on its selected fill
 /// where that reads; a theme whose selected fill is as dark as its accent (Torno 95's navy)
 /// gets the theme's selected-text ink instead, so an active toggle never turns into a blank block.
-pub fn navigation_ink(t: &Tokens, fill: NavigationFill) -> egui::Color32 {
+pub fn navigation_ink(t: &Ink, fill: NavigationFill) -> egui::Color32 {
     if fill != NavigationFill::Active {
         return t.form_ink;
     }
@@ -168,7 +168,7 @@ pub fn navigation_button(ui: &mut Ui, rect: Rect, button: NavigationButton<'_>) 
 }
 
 pub fn navigation_button_editable(ui: &mut Ui, rect: Rect, button: NavigationButton<'_>, editing: bool) -> Response {
-    let t = Tokens::get();
+    let t = Ink::get();
     let metrics = NavigationMetrics::for_size(if rect.height() < NavigationMetrics::for_size(NavigationSize::Regular).button {
         NavigationSize::Compact
     } else {
@@ -192,7 +192,7 @@ pub fn navigation_button_editable(ui: &mut Ui, rect: Rect, button: NavigationBut
         );
     }
     let ink = navigation_ink(&t, fill);
-    let text = button.labels.then(|| ui.painter().layout_no_wrap(button.label.to_owned(), crate::type_face::medium(NAV_TEXT), ink));
+    let text = button.labels.then(|| ui.painter().layout_no_wrap(button.label.to_owned(), torno_ui_kit::type_face::medium(NAV_TEXT), ink));
     let mut x = if button.menu {
         rect.left() + NAV_MENU_LEFT + if editing { NAV_BORDER } else { 0.0 }
     } else {
@@ -214,7 +214,7 @@ pub fn navigation_button_editable(ui: &mut Ui, rect: Rect, button: NavigationBut
             pos2(rect.right() - NAV_MENU_RIGHT - if editing { NAV_BORDER } else { 0.0 } - NAV_CHEVRON / 2.0, rect.center().y),
             vec2(NAV_CHEVRON, NAV_CHEVRON),
         );
-        icons::paint_ink_flipped(ui.painter(), chevron, "chevron", t.form_dim);
+        torno_ui_kit::disclosure_up(ui.painter(), chevron.center(), t.form_dim);
     }
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -224,7 +224,7 @@ pub fn navigation_button_editable(ui: &mut Ui, rect: Rect, button: NavigationBut
 }
 
 pub fn navigation_separator(ui: &Ui, rect: Rect) {
-    let t = Tokens::get();
+    let t = Ink::get();
     ui.painter().vline(
         rect.center().x,
         rect.center().y - NAV_SEPARATOR_HEIGHT / 2.0..=rect.center().y + NAV_SEPARATOR_HEIGHT / 2.0,
@@ -233,7 +233,7 @@ pub fn navigation_separator(ui: &Ui, rect: Rect) {
 }
 
 pub fn navigation_edit_outline(ui: &Ui, rect: Rect, hidden: bool, selected: bool) {
-    let t = Tokens::get();
+    let t = Ink::get();
     let metrics = NavigationMetrics::for_size(if rect.height() < NavigationMetrics::for_size(NavigationSize::Regular).button {
         NavigationSize::Compact
     } else {
@@ -266,11 +266,11 @@ pub fn navigation_edit_outline(ui: &Ui, rect: Rect, hidden: bool, selected: bool
 }
 
 pub fn navigation_surface(ui: &Ui, rect: Rect, size: NavigationSize, editing: bool) {
-    let t = Tokens::get();
-    let frame = super::Container::new(ui.ctx(), super::Surface::Navigation)
-        .frame(ui.ctx(), t.dialog_body, crate::frame::Side::Left)
+    let t = Ink::get();
+    let frame = torno_ui_kit::Container::new(ui.ctx(), torno_ui_kit::Surface::Navigation)
+        .frame(ui.ctx(), t.dialog_body, torno_ui_kit::frame::Side::Left)
         .fill(if editing { t.dialog_body } else { t.dialog_body.gamma_multiply(0.97) })
         .stroke(egui::Stroke::new(NAV_BORDER, t.dialog_border))
         .corner_radius(NavigationMetrics::for_size(size).radius);
-    super::Container::paint_frame(ui.painter(), frame, rect.shrink(NAV_BORDER));
+    torno_ui_kit::Container::paint_frame(ui.painter(), frame, rect.shrink(NAV_BORDER));
 }

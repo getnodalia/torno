@@ -820,7 +820,7 @@ pub fn paint_preference_figure(p: &egui::Painter, rect: Rect, figure: Preference
 }
 
 /// Clockwise rounded boundary shared by dashed outlines and clipped palette specimens.
-pub(super) fn rounded_perimeter(r: Rect, radius: f32) -> Vec<Pos2> {
+pub fn rounded_perimeter(r: Rect, radius: f32) -> Vec<Pos2> {
     let radius = radius.min(r.width() / 2.0).min(r.height() / 2.0).max(0.0);
     let corners = [
         (pos2(r.right() - radius, r.top() + radius), -std::f32::consts::FRAC_PI_2),

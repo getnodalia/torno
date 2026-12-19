@@ -145,7 +145,7 @@ pub fn panel_host_control_label_opacity(
         let grip = egui::Rect::from_center_size(center, size);
         let mut grip_ui = ui.new_child(egui::UiBuilder::new().max_rect(grip));
         grip_ui.set_clip_rect(grip.intersect(ui.clip_rect()));
-        super::panel_grip(&mut grip_ui);
+        panel_grip(&mut grip_ui);
         if chrome.rtl {
             text.max.x = (grip.left() - t.space_8).max(text.left());
         } else {
@@ -511,4 +511,16 @@ pub fn panel_host_popup<R>(ui: &mut egui::Ui, id: egui::Id, bounds: egui::Rect, 
             body(&mut content)
         })
         .inner
+}
+
+/// Drag handle for shared panel headers.
+pub fn panel_grip(ui: &mut egui::Ui) -> egui::Response {
+    let t = Tokens::get();
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(t.space_10, t.space_16 + t.space_2), egui::Sense::hover());
+    for row in 0..3 {
+        for col in 0..2 {
+            ui.painter().circle_filled(rect.left_top() + egui::vec2(2.5 + col as f32 * 5.0, 4.0 + row as f32 * 5.0), 1.1, t.text_dim);
+        }
+    }
+    response
 }

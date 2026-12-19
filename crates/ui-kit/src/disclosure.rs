@@ -11,6 +11,13 @@ pub fn disclosure(painter: &Painter, center: Pos2, open: bool, ink: Color32) {
     crate::icons::paint_ink(painter, rect, if open { "chevron" } else { "chevron_right" }, ink);
 }
 
+/// The caret of a menu that opens upward: the open chevron turned over.
+pub fn disclosure_up(painter: &Painter, center: Pos2, ink: Color32) {
+    let size = Tokens::get().form_section_icon_size;
+    let rect = Rect::from_center_size(center, vec2(size, size));
+    crate::icons::paint_ink_flipped(painter, rect, "chevron", ink);
+}
+
 /// Fold action in existing chrome. Stable identity across state changes, with the caller's
 /// translated tooltip and scenario handles. Tokens: control_radius, hover, form_ink/dim.
 pub fn disclosure_button_at(ui: &mut Ui, rect: Rect, open: bool, label: &str) -> Response {

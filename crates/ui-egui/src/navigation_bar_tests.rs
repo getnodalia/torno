@@ -383,12 +383,13 @@ fn navigation_board_metrics_and_state_colors_are_shared_in_both_themes() {
         (NAV_MARKER_HEIGHT, NAV_GHOST_OPACITY, NAV_TILE_DRAG_OPACITY, NAV_IDLE_OPACITY, NAV_FADE_SECONDS, NAV_TOOLTIP_DELAY),
         (24.0, 0.7, 0.55, 0.45, 0.12, 0.8)
     );
-    for tokens in [torno_theme::Tokens::light(), torno_theme::Tokens::dark()] {
+    for (dark, tokens) in [(false, torno_theme::Tokens::light()), (true, torno_theme::Tokens::dark())] {
         let _theme = torno_theme::scoped_tokens(tokens);
-        assert_eq!(navigation_fill(&tokens, NavigationFill::None), None);
-        assert_eq!(navigation_fill(&tokens, NavigationFill::Hover), Some(tokens.nav_hover));
-        assert_eq!(navigation_fill(&tokens, NavigationFill::Press), Some(tokens.nav_press));
-        assert_eq!(navigation_fill(&tokens, NavigationFill::Active), Some(tokens.selected_bg));
+        let ink = crate::ink::Ink::of(&torno_theme::ndl::palette(dark));
+        assert_eq!(navigation_fill(&ink, NavigationFill::None), None);
+        assert_eq!(navigation_fill(&ink, NavigationFill::Hover), Some(ink.nav_hover));
+        assert_eq!(navigation_fill(&ink, NavigationFill::Press), Some(ink.nav_press));
+        assert_eq!(navigation_fill(&ink, NavigationFill::Active), Some(ink.selected_bg));
         let frame = navigation_popup_frame();
         assert_eq!(frame.fill, tokens.dialog_body);
         assert_eq!(frame.stroke, egui::Stroke::new(NAV_BORDER, tokens.dialog_border));
