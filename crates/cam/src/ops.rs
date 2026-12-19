@@ -52,8 +52,51 @@ pub(crate) fn cw(pts: &[P]) -> Vec<P> {
     v
 }
 
+/// How a closed path goes down to its depth.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Entry {
+    /// Straight down at its start point, at the plunge feed.
+    Plunge,
+    /// Down along the path itself at this angle to the horizontal, in degrees, round and round the
+    /// path as often as it takes; the plunge feed is used on the way down.
+    Ramp(f64),
+}
+
+/// Smallest and largest ramp angle accepted, degrees.
+pub const RAMP_RANGE: (f64, f64) = (0.5, 45.0);
+/// Most laps a ramp may take round one path.
+const MAX_RAMP_LAPS: f64 = 100.0;
+
+impl Entry {
+    pub(crate) fn check(&self) -> Result<(), CamError> {
+        match self {
+            Entry::Plunge => Ok(()),
+            Entry::Ramp(a) if a.is_finite() && *a >= RAMP_RANGE.0 && *a <= RAMP_RANGE.1 => Ok(()),
+            Entry::Ramp(_) => Err(CamError::Unsupported(format!("The ramp angle must be between {} and {} degrees.", RAMP_RANGE.0, RAMP_RANGE.1))),
+        }
+    }
+}
+
 /// Cuts one chain at `z`: plunge from the safe height, follow it, retract.
 pub(crate) fn run_chain(tp: &mut Toolpath, c: &Chain, z: f64, tool: &Tool, safe_z: f64) {
+    run_chain_from(tp, c, 0.0, z, tool, safe_z, Entry::Plunge);
+}
+
+/// Cuts one chain at `z`, going down from `from` (the stock top, or the depth of the pass before,
+/// where the tool has already cut this same path) as `entry` says, then retracts.
+pub(crate) fn run_chain_from(tp: &mut Toolpath, c: &Chain, from: f64, z: f64, tool: &Tool, safe_z: f64, entry: Entry) {
+    if let Entry::Ramp(angle) = entry {
+        // A closed path is ramped round and round; an open one (the line a narrow pocket ends in)
+        // is walked out and back (so is a closed path of two points), which is a closed path of its own.
+        let cycle: Vec<P> = match (c.closed, c.points.len()) {
+            (true, n) if n >= 3 => c.points.clone(),
+            (_, n) if n >= 2 => c.points.iter().chain(c.points[1..n - 1].iter().rev()).copied().collect(),
+            _ => Vec::new(),
+        };
+        if cycle.len() >= 2 && ramp_chain(tp, &cycle, from, z, tool, safe_z, angle) {
+            return;
+        }
+    }
     let Some(first) = c.points.first() else { return };
     tp.rapid([first[0], first[1], safe_z]);
     tp.feed([first[0], first[1], z], tool.plunge_feed);
@@ -66,6 +109,48 @@ pub(crate) fn run_chain(tp: &mut Toolpath, c: &Chain, z: f64, tool: &Tool, safe_
     if let Some(last) = tp.moves.last().map(|m| m.end()) {
         tp.rapid([last[0], last[1], safe_z]);
     }
+}
+
+/// The ramped entry: down to `from` at the path's start, then along the path (round and round) at
+/// `angle` until `z`, then once round the whole path at `z`. False, with nothing written, when
+/// the path is too short to ramp along (the caller plunges instead). `cycle` is a closed path.
+fn ramp_chain(tp: &mut Toolpath, cycle: &[P], from: f64, z: f64, tool: &Tool, safe_z: f64, angle: f64) -> bool {
+    let n = cycle.len();
+    let seg = |i: usize| -> (P, P, f64) {
+        let (a, b) = (cycle[i % n], cycle[(i + 1) % n]);
+        (a, b, (b[0] - a[0]).hypot(b[1] - a[1]))
+    };
+    let perimeter: f64 = (0..n).map(|i| seg(i).2).sum();
+    let drop = from - z;
+    let need = drop / angle.to_radians().tan();
+    if !(perimeter.is_finite() && perimeter > 1e-9 && need.is_finite()) || need > perimeter * MAX_RAMP_LAPS {
+        return false;
+    }
+    let first = cycle[0];
+    tp.rapid([first[0], first[1], safe_z]);
+    tp.feed([first[0], first[1], from], tool.plunge_feed);
+    let (mut walked, mut i) = (0.0, 0usize);
+    // The point where the ramp reaches `z`, and the segment index it lies on.
+    let end = loop {
+        let (a, b, len) = seg(i);
+        if walked + len >= need - 1e-12 {
+            let t = if len > 1e-12 { ((need - walked) / len).clamp(0.0, 1.0) } else { 1.0 };
+            break ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], i);
+        }
+        walked += len;
+        tp.feed([b[0], b[1], from - drop * walked / need], tool.plunge_feed);
+        i += 1;
+    };
+    tp.feed([end.0[0], end.0[1], z], tool.plunge_feed);
+    // The rest of this segment and a whole lap at the final depth, ending where it began.
+    let k = end.1;
+    for j in 1..=n {
+        let b = cycle[(k + j) % n];
+        tp.feed([b[0], b[1], z], tool.feed);
+    }
+    tp.feed([end.0[0], end.0[1], z], tool.feed);
+    tp.rapid([end.0[0], end.0[1], safe_z]);
+    true
 }
 
 /// Mills the top of the stock flat: zigzag lines over the rectangle `[min_x, min_y, max_x, max_y]`.
@@ -103,6 +188,12 @@ pub fn facing(tool: &Tool, cut: &Cut, rect: [f64; 4]) -> Result<Toolpath, CamErr
 
 /// Cuts along an outline, in as many depth passes as `cut` needs.
 pub fn contour(tool: &Tool, cut: &Cut, outline: &[P], side: Side) -> Result<Toolpath, CamError> {
+    contour_with(tool, cut, outline, side, Entry::Plunge)
+}
+
+/// [`contour`] going down as `entry` says.
+pub fn contour_with(tool: &Tool, cut: &Cut, outline: &[P], side: Side, entry: Entry) -> Result<Toolpath, CamError> {
+    entry.check()?;
     tool.check()?;
     cut.check()?;
     check_outline(outline)?;
@@ -116,16 +207,25 @@ pub fn contour(tool: &Tool, cut: &Cut, outline: &[P], side: Side) -> Result<Tool
         return Err(CamError::Unsupported("The tool does not fit: no path is left once its radius is allowed for.".to_string()));
     }
     let mut tp = Toolpath::default();
+    let mut from = 0.0;
     for z in cut.levels() {
         for c in &chains {
-            run_chain(&mut tp, c, z, tool, cut.safe_z);
+            run_chain_from(&mut tp, c, from, z, tool, cut.safe_z, entry);
         }
+        from = z;
     }
     Ok(tp)
 }
 
 /// Clears the inside of `outline` less the `islands`, in concentric rings from the wall inward.
 pub fn pocket(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>]) -> Result<Toolpath, CamError> {
+    pocket_with(tool, cut, outline, islands, Entry::Plunge)
+}
+
+/// [`pocket`] going down as `entry` says: every ring goes down on its own path, so a ramp never
+/// leaves the area the ring cuts.
+pub fn pocket_with(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>], entry: Entry) -> Result<Toolpath, CamError> {
+    entry.check()?;
     tool.check()?;
     cut.check()?;
     check_outline(outline)?;
@@ -156,10 +256,12 @@ pub fn pocket(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>]) -> Resu
         return Err(CamError::Unsupported("The tool does not fit: the pocket is narrower than the tool.".to_string()));
     }
     let mut tp = Toolpath::default();
+    let mut from = 0.0;
     for z in cut.levels() {
         for c in &rings {
-            run_chain(&mut tp, c, z, tool, cut.safe_z);
+            run_chain_from(&mut tp, c, from, z, tool, cut.safe_z, entry);
         }
+        from = z;
     }
     Ok(tp)
 }

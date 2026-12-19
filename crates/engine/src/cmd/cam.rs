@@ -21,7 +21,7 @@ macro_rules! operation_doc {
     () => {
         "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle); \
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
-     facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
+     facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out); \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
@@ -174,6 +174,7 @@ struct In {
     side: Option<String>,
     points: Option<Vec<[f64; 2]>>,
     peck: Option<f64>,
+    ramp: Option<f64>,
     canned: Option<bool>,
     from: Option<[f64; 2]>,
     to: Option<[f64; 2]>,
@@ -211,10 +212,14 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
         "on" => Ok(Side::On),
         other => Err(bad(cmd, format!("`side` is \"inside\", \"outside\" or \"on\", not \"{other}\""))),
     };
+    if i.ramp.is_some() && !matches!(i.operation.as_str(), "contour" | "pocket") {
+        return Err(bad(cmd, "`ramp` applies to a contour or a pocket"));
+    }
+    let entry = i.ramp.map_or(nodalia_cam::Entry::Plunge, nodalia_cam::Entry::Ramp);
     let path = match i.operation.as_str() {
         "facing" => nodalia_cam::facing(&tool, &cut, i.rect.ok_or_else(|| need("`rect`"))?),
-        "contour" => nodalia_cam::contour(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, side("outside")?),
-        "pocket" => nodalia_cam::pocket(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, &i.islands),
+        "contour" => nodalia_cam::contour_with(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, side("outside")?, entry),
+        "pocket" => nodalia_cam::pocket_with(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, &i.islands, entry),
         "slot" => nodalia_cam::slot(
             &tool,
             &cut,
@@ -374,6 +379,30 @@ mod tests {
     fn base(op: &str) -> Value {
         json!({"operation": op, "tool": {"diameter": 6, "feed": 800, "plunge_feed": 300, "spindle_rpm": 8000},
                "cut": {"depth": 4, "step_down": 2, "safe_z": 5, "stepover": 0.4}})
+    }
+
+    #[test]
+    fn a_ramp_replaces_the_plunge_for_a_pocket_or_contour_and_is_refused_elsewhere() {
+        let mut p = base("pocket");
+        p["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        let plunged = call(p.clone()).unwrap();
+        p["ramp"] = json!(3);
+        let ramped = call(p.clone()).unwrap();
+        assert_ne!(plunged["gcode"], ramped["gcode"]);
+        assert_eq!(plunged["min_z"], ramped["min_z"]);
+        assert!(ramped["cutting_length_mm"].as_f64().unwrap() > plunged["cutting_length_mm"].as_f64().unwrap());
+        let mut c = base("contour");
+        c["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        c["ramp"] = json!(5);
+        assert!(call(c).is_ok());
+        for bad_angle in [json!(0), json!(60), json!(-1)] {
+            p["ramp"] = bad_angle;
+            assert!(call(p.clone()).unwrap_err().to_string().contains("ramp angle"));
+        }
+        let mut d = base("drill");
+        d["points"] = json!([[1, 1]]);
+        d["ramp"] = json!(3);
+        assert!(call(d).unwrap_err().to_string().contains("ramp"));
     }
 
     #[test]
