@@ -3836,7 +3836,7 @@ mod workspace_menu_tests {
     fn workspace_rows_keep_switching_handles_and_disabled_render_behavior() {
         let mut h = Harness::new();
         h.call("ui.resize", json!({"width":1200,"height":1000}));
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         let opener = rect_of("ribbon:workspace").unwrap();
         let rows: Vec<_> = ["design", "render", "animation", "simulation", "manufacture", "drawing"]
             .iter()
@@ -3853,12 +3853,12 @@ mod workspace_menu_tests {
         assert!(h.app.viewport.context_menu.is_some());
         h.step(&json!({"click":{"handle":"workspace:menu:render"}})).unwrap();
         assert!(crate::render_workspace::active(&h.app));
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         h.step(&json!({"click":{"handle":"workspace:menu:design"}})).unwrap();
         assert!(!crate::render_workspace::active(&h.app));
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
         h.frames(2);
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         assert!(!items(&h.app, &Target::Workspace).iter().find(|i| i.id == "ui.workspace.render").unwrap().enabled);
         h.step(&json!({"click":{"handle":"workspace:menu:render"}})).unwrap();
         assert!(!crate::render_workspace::active(&h.app));
@@ -3877,14 +3877,14 @@ mod workspace_menu_tests {
         assert!(!crate::workspace::visible_tabs(&h.app).contains(&"MANUFACTURE"), "the design's ribbon does not list it");
         let row = |app: &SolveApp| items(app, &Target::Workspace).into_iter().find(|i| i.id == "ui.workspace.manufacture").unwrap();
         assert_eq!(row(&h.app).shortcut, "", "no \"coming later\" badge");
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         h.step(&json!({"click":{"handle":"workspace:menu:manufacture"}})).unwrap();
         assert_eq!(h.app.ui.tab, "MANUFACTURE", "{:?}", h.app.status);
         assert_eq!(crate::workspace::visible_tabs(&h.app), ["MANUFACTURE"], "the workspace shows only its own tab, as Render and Drawing do");
         assert!(crate::workspace::manufacture_active(&h.app));
         assert_eq!(row(&h.app).shortcut, "current");
         assert_eq!(items(&h.app, &Target::Workspace).iter().find(|i| i.id == "ui.workspace.design").unwrap().shortcut, "");
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         h.step(&json!({"click":{"handle":"workspace:menu:design"}})).unwrap();
         assert_ne!(h.app.ui.tab, "MANUFACTURE");
         assert!(!crate::workspace::manufacture_active(&h.app));
@@ -3913,7 +3913,7 @@ mod workspace_menu_tests {
         assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("inspect.isocurve"));
         assert_eq!(h.app.session.isocurves.len(), 1, "{:?}", h.app.status);
         assert!(render_row(&h.app), "a look-only Inspect tool does not lock Render");
-        h.step(&json!({"click":{"handle":"ribbon:workspace"}})).unwrap();
+        h.step(&json!({"click":{"handle":"ribbon:workspace_menu"}})).unwrap();
         h.step(&json!({"click":{"handle":"workspace:menu:render"}})).unwrap();
         assert!(crate::render_workspace::active(&h.app), "{:?}", h.app.status);
         assert!(h.app.tool.is_none(), "the picking tool ended");

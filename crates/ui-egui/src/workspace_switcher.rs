@@ -87,6 +87,89 @@ pub fn show(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
     clicked
 }
 
+/// One workspace button of the rail.
+pub struct RailRow<'a> {
+    pub label: &'a str,
+    /// A kit icon name.
+    pub icon: &'a str,
+    pub current: bool,
+    pub enabled: bool,
+    pub handle: &'a str,
+}
+
+/// What the rail was used for this frame.
+#[derive(Default)]
+pub struct RailOut {
+    /// The row picked, by index.
+    pub picked: Option<usize>,
+    /// The footer's menu opener was clicked.
+    pub menu: bool,
+}
+
+/// The workspaces as buttons in a column, always in view: icon and name, the current one filled
+/// with the accent's wash. Below them a footer opens the full workspace menu.
+pub fn rail(ui: &mut egui::Ui, ws: Rect, rows: &[RailRow], caption: &str, tip: &str, open: bool, menu_handle: &str) -> RailOut {
+    let look = eng::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()));
+    let p = &look.palette;
+    let painter = ui.painter().clone();
+    let (text, dim, accent) = (color(p.text_primary), color(p.text_secondary), color(p.accent_text));
+    painter.line_segment([ws.right_top(), ws.right_bottom()], egui::Stroke::new(1.0, color(p.border_subtle)));
+    let footer_height = 20.0;
+    let area = Rect::from_min_max(ws.min + vec2(6.0, 6.0), pos2(ws.right() - 7.0, ws.bottom() - footer_height));
+    let row_height = (area.height() / rows.len().max(1) as f32).min(32.0);
+    let size = if row_height < 22.0 { 11.0 } else { 12.5 };
+    let mut out = RailOut::default();
+    for (index, row) in rows.iter().enumerate() {
+        let rect = Rect::from_min_size(pos2(area.left(), area.top() + index as f32 * row_height), vec2(area.width(), row_height - 2.0));
+        let resp = ui.interact(rect, ui.scope_id().with(("workspace_rail", index)), if row.enabled { Sense::click() } else { Sense::hover() });
+        if row.current {
+            painter.rect_filled(rect, eng::layout::ROW_RADIUS, color(p.accent_subtle));
+        } else if resp.hovered() && row.enabled {
+            painter.rect_filled(rect, eng::layout::ROW_RADIUS, color(p.control_bg_hover));
+        }
+        let ink = if row.current {
+            accent
+        } else if row.enabled {
+            text
+        } else {
+            color(p.text_disabled)
+        };
+        let icon_side = (rect.height() - 4.0).clamp(12.0, 18.0);
+        let icon = Rect::from_center_size(pos2(rect.left() + 8.0 + icon_side / 2.0, rect.center().y), vec2(icon_side, icon_side));
+        crate::ui_kit::icons::paint_icon(&painter, icon, row.icon, if row.enabled { 1.0 } else { 0.45 });
+        let galley = egui::WidgetText::from(egui::RichText::new(row.label).size(size).color(ink)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (rect.right() - icon.right() - 10.0).max(0.0),
+            egui::TextStyle::Button,
+        );
+        ribbon_paint::galley_at(ui, pos2(icon.right() + 6.0 + galley.size().x / 2.0, rect.center().y), galley, ink);
+        torno_ui_registry::publish_rect(row.handle, rect);
+        torno_ui_registry::publish_target(row.handle, rect);
+        if row.enabled && resp.backing_on_hover_text(row.label).clicked() {
+            out.picked = Some(index);
+        }
+    }
+    let footer = Rect::from_min_max(pos2(ws.left() + 6.0, ws.bottom() - footer_height), pos2(ws.right() - 7.0, ws.bottom() - 2.0));
+    let resp = ui.interact(footer, ui.scope_id().with("workspace_rail_menu"), Sense::click());
+    if resp.hovered() || open {
+        painter.rect_filled(footer, eng::layout::ROW_RADIUS, color(p.control_bg_hover));
+    }
+    let galley = egui::WidgetText::from(egui::RichText::new(caption).size(11.0).color(dim)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        (footer.width() - 24.0).max(0.0),
+        egui::TextStyle::Button,
+    );
+    let w = galley.size().x;
+    ribbon_paint::galley_at(ui, pos2(footer.center().x - 6.0, footer.center().y), galley, dim);
+    ribbon_paint::dropdown_arrow(&painter, pos2(footer.center().x - 6.0 + w / 2.0 + 7.0, footer.center().y + 0.5), dim);
+    out.menu = resp.backing_on_hover_text(tip).clicked();
+    torno_ui_registry::publish_rect(menu_handle, footer);
+    torno_ui_registry::publish_target(menu_handle, footer);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
