@@ -13,10 +13,9 @@ the settings-profile switcher.
 | File | What it holds |
 |---|---|
 | `pages/<page>.md` | One spec per page: sections in order, each control with its verbatim label, control type, the setting it edits, default, hover text, figure, and the mismatches with the code. |
-| `figures/*.light.svg`, `figures/*.dark.svg` | Every illustration on the boards as a standalone SVG, verbatim geometry. `figures/README.md` states the house style. |
 | `measurements.md` | Dialog frame, spacing, control sizes, radii, type sizes, as measured from the boards. |
 | `tokens.md` | Every board colour mapped to a `theme::Tokens` field, or flagged "no token". |
-| `boards/` | Not included: the boards are rendered from the canvas, which is private. The figures and the measurements replace them. |
+| `boards/` | Not included: the boards are rendered from the canvas, which is private. The measurements replace them. |
 
 Pages: [General](pages/general.md), [Appearance](pages/appearance.md), [Layout](pages/layout.md),
 [Graphics](pages/graphics.md), [Design](pages/design.md), [Sketch](pages/sketch.md),
@@ -86,7 +85,7 @@ the layout preview, the navigation-bar editor and the colour vision sample row.
 1. **Few words.** No explanatory paragraphs. Help moves to an (i) icon with a hover tooltip (the
    `title` text on the board, quoted verbatim in the page files). Visible text is labels, values and
    short badges ("Restart needed", "Desktop only", "Not on this GPU").
-2. **One illustration style**: see `figures/README.md`.
+2. **One illustration style**: drawn by code in `crates/ui-egui/src/prefs/pictures.rs`.
 3. **Generous spacing**: 38 px between sections (`measurements.md`).
 4. Colours are the existing theme tokens, never literals; where a board colour has no token,
    `tokens.md` says so.
@@ -140,4 +139,4 @@ The boards show sample content. Build the real data, not these examples:
 * The graphics presets are the three in the code (Performance, Quality, Custom). An earlier board
   showed a fourth, "Balanced", which does not exist.
 * Screenshots of the boards (`boards/*.png`) are not included. The canvas is private and the
-  extracted figures, measurements and token map are the substitute.
+  measurements and token map are the substitute.

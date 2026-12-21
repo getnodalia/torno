@@ -209,6 +209,7 @@ fn mouse_mapping_search_keeps_main_gesture_chords_and_actions() {
                 settings_mouse_mapping(
                     ui,
                     &[(vec!["Ctrl/Cmd".into(), "Middle drag".into()], "Zoom toward the cursor".into()), (vec!["Alt/Option".into()], "Orbit".into())],
+                    crate::gallery::plain_figure,
                     |_| {},
                 );
             });
@@ -365,10 +366,10 @@ fn layout_picture_choices_wrap_inside_the_indexed_row_and_keep_real_targets() {
         for width in [140.0, 280.0, 646.0] {
             let ctx = crate::test_support::context();
             let options = [
-                PictureChoice { key: "origin", label: "Origin", figure: |p, r| crate::preferences_figures::paint_orbit(p, r, 0) },
-                PictureChoice { key: "centre", label: "Centre", figure: |p, r| crate::preferences_figures::paint_orbit(p, r, 1) },
-                PictureChoice { key: "cursor", label: "Cursor", figure: |p, r| crate::preferences_figures::paint_orbit(p, r, 2) },
-                PictureChoice { key: "z_up", label: "Z up", figure: |p, r| crate::preferences_figures::paint_orientation(p, r, false) },
+                PictureChoice { key: "origin", label: "Origin", figure: crate::gallery::plain_figure },
+                PictureChoice { key: "centre", label: "Centre", figure: crate::gallery::plain_figure },
+                PictureChoice { key: "cursor", label: "Cursor", figure: crate::gallery::plain_figure },
+                PictureChoice { key: "z_up", label: "Z up", figure: crate::gallery::plain_figure },
             ];
             frame(&ctx, vec![], |ui| {
                 ui.set_width(width);

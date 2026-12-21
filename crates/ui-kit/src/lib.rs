@@ -50,11 +50,6 @@ pub mod preferences;
 mod preferences_assistant;
 #[allow(dead_code, reason = "composed by the Preferences pages of #9875 to #9883")]
 pub mod preferences_cards;
-#[allow(dead_code, reason = "painted by the Preferences pages of #9875 to #9883")]
-pub mod preferences_figure_data;
-#[allow(dead_code, reason = "painted by the Preferences pages of #9875 to #9883")]
-mod preferences_figure_ops;
-pub mod preferences_figures;
 mod preferences_layout;
 mod preferences_navigation;
 mod preferences_small;
@@ -72,6 +67,7 @@ mod table;
 pub mod text;
 mod text_menu;
 mod theme_picker;
+mod theme_sample;
 pub mod type_face;
 mod value_focus;
 mod viewport_status;
@@ -119,11 +115,6 @@ pub use preferences::*;
 pub use preferences_assistant::*;
 #[allow(unused_imports, reason = "composed by the Preferences pages of #9875 to #9883")]
 pub use preferences_cards::*;
-pub use preferences_figure_data::{
-    paint_aa_2x, paint_aa_4x, paint_aa_8x, paint_aa_off, paint_ao_on, paint_frame_rate, paint_quick_measure, paint_tess_coarse, paint_tess_fine,
-    paint_tess_normal, paint_tess_ultra, paint_vertex_markers, paint_view_angles, paint_view_grid, paint_view_perspective, paint_view_shadow,
-};
-pub use preferences_figures::{ThemeSample, paint_theme_thumbnail_rounded};
 pub use preferences_navigation::*;
 pub use preferences_small::*;
 pub use radial::{RADIAL_RADIUS, radial_menu};
@@ -147,6 +138,7 @@ pub use text::ellipsize_middle;
 pub use text::paint_text;
 pub use text_menu::menu_open as text_menu_open;
 pub use theme_picker::*;
+pub use theme_sample::{ThemeSample, paint_theme_sample};
 pub use value_focus::*;
 pub use viewport_status::*;
 

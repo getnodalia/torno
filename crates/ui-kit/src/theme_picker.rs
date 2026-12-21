@@ -299,7 +299,7 @@ pub fn theme_slot(ui: &mut Ui, slot: &ThemeSlot<'_>) -> Response {
         StrokeKind::Inside,
     );
     let thumbnail = Rect::from_min_size(r.min + vec2(t.space_10, t.space_10), vec2(t.space_24 * 2.0 + t.space_16, t.space_24 * 2.0 - t.space_8));
-    paint_theme_thumbnail_rounded(ui.painter(), thumbnail, &slot.sample, (f32::from(t.radius_lg) - if slot.aimed { 2.0 } else { 1.0 }).max(0.0));
+    paint_theme_sample(ui.painter(), thumbnail, &slot.sample, (f32::from(t.radius_lg) - if slot.aimed { 2.0 } else { 1.0 }).max(0.0));
     let x = thumbnail.right() + t.space_10;
     let icon = Rect::from_min_size(pos2(x, r.top() + t.space_10), vec2(t.space_12, t.space_12));
     glyph(ui.painter(), icon, if slot.night { ThemeGlyph::Moon } else { ThemeGlyph::Sun }, t.form_dim);
@@ -337,7 +337,7 @@ pub fn theme_card(ui: &mut Ui, card: &ThemeCard<'_>, width: f32) -> Response {
             options: None,
             check: false,
             aspect: 124.0 / 76.0,
-            figure: &|p, r| paint_theme_thumbnail_rounded(p, r, &card.sample, inner_radius),
+            figure: &|p, r| paint_theme_sample(p, r, &card.sample, inner_radius),
         },
         width,
     );

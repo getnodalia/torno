@@ -9058,11 +9058,11 @@ fn axis_tips(cam: &Camera, c: Pos2) -> Vec<crate::view_compass::Tip> {
 
 /// The six signed world axes as `cam` poses them, for the navigator figure in Preferences: each
 /// one's screen direction (right and down) and depth along the camera's back.
-pub(crate) fn navigator_axes(cam: &Camera) -> [crate::ui_kit::NavigatorAxis; 6] {
+pub(crate) fn navigator_axes(cam: &Camera) -> [crate::prefs::pictures::NavigatorAxis; 6] {
     let axes = view_axes(cam);
     crate::view_compass::AXES.map(|(name, direction)| {
         let ([x, y], depth) = axes.pose(direction);
-        crate::ui_kit::NavigatorAxis { name, direction, screen: vec2(x as f32, y as f32), depth }
+        crate::prefs::pictures::NavigatorAxis { name, screen: vec2(x as f32, y as f32), depth }
     })
 }
 

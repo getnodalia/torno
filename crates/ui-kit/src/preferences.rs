@@ -1,10 +1,8 @@
 //! Shared preference compositions and explanatory figures. Figures are cheap painter content,
 //! never additional application viewports; every colour and control metric comes from tokens.
-pub use super::preferences_figure_data::{paint_assembly_move, paint_direct_interaction, paint_measure_axis_distances, paint_tool_cursor};
-pub use super::preferences_figure_ops::paint_colour_vision;
 use super::{metrics::dimension, text::paint_text};
 use crate::BackingTooltipExt as _;
-use egui::{Color32, FontId, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use torno_theme::Tokens;
 
 pub(super) const PAGE_SCROLL_GUTTER: &str = "sc_page_scroll_gutter";
@@ -637,112 +635,6 @@ pub fn settings_badge(ui: &mut Ui, text: &str, warning: bool) {
     ui.painter().galley(r.center() - galley.size() / 2.0, galley, ink);
 }
 
-pub use super::preferences_figure_data::{
-    paint_select_bodies, paint_select_faces_edges, paint_sketch_conflict, paint_sketch_exit_keep, paint_sketch_exit_previous,
-    paint_sketch_exit_unless_turned, paint_sketch_guides, paint_sketch_hide_glyphs, paint_sketch_state_icons,
-};
-
-#[derive(Clone, Copy)]
-pub enum PreferenceFigure {
-    #[cfg(any(test, feature = "test-support"))]
-    Pivot(usize),
-    Quality(usize),
-    Antialiasing(u32),
-    ContactShading(bool),
-    UpAxis(bool),
-}
-
-/// Reusable illustrated radio card. Width comes from the figure, and wrapping is owned by
-/// the parent; labels remain accessible even when translations need an ellipsis.
-pub fn option_card(ui: &mut Ui, label: &str, note: Option<&str>, selected: bool, enabled: bool, figure: PreferenceFigure) -> Response {
-    if super::settings_search::querying(ui) {
-        let show = match note {
-            Some(note) => super::settings_search::visible(ui, &[label, note]),
-            None => super::settings_search::visible(ui, &[label]),
-        };
-        if !show {
-            return super::settings_search::hidden_response(ui);
-        }
-    }
-    let t = Tokens::get();
-    let width = match figure {
-        PreferenceFigure::Antialiasing(_) => t.space_24 * 3.0 + t.space_16,
-        PreferenceFigure::UpAxis(_) => t.space_24 * 6.0 + t.space_6,
-        _ => t.form_label_width + t.space_24 * 2.0 + t.space_6,
-    };
-    let preview_height = match figure {
-        PreferenceFigure::UpAxis(_) => t.space_24 * 4.0 + t.space_2,
-        PreferenceFigure::Antialiasing(_) => t.space_24 * 3.0,
-        _ => t.space_24 * 3.0 + t.space_3,
-    };
-    let label_height = if matches!(figure, PreferenceFigure::ContactShading(_)) { t.space_16 * 2.0 } else { t.space_16 };
-    let height = preview_height + t.space_6 * 2.0 + t.space_4 + label_height + if note.is_some() { t.space_16 } else { 0.0 };
-    let enabled = enabled && ui.is_enabled();
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(width.min(dimension(ui.available_width())), height), if enabled { Sense::click() } else { Sense::hover() });
-    let hover = enabled && response.hovered();
-    let ink = if !enabled {
-        t.form_dim
-    } else if selected {
-        t.selected_ink
-    } else {
-        t.form_ink
-    };
-    ui.painter().rect(
-        rect,
-        t.radius_lg,
-        if selected {
-            t.selected_bg
-        } else if hover {
-            t.hover
-        } else {
-            t.control_fill
-        },
-        if selected { Stroke::new(2.0, t.form_primary) } else { t.control_border_stroke(t.control_border) },
-        egui::StrokeKind::Inside,
-    );
-    let mut preview = Rect::from_min_size(rect.min + vec2(t.space_6, t.space_6), vec2((rect.width() - t.space_12).max(0.0), preview_height));
-    if matches!(figure, PreferenceFigure::Antialiasing(_)) {
-        preview = Rect::from_center_size(preview.center(), vec2(preview.height(), preview.height()));
-    }
-    let figure_rect = if matches!(figure, PreferenceFigure::UpAxis(_)) {
-        Rect::from_center_size(preview.center(), vec2(preview.width(), preview.width() * 80.0 / 120.0))
-    } else {
-        preview
-    };
-    paint_preference_figure(ui.painter(), figure_rect, figure, enabled);
-    let label_rect =
-        Rect::from_min_size(pos2(rect.left() + t.space_4, preview.bottom() + t.space_4), vec2((rect.width() - t.space_8).max(0.0), label_height));
-    centred_text_rows(
-        ui.painter(),
-        label_rect,
-        label,
-        if selected { crate::type_face::semibold(t.font_label) } else { FontId::proportional(t.font_label) },
-        ink,
-        if matches!(figure, PreferenceFigure::ContactShading(_)) { 2 } else { 1 },
-    );
-    if let Some(note) = note {
-        centred_text(
-            ui.painter(),
-            Rect::from_min_size(pos2(label_rect.left(), label_rect.bottom()), vec2(label_rect.width(), t.space_16)),
-            note,
-            FontId::proportional(t.font_small),
-            t.form_dim,
-        );
-    }
-    if selected {
-        let centre = pos2(rect.right() - t.space_6 - t.space_8, rect.top() + t.space_6 + t.space_8);
-        ui.painter().circle_filled(centre, t.space_8, t.form_primary);
-        let ink = t.on_accent;
-        ui.painter().line_segment([centre + vec2(-t.space_4, 0.0), centre + vec2(-t.space_2, t.space_2)], Stroke::new(2.0, ink));
-        ui.painter().line_segment([centre + vec2(-t.space_2, t.space_2), centre + vec2(t.space_4, -t.space_3)], Stroke::new(2.0, ink));
-    }
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, selected, label));
-    torno_ui_registry::publish_target(&format!("prefs:option:{label}"), rect);
-    let response = response.backing_on_hover_text(label);
-    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
-}
-
 pub fn centred_text(p: &egui::Painter, rect: Rect, label: &str, font: FontId, ink: Color32) {
     centred_text_rows(p, rect, label, font, ink, 1);
 }
@@ -753,70 +645,6 @@ fn centred_text_rows(p: &egui::Painter, rect: Rect, label: &str, font: FontId, i
     job.halign = egui::Align::Center;
     let galley = p.layout_job(job);
     p.with_clip_rect(rect).galley(rect.center() - galley.rect.center().to_vec2(), galley, ink);
-}
-
-fn point(r: Rect, x: f32, y: f32) -> Pos2 {
-    pos2(r.left() + r.width() * x, r.top() + r.height() * y)
-}
-
-pub fn paint_preference_figure(p: &egui::Painter, rect: Rect, figure: PreferenceFigure, enabled: bool) {
-    if !p.clip_rect().intersects(rect) {
-        return;
-    }
-    let t = Tokens::get();
-    let p = p.with_clip_rect(rect);
-    let alpha = if enabled { 1.0 } else { 0.4 };
-    let accent = t.form_primary.gamma_multiply(alpha);
-    p.rect_filled(rect, t.control_radius, t.viewport_top);
-    t.container_rect(&p, rect, t.control_radius, egui::Color32::TRANSPARENT, t.dialog_rule);
-    match figure {
-        PreferenceFigure::Quality(sides) => {
-            let n = sides.clamp(3, 96);
-            let centre = rect.center();
-            let radius = rect.height() * 0.34;
-            let guide: Vec<_> = (0..=96)
-                .map(|i| {
-                    let a = std::f32::consts::TAU * i as f32 / 96.0;
-                    centre + vec2(a.cos(), a.sin()) * radius
-                })
-                .collect();
-            p.extend(egui::Shape::dashed_line(&guide, t.control_border_stroke(t.control_border), t.space_2, t.space_3));
-            let points = (0..n)
-                .map(|i| {
-                    let a = std::f32::consts::TAU * i as f32 / n as f32;
-                    centre + vec2(a.cos(), a.sin()) * radius
-                })
-                .collect();
-            p.add(egui::Shape::convex_polygon(points, accent.gamma_multiply(0.15), Stroke::new(1.5, accent)));
-        }
-        PreferenceFigure::Antialiasing(samples) => {
-            let n = 10;
-            let s = samples.clamp(1, 8);
-            for y in 0..n {
-                for x in 0..n {
-                    let mut covered = 0;
-                    for sy in 0..s {
-                        for sx in 0..s {
-                            let px = (x as f32 + (sx as f32 + 0.5) / s as f32) / n as f32;
-                            let py = (y as f32 + (sy as f32 + 0.5) / s as f32) / n as f32;
-                            if py > 0.3 + px * 0.35 {
-                                covered += 1;
-                            }
-                        }
-                    }
-                    let cell = Rect::from_min_max(
-                        point(rect, x as f32 / n as f32, y as f32 / n as f32),
-                        point(rect, (x + 1) as f32 / n as f32, (y + 1) as f32 / n as f32),
-                    );
-                    p.rect_filled(cell, 0, t.viewport_top.lerp_to_gamma(accent, covered as f32 / (s * s) as f32));
-                }
-            }
-        }
-        PreferenceFigure::UpAxis(y_up) => super::preferences_figures::paint_orientation(&p, rect, y_up),
-        #[cfg(any(test, feature = "test-support"))]
-        PreferenceFigure::Pivot(pivot) => super::preferences_figures::paint_orbit(&p, rect, pivot),
-        PreferenceFigure::ContactShading(on) => super::preferences_figures::paint_contact_shading(&p, rect, on),
-    }
 }
 
 /// Clockwise rounded boundary shared by dashed outlines and clipped palette specimens.
@@ -837,18 +665,6 @@ pub fn rounded_perimeter(r: Rect, radius: f32) -> Vec<Pos2> {
             })
         })
         .collect()
-}
-
-#[derive(Clone, Copy)]
-pub struct LayoutPreview {
-    pub compact: bool,
-    pub labels: bool,
-    pub history_in_browser: bool,
-}
-
-/// A schematic of window styling, toolbar labels and History visibility.
-pub fn layout_preview(ui: &mut Ui, state: LayoutPreview, note: &str) {
-    super::preferences_figures::paint_layout(ui, state, note);
 }
 
 /// Font picker and auxiliary actions share one line, with the specimen below.

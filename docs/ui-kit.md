@@ -316,10 +316,10 @@ rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
   the former geometry, wrapping, native metadata and publication keys.
 
 Preference compositions use `settings_heading`, shared disclosure `settings_section` headings and
-`settings_pair` for responsive controls beside one specimen. `option_card` supplies the
-shared illustrated radio control. `settings_form` and `settings_block_hint` define aligned label grids; `theme_rail` keeps the import tile fixed beside a scrollbar-free scrolling row. `PreferenceFigure` owns theme swatches, orbit pivots,
-quality, anti-aliasing, contact shading and up-axis figures. `layout_preview` follows the
-four workspace choices without opening another viewport. Scale, palette, autosave, mouse
+`settings_pair` for responsive controls beside one specimen. `picture_card` supplies the
+shared illustrated radio control. `settings_form` and `settings_block_hint` define aligned label grids; `theme_rail` keeps the import tile fixed beside a scrollbar-free scrolling row. The app draws the pictures
+(`crates/ui-egui/src/prefs/pictures.rs`); its `layout_preview` follows the
+workspace choices without opening another viewport. Scale, palette, autosave, mouse
 and live-axis specimens share tokens and the gallery; live bars show actual calibrated
 input and introduce no repaint timer.
 
@@ -1064,35 +1064,18 @@ search and reveal their own bounds. Labelled rows retain ownership of their sear
 
 ### Figures
 
-`crates/ui-kit/src/preferences_figures.rs` paints the illustrations of the Preferences boards. The geometry of
-each comes from its SVG in `docs/design/preferences/figures/`: `tools/preferences-figures/generate.py`
-compiles those files into `crates/ui-kit/src/preferences_figure_data.rs`, one constant and one painter per
-figure (`paint_tess_normal`, `paint_orbit_origin`, ...; `FIGURES` lists them all), and
-`preferences_figure_ops.rs` paints the operations with egui shapes. A figure is a list of rectangles,
-circles, polygons, soft shadows and tiny captions in the figure's own coordinates. Nothing is
-rasterised and no image is loaded; a figure costs a few dozen shapes and scales to any rectangle,
-keeping its aspect ratio. A zero, tiny, huge or non-finite rectangle paints nothing or something
-clipped, never panics.
+The kit draws no illustrations: a card takes the painter of its figure. Torno's are code in
+`crates/ui-egui/src/prefs/pictures.rs`, one function per picture on a 120 x 64 sheet, coloured by the
+NDL palette (`ink::Ink`). They share one subject, a part turned on a lathe, with the accent for what the
+preference changes. A zero, tiny, huge or non-finite rectangle paints nothing. The colour vision
+pictures read the semantic tokens of the mode being tried.
 
-To change a figure, edit its SVG (light and dark) and run
-`python3 tools/preferences-figures/generate.py`; never edit `preferences_figure_data.rs`. The colour
-of each element is a role read from `Tokens`: `figure_ground`, `figure_line`, `figure_face_top`,
-`figure_face_left`, `figure_face_right`, `figure_card`, `figure_accent`, `figure_reference`,
-`figure_axis_x/y/z`, `figure_ok`, `figure_warn`, plus `form_ink`, `form_dim`, `dialog_border`,
-`control_border` and `control_fill` (`docs/design/preferences/tokens.md`). The new tokens, with light
-and dark values, are in `crates/theme/src/palettes.rs`; theme files cannot override them yet and keep
-the built-in values. The colour vision figures (`paint_colour_vision`) read `axis_z`,
-`sketch_projected`, `axis_x`, `bend_up` and `bend_down`, so they follow the colour vision mode; the
-host composes them into its own sample with its own names.
+Theme cards (`paint_theme_sample`) take a `ThemeSample` (`ThemeSample::from_tokens(&tokens)`), not the
+dialog's tokens, because a card shows its own theme.
 
-Theme thumbnails (`paint_theme_thumbnail`, `paint_theme_system`) take a `ThemeSample` (12 colours,
-`ThemeSample::from_tokens(&tokens)`), not the dialog's tokens, because a card shows its own theme.
-The Orientation figures and the visual-style icon are not repeated here: the app already has them.
-
-New pieces and figures each have an entry in `gallery::ELEMENTS` (`picture_card`, `toggle_tile`,
-`preset_card`, `help_icon`, `theme_browser`, `preference_theme_thumbnails`, `preference_figures`), checked
+New pieces each have an entry in `gallery::ELEMENTS` (`picture_card`, `toggle_tile`,
+`preset_card`, `help_icon`, `theme_browser`, `preference_theme_thumbnails`), checked
 in both themes. `TORNO_PREFERENCE_WIDGET_EVIDENCE=<dir>` keeps the CPU-rendered boards
-(`preferences-widgets-*.png`, `preferences-figures-*.png`) from
-`preference_widgets_and_figures_board_in_both_themes`.
+(`preferences-widgets-*.png`) from `preference_widgets_board_in_both_themes`.
 
 Assistant permission cards accept an optional `SettingsChoice.icon`; Do everything uses the existing warning artwork, including its exclamation mark.
