@@ -704,7 +704,7 @@ fn a_thread_pitch_that_makes_no_sense_is_refused() {
     }
     assert!(tap(&tapper(), &cut(8.0), &[], 1.0).is_err());
     assert!(tap(&Tool { diameter: 0.0, ..tapper() }, &cut(8.0), &holes(), 1.0).is_err());
-    let fast = Tool { spindle_rpm: 1e9, ..tapper() };
+    let fast = Tool { spindle_rpm: 1e6, ..tapper() };
     assert!(matches!(tap(&fast, &cut(8.0), &holes(), 1.0), Err(CamError::Unsupported(_))), "a feed beyond any machine");
 }
 
@@ -861,4 +861,79 @@ fn a_ramp_follows_the_inside_and_the_on_line_paths_too() {
         assert!((tp.min_z().unwrap() - plain.min_z().unwrap()).abs() < 1e-9);
         assert!(tp.cutting_length() > plain.cutting_length(), "the ramp adds the way down");
     }
+}
+
+#[test]
+fn a_program_that_would_not_fit_in_memory_is_refused() {
+    let big = |r: Result<Toolpath, CamError>, what: &str| assert!(matches!(r, Err(CamError::TooLarge(_))), "{what} was written");
+    // Each of these is within every single limit and takes millions of moves together.
+    let fine = Cut { depth: 1000.0, step_down: 0.5, safe_z: 5.0, stepover: 0.1 };
+    big(facing(&tool(), &fine, [0.0, 0.0, 100.0, 250.0]), "facing");
+    let holes: Vec<P> = (0..600).map(|i| [f64::from(i) * 10.0, 0.0]).collect();
+    big(drill(&tool(), &fine, &holes, 0.5), "a plain drill");
+    big(drill_cycles(&tool(), &fine, &holes, 0.5), "a canned drill");
+    let round: Vec<P> = (0..1500).map(|i| f64::from(i) / 1500.0 * std::f64::consts::TAU).map(|a| [100.0 * a.cos(), 100.0 * a.sin()]).collect();
+    big(contour(&tool(), &fine, &round, Side::On), "a contour");
+    big(pocket(&tool(), &fine, &rect(400.0, 400.0), &[]), "a pocket");
+}
+
+#[test]
+fn a_pocket_too_fine_to_work_out_stops_at_its_budget() {
+    // Every ring compares all its segments; without a budget 2000 points and 5000 rings run for hours.
+    let round: Vec<P> = (0..200).map(|i| f64::from(i) / 200.0 * std::f64::consts::TAU).map(|a| [50.0 * a.cos(), 50.0 * a.sin()]).collect();
+    let c = Cut { stepover: 0.1, ..cut(2.0) };
+    let within = |work| crate::ops::pocket_within(&tool(), &c, &round, &[], Entry::Plunge, work);
+    assert!(matches!(within(1e6), Err(CamError::TooLarge(_))), "a few rings use up a million pairs");
+    assert!(within(crate::offset::MAX_WORK).is_ok());
+}
+
+#[test]
+fn a_simulation_that_would_run_for_minutes_is_refused_before_it_starts() {
+    let stock = Stock { min: [0.0, 0.0], max: [1000.0, 1000.0], thickness: 10.0 };
+    let mut sim = Simulation::new(&stock, 0.5).unwrap();
+    let mut tp = Toolpath::default();
+    tp.rapid([0.0, 500.0, 5.0]);
+    for i in 0..40 {
+        tp.feed([if i % 2 == 0 { 1000.0 } else { 0.0 }, 500.0, -1.0], 800.0);
+    }
+    let r = sim.run(&Cutter::Flat { diameter: 1000.0 }, &tp);
+    assert!(matches!(r, Err(CamError::TooLarge(_))), "{r:?}");
+}
+
+#[test]
+fn speeds_and_sizes_a_control_could_not_read_are_refused() {
+    let ok = cut(2.0);
+    // Three decimals are written: a smaller feed or speed would come out as F0 or S0.
+    for t in [
+        Tool { feed: 1e-4, ..tool() },
+        Tool { plunge_feed: 1e-4, ..tool() },
+        Tool { spindle_rpm: 1e-4, ..tool() },
+        Tool { feed: 1e300, ..tool() },
+        Tool { spindle_rpm: 1e9, ..tool() },
+    ] {
+        assert!(facing(&t, &ok, [0.0, 0.0, 50.0, 30.0]).is_err(), "{t:?}");
+    }
+    for c in [Cut { safe_z: 1e300, ..ok }, Cut { depth: 1e300, step_down: 1e300, ..ok }, Cut { depth: 1e-4, ..ok }] {
+        assert!(facing(&tool(), &c, [0.0, 0.0, 50.0, 30.0]).is_err(), "{c:?}");
+    }
+    assert!(chamfer(&tool(), 1e300, &rect(40.0, 30.0), Side::Outside, 1.0, 90.0, 0.0).is_err());
+}
+
+#[test]
+fn the_peck_a_control_reads_never_adds_a_peck() {
+    // 4 mm in 3 pecks: Q1.333 three times stops 0.001 short and the control pecks a fourth time.
+    let tp = drill_cycles(&tool(), &cut(4.0), &[[0.0, 0.0]], 1.5).unwrap();
+    let g = post("holes", &tool(), &tp, 5.0, Dialect::Iso);
+    assert!(g.contains("Q1.334 "), "{g}");
+    // A peck that is exact in three decimals stays as it is.
+    let tp = drill_cycles(&tool(), &cut(4.5), &[[0.0, 0.0]], 1.5).unwrap();
+    assert!(post("holes", &tool(), &tp, 5.0, Dialect::Iso).contains("Q1.5 "));
+}
+
+#[test]
+fn a_program_is_plain_ascii_whatever_the_operation_is_called() {
+    let tp = drill(&tool(), &cut(4.0), &[[0.0, 0.0]], 4.0).unwrap();
+    let g = post("Operación nº 1\t(año)\u{0} 削", &tool(), &tp, 5.0, Dialect::Iso);
+    assert!(g.is_ascii(), "{g}");
+    assert_eq!(g.lines().next(), Some("(Operacion n 1 ano )"));
 }

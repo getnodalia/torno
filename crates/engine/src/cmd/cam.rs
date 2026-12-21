@@ -26,7 +26,7 @@ macro_rules! operation_doc {
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
-     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
+     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
      → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
@@ -286,7 +286,8 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
         "min_z": path.min_z(),
     });
     if let Some(st) = &i.stock {
-        let cutter = if i.operation == "chamfer" {
+        // A V cutter from the library cuts a V whatever the operation, not the flat slot of an end mill.
+        let cutter = if i.operation == "chamfer" || library_angle.is_some() {
             nodalia_cam::Cutter::V { diameter: tool.diameter, angle, tip: i.tip.unwrap_or(0.0) }
         } else {
             nodalia_cam::Cutter::Flat { diameter: tool.diameter }
@@ -301,8 +302,20 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
 fn simulate(st: &StockIn, cell: Option<f64>, cutter: &nodalia_cam::Cutter, path: &nodalia_cam::Toolpath) -> Value {
     let stock = nodalia_cam::Stock { min: st.min, max: st.max, thickness: st.thickness };
     let long = (st.max[0] - st.min[0]).max(st.max[1] - st.min[1]);
-    let cell = cell.unwrap_or(if long.is_finite() { (long / 300.0).clamp(0.05, 1.0) } else { 1.0 });
-    let run = nodalia_cam::Simulation::new(&stock, cell).and_then(|mut sim| sim.run(cutter, path).map(|r| (sim.cell_size(), r)));
+    let run = |cell: f64| nodalia_cam::Simulation::new(&stock, cell).and_then(|mut sim| sim.run(cutter, path).map(|r| (sim.cell_size(), r)));
+    let run = match cell {
+        Some(cell) => run(cell),
+        None => {
+            // A job too big for the usual cell is simulated on coarser ones; the answer says which.
+            let mut cell = if long.is_finite() { (long / 300.0).clamp(0.05, 1.0) } else { 1.0 };
+            loop {
+                match run(cell) {
+                    Err(CamError::TooLarge(_)) if cell < 25.0 => cell *= 2.0,
+                    done => break done,
+                }
+            }
+        }
+    };
     match run {
         Ok((cell, r)) => json!({
             "removed_mm3": r.removed_mm3,
@@ -464,6 +477,20 @@ mod tests {
         assert!(r["simulation"]["error"].is_string() && r["gcode"].is_string(), "{r}");
         p["stock"] = json!({"min": [0, 0], "max": [10, 10]});
         assert!(call(p).is_err(), "a stock without a thickness is a bad call");
+    }
+
+    #[test]
+    fn a_job_too_big_for_the_usual_cell_is_simulated_on_a_coarser_one() {
+        let mut p = base("facing");
+        p["rect"] = json!([0, 0, 3000, 3000]);
+        p["tool"]["diameter"] = json!(80);
+        p["stock"] = json!({"min": [0, 0], "max": [3000, 3000], "thickness": 10});
+        let sim = call(p.clone()).unwrap()["simulation"].clone();
+        assert!(sim["cell_mm"].as_f64().unwrap_or(0.0) > 1.0, "{sim}");
+        assert!((sim["removed_mm3"].as_f64().unwrap() / 36e6 - 1.0).abs() < 0.01, "{sim}");
+        // A cell the call names is used or refused, never swapped for another.
+        p["cell"] = json!(0.5);
+        assert!(call(p).unwrap()["simulation"]["error"].is_string());
     }
 
     #[test]

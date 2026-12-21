@@ -20,9 +20,34 @@ fn num(v: f64) -> String {
     if t == "-0" || t.is_empty() { "0".to_string() } else { t.to_string() }
 }
 
-/// A comment safe for every control: no parentheses or line breaks.
+/// A comment safe for every control: printable ASCII with no parentheses or line breaks. The
+/// accented letters of an operation's name lose their accent, anything else unreadable is left out.
 fn comment(s: &str) -> String {
-    s.chars().filter(|c| !matches!(c, '(' | ')' | '\n' | '\r' | ';')).take(60).collect()
+    let plain = |c: char| match c {
+        'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'Á' | 'À' | 'Â' | 'Ä' | 'Ã' => 'A',
+        'É' | 'È' | 'Ê' | 'Ë' => 'E',
+        'Í' | 'Ì' | 'Î' | 'Ï' => 'I',
+        'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' => 'O',
+        'Ú' | 'Ù' | 'Û' | 'Ü' => 'U',
+        'ñ' => 'n',
+        'Ñ' => 'N',
+        'ç' => 'c',
+        'Ç' => 'C',
+        c if c.is_whitespace() => ' ',
+        other => other,
+    };
+    s.chars().map(plain).filter(|c| (c.is_ascii_graphic() || *c == ' ') && !matches!(c, '(' | ')' | ';' | '%')).take(60).collect()
+}
+
+/// The peck depth written as `Q`: rounded up to the three decimals of the program, since a peck
+/// rounded down stops short of the bottom and the control adds one more to finish.
+fn peck(depth: f64, pecks: u32) -> f64 {
+    (depth / f64::from(pecks) * 1000.0 - 1e-6).ceil() / 1000.0
 }
 
 /// The smallest and largest value each axis reaches along the path, arcs' bulges included.
@@ -145,7 +170,7 @@ fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialec
             if canned != Some(key) {
                 let _ = write!(line, "Z{} R{} ", num(bottom), num(retract));
                 if pecks > 1 {
-                    let _ = write!(line, "Q{} ", num(bottom.abs() / f64::from(pecks)));
+                    let _ = write!(line, "Q{} ", num(peck(bottom.abs(), pecks)));
                 }
                 if f != feed {
                     let _ = write!(line, "F{}", num(f));
