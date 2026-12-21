@@ -1887,6 +1887,8 @@ fn clicked_shot_editor_saves_camera_and_restores_design_view() {
         let camera = h.app.cam;
         let flags = (h.app.ui.show_grid, h.app.origin_shown(), h.app.ui.visual_style, h.app.ui.perspective);
         let undo = h.app.session.undo.len();
+        let at = crate::scenario::rect_of("workspace_switcher").unwrap().center();
+        h.step(&json!({"click":[at.x,at.y]})).unwrap();
         h.step(&json!({"click":{"handle":"menu:ui.workspace.render"}})).unwrap();
         assert!(active(&h.app));
         assert!(h.widget(h.app.tr("render.page_scene")).is_some(), "{language}");
@@ -5672,7 +5674,7 @@ fn render_workspace_canvas_controls_and_fit_respect_panels_and_shots_in_both_lay
         let free = crate::shell::content_rect(&h.app, h.app.viewport.rect.unwrap());
         let layout = h.app.viewport.layout.as_ref().unwrap();
         assert!(free.contains_rect(layout.navigation), "{free:?} {layout:?}");
-        assert!((layout.navigation.center().x - free.center().x).abs() < 1.0);
+        assert!((layout.navigation.right() - (free.right() - crate::ui_kit::NAV_EDGE)).abs() < 1.0);
         assert_product_fits_canvas(&h.app);
     }
 }
