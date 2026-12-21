@@ -937,3 +937,30 @@ fn a_program_is_plain_ascii_whatever_the_operation_is_called() {
     assert!(g.is_ascii(), "{g}");
     assert_eq!(g.lines().next(), Some("(Operacion n 1 ano )"));
 }
+
+#[test]
+fn the_runs_drawn_are_the_path_without_a_gap() {
+    let length = |runs: &[Run], cutting: bool| -> f64 {
+        runs.iter().filter(|r| r.cutting == cutting).flat_map(|r| r.points.windows(2).map(|w| dist3(w[0], w[1])).collect::<Vec<_>>()).sum()
+    };
+    let paths = [
+        pocket(&tool(), &cut(4.0), &rect(40.0, 30.0), &[]).unwrap(),
+        bore(&tool(), &cut(6.0), [5.0, 5.0], 10.0).unwrap(),
+        drill_cycles(&tool(), &cut(4.0), &[[0.0, 0.0], [10.0, 0.0]], 2.0).unwrap(),
+    ];
+    for tp in &paths {
+        let (runs, short) = tp.runs(100_000);
+        assert!(!short);
+        for w in runs.windows(2) {
+            assert_eq!(w[0].points.last(), w[1].points.first(), "one run starts where the last one ended");
+            assert_ne!(w[0].cutting, w[1].cutting);
+        }
+        // Chords of ten degrees are 0.13 % shorter than their arc.
+        assert!((length(&runs, true) / tp.cutting_length() - 1.0).abs() < 2e-3);
+        assert!(length(&runs, false) > 0.0);
+    }
+    // The limit cuts the drawing short and says so; it never draws more than asked.
+    let (runs, short) = paths[0].runs(10);
+    assert!(short && runs.iter().map(|r| r.points.len()).sum::<usize>() <= 10 + runs.len());
+    assert_eq!(Toolpath::default().runs(10), (Vec::new(), false));
+}
