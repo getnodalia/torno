@@ -2,7 +2,7 @@
 //! The operations: facing, contour, pocket and drill.
 
 use crate::offset::{self, Chain, area};
-use crate::{CamError, Cut, CycleKind, Move, P, Tool, Toolpath, invalid};
+use crate::{CamError, Cut, CycleKind, Move, P, Tool, Toolpath, check_moves, invalid};
 
 /// Most outline points accepted.
 const MAX_POINTS: usize = 2000;
@@ -168,8 +168,10 @@ pub fn facing(tool: &Tool, cut: &Cut, rect: [f64; 4]) -> Result<Toolpath, CamErr
     if lines > 100_000 {
         return Err(CamError::TooLarge("The facing would take over 100000 lines.".to_string()));
     }
+    let levels = cut.levels();
+    check_moves(lines as f64 * levels.len() as f64 * 4.0)?;
     let mut tp = Toolpath::default();
-    for z in cut.levels() {
+    for z in levels {
         let mut left_to_right = true;
         for k in 0..lines {
             let t = if lines > 1 { k as f64 / (lines - 1) as f64 } else { 0.0 };
@@ -211,6 +213,8 @@ pub fn contour_with(tool: &Tool, cut: &Cut, outline: &[P], side: Side, entry: En
     for z in cut.levels() {
         for c in &chains {
             run_chain_from(&mut tp, c, from, z, tool, cut.safe_z, entry);
+            // A ramp's laps are only known once written; one path adds a bounded number.
+            check_moves(tp.moves.len() as f64)?;
         }
         from = z;
     }
@@ -225,6 +229,11 @@ pub fn pocket(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>]) -> Resu
 /// [`pocket`] going down as `entry` says: every ring goes down on its own path, so a ramp never
 /// leaves the area the ring cuts.
 pub fn pocket_with(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>], entry: Entry) -> Result<Toolpath, CamError> {
+    pocket_within(tool, cut, outline, islands, entry, offset::MAX_WORK)
+}
+
+/// [`pocket_with`] with the segment comparisons its rings may take between them.
+pub(crate) fn pocket_within(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>], entry: Entry, mut work: f64) -> Result<Toolpath, CamError> {
     entry.check()?;
     tool.check()?;
     cut.check()?;
@@ -242,7 +251,7 @@ pub fn pocket_with(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>], en
     let mut rings: Vec<Chain> = Vec::new();
     let mut k = 0usize;
     loop {
-        let found = offset::offset(&loops, r + pitch * k as f64, true)?;
+        let found = offset::offset_within(&loops, r + pitch * k as f64, true, &mut work)?;
         if found.is_empty() {
             break;
         }
@@ -260,6 +269,8 @@ pub fn pocket_with(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Vec<P>], en
     for z in cut.levels() {
         for c in &rings {
             run_chain_from(&mut tp, c, from, z, tool, cut.safe_z, entry);
+            // A ramp's laps are only known once written; one path adds a bounded number.
+            check_moves(tp.moves.len() as f64)?;
         }
         from = z;
     }
@@ -277,6 +288,8 @@ fn drill_check(tool: &Tool, cut: &Cut, points: &[P], peck: f64) -> Result<Cut, C
     if points.iter().any(|p| !(p[0].is_finite() && p[1].is_finite() && p[0].abs() < 1e7 && p[1].abs() < 1e7)) {
         return Err(invalid("A hole position is not a usable number."));
     }
+    // Per peck: the feed down, the way out and the way back in.
+    check_moves(points.len() as f64 * drill_cut.levels().len() as f64 * 3.0)?;
     Ok(drill_cut)
 }
 

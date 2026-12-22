@@ -14,12 +14,14 @@
 //! and, against a target surface the caller gives, material left standing and material cut away
 //! that should have stayed (a gouge).
 
-use crate::{CamError, Move, P, Toolpath, arc_sweep, invalid};
+use crate::{CamError, Move, P, Toolpath, arc_sweep, invalid, move_len};
 
 /// Most cells a height map may have.
 const MAX_CELLS: usize = 4_000_000;
 /// Most cutter positions one simulation may stamp.
 const MAX_STAMPS: u64 = 40_000_000;
+/// Most cells one simulation may look at (cutter positions times the cells each covers).
+const MAX_VISITS: f64 = 1e9;
 /// A rapid counts as cutting only when it takes off more than this, mm (numerical noise).
 const RAPID_EPS: f64 = 1e-4;
 
@@ -200,58 +202,76 @@ impl Simulation {
         let before = self.removed_mm3();
         let mut report = Report { removed_mm3: 0.0, rapid_in_material: 0, first_rapid_in_material: None, below_stock: false, min_z: None };
         let step = self.cell / 2.0;
+        let path = path.expanded();
+        self.check_work(cutter, &path, step)?;
         let mut at: Option<[f64; 3]> = None;
-        for m in &path.expanded().moves {
+        for m in &path.moves {
             let end = m.end();
             if !(end[0].is_finite() && end[1].is_finite() && end[2].is_finite()) {
                 return Err(invalid("A move has a coordinate that is not a number."));
             }
             let rapid = matches!(m, Move::Rapid(_));
-            let samples = match (at, m) {
-                (None, _) => vec![end],
+            // Where the cutter is at `t` of the way along the move, and in how many steps to walk it.
+            let arc = match (at, m) {
                 (Some(a), Move::Arc { to, center, ccw, .. }) => {
                     let r0 = (a[0] - center[0]).hypot(a[1] - center[1]);
                     let r1 = (to[0] - center[0]).hypot(to[1] - center[1]);
                     let sweep = arc_sweep([a[0], a[1]], [to[0], to[1]], *center, *ccw);
-                    let len = ((r0 + r1) / 2.0 * sweep).hypot(to[2] - a[2]);
-                    let n = self.sample_count(len, step)?;
                     let a0 = (a[1] - center[1]).atan2(a[0] - center[0]);
-                    let dir = if *ccw { 1.0 } else { -1.0 };
-                    (0..=n)
-                        .map(|i| {
-                            let t = i as f64 / n as f64;
-                            let ang = a0 + dir * sweep * t;
-                            let r = r0 + (r1 - r0) * t;
-                            [center[0] + r * ang.cos(), center[1] + r * ang.sin(), a[2] + (to[2] - a[2]) * t]
-                        })
-                        .collect()
+                    Some((*center, r0, r1, a0, if *ccw { sweep } else { -sweep }))
                 }
-                (Some(a), _) => {
-                    let len = ((end[0] - a[0]).powi(2) + (end[1] - a[1]).powi(2) + (end[2] - a[2]).powi(2)).sqrt();
-                    let n = self.sample_count(len, step)?;
-                    (0..=n)
-                        .map(|i| {
-                            let t = i as f64 / n as f64;
-                            [a[0] + (end[0] - a[0]) * t, a[1] + (end[1] - a[1]) * t, a[2] + (end[2] - a[2]) * t]
-                        })
-                        .collect()
+                _ => None,
+            };
+            let from = at.unwrap_or(end);
+            let n = at.map_or(Ok(0), |a| self.sample_count(move_len(a, m), step))?;
+            let along = |i: usize| {
+                let t = if n == 0 { 1.0 } else { i as f64 / n as f64 };
+                let z = from[2] + (end[2] - from[2]) * t;
+                match arc {
+                    Some((c, r0, r1, a0, sweep)) => {
+                        let (ang, r) = (a0 + sweep * t, r0 + (r1 - r0) * t);
+                        [c[0] + r * ang.cos(), c[1] + r * ang.sin(), z]
+                    }
+                    None => [from[0] + (end[0] - from[0]) * t, from[1] + (end[1] - from[1]) * t, z],
                 }
             };
-            for p in samples {
-                self.stamps += 1;
-                if self.stamps > MAX_STAMPS {
-                    return Err(CamError::TooLarge("The simulation would take too many steps; use a larger cell size.".to_string()));
-                }
+            for p in (0..=n).map(along) {
                 report.min_z = Some(report.min_z.map_or(p[2], |z: f64| z.min(p[2])));
                 if p[2] < self.bottom - 1e-9 {
                     report.below_stock = true;
                 }
-                self.stamp(cutter, p, rapid, &mut report);
+                // Above the stock's top there is nothing to cut.
+                if p[2] < 0.0 {
+                    self.stamp(cutter, p, rapid, &mut report);
+                }
             }
             at = Some(end);
         }
         report.removed_mm3 = self.removed_mm3() - before;
         Ok(report)
+    }
+
+    /// Refuses a run that would take too long, before any of it is cut.
+    fn check_work(&mut self, cutter: &Cutter, path: &Toolpath, step: f64) -> Result<(), CamError> {
+        // The most cells one position of the cutter can cover.
+        let across = 2.0 * cutter.radius() / self.cell + 2.0;
+        let covered = across.min(self.nx as f64) * across.min(self.ny as f64);
+        let (mut stamps, mut visits) = (0u64, 0.0);
+        let mut at: Option<[f64; 3]> = None;
+        for m in &path.moves {
+            let end = m.end();
+            let n = at.map_or(Ok(0), |a| self.sample_count(move_len(a, m), step))? as u64 + 1;
+            stamps = stamps.saturating_add(n);
+            if end[2] < 0.0 || at.is_some_and(|a| a[2] < 0.0) {
+                visits += n as f64 * covered;
+            }
+            at = Some(end);
+        }
+        if self.stamps.saturating_add(stamps) > MAX_STAMPS || visits > MAX_VISITS {
+            return Err(CamError::TooLarge("The simulation would take too many steps; use a larger cell size.".to_string()));
+        }
+        self.stamps += stamps;
+        Ok(())
     }
 
     fn sample_count(&self, len: f64, step: f64) -> Result<usize, CamError> {

@@ -13,6 +13,8 @@ use crate::{CamError, P};
 
 /// Most raw segments one offset may build; bounds the pairwise crossing search.
 const MAX_RAW: usize = 8000;
+/// Most segment pairs the rings of one pocket may compare between them: a few seconds' work.
+pub(crate) const MAX_WORK: f64 = 2e9;
 /// How far a flattened arc may stray from the true circle, mm.
 pub(crate) const CHORD_TOL: f64 = 0.002;
 
@@ -142,10 +144,19 @@ fn raw_offset(loops: &[Vec<P>], d: f64) -> Vec<Vec<P>> {
 /// The centre lines at distance `d` inside free space. `free_inside` says whether free space is
 /// the inside of the even-odd region the loops bound (a pocket) or its outside (round a part).
 pub(crate) fn offset(loops: &[Vec<P>], d: f64, free_inside: bool) -> Result<Vec<Chain>, CamError> {
+    offset_within(loops, d, free_inside, &mut { MAX_WORK })
+}
+
+/// [`offset`], taking the pairs it compares from `work`; an error once that runs out.
+pub(crate) fn offset_within(loops: &[Vec<P>], d: f64, free_inside: bool, work: &mut f64) -> Result<Vec<Chain>, CamError> {
     let raws = raw_offset(loops, d);
     let total: usize = raws.iter().map(Vec::len).sum();
     if total > MAX_RAW {
         return Err(CamError::TooLarge("The outline has too many segments to offset.".to_string()));
+    }
+    *work -= (total as f64).powi(2);
+    if *work < 0.0 {
+        return Err(CamError::TooLarge("The outline has too many points for so many rings; raise the stepover or use fewer points.".to_string()));
     }
     // Every raw segment, tagged with where it started.
     let mut segs: Vec<(P, P)> = Vec::with_capacity(total);
@@ -160,10 +171,12 @@ pub(crate) fn offset(loops: &[Vec<P>], d: f64, free_inside: bool) -> Result<Vec<
     let mut cuts: Vec<Vec<(f64, P)>> = vec![Vec::new(); segs.len()];
     let bbox = |s: &(P, P)| [s.0[0].min(s.1[0]), s.0[1].min(s.1[1]), s.0[0].max(s.1[0]), s.0[1].max(s.1[1])];
     let boxes: Vec<[f64; 4]> = segs.iter().map(bbox).collect();
-    for i in 0..segs.len() {
-        for j in (i + 1)..segs.len() {
-            let (Some(bi), Some(bj)) = (boxes.get(i), boxes.get(j)) else { continue };
-            if bi[0] > bj[2] || bj[0] > bi[2] || bi[1] > bj[3] || bj[1] > bi[3] {
+    // From left to right, so a segment is only compared with those that start before it ends.
+    let mut order: Vec<(usize, [f64; 4])> = boxes.into_iter().enumerate().collect();
+    order.sort_by(|a, b| a.1[0].total_cmp(&b.1[0]));
+    for (k, &(i, bi)) in order.iter().enumerate() {
+        for &(j, bj) in order.iter().skip(k + 1).take_while(|(_, bj)| bj[0] <= bi[2]) {
+            if bi[1] > bj[3] || bj[1] > bi[3] {
                 continue;
             }
             let (Some(si), Some(sj)) = (segs.get(i), segs.get(j)) else { continue };
@@ -203,9 +216,10 @@ fn is_free(loops: &[Vec<P>], p: P, d: f64, tol: f64, free_inside: bool) -> bool 
     for l in loops {
         let n = l.len();
         for i in 0..n {
-            if let (Some(&a), Some(&b)) = (l.get(i), l.get((i + 1) % n))
-                && seg_dist(p, a, b) < d - tol
-            {
+            let (Some(&a), Some(&b)) = (l.get(i), l.get((i + 1) % n)) else { continue };
+            // An edge whose box is too far away to matter needs no exact distance.
+            let near = |k: usize| p[k] > a[k].min(b[k]) - d && p[k] < a[k].max(b[k]) + d;
+            if near(0) && near(1) && seg_dist(p, a, b) < d - tol {
                 return false;
             }
         }

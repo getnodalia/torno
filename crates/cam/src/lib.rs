@@ -79,6 +79,10 @@ impl Tool {
         if !(ok(self.diameter) && ok(self.feed) && ok(self.plunge_feed) && ok(self.spindle_rpm)) {
             return Err(invalid("The tool's diameter, feeds and spindle speed must be positive numbers."));
         }
+        // G-code carries three decimals: anything smaller would be written as F0 or S0.
+        if [self.feed, self.plunge_feed, self.spindle_rpm].iter().any(|v| !(MIN_WRITTEN..=1e6).contains(v)) {
+            return Err(invalid("The feeds and the spindle speed must be between 0.001 and 1000000."));
+        }
         if self.diameter > 1000.0 {
             return Err(invalid("The tool's diameter is not credible (over 1000 mm)."));
         }
@@ -100,6 +104,25 @@ pub struct Cut {
     pub stepover: f64,
 }
 
+/// The smallest length or speed a program can carry: its numbers have three decimals.
+const MIN_WRITTEN: f64 = 1e-3;
+/// The largest depth or travel height accepted, mm.
+pub(crate) const MAX_HEIGHT: f64 = 10_000.0;
+/// Most moves one operation may take, canned cycles written out. Two million are already some
+/// 40 MB of G-code; the limits on lines, holes and passes would allow hundreds of times more
+/// together than fits in memory.
+pub(crate) const MAX_MOVES: usize = 2_000_000;
+
+/// Whether `moves` moves (a count worked out before writing them) are too many.
+pub(crate) fn check_moves(moves: f64) -> Result<(), CamError> {
+    if moves > MAX_MOVES as f64 {
+        return Err(CamError::TooLarge(format!(
+            "The program would take more than {MAX_MOVES} moves; raise the step down, the stepover or the peck."
+        )));
+    }
+    Ok(())
+}
+
 /// Most depth passes one operation may take.
 pub(crate) const MAX_PASSES: usize = 2000;
 
@@ -108,6 +131,9 @@ impl Cut {
         let ok = |v: f64| v.is_finite() && v > 0.0;
         if !(ok(self.depth) && ok(self.step_down) && ok(self.safe_z)) {
             return Err(invalid("The depth, the step down and the safe height must be positive numbers."));
+        }
+        if !((MIN_WRITTEN..=MAX_HEIGHT).contains(&self.depth) && (MIN_WRITTEN..=MAX_HEIGHT).contains(&self.safe_z)) {
+            return Err(invalid("The depth and the safe height must be between 0.001 and 10000 mm."));
         }
         if !(self.stepover.is_finite() && self.stepover > 0.0 && self.stepover <= 0.5) {
             return Err(CamError::Unsupported("The stepover must be above 0 and at most half the tool.".to_string()));
@@ -183,7 +209,7 @@ pub(crate) fn arc_sweep(from: P, to: P, center: P, ccw: bool) -> f64 {
 }
 
 /// Length of the move that goes from `at` to `m`'s end.
-fn move_len(at: [f64; 3], m: &Move) -> f64 {
+pub(crate) fn move_len(at: [f64; 3], m: &Move) -> f64 {
     match m {
         Move::Arc { to, center, ccw, .. } => {
             let r = (at[0] - center[0]).hypot(at[1] - center[1]);

@@ -263,6 +263,17 @@ mod tests {
         let named_v = chamfer(json!("60 V"), None);
         let typed_60 = chamfer(json!({"diameter": 12, "feed": 600, "plunge_feed": 200, "spindle_rpm": 9000}), Some(60.0));
         assert_eq!(named_v, typed_60, "the library's angle is used when the call gives none");
+        // In any other operation the same cutter is simulated as the V it is, not as a 12 mm end mill.
+        let groove = |tool: Value| {
+            let p = json!({"operation": "contour", "side": "on", "tool": tool, "cut": cut, "outline": [[10, 10], [50, 10], [50, 40], [10, 40]],
+                "stock": {"min": [0, 0], "max": [60, 50], "thickness": 10}});
+            super::super::cam::run(&mut session(), &p).unwrap()["simulation"]["removed_mm3"].as_f64().unwrap()
+        };
+        let v = groove(json!("60 V"));
+        let flat = groove(json!({"diameter": 12, "feed": 600, "plunge_feed": 200, "spindle_rpm": 9000}));
+        // 140 mm of a 4 mm deep 60 degree groove: 4 * 4 * tan(30) mm2 across, against 48 mm2.
+        assert!((v / (140.0 * 16.0 * 30f64.to_radians().tan()) - 1.0).abs() < 0.1, "{v}");
+        assert!(flat > 4.0 * v, "{flat} against {v}");
         let _ = std::fs::remove_dir_all(file.parent().and_then(Path::parent).unwrap());
     }
 
