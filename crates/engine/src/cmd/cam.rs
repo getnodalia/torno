@@ -358,6 +358,12 @@ pub(super) fn make(cmd: &str, p: &Value) -> Result<Made> {
     Ok(Made { i, tool, safe_z: cut.safe_z, cutter, path })
 }
 
+/// Gives up on a call whose watcher asked it to stop ([`torno_doc::progress`]): a window that works
+/// its answer out beside it does when a number changes.
+pub(super) fn still_wanted(cmd: &str) -> Result<()> {
+    if torno_doc::progress::cancelled() { Err(crate::EngineError::Cancelled(cmd.to_string())) } else { Ok(()) }
+}
+
 pub(super) fn dialect_of(cmd: &str, name: Option<&str>) -> Result<Dialect> {
     match name.unwrap_or("iso") {
         "iso" => Ok(Dialect::Iso),
@@ -368,6 +374,7 @@ pub(super) fn dialect_of(cmd: &str, name: Option<&str>) -> Result<Dialect> {
 
 fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
     let Made { i, tool, safe_z, cutter, path } = make(cmd, &placed.params)?;
+    still_wanted(cmd)?;
     let dialect = dialect_of(cmd, i.dialect.as_deref())?;
     let read = placed.read.as_ref();
     let mut setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
@@ -403,9 +410,10 @@ fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
 /// also says what each one did, in `operations`.
 pub(super) fn simulate(stock: &Stock, cell: Option<f64>, cuts: &[(Cutter, &Toolpath)]) -> Value {
     let long = (stock.max[0] - stock.min[0]).max(stock.max[1] - stock.min[1]);
+    let wanted = || !torno_doc::progress::cancelled();
     let run = |cell: f64| -> std::result::Result<_, CamError> {
         let mut sim = nodalia_cam::Simulation::new(stock, cell)?;
-        let reports = cuts.iter().map(|(cutter, path)| sim.run(cutter, path)).collect::<std::result::Result<Vec<_>, _>>()?;
+        let reports = cuts.iter().map(|(cutter, path)| sim.run_while(cutter, path, &wanted)).collect::<std::result::Result<Vec<_>, _>>()?;
         Ok((sim.cell_size(), reports))
     };
     let run = match cell {
@@ -592,6 +600,20 @@ mod tests {
         assert!(r["simulation"]["error"].is_string() && r["gcode"].is_string(), "{r}");
         p["stock"] = json!({"min": [0, 0], "max": [10, 10]});
         assert!(call(p).is_err(), "a stock without a thickness is a bad call");
+    }
+
+    #[test]
+    fn an_answer_nobody_waits_for_is_given_up_before_it_is_simulated() {
+        let mut p = base("pocket");
+        p["outline"] = json!([[0, 0], [60, 0], [60, 40], [0, 40]]);
+        let made = make(CMD, &p).unwrap();
+        let stock = Stock { min: [0.0, 0.0], max: [60.0, 40.0], thickness: 10.0 };
+        let progress = std::sync::Arc::new(torno_doc::progress::Progress::default());
+        progress.cancel();
+        let (simulated, answered) = torno_doc::progress::watch(progress, || (simulate(&stock, None, &[(made.cutter, &made.path)]), call(p.clone())));
+        assert_eq!(simulated, json!({"error": "Stopped."}));
+        assert!(matches!(answered, Err(crate::EngineError::Cancelled(_))), "{answered:?}");
+        assert!(call(p).is_ok(), "the next one is answered");
     }
 
     #[test]

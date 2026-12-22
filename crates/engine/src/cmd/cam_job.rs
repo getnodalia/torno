@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::CommandSpec;
-use super::cam::{Made, Read, SetupIn, StockIn, dialect_of, make, place, simulate};
+use super::cam::{Made, Read, SetupIn, StockIn, dialect_of, make, place, simulate, still_wanted};
 use super::cam_frame::{Frame, UPRIGHT};
 use super::cam_sketch::reach_of;
 use crate::params::bad;
@@ -64,6 +64,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let (mut held, mut moves) = (None, 0usize);
     let (mut body, mut drawn) = (None, Vec::new());
     for (n, call) in i.operations.iter().enumerate() {
+        still_wanted(CMD)?;
         let (op, read) = read(s, call).map_err(|e| in_operation(n, call, e))?;
         if let Some(read) = read {
             let (first, frame, z) = *held.get_or_insert((n + 1, read.frame, read.z0));

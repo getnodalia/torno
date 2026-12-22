@@ -1075,3 +1075,20 @@ fn a_turned_part_is_named_in_the_program_and_on_the_sheet() {
     assert!(!post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &upright).unwrap().contains("turned"));
     assert!(!setup_sheet("Bracket", &upright, None, &[]).contains("turned"));
 }
+
+#[test]
+fn a_simulation_nobody_waits_for_is_given_up() {
+    // One long cut: it is given up in the middle of the move, not at its end.
+    let moves = vec![Move::Rapid([0.0, 15.0, 5.0]), Move::Feed([0.0, 15.0, -1.0], 300.0), Move::Feed([50.0, 15.0, -1.0], 800.0)];
+    let path = Toolpath { moves };
+    let asked = std::cell::Cell::new(0);
+    let wanted = || {
+        asked.set(asked.get() + 1);
+        asked.get() < 3
+    };
+    let mut sim = Simulation::new(&block(), 0.05).unwrap();
+    assert_eq!(sim.run_while(&flat6(), &path, &wanted), Err(CamError::Stopped));
+    assert_eq!(asked.get(), 3);
+    let cut = sim.height_at(1.0, 15.0).unwrap() < 0.0;
+    assert!(cut && sim.height_at(49.0, 15.0) == Some(0.0), "half cut");
+}

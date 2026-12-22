@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use solidcore_record::Vec3;
 
 use crate::SolveApp;
+use crate::cam_work::{Later, line_starts, lines};
 use crate::ui_kit;
 use torno_theme::Tokens;
 
@@ -259,6 +260,8 @@ pub struct CamPanel {
     fields: Fields,
     /// The last answer, or why there is none, with the fields it was made from.
     result: Option<(Fields, Result<Value, String>)>,
+    /// The next one, while it is worked out.
+    later: Later<Fields, Worked>,
     /// Why the last "suggest feeds and speeds" gave nothing.
     suggest_error: Option<String>,
     /// The shop's saved tools (`cam.tools`), by name.
@@ -280,6 +283,8 @@ pub struct CamPanel {
     page: usize,
     /// The answer's path in the part's coordinates, to draw over the model.
     drawn: Drawn,
+    /// Where the lines of the answer's program start.
+    lines: Vec<usize>,
     job: Job,
 }
 
@@ -305,6 +310,8 @@ struct Job {
     whole: usize,
     /// What `cam.job` answered, or why it did not, with what it was asked.
     result: Option<(JobKey, Result<Value, String>)>,
+    later: Later<JobKey, Worked>,
+    lines: Vec<usize>,
 }
 
 /// `fields` as the design keeps them: what is empty, off or zero is left out.
@@ -490,11 +497,27 @@ impl Drawn {
     }
 }
 
+/// What a `cam.*` command answered, with what the window needs to show it.
+struct Worked {
+    result: Result<Value, String>,
+    drawn: Drawn,
+    lines: Vec<usize>,
+}
+
+impl Worked {
+    fn of(result: Result<Value, String>) -> Self {
+        let answer = result.as_ref().ok();
+        let code = answer.and_then(|v| v["gcode"].as_str()).unwrap_or_default();
+        Self { drawn: answer.map(Drawn::of).unwrap_or_default(), lines: line_starts(code), result }
+    }
+}
+
 impl Default for CamPanel {
     fn default() -> Self {
         Self {
             fields: Fields::default(),
             result: None,
+            later: Later::default(),
             suggest_error: None,
             library: Vec::new(),
             library_pick: 0,
@@ -505,6 +528,7 @@ impl Default for CamPanel {
             read: None,
             page: 0,
             drawn: Drawn::default(),
+            lines: Vec::new(),
             job: Job::default(),
         }
     }
@@ -784,8 +808,8 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     if panel.offered.is_some() && panel.fields.operation_name() != "slot" {
         take_face(app, &mut panel);
     }
-    recompute(app, &mut panel);
-    recompute_job(app, &mut panel);
+    work_out(app, &mut panel);
+    work_out_job(app, &mut panel);
     app.cam_panel = Some(panel);
 }
 
@@ -837,28 +861,58 @@ fn refresh_design(app: &SolveApp, panel: &mut CamPanel) {
     };
 }
 
-fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
-    if panel.result.as_ref().is_some_and(|(k, _)| *k == panel.fields) {
+/// Works the operation out again when something in it changed. Until the answer is in, the window
+/// goes on showing the last one, says so and offers none of it to be saved.
+fn work_out(app: &SolveApp, panel: &mut CamPanel) {
+    if panel.current() {
+        panel.later.stop();
         return;
     }
-    let id = format!("cam.{}", panel.fields.operation_name());
-    let result = panel.fields.params().and_then(|p| app.session.execute(&id, &p).map_err(|e| e.to_string()));
-    panel.drawn = result.as_ref().map(Drawn::of).unwrap_or_default();
-    panel.result = Some((panel.fields.clone(), result));
+    let worked = match panel.fields.params() {
+        Ok(params) => {
+            let id = format!("cam.{}", panel.fields.operation_name());
+            panel.later.answer(panel.fields.clone(), ask(app, id, params))
+        }
+        Err(e) => {
+            panel.later.stop();
+            Some(Worked::of(Err(e)))
+        }
+    };
+    if let Some(Worked { result, drawn, lines }) = worked {
+        (panel.drawn, panel.lines) = (drawn, lines);
+        panel.result = Some((panel.fields.clone(), result));
+    }
+}
+
+/// A command of the engine to be run beside the window, on a copy of the design.
+fn ask(app: &SolveApp, id: String, params: Value) -> impl FnOnce() -> Worked + Send + 'static {
+    let mut design = app.session.scratch();
+    move || Worked::of(design.execute(&id, &params).map_err(|e| e.to_string()))
 }
 
 /// Works the job out again when it shows and something in it changed.
-fn recompute_job(app: &mut SolveApp, panel: &mut CamPanel) {
+fn work_out_job(app: &SolveApp, panel: &mut CamPanel) {
     if !panel.shows_job() {
+        panel.job.later.stop();
         return;
     }
     let operations: Vec<Fields> = panel.job.operations.iter().map(|op| op.in_job_of(&panel.fields)).collect();
     let key = (operations, app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr());
     if panel.job.result.as_ref().is_some_and(|(k, _)| *k == key) {
+        panel.job.later.stop();
         return;
     }
-    let result = job_params(&key.0).and_then(|p| app.session.execute("cam.job", &p).map_err(|e| e.to_string()));
-    panel.job.result = Some((key, result));
+    let worked = match job_params(&key.0) {
+        Ok(params) => panel.job.later.answer(key.clone(), ask(app, "cam.job".into(), params)),
+        Err(e) => {
+            panel.job.later.stop();
+            Some(Worked::of(Err(e)))
+        }
+    };
+    if let Some(Worked { result, lines, .. }) = worked {
+        panel.job.lines = lines;
+        panel.job.result = Some((key, result));
+    }
 }
 
 impl CamPanel {
@@ -866,6 +920,16 @@ impl CamPanel {
     /// one when that is what was chosen there.
     fn shows_job(&self) -> bool {
         !self.job.operations.is_empty() && (self.page == JOB_TAB || (self.page == CODE_TAB && self.job.whole == 1))
+    }
+
+    /// Whether the operation's answer is the one of the fields as they are now.
+    fn current(&self) -> bool {
+        self.result.as_ref().is_some_and(|(k, _)| *k == self.fields)
+    }
+
+    /// How long the answer that should be on show has been worked out for, while it is not in.
+    fn waiting(&self) -> Option<std::time::Duration> {
+        if self.shows_job() { self.job.later.waiting() } else { self.later.waiting() }
     }
 
     /// The answer on show, or why there is none.
@@ -1035,7 +1099,9 @@ fn sheet_text(app: &mut SolveApp, panel: &CamPanel) -> Result<String, String> {
         let text = panel.shown().and_then(|r| r.as_ref().ok()).and_then(|v| v["sheet"].as_str());
         return text.map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string());
     }
-    let Some((_, Ok(answer))) = &panel.result else { return Err(torno_ui_text::tr("ui.cam.no_toolpath").to_string()) };
+    let Some((_, Ok(answer))) = panel.result.as_ref().filter(|_| panel.current()) else {
+        return Err(torno_ui_text::tr("ui.cam.no_toolpath").to_string());
+    };
     let call = panel.fields.sheet(answer)?;
     let sheet = app.session.execute("cam.setup_sheet", &call).map_err(|e| e.to_string())?;
     sheet["text"].as_str().map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string())
@@ -1256,34 +1322,52 @@ fn code_tab(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked:
         // Its own id: the page tabs above are the same control and would share its clicks.
         ui.push_id("cam_job_scope", |ui| ui_kit::segmented(ui, &mut panel.job.whole, &["This operation", "Whole job"], Default::default()));
     }
+    computing_row(ui, panel);
     let Some(Ok(v)) = panel.shown() else { return };
     let code = v["gcode"].as_str().unwrap_or_default();
+    let starts = if panel.shows_job() { &panel.job.lines } else { &panel.lines };
     let height = ui_kit::row_height() * CODE_ROWS;
-    egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show(ui, |ui| {
-        ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
+    // Only the lines in view are laid out: a program can have a million.
+    let row = ui.painter().layout_no_wrap("G".into(), egui::FontId::monospace(Tokens::get().font_small), Tokens::get().form_dim).size().y;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show_rows(ui, row, starts.len(), |ui, range| {
+            ui_kit::text(ui, lines(code, starts, range), ui_kit::Text::MonoNote("cam_gcode"));
+        });
     });
+    // What it says is for what was typed before.
+    let ready = panel.waiting().is_none();
     ui.horizontal_wrapped(|ui| {
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", ready, false).clicked() {
             ctx.copy_text(code.to_string());
         }
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", ready, false).clicked() {
             asked.save_code = Some(code.to_string());
         }
     });
     ui.horizontal_wrapped(|ui| {
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", ready, false).clicked() {
             asked.copy_sheet = true;
         }
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", ready, false).clicked() {
             asked.save_sheet = true;
         }
     });
+}
+
+/// Says that what is on show is still being worked out again, and for how long.
+fn computing_row(ui: &mut egui::Ui, panel: &CamPanel) {
+    if let Some(time) = panel.waiting() {
+        let said = torno_ui_text::format("dialog.computing", &[("seconds", &time.as_secs().to_string())]);
+        ui_kit::text(ui, &said, ui_kit::Text::Note("cam_computing"));
+    }
 }
 
 /// The toolpath's numbers and the simulation, or why there is no toolpath.
 fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
     let of_job = panel.shows_job();
     ui_kit::section_heading(ui, if of_job { "Whole job" } else { "Toolpath" });
+    computing_row(ui, panel);
     match panel.shown() {
         None => {}
         Some(Err(e)) => {
@@ -1305,7 +1389,7 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
             simulation_rows(ui, &v["simulation"]);
         }
     }
-    let ready = matches!(panel.result, Some((_, Ok(_))));
+    let ready = panel.current() && matches!(panel.result, Some((_, Ok(_))));
     let (label, icon) = if panel.job.editing.is_some() { ("ui.cam.job_update", "save") } else { ("ui.cam.job_add", "plus") };
     if (!of_job || panel.job.editing.is_some())
         && ui_kit::icon_label_button(ui, torno_ui_text::tr(label), icon, ready && !panel.job.unreadable, false).clicked()
@@ -1413,8 +1497,11 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if asked.take_face {
         take_face(app, &mut panel);
     }
-    recompute(app, &mut panel);
-    recompute_job(app, &mut panel);
+    work_out(app, &mut panel);
+    work_out_job(app, &mut panel);
+    if panel.later.waiting().is_some() || panel.job.later.waiting().is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+    }
     if asked.copy_sheet || asked.save_sheet {
         match sheet_text(app, &panel) {
             Ok(text) if asked.copy_sheet => ctx.copy_text(text),
@@ -1431,6 +1518,116 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Works the operation out as the window does, waiting for the answer.
+    fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
+        until(|| {
+            work_out(app, panel);
+            panel.later.waiting().is_none()
+        });
+    }
+
+    fn recompute_job(app: &mut SolveApp, panel: &mut CamPanel) {
+        until(|| {
+            work_out_job(app, panel);
+            panel.job.later.waiting().is_none()
+        });
+    }
+
+    fn until(mut done: impl FnMut() -> bool) {
+        for _ in 0..12_000 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("no answer in a minute");
+    }
+
+    /// Opens the window and waits for its answers.
+    fn open(app: &mut SolveApp, operation: Option<usize>) {
+        super::open(app, operation);
+        settle(app);
+    }
+
+    /// Waits for the answers the open window is working out.
+    fn settle(app: &mut SolveApp) {
+        let mut panel = app.cam_panel.take().unwrap();
+        recompute(app, &mut panel);
+        recompute_job(app, &mut panel);
+        app.cam_panel = Some(panel);
+    }
+
+    /// Many seconds of simulation in a test build.
+    fn long_job(fields: &mut Fields) {
+        for (field, value) in [
+            (&mut fields.width, "900"),
+            (&mut fields.height, "900"),
+            (&mut fields.stock, "900,900,60"),
+            (&mut fields.depth, "50"),
+            (&mut fields.step_down, "1"),
+        ] {
+            *field = value.into();
+        }
+    }
+
+    #[test]
+    fn a_long_answer_leaves_the_window_free_and_a_change_replaces_it() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        let before = panel.result.clone().unwrap().1.unwrap()["moves"].clone();
+        long_job(&mut panel.fields);
+        let asked = std::time::Instant::now();
+        work_out(&h.app, &mut panel);
+        assert!(asked.elapsed() < std::time::Duration::from_secs(2), "{:?}", asked.elapsed());
+        assert!(panel.waiting().is_some());
+        // The last answer stays on show, and nothing of it can be taken for the new one.
+        assert_eq!(panel.shown().unwrap().clone().unwrap()["moves"], before);
+        assert!(!panel.current() && sheet_text(&mut h.app, &panel).is_err());
+        h.app.cam_panel = Some(panel);
+        h.frames(2);
+        assert!(h.app.cam_panel.as_ref().unwrap().waiting().is_some(), "still at it");
+        let mut panel = h.app.cam_panel.take().unwrap();
+        panel.fields = Fields { depth: "1".into(), ..Fields::default() };
+        let asked = std::time::Instant::now();
+        recompute(&mut h.app, &mut panel);
+        assert!(asked.elapsed() < std::time::Duration::from_secs(20), "it did not wait for the long one: {:?}", asked.elapsed());
+        assert!(panel.current() && panel.result.clone().unwrap().1.unwrap()["min_z"] == json!(-1.0));
+    }
+
+    #[test]
+    fn a_long_program_lays_out_only_the_lines_in_view() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        open(&mut h.app, Some(2));
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        panel.page = CODE_TAB;
+        let code: String = (0..50_000).map(|i| format!("X{i}\n")).collect();
+        panel.lines = line_starts(&code);
+        let Some((_, Ok(v))) = &mut panel.result else { panic!("no answer") };
+        v["gcode"] = json!(code);
+        h.ctx = egui::Context::default();
+        crate::fonts::setup_bundled_fonts(&h.ctx);
+        // The first frame only measures the window.
+        let (mut laid, mut found) = (0, false);
+        for _ in 0..3 {
+            let input =
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500., 1000.))), ..Default::default() };
+            let mut output = h.ctx.run_ui(input, |ui| show(&mut h.app, ui.ctx()));
+            output.textures_delta.clear();
+            (laid, found) = (0, false);
+            for shape in output.shapes {
+                if let egui::Shape::Text(text) = shape.shape {
+                    laid += text.galley.text().len();
+                    found |= text.galley.text().starts_with("X0\nX1\n");
+                }
+            }
+        }
+        assert!(found, "the program's first lines show");
+        assert!(laid < 4_000, "{laid} characters for a few lines");
+    }
 
     #[test]
     fn the_defaults_make_a_pocket() {
@@ -2086,6 +2283,7 @@ mod tests {
                 ("spanish", Some("cam.pocket")),
                 ("job", Some("cam.pocket")),
                 ("job-code", Some("cam.pocket")),
+                ("computing", Some("cam.pocket")),
             ] {
                 // One picture at a time while its part of the window is worked on.
                 if std::env::var("TORNO_CAM_EVIDENCE_ONLY").is_ok_and(|only| !name.contains(&only)) {
@@ -2106,6 +2304,11 @@ mod tests {
                 if name == "simulation" {
                     // A stock makes the window show what the program would take off.
                     h.app.cam_panel.as_mut().unwrap().fields.stock = "80,60,12".into();
+                    settle(&mut h.app);
+                }
+                if name == "computing" {
+                    // Values that take many seconds, just typed over the ones on show.
+                    long_job(&mut h.app.cam_panel.as_mut().unwrap().fields);
                 }
                 if name == "library" {
                     // Two saved tools, the first chosen: the Tool group as a shop would see it.

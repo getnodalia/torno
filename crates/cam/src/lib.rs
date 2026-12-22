@@ -44,12 +44,15 @@ pub enum CamError {
     TooLarge(String),
     /// The shape cannot be cut as asked (for example a pocket narrower than the tool).
     Unsupported(String),
+    /// Whoever asked no longer wants the answer.
+    Stopped,
 }
 
 impl fmt::Display for CamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CamError::Invalid(m) | CamError::TooLarge(m) | CamError::Unsupported(m) => f.write_str(m),
+            CamError::Stopped => f.write_str("Stopped."),
         }
     }
 }

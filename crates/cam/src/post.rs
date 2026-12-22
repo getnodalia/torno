@@ -161,6 +161,7 @@ pub fn program(name: &str, steps: &[Step], dialect: Dialect, setup: &Setup) -> R
                 CamError::Invalid(m) => CamError::Invalid(named(m)),
                 CamError::TooLarge(m) => CamError::TooLarge(named(m)),
                 CamError::Unsupported(m) => CamError::Unsupported(named(m)),
+                CamError::Stopped => CamError::Stopped,
             }
         };
         step.tool.check().map_err(at)?;
@@ -263,7 +264,8 @@ fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialec
 /// The path's moves, each written out in full where the control can't be assumed to hold the last
 /// value: at the start, and after a canned cycle.
 fn body(out: &mut String, path: &Toolpath, dialect: Dialect) {
-    let mut at = [f64::NAN; 3];
+    // Where the tool is, as the program says it (empty: not yet), so each number is written once.
+    let mut said = [const { String::new() }; 3];
     let mut mode = 0u8;
     let mut feed = f64::NAN;
     // GRBL has no canned cycles: they are written out as moves there.
@@ -297,7 +299,7 @@ fn body(out: &mut String, path: &Toolpath, dialect: Dialect) {
             }
             let _ = writeln!(out, "{}", line.trim_end());
             canned = Some(key);
-            at = [xy[0], xy[1], retract];
+            said = [xy[0], xy[1], retract].map(num);
             mode = u8::MAX;
             continue;
         }
@@ -314,15 +316,16 @@ fn body(out: &mut String, path: &Toolpath, dialect: Dialect) {
         if code != mode {
             let _ = write!(line, "G{code} ");
         }
-        for (k, (axis, (new, old))) in ["X", "Y", "Z"].iter().zip(p.iter().zip(at.iter())).enumerate() {
+        let new = p.map(num);
+        for (k, (axis, (new, old))) in ["X", "Y", "Z"].iter().zip(new.iter().zip(&said)).enumerate() {
             // An arc always names X and Y: an arc that ends where it began is a full circle.
-            if num(*new) != num(*old) || old.is_nan() || (arc.is_some() && k < 2) {
-                let _ = write!(line, "{axis}{} ", num(*new));
+            if new != old || (arc.is_some() && k < 2) {
+                let _ = write!(line, "{axis}{new} ");
             }
         }
         if let Some(c) = arc {
             // The centre is given from the start as the control reads it, the rounded one.
-            let from: P = [num(at[0]).parse().unwrap_or(0.0), num(at[1]).parse().unwrap_or(0.0)];
+            let from: P = [said[0].parse().unwrap_or(0.0), said[1].parse().unwrap_or(0.0)];
             let _ = write!(line, "I{} J{} ", num(c[0] - from[0]), num(c[1] - from[1]));
         }
         if let Some(f) = f
@@ -336,7 +339,7 @@ fn body(out: &mut String, path: &Toolpath, dialect: Dialect) {
             let _ = writeln!(out, "{line}");
         }
         mode = code;
-        at = p;
+        said = new;
     }
     if canned.is_some() {
         let _ = writeln!(out, "G80");
