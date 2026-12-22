@@ -91,6 +91,8 @@ pub fn feeds_speeds(material: Material, diameter: f64, flutes: u32, max_rpm: f64
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetLine {
     pub name: String,
+    /// The tool's place in the machine's changer, when the program gives it one.
+    pub number: Option<u32>,
     pub tool: Tool,
     /// Depth below the stock top, mm.
     pub depth: f64,
@@ -148,7 +150,8 @@ pub fn setup_sheet(title: &str, setup: &Setup, stock: Option<[f64; 3]>, lines: &
         let _ = writeln!(out, "{}. {name}", i + 1);
         let _ = writeln!(
             out,
-            "   Tool {} mm, spindle {} rev/min, feed {} mm/min, plunge {} mm/min",
+            "   Tool {}{} mm, spindle {} rev/min, feed {} mm/min, plunge {} mm/min",
+            l.number.map(|n| format!("T{n}, ")).unwrap_or_default(),
             num(l.tool.diameter),
             num(l.tool.spindle_rpm),
             num(l.tool.feed),

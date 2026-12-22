@@ -437,7 +437,7 @@ fn feeds_and_speeds_start_from_surface_speed_and_chip_load() {
 
 #[test]
 fn the_setup_sheet_lists_the_job_and_the_operations() {
-    let line = SheetLine { name: "Pocket (1)".to_string(), tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
+    let line = SheetLine { name: "Pocket (1)".to_string(), number: None, tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
     let s = setup_sheet("Bracket", &Setup { wcs: 54, travel: None }, Some([80.0, 60.0, 12.0]), std::slice::from_ref(&line));
     for want in ["Bracket", "G54", "80 x 60 x 12", "Pocket (1)", "6 mm", "8000", "800", "1 min 15 s", "321"] {
         assert!(s.contains(want), "missing `{want}` in\n{s}");
@@ -978,4 +978,80 @@ fn the_runs_drawn_are_the_path_without_a_gap() {
     let (runs, short) = paths[0].runs(10);
     assert!(short && runs.iter().map(|r| r.points.len()).sum::<usize>() <= 10 + runs.len());
     assert_eq!(Toolpath::default().runs(10), (Vec::new(), false));
+}
+
+/// A pocket with one tool, two holes with another and a contour with the first again.
+fn job() -> [(Tool, u32, Toolpath, f64); 3] {
+    let drill_tool = Tool { diameter: 4.0, feed: 200.0, plunge_feed: 100.0, spindle_rpm: 3000.0 };
+    [
+        (tool(), 1, pocket(&tool(), &cut(4.0), &rect(40.0, 30.0), &[]).unwrap(), 5.0),
+        (drill_tool, 7, drill_cycles(&drill_tool, &Cut { safe_z: 8.0, ..cut(6.0) }, &[[5.0, 5.0], [35.0, 25.0]], 2.0).unwrap(), 8.0),
+        (tool(), 1, contour(&tool(), &cut(2.0), &rect(40.0, 30.0), Side::Outside).unwrap(), 5.0),
+    ]
+}
+
+fn steps(job: &[(Tool, u32, Toolpath, f64)]) -> Vec<Step<'_>> {
+    job.iter().map(|(tool, number, path, safe_z)| Step { name: "op", tool, number: *number, path, safe_z: *safe_z }).collect()
+}
+
+#[test]
+fn a_program_of_several_operations_changes_tools_with_the_spindle_stopped_and_the_offset_on() {
+    let job = job();
+    let g = program("Part", &steps(&job), Dialect::Iso, &Setup { wcs: 55, travel: None }).unwrap();
+    let lines: Vec<&str> = g.lines().collect();
+    let changes: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].contains(" M6")).collect();
+    assert_eq!(changes.iter().map(|i| lines[*i].split(' ').next().unwrap()).collect::<Vec<_>>(), ["T1", "T7", "T1"]);
+    for (n, i) in changes.iter().enumerate() {
+        // Stopped since the last cut, started again after the change, and down under the new offset
+        // at the height that clears every operation.
+        assert!(n == 0 || lines[..*i].iter().rev().find(|l| l.contains("M3") || **l == "M5") == Some(&"M5"), "{g}");
+        assert!(lines[i + 1].starts_with('S') && lines[i + 1].ends_with("M3"), "{g}");
+        assert_eq!(lines[i + 2], format!("G0 G43 H{} Z8", &lines[*i][1..2]), "{g}");
+    }
+    assert_eq!(g.matches("M30").count(), 1);
+    assert_eq!(g.matches("G55").count(), 1);
+    // The moves are the three operations' own, one after the other, joined at the clear height.
+    let alone: Vec<Vec<[f64; 3]>> = job.iter().map(|(t, _, p, z)| replay(&post("op", t, p, *z, Dialect::Iso))).collect();
+    let whole = replay(&g);
+    let low = |points: &[[f64; 3]]| points.iter().filter(|p| p[2] < 0.0).copied().collect::<Vec<_>>();
+    assert_eq!(low(&whole), alone.iter().flat_map(|p| low(p)).collect::<Vec<_>>());
+    for w in whole.windows(2) {
+        let sideways = (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]) > 45.0;
+        assert!(!sideways || w[0][2] >= 5.0, "{w:?}");
+    }
+}
+
+#[test]
+fn operations_that_share_a_tool_need_no_change_and_grbl_takes_only_those() {
+    let mut job = job();
+    job[1] = (Tool { spindle_rpm: 6000.0, ..tool() }, 1, contour(&tool(), &cut(2.0), &rect(20.0, 10.0), Side::On).unwrap(), 5.0);
+    let g = program("Part", &steps(&job), Dialect::Iso, &Setup::default()).unwrap();
+    assert_eq!((g.matches(" M6").count(), g.matches("M5\n").count()), (1, 1), "{g}");
+    // Another speed is written even though the tool stays.
+    assert_eq!(g.matches("S6000 M3").count(), 1);
+    assert_eq!(g.matches("S8000 M3").count(), 2);
+    let hobby = program("Part", &steps(&job), Dialect::Grbl, &Setup::default()).unwrap();
+    assert!(!hobby.contains("M6") && !hobby.contains("G43") && hobby.trim_end().ends_with("M2"), "{hobby}");
+    let refused = program("Part", &steps(&self::job()), Dialect::Grbl, &Setup::default()).unwrap_err().to_string();
+    assert!(refused.contains("Operation 2") && refused.contains("one program per tool"), "{refused}");
+}
+
+#[test]
+fn a_program_that_cannot_run_names_the_operation() {
+    let job = job();
+    let good = steps(&job);
+    let refused = |change: &dyn Fn(&mut Vec<Step<'_>>), setup: &Setup, why: &str| {
+        let mut s = good.clone();
+        change(&mut s);
+        let e = program("Part", &s, Dialect::Iso, setup).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    };
+    let any = Setup::default();
+    refused(&|s| s.clear(), &any, "no operations");
+    refused(&|s| *s = vec![s[0]; MAX_STEPS + 1], &any, "at most 200");
+    refused(&|s| s[1].number = 0, &any, "Operation 2 (op): the tool number");
+    refused(&|s| s[1].number = 1, &any, "T1 is 4 mm across here and 6 mm before");
+    refused(&|s| s[2].safe_z = f64::NAN, &any, "Operation 3 (op): the safe height");
+    let shallow = Setup { wcs: 54, travel: Some(Travel { min: [-50.0, -50.0, -5.0], max: [100.0, 100.0, 50.0] }) };
+    refused(&|_| {}, &shallow, "Operation 2 (op): The program reaches Z -6");
 }

@@ -3,11 +3,12 @@
 //! (`nodalia-cam`). `cam.toolpath` takes any of them by name; `cam.facing` … `cam.drill` are the
 //! same call with the operation fixed, one per button of the Manufacture workspace. `cam.setup`
 //! checks a work offset and machine travel, `cam.feeds_speeds` suggests a tool's speeds and
-//! `cam.setup_sheet` writes the sheet an operator reads. An operation reads the design only through
+//! `cam.setup_sheet` writes the sheet an operator reads; `cam.job` (see `cam_job`) puts several
+//! operations in one program. An operation reads the design only through
 //! `sketch` (and `profile`), see `cam_sketch`, or through `face`, see `cam_face`. Nothing is
 //! changed, so none of them has an undo step.
 
-use nodalia_cam::{CamError, Cut, Dialect, Material, SheetLine, Side, Tool, Travel};
+use nodalia_cam::{CamError, Cut, Cutter, Dialect, Material, SheetLine, Side, Step, Tool, Toolpath, Travel};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -19,7 +20,7 @@ const CMD: &str = "cam.toolpath";
 
 macro_rules! operation_doc {
     () => {
-        "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle); \
+        "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle); number? (1 to 999, its place in the changer: the iso program then calls it with its length offset, T M6 and G43 H; without one it is T1 with no offset); \
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
@@ -142,28 +143,28 @@ struct TravelIn {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StockIn {
-    min: [f64; 2],
-    max: [f64; 2],
-    thickness: f64,
+pub(super) struct StockIn {
+    pub(super) min: [f64; 2],
+    pub(super) max: [f64; 2],
+    pub(super) thickness: f64,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SetupIn {
+pub(super) struct SetupIn {
     wcs: u8,
     travel: Option<TravelIn>,
 }
 
 impl SetupIn {
-    fn setup(&self) -> nodalia_cam::Setup {
+    pub(super) fn setup(&self) -> nodalia_cam::Setup {
         nodalia_cam::Setup { wcs: self.wcs, travel: self.travel.as_ref().map(|t| Travel { min: t.min, max: t.max }) }
     }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct In {
+pub(super) struct In {
     operation: String,
     tool: ToolRef,
     cut: CutIn,
@@ -191,6 +192,7 @@ struct In {
     dialect: Option<String>,
     name: Option<String>,
     path: Option<bool>,
+    pub(super) number: Option<u32>,
 }
 
 /// Most points of a path returned to be drawn.
@@ -201,9 +203,16 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     answer(s, CMD, operation, p)
 }
 
-/// The operation with its geometry taken from the design where the call says so, and, for a call
-/// that asks for the path to draw, the height in the part that the program's z 0 stands for.
-fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
+/// A call's parameters with its geometry taken from the design where the call says so.
+pub(super) struct Placed {
+    pub(super) params: Value,
+    /// The height in the part that the program's z 0 stands for, when the design says.
+    pub(super) z0: Option<f64>,
+    /// What was read of the face, when it was one.
+    face: Option<Value>,
+}
+
+pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Placed> {
     let named = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
     if named("face") || named("face_body") {
         if named("sketch") {
@@ -211,22 +220,36 @@ fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
         }
         let face = super::cam_face::read(s, cmd, p)?;
         let (about, top) = (face.describe(), face.top);
-        let mut out = toolpath(cmd, &face.into_params(cmd, operation, p)?)?;
-        out["face"] = about;
-        if out.get("path").is_some() {
-            out["path_z"] = json!(top);
-        }
-        return Ok(out);
+        return Ok(Placed { params: face.into_params(cmd, operation, p)?, z0: Some(top), face: Some(about) });
     }
-    let q = super::cam_sketch::resolve(s, cmd, operation, p)?;
-    let mut out = toolpath(cmd, &q)?;
+    let params = super::cam_sketch::resolve(s, cmd, operation, p)?;
+    let z0 = p.get("sketch").is_some().then(|| super::cam_sketch::height(s, cmd, p)).transpose()?;
+    Ok(Placed { params, z0, face: None })
+}
+
+/// The operation's answer; a call that asks for the path to draw also gets the height of z 0.
+fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
+    let placed = place(s, cmd, operation, p)?;
+    let mut out = toolpath(cmd, &placed.params)?;
+    if let Some(face) = placed.face {
+        out["face"] = face;
+    }
     if out.get("path").is_some() {
-        out["path_z"] = json!(super::cam_sketch::height(s, cmd, p)?);
+        out["path_z"] = json!(placed.z0.unwrap_or(0.0));
     }
     Ok(out)
 }
 
-fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
+/// An operation worked out: its tool, the shape that cuts and the path.
+pub(super) struct Made {
+    pub(super) i: In,
+    pub(super) tool: Tool,
+    pub(super) safe_z: f64,
+    pub(super) cutter: Cutter,
+    pub(super) path: Toolpath,
+}
+
+pub(super) fn make(cmd: &str, p: &Value) -> Result<Made> {
     let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(cmd, e.to_string()))?;
     let (tool, library_angle) = match &i.tool {
         ToolRef::Values(t) => (t.tool(), None),
@@ -235,7 +258,6 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
     let angle = i.angle.or(library_angle).unwrap_or(90.0);
     let cut = Cut { depth: i.cut.depth, step_down: i.cut.step_down, safe_z: i.cut.safe_z, stepover: i.cut.stepover };
     let need = |what: &str| bad(cmd, format!("`{}` needs {what}", i.operation));
-    let fail = |e: CamError| bad(cmd, e.to_string());
     let side = |default: &str| match i.side.as_deref().unwrap_or(default) {
         "inside" => Ok(Side::Inside),
         "outside" => Ok(Side::Outside),
@@ -297,15 +319,35 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
             ));
         }
     }
-    .map_err(fail)?;
-    let dialect = match i.dialect.as_deref().unwrap_or("iso") {
-        "iso" => Dialect::Iso,
-        "grbl" => Dialect::Grbl,
-        other => return Err(bad(cmd, format!("`dialect` is \"iso\" or \"grbl\", not \"{other}\""))),
+    .map_err(|e| bad(cmd, e.to_string()))?;
+    // A V cutter from the library cuts a V whatever the operation, not the flat slot of an end mill.
+    let cutter = if i.operation == "chamfer" || library_angle.is_some() {
+        Cutter::V { diameter: tool.diameter, angle, tip: i.tip.unwrap_or(0.0) }
+    } else {
+        Cutter::Flat { diameter: tool.diameter }
     };
+    Ok(Made { i, tool, safe_z: cut.safe_z, cutter, path })
+}
+
+pub(super) fn dialect_of(cmd: &str, name: Option<&str>) -> Result<Dialect> {
+    match name.unwrap_or("iso") {
+        "iso" => Ok(Dialect::Iso),
+        "grbl" => Ok(Dialect::Grbl),
+        other => Err(bad(cmd, format!("`dialect` is \"iso\" or \"grbl\", not \"{other}\""))),
+    }
+}
+
+fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
+    let Made { i, tool, safe_z, cutter, path } = make(cmd, p)?;
+    let dialect = dialect_of(cmd, i.dialect.as_deref())?;
     let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
-    let name = i.name.unwrap_or_else(|| i.operation.clone());
-    let gcode = nodalia_cam::post_with(&name, &tool, &path, cut.safe_z, dialect, &setup).map_err(fail)?;
+    let name = i.name.unwrap_or(i.operation);
+    let gcode = match i.number {
+        // A numbered tool is called by its number, with its own length offset.
+        Some(number) => nodalia_cam::program(&name, &[Step { name: &name, tool: &tool, number, path: &path, safe_z }], dialect, &setup),
+        None => nodalia_cam::post_with(&name, &tool, &path, safe_z, dialect, &setup),
+    }
+    .map_err(|e| bad(cmd, e.to_string()))?;
     let mut out = json!({
         "gcode": gcode,
         "moves": path.moves.len(),
@@ -319,23 +361,22 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
         out["path_truncated"] = json!(truncated);
     }
     if let Some(st) = &i.stock {
-        // A V cutter from the library cuts a V whatever the operation, not the flat slot of an end mill.
-        let cutter = if i.operation == "chamfer" || library_angle.is_some() {
-            nodalia_cam::Cutter::V { diameter: tool.diameter, angle, tip: i.tip.unwrap_or(0.0) }
-        } else {
-            nodalia_cam::Cutter::Flat { diameter: tool.diameter }
-        };
-        out["simulation"] = simulate(st, i.cell, &cutter, &path);
+        out["simulation"] = simulate(st, i.cell, &[(cutter, &path)]);
     }
     Ok(out)
 }
 
-/// Cuts the path in a block of stock; a stock that cannot be simulated is reported in the answer,
-/// not as a failure of the toolpath itself.
-fn simulate(st: &StockIn, cell: Option<f64>, cutter: &nodalia_cam::Cutter, path: &nodalia_cam::Toolpath) -> Value {
+/// Cuts the paths one after another in one block of stock; a stock that cannot be simulated is
+/// reported in the answer, not as a failure of the toolpath itself. With several paths the answer
+/// also says what each one did, in `operations`.
+pub(super) fn simulate(st: &StockIn, cell: Option<f64>, cuts: &[(Cutter, &Toolpath)]) -> Value {
     let stock = nodalia_cam::Stock { min: st.min, max: st.max, thickness: st.thickness };
     let long = (st.max[0] - st.min[0]).max(st.max[1] - st.min[1]);
-    let run = |cell: f64| nodalia_cam::Simulation::new(&stock, cell).and_then(|mut sim| sim.run(cutter, path).map(|r| (sim.cell_size(), r)));
+    let run = |cell: f64| -> std::result::Result<_, CamError> {
+        let mut sim = nodalia_cam::Simulation::new(&stock, cell)?;
+        let reports = cuts.iter().map(|(cutter, path)| sim.run(cutter, path)).collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok((sim.cell_size(), reports))
+    };
     let run = match cell {
         Some(cell) => run(cell),
         None => {
@@ -349,16 +390,24 @@ fn simulate(st: &StockIn, cell: Option<f64>, cutter: &nodalia_cam::Cutter, path:
             }
         }
     };
-    match run {
-        Ok((cell, r)) => json!({
-            "removed_mm3": r.removed_mm3,
-            "rapid_in_material": r.rapid_in_material,
-            "first_rapid_in_material": r.first_rapid_in_material,
-            "below_stock": r.below_stock,
-            "cell_mm": cell,
-        }),
-        Err(e) => json!({"error": e.to_string()}),
+    let (cell, reports) = match run {
+        Ok(done) => done,
+        Err(e) => return json!({"error": e.to_string()}),
+    };
+    let mut out = json!({
+        "removed_mm3": reports.iter().map(|r| r.removed_mm3).sum::<f64>(),
+        "rapid_in_material": reports.iter().map(|r| r.rapid_in_material).sum::<u64>(),
+        "first_rapid_in_material": reports.iter().find_map(|r| r.first_rapid_in_material),
+        "below_stock": reports.iter().any(|r| r.below_stock),
+        "cell_mm": cell,
+    });
+    if reports.len() > 1 {
+        out["operations"] = reports
+            .iter()
+            .map(|r| json!({"removed_mm3": r.removed_mm3, "rapid_in_material": r.rapid_in_material, "below_stock": r.below_stock}))
+            .collect();
     }
+    out
 }
 
 /// `cam.setup`: the work offset and machine travel, checked and returned as they will be used.
@@ -427,7 +476,7 @@ fn setup_sheet(_s: &mut Session, p: &Value) -> Result<Value> {
     let lines: Vec<SheetLine> = i
         .operations
         .iter()
-        .map(|l| SheetLine { name: l.name.clone(), tool: l.tool.tool(), depth: l.depth, length_mm: l.length_mm, seconds: l.seconds })
+        .map(|l| SheetLine { name: l.name.clone(), number: None, tool: l.tool.tool(), depth: l.depth, length_mm: l.length_mm, seconds: l.seconds })
         .collect();
     let text = nodalia_cam::setup_sheet(i.title.as_deref().unwrap_or("Job"), &setup, i.stock, &lines);
     Ok(json!({"text": text}))
@@ -662,6 +711,19 @@ mod tests {
         assert!(e.to_string().contains("machine"), "{e}");
         p["setup"] = json!({"wcs": 56});
         assert!(call(p).unwrap()["gcode"].as_str().unwrap().contains("\nG56\n"));
+    }
+
+    #[test]
+    fn a_numbered_tool_is_called_by_its_number_with_its_length_offset() {
+        let mut p = base("pocket");
+        p["outline"] = json!([[0, 0], [40, 0], [40, 30], [0, 30]]);
+        let plain = call(p.clone()).unwrap()["gcode"].as_str().unwrap().to_string();
+        assert!(plain.contains("T1 M6") && !plain.contains("G43"), "{plain}");
+        p["number"] = json!(5);
+        let numbered = call(p.clone()).unwrap()["gcode"].as_str().unwrap().to_string();
+        assert!(numbered.contains("T5 M6") && numbered.contains("G43 H5 Z5"), "{numbered}");
+        p["number"] = json!(1000);
+        assert!(call(p).unwrap_err().to_string().contains("from 1 to 999"));
     }
 
     #[test]

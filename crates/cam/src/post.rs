@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{CamError, CycleKind, Move, P, Setup, Tool, Toolpath, arc_sweep};
+use crate::{CamError, CycleKind, Move, P, Setup, Tool, Toolpath, arc_sweep, invalid};
 
 /// The flavour of G-code.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,6 +94,12 @@ fn has_tap(path: &Toolpath) -> bool {
 /// [`post`] with a work offset and a check against the machine's travel: a program that leaves
 /// the box is an error naming the axis and the reach, never G-code.
 pub fn post_with(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> Result<String, CamError> {
+    check(path, safe_z, dialect, setup)?;
+    Ok(render(name, tool, path, safe_z, dialect, setup))
+}
+
+/// Whether the dialect can run the path and the machine can reach all of it.
+fn check(path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> Result<(), CamError> {
     setup.check()?;
     if dialect == Dialect::Grbl && has_tap(path) {
         return Err(CamError::Unsupported(
@@ -117,7 +123,98 @@ pub fn post_with(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect:
             return Err(CamError::Unsupported(format!("The safe height Z {} is above the machine's travel of Z {}.", num(safe_z), num(t.max[2]))));
         }
     }
-    Ok(render(name, tool, path, safe_z, dialect, setup))
+    Ok(())
+}
+
+/// One operation of a [`program`].
+#[derive(Clone, Copy, Debug)]
+pub struct Step<'a> {
+    /// Written as a comment where the operation starts.
+    pub name: &'a str,
+    pub tool: &'a Tool,
+    /// The tool's place in the machine's changer, `T1` to `T999`, and its length offset, `H1` to `H999`.
+    pub number: u32,
+    pub path: &'a Toolpath,
+    pub safe_z: f64,
+}
+
+/// Most operations in one program.
+pub const MAX_STEPS: usize = 200;
+
+/// One program for several operations in order, on one work offset. The tool is changed only when
+/// the next operation has another number, with the spindle stopped, and comes back down under its
+/// own length offset (`G43 H`). Between operations the tool travels at the highest of their safe
+/// heights. The checks of [`post_with`] apply to every operation. GRBL changes no tools, so there
+/// all the operations must share one.
+pub fn program(name: &str, steps: &[Step], dialect: Dialect, setup: &Setup) -> Result<String, CamError> {
+    if steps.is_empty() {
+        return Err(invalid("The program has no operations."));
+    }
+    if steps.len() > MAX_STEPS {
+        return Err(CamError::TooLarge(format!("A program takes at most {MAX_STEPS} operations.")));
+    }
+    let mut moves = 0.0;
+    for (i, step) in steps.iter().enumerate() {
+        let at = |e: CamError| {
+            let named = |m: String| format!("Operation {} ({}): {m}", i + 1, comment(step.name));
+            match e {
+                CamError::Invalid(m) => CamError::Invalid(named(m)),
+                CamError::TooLarge(m) => CamError::TooLarge(named(m)),
+                CamError::Unsupported(m) => CamError::Unsupported(named(m)),
+            }
+        };
+        step.tool.check().map_err(at)?;
+        if !(1..=999).contains(&step.number) {
+            return Err(at(invalid("the tool number must be from 1 to 999.")));
+        }
+        if !(step.safe_z.is_finite() && step.safe_z > 0.0 && step.safe_z <= crate::MAX_HEIGHT) {
+            return Err(at(invalid("the safe height must be a positive number.")));
+        }
+        if let Some(other) = steps.iter().take(i).find(|s| s.number == step.number && (s.tool.diameter - step.tool.diameter).abs() > 1e-9) {
+            return Err(at(CamError::Invalid(format!(
+                "T{} is {} mm across here and {} mm before; give each tool its own number.",
+                step.number,
+                num(step.tool.diameter),
+                num(other.tool.diameter)
+            ))));
+        }
+        if dialect == Dialect::Grbl && steps.first().is_some_and(|s| s.number != step.number) {
+            return Err(at(CamError::Unsupported("GRBL cannot change tools: write one program per tool.".to_string())));
+        }
+        check(step.path, step.safe_z, dialect, setup).map_err(at)?;
+        moves += step.path.moves.len() as f64;
+    }
+    crate::check_moves(moves)?;
+    let clear = steps.iter().map(|s| s.safe_z).fold(0.0, f64::max);
+    let mut out = String::new();
+    head(&mut out, name, setup);
+    let mut before: Option<&Step> = None;
+    for step in steps {
+        let changed = before.is_none_or(|b| b.number != step.number);
+        if changed && before.is_some() {
+            let _ = writeln!(out, "M5");
+        }
+        let _ = writeln!(out, "({})", comment(step.name));
+        if changed && dialect == Dialect::Iso {
+            let _ = writeln!(out, "T{} M6 (diameter {})", step.number, num(step.tool.diameter));
+        }
+        if changed || before.is_none_or(|b| num(b.tool.spindle_rpm) != num(step.tool.spindle_rpm)) {
+            let _ = writeln!(out, "S{} M3", num(step.tool.spindle_rpm));
+        }
+        if changed && dialect == Dialect::Iso {
+            let _ = writeln!(out, "G0 G43 H{} Z{}", step.number, num(clear));
+        } else {
+            let _ = writeln!(out, "G0 Z{}", num(clear));
+        }
+        // The tool is over the last operation's end: it crosses to the next one before going down.
+        if let Some([x, y, _]) = step.path.moves.first().map(Move::end) {
+            let _ = writeln!(out, "X{} Y{}", num(x), num(y));
+        }
+        body(&mut out, step.path, dialect);
+        before = Some(step);
+    }
+    foot(&mut out, clear, dialect);
+    Ok(out)
 }
 
 /// The program for one operation, on work offset G54 with no travel check. `name` goes in the
@@ -126,30 +223,48 @@ pub fn post(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dial
     render(name, tool, path, safe_z, dialect, &Setup::default())
 }
 
-fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> String {
-    let mut out = String::new();
+fn head(out: &mut String, name: &str, setup: &Setup) {
     let _ = writeln!(out, "({})", comment(name));
     let _ = writeln!(out, "(Made by Torno; units millimetres, stock top at Z0)");
     let _ = writeln!(out, "G21 G90 G17 G94");
     let _ = writeln!(out, "G{}", setup.wcs);
+}
+
+fn foot(out: &mut String, safe_z: f64, dialect: Dialect) {
+    let _ = writeln!(out, "M5");
+    let _ = writeln!(out, "G0 Z{}", num(safe_z));
+    let _ = writeln!(out, "{}", if dialect == Dialect::Iso { "M30" } else { "M2" });
+}
+
+fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialect, setup: &Setup) -> String {
+    let mut out = String::new();
+    head(&mut out, name, setup);
     let _ = writeln!(out, "G0 Z{}", num(safe_z));
     if dialect == Dialect::Iso {
         let _ = writeln!(out, "T1 M6 (diameter {})", num(tool.diameter));
     }
     let _ = writeln!(out, "S{} M3", num(tool.spindle_rpm));
-    let mut at = [f64::NAN; 3];
-    let mut mode = 0u8;
-    let mut feed = f64::NAN;
-    // GRBL has no canned cycles: they are written out as moves there. A tap is not: moving the
-    // axis without the spindle reversing would wreck the tap, so the program says it is missing.
-    let grbl_tap = dialect == Dialect::Grbl && has_tap(path);
-    let path = if dialect == Dialect::Grbl && !grbl_tap { path.expanded() } else { std::borrow::Cow::Borrowed(path) };
-    if grbl_tap {
+    // Moving the axis without the spindle reversing would wreck a tap, so the program says that the
+    // tapping is missing.
+    if dialect == Dialect::Grbl && has_tap(path) {
         let _ = writeln!(out, "(NOT WRITTEN: GRBL cannot tap; use the iso dialect)");
         let _ = writeln!(out, "M5");
         let _ = writeln!(out, "M2");
         return out;
     }
+    body(&mut out, path, dialect);
+    foot(&mut out, safe_z, dialect);
+    out
+}
+
+/// The path's moves, each written out in full where the control can't be assumed to hold the last
+/// value: at the start, and after a canned cycle.
+fn body(out: &mut String, path: &Toolpath, dialect: Dialect) {
+    let mut at = [f64::NAN; 3];
+    let mut mode = 0u8;
+    let mut feed = f64::NAN;
+    // GRBL has no canned cycles: they are written out as moves there.
+    let path = if dialect == Dialect::Grbl { path.expanded() } else { std::borrow::Cow::Borrowed(path) };
     // The canned cycle in force (its numbers), until G80 cancels it.
     let mut canned: Option<(CycleKind, f64, f64, u32, f64)> = None;
     for m in &path.moves {
@@ -223,8 +338,4 @@ fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialec
     if canned.is_some() {
         let _ = writeln!(out, "G80");
     }
-    let _ = writeln!(out, "M5");
-    let _ = writeln!(out, "G0 Z{}", num(safe_z));
-    let _ = writeln!(out, "{}", if dialect == Dialect::Iso { "M30" } else { "M2" });
-    out
 }

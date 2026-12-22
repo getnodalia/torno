@@ -41,6 +41,7 @@ cam.contour                       CAM: pure 2.5D toolpaths from outlines given i
 cam.drill                         CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.facing                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.feeds_speeds                  CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.job                           CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.pocket                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.setup                         CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.setup_sheet                   CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
