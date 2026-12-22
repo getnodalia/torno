@@ -5,7 +5,7 @@
 //! job (work offset, machine travel, stock) sits at the top and applies to every operation. The
 //! result follows every edit of the fields. Nothing in the design changes, so closing the window
 //! leaves no undo step. Outlines come from the rectangle, points or hole list typed here, or from
-//! a sketch of the design; [`paint`] draws the resulting path over the design view.
+//! a sketch or a flat face of the design; [`paint`] draws the resulting path over the design view.
 
 use serde_json::{Value, json};
 use solidcore_record::Vec3;
@@ -21,7 +21,7 @@ const CODE_ROWS: f32 = 12.0;
 const TABS: [&str; 5] = ["Operation", "Tool", "Cutting", "Job", "G-code"];
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
 const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
-const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Bore", "Drill"];
+const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill"];
 /// The drill operation's rows: which cycle each hole gets, and what it needs.
 fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
     let names: Vec<&str> = ["ui.cam.cycle_drill", "ui.cam.cycle_tap", "ui.cam.cycle_bore"].iter().map(|k| torno_ui_text::tr(k)).collect();
@@ -58,6 +58,9 @@ pub fn operation_for(id: &str) -> Option<Option<usize>> {
         other => other.strip_prefix("cam.").and_then(|name| OPERATIONS.iter().position(|o| *o == name)).map(Some),
     }
 }
+
+/// Where the outline comes from besides the typed values: a face, or a sketch's id.
+type Source = (Option<(String, Vec3)>, Option<u64>);
 
 /// Everything typed or chosen. The answer is a function of these alone.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,7 +113,13 @@ struct Fields {
     /// typed values; and which of its profiles (empty: the first, and every one for a drill).
     sketch: Option<u64>,
     profile: String,
-    /// A fingerprint of that sketch as the design has it now, so the answer follows the design.
+    /// The flat face they are read from instead: its body and a point on it. With it, an empty depth
+    /// is the face's own, `face_hole` is the diameter of the holes to go down (empty: the only one
+    /// there is) and `profile` picks a bore's hole.
+    face: Option<(String, Vec3)>,
+    face_hole: String,
+    /// A fingerprint of that sketch or face as the design has it now, so the answer follows the
+    /// design.
     design: u64,
 }
 
@@ -153,6 +162,8 @@ impl Default for Fields {
             travel_max: String::new(),
             stock: String::new(),
             sketch: None,
+            face: None,
+            face_hole: String::new(),
             profile: String::new(),
             design: 0,
         }
@@ -176,6 +187,11 @@ pub struct CamPanel {
     library_error: Option<String>,
     /// The sketches of the design, `(feature id, name)`, for the outline to be taken from.
     sketches: Vec<(u64, String)>,
+    /// The flat face selected in the design that the outline could be taken from.
+    offered: Option<(String, Vec3)>,
+    /// What `Fields::design` was last read for: the design's revision and address, and the source.
+    /// Reading a face again on every frame would slow the view down on a face with many edges.
+    read: Option<(u64, usize, Source)>,
     /// Which tab of the form shows (see `TABS`). Not part of the answer.
     page: usize,
     /// The answer's path in the part's coordinates, to draw over the model.
@@ -213,6 +229,8 @@ impl Default for CamPanel {
             tool_name: String::new(),
             library_error: None,
             sketches: Vec::new(),
+            offered: None,
+            read: None,
             page: 0,
             drawn: Drawn::default(),
         }
@@ -300,7 +318,6 @@ impl Fields {
             "operation": operation,
             "tool": self.tool()?,
             "cut": {
-                "depth": number("Depth", &self.depth)?,
                 "step_down": number("Step down", &self.step_down)?,
                 "safe_z": number("Safe height", &self.safe_z)?,
                 "stepover": number("Stepover", &self.stepover)?,
@@ -311,6 +328,10 @@ impl Fields {
             // Drawn over the model while the window is open.
             "path": true,
         });
+        let faced = self.face.as_ref().filter(|_| operation != "slot");
+        if faced.is_none() || !self.depth.trim().is_empty() {
+            p["cut"]["depth"] = json!(number("Depth", &self.depth)?);
+        }
         // The stock sits with its corner at the work origin and its top at Z 0; the answer then
         // carries the simulated removal. A stock that is not three numbers just leaves it out:
         // the toolpath itself does not depend on it.
@@ -320,14 +341,26 @@ impl Fields {
         if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
         }
-        if let Some(id) = self.sketch.filter(|_| operation != "slot") {
+        let profile = |label: &str| match self.profile.trim() {
+            "" => Ok(None),
+            n => n.parse::<u64>().map(Some).map_err(|_| torno_ui_text::tr(label).to_string()),
+        };
+        if let Some((body, at)) = faced {
+            p["face"] = json!([at.x, at.y, at.z]);
+            p["face_body"] = json!(body);
+            if let ("bore", Some(n)) = (operation, profile("ui.cam.face_hole_number")?) {
+                p["profile"] = json!(n);
+            }
+            if matches!(operation, "drill" | "bore") && !self.face_hole.trim().is_empty() {
+                p["hole_diameter"] = json!(number("Hole diameter", &self.face_hole)?);
+            }
+        } else if let Some(id) = self.sketch.filter(|_| operation != "slot") {
             p["sketch"] = json!(id);
-            let n = self.profile.trim();
-            if !n.is_empty() {
-                p["profile"] = json!(n.parse::<u64>().map_err(|_| torno_ui_text::tr("ui.cam.sketch_profile").to_string())?);
+            if let Some(n) = profile("ui.cam.sketch_profile")? {
+                p["profile"] = json!(n);
             }
         }
-        let sketched = p.get("sketch").is_some();
+        let sketched = p.get("sketch").is_some() || faced.is_some();
         match operation {
             "drill" => {
                 if !sketched {
@@ -351,7 +384,9 @@ impl Fields {
                 if !sketched {
                     p["center"] = json!(point("Centre", &self.centre)?);
                 }
-                p["hole_diameter"] = json!(number("Hole diameter", &self.hole_diameter)?);
+                if faced.is_none() {
+                    p["hole_diameter"] = json!(number("Hole diameter", &self.hole_diameter)?);
+                }
             }
             _ if sketched => match operation {
                 "contour" => p["side"] = json!(SIDES.get(self.side).copied().unwrap_or("outside")),
@@ -421,19 +456,55 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     if fresh {
         refresh_library(app, &mut panel);
     }
-    refresh_sketches(app, &mut panel);
+    refresh_design(app, &mut panel);
+    // A face selected before the button was pressed is what the operation is for.
+    if panel.offered.is_some() && panel.fields.operation_name() != "slot" {
+        take_face(app, &mut panel);
+    }
     recompute(app, &mut panel);
     app.cam_panel = Some(panel);
 }
 
-/// The design's sketches for the outline choice, and a fingerprint of the one picked so the
-/// answer is made again when the sketch changes. A sketch that is gone is let go of.
-fn refresh_sketches(app: &SolveApp, panel: &mut CamPanel) {
+/// The one flat face selected in the design that faces up, as its body and the point picked.
+fn selected_face(app: &SolveApp) -> Option<(String, Vec3)> {
+    let [torno_engine::Sel::Face { body, index, point }] = app.session.selection.as_slice() else { return None };
+    let (_, normal) = crate::dialogs::planar_face(&app.session, body, *index)?;
+    (normal.z > 1.0 - 1e-9).then(|| (body.clone(), *point))
+}
+
+/// Takes the outline from the face selected in the design, and the depth too when there is one to
+/// take: the face lies below the top of its body, or the operation goes down its holes.
+fn take_face(app: &SolveApp, panel: &mut CamPanel) {
+    let Some((body, at)) = panel.offered.take() else { return };
+    if matches!(panel.fields.operation_name(), "drill" | "bore") || torno_engine::cmd::cam_face::depth(&app.session, &body, at).is_some() {
+        panel.fields.depth.clear();
+    }
+    panel.fields.profile.clear();
+    panel.fields.sketch = None;
+    panel.fields.face = Some((body, at));
+    refresh_design(app, panel);
+}
+
+/// The design's sketches and selected face for the outline choice, and a fingerprint of the one
+/// picked so the answer is made again when it changes. A sketch that is gone is let go of; a face
+/// that is gone stays, and the answer says so.
+fn refresh_design(app: &SolveApp, panel: &mut CamPanel) {
     panel.sketches = torno_engine::cmd::cam_sketch::sketches(&app.session);
     if panel.fields.sketch.is_some_and(|id| !panel.sketches.iter().any(|(s, _)| *s == id)) {
         panel.fields.sketch = None;
     }
-    panel.fields.design = panel.fields.sketch.map_or(0, |id| torno_engine::cmd::cam_sketch::fingerprint(&app.session, id));
+    panel.offered = selected_face(app).filter(|face| panel.fields.face.as_ref() != Some(face));
+    let source = (panel.fields.face.clone(), panel.fields.sketch);
+    let now = (app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr(), source);
+    if panel.read.as_ref() == Some(&now) {
+        return;
+    }
+    panel.read = Some(now);
+    panel.fields.design = match (&panel.fields.face, panel.fields.sketch) {
+        (Some((body, at)), _) => torno_engine::cmd::cam_face::fingerprint(&app.session, body, *at),
+        (None, Some(id)) => torno_engine::cmd::cam_sketch::fingerprint(&app.session, id),
+        (None, None) => 0,
+    };
 }
 
 fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
@@ -614,7 +685,7 @@ fn form(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked: &mu
     ui_kit::segmented(ui, &mut panel.page, &TABS, Default::default());
     panel.page = panel.page.min(TABS.len() - 1);
     match panel.page {
-        0 => operation_tab(ui, panel),
+        0 => operation_tab(ui, panel, asked),
         1 => tool_tab(ui, panel, asked),
         2 => cut_tab(ui, &mut panel.fields),
         3 => job_tab(ui, &mut panel.fields),
@@ -635,7 +706,8 @@ fn cut_tab(ui: &mut egui::Ui, f: &mut Fields) {
     let chamfer = f.operation_name() == "chamfer";
     let mut rows: Vec<(&str, &mut String, &str)> = Vec::new();
     if !chamfer {
-        rows.push(("Depth", &mut f.depth, "mm"));
+        let hint = if f.face.is_some() { torno_ui_text::tr("ui.cam.face_hint") } else { "mm" };
+        rows.push(("Depth", &mut f.depth, hint));
         rows.push(("Step down", &mut f.step_down, "mm"));
     }
     rows.push(("Safe height", &mut f.safe_z, "mm"));
@@ -685,30 +757,60 @@ fn tool_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
 }
 
-fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel) {
+/// Where the operation's geometry comes from: the typed values, the face taken from the design or
+/// one of its sketches, with the rows that choose among a face's holes or a sketch's profiles.
+fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
+    let f = &mut panel.fields;
+    let face = f.face.as_ref().map(|(body, _)| torno_ui_text::format("ui.cam.face_on", &[("body", body)]));
+    if face.is_some() || !panel.sketches.is_empty() {
+        let names: Vec<&str> = std::iter::once(torno_ui_text::tr("ui.cam.sketch_typed"))
+            .chain(face.as_deref())
+            .chain(panel.sketches.iter().map(|s| s.1.as_str()))
+            .collect();
+        let first = 1 + usize::from(face.is_some());
+        let picked = match (&face, f.sketch) {
+            (Some(_), _) => 1,
+            (None, Some(id)) => panel.sketches.iter().position(|s| s.0 == id).map_or(0, |i| i + first),
+            (None, None) => 0,
+        };
+        let mut pick = picked;
+        ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
+        if pick != picked {
+            f.face = None;
+            f.sketch = pick.checked_sub(first).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
+        }
+    }
+    if panel.offered.is_some() && ui_kit::icon_label_button(ui, torno_ui_text::tr("ui.cam.face_take"), "plane", true, false).clicked() {
+        asked.take_face = true;
+    }
+    if f.sketch.is_some() {
+        ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
+    }
+    if f.face.is_some() && matches!(f.operation_name(), "drill" | "bore") {
+        ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.face_hole, torno_ui_text::tr("ui.cam.face_hint"));
+        if f.operation_name() == "bore" {
+            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.face_hole_number"), &mut f.profile, "0");
+        }
+    }
+}
+
+fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     let f = &mut panel.fields;
     let ops: Vec<&str> = LABELS.iter().map(|l| torno_ui_text::tr_label(l)).collect();
     ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
     let operation = f.operation_name();
-    let mut from_sketch = false;
-    if operation != "slot" && !panel.sketches.is_empty() {
-        let f = &mut panel.fields;
-        let names: Vec<&str> = std::iter::once(torno_ui_text::tr("ui.cam.sketch_typed")).chain(panel.sketches.iter().map(|s| s.1.as_str())).collect();
-        let mut pick = f.sketch.and_then(|id| panel.sketches.iter().position(|s| s.0 == id)).map_or(0, |i| i + 1);
-        ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
-        f.sketch = pick.checked_sub(1).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
-        if f.sketch.is_some() {
-            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
-        }
-        from_sketch = f.sketch.is_some();
+    let mut from_design = false;
+    if operation != "slot" {
+        source_rows(ui, panel, asked);
+        from_design = panel.fields.sketch.is_some() || panel.fields.face.is_some();
     }
     let f = &mut panel.fields;
     match operation {
-        "drill" if from_sketch => cycle_rows(ui, f),
-        "bore" if from_sketch => {
+        "drill" if from_design => cycle_rows(ui, f),
+        "bore" if from_design && f.face.is_none() => {
             ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
         }
-        _ if from_sketch => {}
+        _ if from_design => {}
         "drill" => {
             ui_kit::text_row(ui, torno_ui_text::tr_label("Holes"), &mut f.holes, "x,y; x,y");
             cycle_rows(ui, f);
@@ -833,6 +935,7 @@ struct Asked {
     copy_sheet: bool,
     save_sheet: bool,
     suggest: bool,
+    take_face: bool,
     lib_picked: bool,
     lib_save: bool,
     lib_delete: bool,
@@ -872,7 +975,10 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if asked.suggest {
         suggest(app, &mut panel);
     }
-    refresh_sketches(app, &mut panel);
+    refresh_design(app, &mut panel);
+    if asked.take_face {
+        take_face(app, &mut panel);
+    }
     recompute(app, &mut panel);
     if asked.copy_sheet || asked.save_sheet {
         match sheet_text(app, &panel) {
@@ -1008,7 +1114,7 @@ mod tests {
         run(&mut h, "sketch.finish", json!({}));
 
         let mut panel = CamPanel::default();
-        refresh_sketches(&h.app, &mut panel);
+        refresh_design(&h.app, &mut panel);
         assert_eq!(panel.sketches, vec![(sk, "Plate".to_string())]);
         // Typed values first: the 40 x 30 default rectangle.
         recompute(&mut h.app, &mut panel);
@@ -1016,7 +1122,7 @@ mod tests {
         // The sketch's 60 x 20 plate instead, whatever is typed in the shape fields.
         panel.fields.sketch = Some(sk);
         panel.fields.width = "not a number".into();
-        refresh_sketches(&h.app, &mut panel);
+        refresh_design(&h.app, &mut panel);
         assert!(panel.fields.params().unwrap()["sketch"] == json!(sk) && panel.fields.params().unwrap().get("outline").is_none());
         recompute(&mut h.app, &mut panel);
         let drawn = panel.result.clone().unwrap().1.unwrap()["cutting_length_mm"].as_f64().unwrap();
@@ -1026,12 +1132,68 @@ mod tests {
         run(&mut h, "sketch.edit", json!({"sketch": sk}));
         run(&mut h, "sketch.line", json!({"points": [[70, 0], [90, 0], [90, 20], [70, 20]], "closed": true}));
         run(&mut h, "sketch.finish", json!({}));
-        refresh_sketches(&h.app, &mut panel);
+        refresh_design(&h.app, &mut panel);
         assert_ne!(panel.fields.design, key, "the fingerprint follows the sketch");
         // A sketch that is no longer in the design is let go of and the typed values are back.
         run(&mut h, "selection.delete", json!({"items": [{"type": "feature", "id": sk}]}));
-        refresh_sketches(&h.app, &mut panel);
+        refresh_design(&h.app, &mut panel);
         assert!(panel.fields.sketch.is_none() && panel.sketches.is_empty());
+    }
+
+    /// A block 60 x 40 x 20 with a pocket whose floor is 8 mm down, and the index of that floor.
+    fn pocketed(h: &mut crate::scenario::Harness) -> usize {
+        h.app.home.open = false;
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        run(h, "solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Part"}));
+        run(h, "solid.box", json!({"length": 30, "width": 20, "height": 8, "corner": [10, 10, 12], "operation": "cut", "targets": ["Part"]}));
+        run(h, "solid.cylinder", json!({"diameter": 6, "height": 30, "base": [25, 20, -5], "operation": "cut", "targets": ["Part"]}));
+        facing(h, |at, normal| normal.z > 0.9 && (at.z - 12.0).abs() < 1e-6)
+    }
+
+    /// The first flat face of the body "Part" whose point and normal pass.
+    fn facing(h: &crate::scenario::Harness, wanted: impl Fn(Vec3, Vec3) -> bool) -> usize {
+        let faces = h.app.session.world_state().unwrap().body("Part").unwrap().body.face_count();
+        (0..faces).find(|i| crate::dialogs::planar_face(&h.app.session, "Part", *i).is_some_and(|(at, normal)| wanted(at, normal))).unwrap()
+    }
+
+    #[test]
+    fn the_selected_face_gives_the_outline_and_the_depth_and_the_answer_follows_it() {
+        let mut h = crate::scenario::Harness::new();
+        let index = pocketed(&mut h);
+        let point = Vec3::new(12.0, 12.0, 12.0);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert_eq!(panel.fields.face, Some(("Part".to_string(), point)));
+        assert!(panel.fields.depth.is_empty() && panel.offered.is_none(), "the face gives the depth, and is not offered again");
+        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.1).map(|p| p.z).fold(f64::INFINITY, f64::min);
+        assert!((low(&panel) - 12.0).abs() < 1e-6, "the path goes down to the floor: {}", low(&panel));
+        // A typed depth wins; the bore takes the hole in the floor.
+        panel.fields.depth = "3".into();
+        recompute(&mut h.app, &mut panel);
+        assert!((low(&panel) - 17.0).abs() < 1e-6, "{}", low(&panel));
+        panel.fields.operation = 5;
+        panel.fields.diameter = "4".into();
+        recompute(&mut h.app, &mut panel);
+        let bored = panel.result.clone().unwrap().1.unwrap();
+        assert!(bored["gcode"].as_str().unwrap().contains("X26 Y20"), "a turn of radius 1 round (25, 20): {}", bored["gcode"]);
+        // Its depth left to the design is the hole's own, through the block.
+        panel.fields.depth.clear();
+        recompute(&mut h.app, &mut panel);
+        assert!(low(&panel).abs() < 1e-6, "{}", low(&panel));
+        // Deepening the pocket makes the answer again.
+        refresh_design(&h.app, &mut panel);
+        let key = panel.fields.design;
+        h.app
+            .session
+            .execute("solid.box", &json!({"length": 5, "width": 5, "height": 2, "corner": [30, 12, 12], "operation": "join", "targets": ["Part"]}))
+            .unwrap();
+        refresh_design(&h.app, &mut panel);
+        assert_ne!(panel.fields.design, key);
+        // A face that points sideways is not offered.
+        let side = facing(&h, |_, normal| normal.x > 0.9);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index: side, point: Vec3::new(60.0, 5.0, 5.0) }];
+        assert_eq!(selected_face(&h.app), None);
     }
 
     #[test]
@@ -1049,7 +1211,7 @@ mod tests {
         run(&mut h, "sketch.line", json!({"points": [[0, 0], [60, 0], [60, 20], [0, 20]], "closed": true}));
         run(&mut h, "sketch.finish", json!({}));
         panel.fields.sketch = Some(sk);
-        refresh_sketches(&h.app, &mut panel);
+        refresh_design(&h.app, &mut panel);
         recompute(&mut h.app, &mut panel);
         assert!((low(&panel) - 8.0).abs() < 1e-9, "{}", low(&panel));
         // Fields that make no toolpath leave nothing drawn.
@@ -1219,6 +1381,7 @@ mod tests {
                 ("simulation", Some("cam.pocket")),
                 ("library", Some("cam.pocket")),
                 ("sketch", Some("cam.pocket")),
+                ("face", Some("cam.pocket")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
@@ -1281,6 +1444,12 @@ mod tests {
                     h.app.cam_panel = Some(panel);
                     open(&mut h.app, None);
                 }
+                if name == "face" {
+                    // The floor of a pocket picked in the design, then the button pressed.
+                    let index = pocketed(&mut h);
+                    h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(12., 12., 12.) }];
+                    open(&mut h.app, Some(2));
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
@@ -1288,7 +1457,7 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if name == "preview" && frame == 4 {
+                    if matches!(name, "preview" | "face") && frame == 4 {
                         h.app.run("view.fit", json!({})).unwrap();
                     }
                     let mut output = h.ctx.run_ui(

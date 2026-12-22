@@ -4,8 +4,8 @@
 //! same call with the operation fixed, one per button of the Manufacture workspace. `cam.setup`
 //! checks a work offset and machine travel, `cam.feeds_speeds` suggests a tool's speeds and
 //! `cam.setup_sheet` writes the sheet an operator reads. An operation reads the design only through
-//! `sketch` (and `profile`), see `cam_sketch`; faces are the next step. Nothing is changed, so
-//! none of them has an undo step.
+//! `sketch` (and `profile`), see `cam_sketch`, or through `face`, see `cam_face`. Nothing is
+//! changed, so none of them has an undo step.
 
 use nodalia_cam::{CamError, Cut, Dialect, Material, SheetLine, Side, Tool, Travel};
 use serde::Deserialize;
@@ -25,9 +25,10 @@ macro_rules! operation_doc {
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
+     face? ([x, y, z] on a flat face of a body that faces up, or its name from model.faces) with face_body? instead of them too: its outer edge is the outline, the loops where the part stands up are a pocket's islands, and a drill or a bore goes down its round holes (hole_diameter chooses among several sizes, profile picks one from 0, sorted by x then y); z 0 is then the body's highest point, and cut.depth may be left out for a face below it, or for holes that end at one depth; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
-     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true, and path_z, the part's height of the program's z 0: the sketch's plane, or 0) \
-     → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
+     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true, and path_z, the part's height of the program's z 0: the sketch's plane, the top of the face's body, or 0) \
+     → face {body, z, top} when one was read, gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
 
@@ -90,7 +91,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     op!("cam.slot", "Slot", slot, "slot", "2D MILLING", "slot"),
     op!("cam.chamfer", "Chamfer", chamfer, "chamfer", "2D MILLING", "chamfer"),
     op!("cam.drill", "Drill", drill, "drill", "DRILLING", "hole"),
-    op!("cam.bore", "Bore", bore, "bore", "DRILLING", "circle"),
+    op!("cam.bore", "Helical bore", bore, "bore", "DRILLING", "circle"),
     CommandSpec::new("cam.feeds_speeds", "Feeds and speeds", feeds_speeds).icon("graph").noundo().read_only().any_part().params(
         "material: \"aluminium\" | \"brass\" | \"mild_steel\" | \"stainless_steel\" | \"plastic\" | \"hardwood\"; diameter (mm); flutes? (default 2); max_rpm? (default 24000) \
          → tool {diameter, feed, plunge_feed, spindle_rpm}: starting values for a carbide end mill, not a validated cutting model",
@@ -203,6 +204,20 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
 /// The operation with its geometry taken from the design where the call says so, and, for a call
 /// that asks for the path to draw, the height in the part that the program's z 0 stands for.
 fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
+    let named = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
+    if named("face") || named("face_body") {
+        if named("sketch") {
+            return Err(bad(cmd, "the geometry comes from a `sketch` or from a `face`, not both"));
+        }
+        let face = super::cam_face::read(s, cmd, p)?;
+        let (about, top) = (face.describe(), face.top);
+        let mut out = toolpath(cmd, &face.into_params(cmd, operation, p)?)?;
+        out["face"] = about;
+        if out.get("path").is_some() {
+            out["path_z"] = json!(top);
+        }
+        return Ok(out);
+    }
     let q = super::cam_sketch::resolve(s, cmd, operation, p)?;
     let mut out = toolpath(cmd, &q)?;
     if out.get("path").is_some() {

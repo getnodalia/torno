@@ -14,11 +14,11 @@ use crate::params::bad;
 use crate::{Result, Session};
 
 /// Longest loop read from a sketch, in points; a curve this fine is not milled by a polyline.
-const MAX_POINTS: usize = 20_000;
+pub(super) const MAX_POINTS: usize = 20_000;
 /// Most profiles a drill takes holes from.
-const MAX_PROFILES: usize = 10_000;
+pub(super) const MAX_PROFILES: usize = 10_000;
 /// Chord tolerance when curves are flattened into the outline, mm.
-const TOLERANCE: f64 = 0.01;
+pub(super) const TOLERANCE: f64 = 0.01;
 
 /// `p` with `sketch` and `profile` replaced by the geometry `operation` needs; `p` itself when it
 /// has neither. A value the call also gives by hand is refused rather than silently overridden.

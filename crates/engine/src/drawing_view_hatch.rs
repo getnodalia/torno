@@ -63,6 +63,8 @@ const OUTLINE_MM: f64 = 0.01;
 const SPLINE_SAMPLES: usize = 8;
 /// The most points one free-form edge is sampled at.
 const MAX_SPLINE_SAMPLES: usize = 1024;
+/// The most points one free-form edge is followed at to a given closeness.
+const MAX_FOLLOWED: usize = 16_384;
 
 /// One body's hatching on paper.
 #[derive(Clone, Debug, PartialEq)]
@@ -221,43 +223,52 @@ fn facing_out_on(body: &Body, index: usize, plane: &Plane, tol: f64) -> bool {
 /// `basis`'s coordinates ([`region`]). A face with an edge that doesn't read exactly is left out.
 fn faces_on(body: &Body, telling: CutFaces, plane: &Plane, basis: &Plane) -> Vec<Region2> {
     let tol = body.planar_edges_tolerance();
-    let record = body.record();
     let history = traced(body).filter(|_| telling == CutFaces::Traced);
     let mut out = Vec::new();
-    for (index, face) in record.faces.iter().enumerate() {
+    for index in 0..body.record().faces.len() {
         if !facing_out_on(body, index, plane, tol) || history.is_some_and(|h| !made_by_cut(h, index)) {
             continue;
         }
-        let loops: Vec<&[solidcore_record::brep::OrientedEdge]> = face
-            .loops
-            .iter()
-            .filter_map(|l| match l {
-                Loop::Edges { edges } => Some(edges.as_slice()),
-                Loop::Vertex { .. } => None,
-            })
-            .collect();
-        let edges: Vec<usize> = loops.iter().flat_map(|l| l.iter().map(|e| e.edge as usize)).collect();
-        let read: BTreeMap<usize, Option<Vec<PlanarPiece>>> = edges.iter().copied().zip(body.planar_edges(basis, &edges)).collect();
-        let rings: Option<Vec<Loop2>> = loops
-            .iter()
-            .map(|l| {
-                let mut segs = Vec::new();
-                for used in l.iter() {
-                    let pieces = read.get(&(used.edge as usize))?.as_ref()?;
-                    let mut along: Vec<Seg2> = pieces.iter().map(piece_segs).collect::<Option<Vec<_>>>()?.concat();
-                    if !used.forward {
-                        along = along.iter().rev().map(|s| s.reversed()).collect();
-                    }
-                    segs.extend(along);
-                }
-                Some(Loop2 { segs })
-            })
-            .collect();
-        if let Some(region) = rings.and_then(region) {
+        if let Some(region) = rings(body, index, basis, None).and_then(region) {
             out.push(region);
         }
     }
     out
+}
+
+/// The loops of face `index` of `body` in `basis`'s coordinates, one ring per loop of edges in the
+/// record's order (a loop that is a single vertex has none). `None` when the face is not there or
+/// one of its edges doesn't read exactly on a plane parallel to `basis`. A free-form edge of several
+/// spans comes as a polyline: a hatch's, or one that follows it to `within` mm when that is given.
+pub(super) fn rings(body: &Body, index: usize, basis: &Plane, within: Option<f64>) -> Option<Vec<Loop2>> {
+    let loops: Vec<&[solidcore_record::brep::OrientedEdge]> = body
+        .record()
+        .faces
+        .get(index)?
+        .loops
+        .iter()
+        .filter_map(|l| match l {
+            Loop::Edges { edges } => Some(edges.as_slice()),
+            Loop::Vertex { .. } => None,
+        })
+        .collect();
+    let edges: Vec<usize> = loops.iter().flat_map(|l| l.iter().map(|e| e.edge as usize)).collect();
+    let read: BTreeMap<usize, Option<Vec<PlanarPiece>>> = edges.iter().copied().zip(body.planar_edges(basis, &edges)).collect();
+    loops
+        .iter()
+        .map(|l| {
+            let mut segs = Vec::new();
+            for used in l.iter() {
+                let pieces = read.get(&(used.edge as usize))?.as_ref()?;
+                let mut along: Vec<Seg2> = pieces.iter().map(|piece| piece_segs(piece, within)).collect::<Option<Vec<_>>>()?.concat();
+                if !used.forward {
+                    along = along.iter().rev().map(|s| s.reversed()).collect();
+                }
+                segs.extend(along);
+            }
+            Some(Loop2 { segs })
+        })
+        .collect()
 }
 
 /// Whether face `index` of a section came from the cut alone: from the half-space box and from no
@@ -280,15 +291,27 @@ fn region(mut rings: Vec<Loop2>) -> Option<Region2> {
 }
 
 /// A piece of an edge as segments: itself, or a free-form curve of several spans as a polyline
-/// through points along it (hatching only needs the outline drawn to within a line's width).
-fn piece_segs(piece: &PlanarPiece) -> Option<Vec<Seg2>> {
+/// through points along it (hatching only needs the outline drawn to within a line's width). With
+/// `within`, points are added until the curve strays no further than that from the polyline half-way
+/// along each step; `None` when [`MAX_FOLLOWED`] points don't reach it.
+fn piece_segs(piece: &PlanarPiece, within: Option<f64>) -> Option<Vec<Seg2>> {
     match piece {
         PlanarPiece::Seg(s) => Some(vec![*s]),
         PlanarPiece::Spline(s) => {
             let degree = u8::try_from(s.degree).ok()?;
             let nurbs = torno_sketch::Nurbs { knots: s.knots.clone(), weights: s.weights.clone() };
-            let n = (s.points.len() * SPLINE_SAMPLES).clamp(2, MAX_SPLINE_SAMPLES);
-            let points: Vec<Vec2> = (0..=n).map(|i| nurbs.point(&s.points, degree, i as f64 / n as f64)).collect::<Option<_>>()?;
+            let sampled = |n: usize| (0..=n).map(|i| nurbs.point(&s.points, degree, i as f64 / n as f64)).collect::<Option<Vec<Vec2>>>();
+            let mut n = (s.points.len() * SPLINE_SAMPLES).clamp(2, MAX_SPLINE_SAMPLES);
+            let mut points = sampled(n)?;
+            while let Some(tol) = within {
+                n = n.checked_mul(2).filter(|n| *n <= MAX_FOLLOWED)?;
+                let finer = sampled(n)?;
+                let strays = finer.windows(3).step_by(2).any(|w| matches!(w, [a, mid, b] if mid.dist((*a + *b) * 0.5) > tol));
+                points = finer;
+                if !strays {
+                    break;
+                }
+            }
             Some(points.windows(2).filter_map(|w| Some(Seg2::Line { a: *w.first()?, b: *w.get(1)? })).collect())
         }
     }
