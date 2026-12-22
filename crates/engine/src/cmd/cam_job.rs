@@ -8,7 +8,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::CommandSpec;
-use super::cam::{Made, Read, SetupIn, StockIn, dialect_of, make, place, simulate, still_wanted};
+use super::cam::{Held, Made, Read, SetupIn, StockIn, dialect_of, make, place, simulate_setups, still_wanted};
+use super::cam_finished as finished;
 use super::cam_frame::{Frame, UPRIGHT};
 use super::cam_sketch::reach_of;
 use crate::params::bad;
@@ -23,9 +24,10 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Job program", run
     "operations: [{operation, …}, …] (1 to 200, cut in this order; each is a `cam.toolpath` call without setup, stock, cell, dialect or path, and may say the tool's number; \
      without one, operations with the same library tool, or with the same kind and diameter of tool, share the next free number); \
      every operation that reads a sketch or a face must have the same way up and its z 0 at the same height; \
-     title?; setup? {wcs, travel?}; stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (centred on the first face's body, or else on the profiles of the sketches) and cell?: simulates them one after another in the same block; dialect? \"iso\" (default) | \"grbl\" (one tool only) \
+     title?; setup? {wcs, travel?}; stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (centred on the first face's body, or else on the profiles of the sketches) and cell?: simulates them one after another in the same block; part? (a body's name, with a stock): compares what is left at the end with it; dialect? \"iso\" (default) | \"grbl\" (one tool only) \
      → frame (as in `cam.toolpath`), gcode, moves, cutting_length_mm, estimated_seconds (without the tool changes), min_z, tool_changes, tools [{number, diameter}], operations [{name, number, moves, cutting_length_mm, estimated_seconds, min_z}], sheet (the setup sheet's text), \
-     simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm, operations?: [{removed_mm3, rapid_in_material, below_stock}]} or {error}",
+     simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm, operations?: [{removed_mm3, rapid_in_material, below_stock}]} or {error}, \
+     finished (with `part`) {left_mm3, left_at, gouged_mm3, gouged_at, gouged_setup, outside_block, tolerance_mm} or {error}: material still to take off and material taken off the part itself, only what is over tolerance_mm (one cell) from its surface, each with a point of the design where the most of it is; outside_block: some of the part is outside the stock",
 )];
 
 #[derive(Deserialize)]
@@ -36,6 +38,7 @@ struct In {
     setup: Option<SetupIn>,
     stock: Option<StockIn>,
     cell: Option<f64>,
+    part: Option<String>,
     dialect: Option<String>,
 }
 
@@ -82,10 +85,15 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let plan = plan(s, CMD, &i.operations, i.setup.as_ref(), i.title.as_deref().unwrap_or("Job"))?;
     let numbers = number_tools(CMD, &plan.ops.iter().collect::<Vec<_>>(), &|n| (n + 1).to_string())?;
     let stock = i.stock.as_ref().map(|st| st.block(CMD, plan.reach)).transpose()?;
+    let part = finished::part(s, CMD, i.part.as_deref(), stock.is_some())?;
     let block = stock.as_ref().map(Block::of);
     let mut out = answer(CMD, &plan, &numbers, dialect, block)?;
     if let Some(stock) = &stock {
-        out["simulation"] = simulate(stock, i.cell, &plan.cuts());
+        let mut simulated = simulate_setups(stock, i.cell, &[Held { place: plan.placement(), cuts: plan.cuts() }]);
+        if let Some(part) = &part {
+            out["finished"] = finished::compare(part, &simulated);
+        }
+        out["simulation"] = simulated.pop().map_or(Value::Null, |s| s.answer);
     }
     Ok(out)
 }

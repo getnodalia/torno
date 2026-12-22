@@ -426,6 +426,8 @@ pub(super) struct Simulated {
     /// The lowest and the highest material there was before it.
     pub(super) extent: Option<(f64, f64)>,
     pub(super) answer: Value,
+    /// The material after it.
+    pub(super) left: Option<(Placement, Arc<Simulation>)>,
 }
 
 /// The same for a part held several ways, one after another: each setup cuts what the ones before it
@@ -437,15 +439,16 @@ pub(super) fn simulate_setups(stock: &Stock, cell: Option<f64>, setups: &[Held])
         let mut sim = if earlier.is_empty() { Simulation::new(stock, cell)? } else { Simulation::after(earlier, &held.place, cell, &wanted)? };
         let extent = Some(sim.extent());
         let reports = held.cuts.iter().map(|(cutter, path)| sim.run_while(cutter, path, &wanted)).collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok((Simulated { extent, answer: said(sim.cell_size(), &reports) }, sim))
+        let answer = said(sim.cell_size(), &reports);
+        Ok(Simulated { extent, answer, left: Some((held.place, Arc::new(sim))) })
     };
     let run = |cell: f64| {
         let (mut earlier, mut done) = (Vec::with_capacity(setups.len()), Vec::with_capacity(setups.len()));
         for held in setups {
             match one(&earlier, held, cell) {
-                Ok((simulated, sim)) => {
+                Ok(simulated) => {
+                    earlier.extend(simulated.left.clone());
                     done.push(simulated);
-                    earlier.push((held.place, Arc::new(sim)));
                 }
                 Err(e) => return (done, Some(e)),
             }
@@ -468,7 +471,7 @@ pub(super) fn simulate_setups(stock: &Stock, cell: Option<f64>, setups: &[Held])
     if let Some(e) = failed {
         // Nor can the setups after the one that failed be, without what it left.
         let error = e.to_string();
-        done.resize_with(setups.len(), || Simulated { extent: None, answer: json!({"error": error}) });
+        done.resize_with(setups.len(), || Simulated { extent: None, answer: json!({"error": error}), left: None });
     }
     done
 }

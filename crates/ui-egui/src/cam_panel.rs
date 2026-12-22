@@ -610,6 +610,10 @@ impl Job {
     }
 }
 
+fn vector(v: &Value) -> Option<Vec3> {
+    Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?))
+}
+
 /// A toolpath placed in the part: its stretches (cutting or travel), and where a rapid first ran
 /// through the stock.
 #[derive(Default)]
@@ -621,7 +625,6 @@ struct Drawn {
 impl Drawn {
     fn of(answer: &Value) -> Self {
         // The program's axes and zero in the part, whichever way it is turned.
-        let vector = |v: &Value| Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?));
         let axis = |name: &str| vector(&answer["frame"][name]);
         let Some((((origin, x), y), z)) = axis("origin").zip(axis("x")).zip(axis("y")).zip(axis("z")) else { return Self::default() };
         let place = |p: &Value| vector(p).map(|p| origin + x * p.x + y * p.y + z * p.z);
@@ -724,6 +727,11 @@ impl Fields {
         OPERATIONS.get(self.operation).copied().unwrap_or("pocket")
     }
 
+    /// The face it reads: a slot is typed or drawn.
+    fn faced(&self) -> Option<&(String, Vec3)> {
+        self.face.as_ref().filter(|_| self.operation_name() != "slot")
+    }
+
     fn label(&self) -> &'static str {
         torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket"))
     }
@@ -794,7 +802,7 @@ impl Fields {
             let bad = |_| format!("{}: {}", torno_ui_text::tr("ui.cam.tool_number"), torno_ui_text::tr("ui.cam.not_a_number"));
             p["number"] = json!(self.number.trim().parse::<u32>().map_err(bad)?);
         }
-        let faced = self.face.as_ref().filter(|_| operation != "slot");
+        let faced = self.faced();
         if faced.is_none() || !self.depth.trim().is_empty() {
             p["cut"]["depth"] = json!(number("Depth", &self.depth)?);
         }
@@ -920,8 +928,15 @@ impl Fields {
 /// held in several ways.
 fn job_call(operations: &[Fields]) -> Result<(&'static str, Value), String> {
     let setups: Vec<&[Fields]> = operations.chunk_by(|a, b| a.held == b.held).collect();
+    // What is left at the end is compared with the body that is being cut.
+    let with_part = |mut call: Value| {
+        if let Some(body) = part_cut(operations).filter(|_| !call["stock"].is_null()) {
+            call["part"] = json!(body);
+        }
+        call
+    };
     if let [only] = setups.as_slice() {
-        return Ok(("cam.job", job_params(only)?));
+        return Ok(("cam.job", with_part(job_params(only)?)));
     }
     let mut call = json!({"title": "Job"});
     let mut each = Vec::with_capacity(setups.len());
@@ -938,7 +953,14 @@ fn job_call(operations: &[Fields]) -> Result<(&'static str, Value), String> {
         each.push(one);
     }
     call["setups"] = Value::Array(each);
-    Ok(("cam.setups", call))
+    Ok(("cam.setups", with_part(call)))
+}
+
+/// The one body whose faces the operations read; nothing when they read none or those of several.
+fn part_cut(operations: &[Fields]) -> Option<&str> {
+    let mut bodies = operations.iter().filter_map(|op| op.faced()).map(|(body, _)| body.as_str());
+    let first = bodies.next()?;
+    bodies.all(|body| body == first).then_some(first)
 }
 
 fn held_name(held: usize) -> String {
@@ -1108,6 +1130,17 @@ impl CamPanel {
         if self.shows_job() { self.job.later.waiting() } else { self.later.waiting() }
     }
 
+    /// How what the job leaves differs from the part, when that was compared.
+    fn finished(&self) -> &Value {
+        let answer = self.job.result.as_ref().and_then(|(_, r)| r.as_ref().ok());
+        answer.map_or(&Value::Null, |v| &v["finished"])
+    }
+
+    /// Where the job on show leaves most to take off, and where it cuts furthest into the part.
+    fn marks(&self) -> [Option<Vec3>; 2] {
+        ["left_at", "gouged_at"].map(|key| vector(&self.finished()[key]).filter(|_| self.shows_job()))
+    }
+
     /// The answer on show, or why there is none: of the job, that of the setup on show.
     fn shown(&self) -> Option<Result<&Value, &String>> {
         if !self.shows_job() {
@@ -1256,6 +1289,34 @@ fn simulation_rows(ui: &mut egui::Ui, sim: &Value) {
     ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_rapids"), |ui| ui_kit::text(ui, &rapids, ui_kit::Text::Cell));
     let below = if sim["below_stock"].as_bool().unwrap_or(false) { torno_ui_text::tr("ui.cam.sim_yes") } else { torno_ui_text::tr("ui.cam.sim_no") };
     ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_below"), |ui| ui_kit::text(ui, below, ui_kit::Text::Cell));
+}
+
+/// How what is left after the whole job differs from the part.
+fn finished_rows(ui: &mut egui::Ui, finished: &Value) {
+    if finished.is_null() {
+        return;
+    }
+    ui_kit::section_heading(ui, torno_ui_text::tr("ui.cam.fin"));
+    if let Some(e) = finished["error"].as_str() {
+        ui_kit::text(ui, e, ui_kit::Text::Error("cam_fin_error"));
+        return;
+    }
+    let volume = |key: &str| match finished[key].as_f64() {
+        Some(v) if v > 0.0 => stat(finished, key, "mm\u{b3}", usize::from(v < 10.0)),
+        _ => torno_ui_text::tr("ui.cam.sim_none").to_string(),
+    };
+    let left = volume("left_mm3");
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.fin_left"), |ui| ui_kit::text(ui, &left, ui_kit::Text::Cell));
+    let mut gouged = volume("gouged_mm3");
+    let bad = finished["gouged_setup"].as_u64();
+    if let Some(n) = bad {
+        gouged = format!("{gouged} ({})", torno_ui_text::format("ui.cam.held_n", &[("n", &n.to_string())]));
+    }
+    let warn = |is: bool| if is { ui_kit::Text::Value("cam_fin", true) } else { ui_kit::Text::Cell };
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.fin_gouged"), |ui| ui_kit::text(ui, &gouged, warn(bad.is_some())));
+    if finished["outside_block"].as_bool() == Some(true) {
+        ui_kit::row(ui, torno_ui_text::tr("ui.cam.fin_outside"), |ui| ui_kit::text(ui, torno_ui_text::tr("ui.cam.sim_yes"), warn(true)));
+    }
 }
 
 fn duration(seconds: f64) -> String {
@@ -1613,6 +1674,9 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
                 ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_material"), |ui| ui_kit::text(ui, &from, ui_kit::Text::Cell));
             }
             simulation_rows(ui, &v["simulation"]);
+            if of_job {
+                finished_rows(ui, panel.finished());
+            }
         }
     }
     let ready = panel.current() && matches!(panel.result, Some((_, Ok(_))));
@@ -1624,8 +1688,8 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
     }
 }
 
-/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, and a
-/// ring where a rapid first runs through the stock. Returns how many stretches it drew.
+/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, a ring where
+/// a rapid first runs through the stock and, for the job, where it differs most from the part. Returns how many stretches it drew.
 pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) -> usize {
     let Some(panel) = &app.cam_panel else { return 0 };
     let (tokens, ink) = (Tokens::get(), crate::ink::Ink::get());
@@ -1652,6 +1716,12 @@ pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewp
     }
     if let Some(at) = panel.drawn.crash.and_then(|p| proj.to_screen(p)) {
         painter.circle_stroke(at, 7.0, egui::Stroke::new(2.0, ink.form_error));
+    }
+    for (at, colour) in panel.marks().into_iter().zip([tokens.warning, ink.form_error]) {
+        if let Some(at) = at.and_then(|p| proj.to_screen(p)) {
+            painter.circle_filled(at, 3.0, colour);
+            painter.circle_stroke(at, 8.0, egui::Stroke::new(2.0, colour));
+        }
     }
     drawn
 }
@@ -2349,6 +2419,47 @@ mod tests {
     }
 
     #[test]
+    fn what_the_job_leaves_is_compared_with_the_part_it_cuts() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_setups(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        // The top of the box is one of its faces, so a pocket over it cuts into the part.
+        let f = panel.finished().clone();
+        assert!(f["gouged_mm3"].as_f64().unwrap() > 0.0 && f["gouged_setup"].is_u64(), "{f}");
+        assert!(panel.marks().iter().all(Option::is_some), "{f}");
+        panel.page = 0;
+        assert_eq!(panel.marks(), [None; 2], "the marks are the job's, not the operation's");
+        panel.page = JOB_TAB;
+        let rows = |panel: &CamPanel| {
+            let ctx = egui::Context::default();
+            crate::fonts::setup_bundled_fonts(&ctx);
+            let mut seen = String::new();
+            let mut out = ctx.run_ui(Default::default(), |ui| answer(ui, panel, &mut Asked::default()));
+            out.textures_delta.clear();
+            for shape in &out.shapes {
+                if let egui::Shape::Text(t) = &shape.shape {
+                    seen += &format!("{}\n", t.galley.text());
+                }
+            }
+            seen
+        };
+        let seen = rows(&panel);
+        assert!(seen.contains("Cut into the part") && seen.contains("(Setup "), "{seen}");
+        // One operation's own page says nothing of the whole job.
+        panel.page = 0;
+        assert!(!rows(&panel).contains("Cut into the part"));
+        // Without a stock there is nothing to compare, and with faces of two bodies no one part.
+        let operations = panel.job.asked(&panel.fields);
+        assert_eq!(job_call(&operations).unwrap().1["part"], json!("Part"));
+        let bare: Vec<Fields> = operations.iter().map(|op| Fields { stock: String::new(), ..op.clone() }).collect();
+        assert!(job_call(&bare).unwrap().1.get("part").is_none());
+        let mut two = operations;
+        two[0].face.as_mut().unwrap().0 = "Lid".into();
+        assert!(job_call(&two).unwrap().1.get("part").is_none());
+    }
+
+    #[test]
     fn a_job_of_one_setup_is_saved_as_before() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
@@ -2702,6 +2813,8 @@ mod tests {
                     panel.job.turn_to(&mut panel.fields, 1);
                     panel.page = if name == "setups-code" { CODE_TAB } else { JOB_TAB };
                     settle(&mut h.app);
+                    // The whole part in view, with the marks on it, not the face picked last.
+                    h.app.session.selection.clear();
                 }
                 if name == "tap" {
                     let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
