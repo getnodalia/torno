@@ -42,6 +42,17 @@ pub use hatch::{BodyHatch, CutFaces, FLATTEN_MM, Hatching, hatches};
 pub use lines::{CHORD_MM, CHORD_RANGE, LineRequest, Lines, MIN_MODEL_CHORD_MM, Made, Piece, Stats, ViewLine, lines, paper_group, paper_lines};
 pub use threads::ThreadLine;
 
+/// The loops of face `index` of `body` in `basis`'s coordinates, free-form edges followed to
+/// `within` mm; `None` when an edge doesn't read exactly.
+pub(crate) fn face_rings(
+    body: &torno_kernel::Body,
+    index: usize,
+    basis: &solidcore_record::Plane,
+    within: f64,
+) -> Option<Vec<solidcore_record::Loop2>> {
+    hatch::rings(body, index, basis, Some(within))
+}
+
 #[path = "drawing_view_flat.rs"]
 mod flat;
 

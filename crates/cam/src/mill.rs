@@ -129,7 +129,7 @@ pub fn bore(tool: &Tool, cut: &Cut, center: P, diameter: f64) -> Result<Toolpath
         return Err(CamError::Unsupported("The hole is over twice the tool's diameter and would leave a core: cut it as a pocket.".to_string()));
     }
     let rc = (diameter - tool.diameter) / 2.0;
-    let turns = (cut.depth / cut.step_down).ceil().max(1.0) as usize;
+    let turns = cut.passes();
     let halves = turns * 2;
     let start = [center[0] + rc, center[1]];
     let opposite = [center[0] - rc, center[1]];

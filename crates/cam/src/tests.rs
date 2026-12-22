@@ -54,6 +54,21 @@ fn levels_end_at_the_full_depth() {
     assert!(l[0] < 0.0 && l[0] > l[1]);
 }
 
+/// 4.2 / 1.4 is 3.0000000000000004 in floating point, and a depth measured from a part carries the
+/// last digits of the measurement: neither is one more pass.
+#[test]
+fn a_depth_that_is_a_whole_number_of_steps_takes_that_many_passes() {
+    let passes = |depth: f64, step_down: f64| Cut { step_down, ..cut(depth) }.levels().len();
+    assert_eq!((passes(4.2, 1.4), passes(2.1, 0.3), passes(8.000_000_01, 2.0)), (3, 7, 4));
+    assert_eq!((passes(4.3, 1.4), passes(8.001, 2.0), passes(0.1, 2.0)), (4, 5, 1));
+    let tool = Tool { diameter: 6.0, ..tool() };
+    let turns = |depth: f64| {
+        let tp = bore(&tool, &Cut { step_down: 1.4, ..cut(depth) }, [0.0, 0.0], 10.0).unwrap();
+        tp.moves.iter().filter(|m| matches!(m, Move::Arc { .. })).count()
+    };
+    assert_eq!(turns(4.2), turns(4.1), "a bore's turns too");
+}
+
 #[test]
 fn facing_covers_the_rectangle_and_stays_at_depth() {
     let tp = facing(&tool(), &cut(1.0), [0.0, 0.0, 50.0, 30.0]).unwrap();
