@@ -28,6 +28,7 @@ pub(crate) mod cam;
 pub mod cam_face;
 pub mod cam_frame;
 mod cam_job;
+pub mod cam_setups;
 pub mod cam_sketch;
 pub mod cam_tools;
 mod cell_grid;
@@ -479,6 +480,7 @@ pub fn command_specs() -> Vec<&'static CommandSpec> {
     v.extend(joints::constraint::COMMANDS.iter());
     v.extend(cam::COMMANDS.iter());
     v.extend(cam_job::COMMANDS.iter());
+    v.extend(cam_setups::COMMANDS.iter());
     v.extend(cam_tools::COMMANDS.iter());
     v.extend(clearance::COMMANDS.iter());
     v.extend(motion::COMMANDS.iter());

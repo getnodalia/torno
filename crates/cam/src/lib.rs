@@ -31,7 +31,7 @@ pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
 pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
 pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
-pub use setup::{Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
+pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
 
 /// A point in the XY plane.

@@ -6,7 +6,8 @@
 //! result follows every edit of the fields. Nothing in the design changes, so closing the window
 //! leaves no undo step. Outlines come from the rectangle, points or hole list typed here, or from
 //! a sketch or a flat face of the design; [`paint`] draws the resulting path over the design view.
-//! Operations added to the job's list are written as one program by `cam.job`.
+//! Operations added to the job's list are written as one program by `cam.job`, or as one for each
+//! way of holding the part by `cam.setups`.
 
 use serde_json::{Value, json};
 use solidcore_record::Vec3;
@@ -14,6 +15,7 @@ use solidcore_record::Vec3;
 use crate::SolveApp;
 use crate::cam_work::{Later, line_starts, lines};
 use crate::ui_kit;
+use torno_engine::cmd::cam_setups::MAX_SETUPS;
 use torno_theme::Tokens;
 
 /// Lines of G-code shown before the list scrolls.
@@ -131,6 +133,9 @@ struct Fields {
     /// there is) and `profile` picks a bore's hole.
     face: Option<(String, Vec3)>,
     face_hole: String,
+    /// Which way of holding the part it is cut in, of the job's (`Job::setups`). Its work offset and
+    /// the machine's reach are that one's.
+    held: usize,
     /// A fingerprint of that sketch or face as the design has it now, so the answer follows the
     /// design.
     #[serde(skip)]
@@ -201,6 +206,7 @@ impl Fields {
             from_behind: false,
             face: None,
             face_hole: empty(),
+            held: 0,
             design: 0,
         }
     }
@@ -250,6 +256,7 @@ impl Default for Fields {
             face_hole: String::new(),
             profile: String::new(),
             from_behind: false,
+            held: 0,
             design: 0,
         }
     }
@@ -301,17 +308,23 @@ struct Job {
     /// The design's revision and address the job was last looked for in, and what was there.
     seen: Option<(u64, usize)>,
     stored: Option<Value>,
+    /// In the order they are cut, so those of one setup are together.
     operations: Vec<Fields>,
+    /// The work offset and reach of each way of holding the part, in blank fields. The one on show
+    /// is as the fields say, and here as it was when the window turned to it.
+    setups: Vec<Fields>,
     /// The one whose fields the window shows, to be changed in place.
     editing: Option<usize>,
     /// The design holds a job this build can't read: it is left as it is.
     unreadable: bool,
     /// Whether the G-code tab shows the job's program rather than the operation's: 1 when it does.
     whole: usize,
-    /// What `cam.job` answered, or why it did not, with what it was asked.
+    /// What `cam.job`, or `cam.setups` for several, answered, or why it did not, with what it was
+    /// asked.
     result: Option<(JobKey, Result<Value, String>)>,
     later: Later<JobKey, Worked>,
-    lines: Vec<usize>,
+    /// Where the lines of each setup's program start.
+    lines: Vec<Vec<usize>>,
 }
 
 /// `fields` as the design keeps them: what is empty, off or zero is left out.
@@ -329,16 +342,32 @@ fn restored_fields(value: &Value) -> Option<Fields> {
         *all.get_mut(key)? = v.clone();
     }
     let f: Fields = serde_json::from_value(Value::Object(all)).ok()?;
-    let listed = f.side < SIDES.len() && f.dialect < DIALECTS.len() && f.wcs < WCS.len() && f.material < MATERIALS.len() && f.cycle < CYCLES;
+    let listed = f.side < SIDES.len()
+        && f.dialect < DIALECTS.len()
+        && f.wcs < WCS.len()
+        && f.material < MATERIALS.len()
+        && f.cycle < CYCLES
+        && f.held < MAX_SETUPS;
     listed.then_some(f)
 }
 
-/// The job a design holds: its setup and operations. `Err` when this build cannot read it.
-fn saved_job(value: &Value) -> Result<(Fields, Vec<Fields>), ()> {
+/// The job a design holds: what its operations share, its setups and its operations. `Err` when this
+/// build cannot read it.
+fn saved_job(value: &Value) -> Result<(Fields, Vec<Fields>, Vec<Fields>), ()> {
     let list = value["operations"].as_array().filter(|l| l.len() <= MAX_JOB && value["version"].as_u64() == Some(JOB_VERSION)).ok_or(())?;
-    let setup = restored_fields(&value["setup"]).ok_or(())?;
+    let shared = restored_fields(&value["setup"]).ok_or(())?;
     let operations = list.iter().map(|op| op.get("operation").and_then(|_| restored_fields(op))).collect::<Option<Vec<_>>>().ok_or(())?;
-    Ok((setup, operations))
+    let mut setups = vec![shared.own_setup()];
+    for more in value["setups"].as_array().into_iter().flatten() {
+        setups.push(restored_fields(more).ok_or(())?.own_setup());
+    }
+    // One after another, none skipped.
+    let mut held = operations.iter().map(|op| op.held);
+    let ordered = held.try_fold(0, |last, h| (h == last || h == last + 1).then_some(h));
+    if ordered.is_none_or(|last| last + 1 != setups.len()) || operations.first().is_some_and(|op| op.held > 0) {
+        return Err(());
+    }
+    Ok((shared, setups, operations))
 }
 
 /// Gives the window the job the open design holds, when the design or what it holds has changed:
@@ -357,15 +386,18 @@ fn follow_design(app: &mut SolveApp, panel: &mut CamPanel) {
     }
     let read = stored.as_ref().map(saved_job);
     let unreadable = matches!(read, Some(Err(())));
-    let (setup, operations) = match read {
-        Some(Ok((setup, operations))) => (Some(setup), operations),
-        _ => (None, Vec::new()),
+    let (shared, setups, operations) = match read {
+        Some(Ok((shared, setups, operations))) => (Some(shared), setups, operations),
+        _ => (None, Vec::new(), Vec::new()),
     };
-    if let Some(setup) = setup {
-        panel.fields = panel.fields.in_job_of(&setup);
+    // An undo leaves the window at the setup it showed, while there is one.
+    let held = if same { panel.fields.held.min(setups.len().saturating_sub(1)) } else { 0 };
+    if let Some(shared) = shared {
+        panel.fields = panel.fields.in_job_of(setups.get(held).map_or(&shared, |own| own)).sharing(&shared);
     }
+    panel.fields.held = held;
     let whole = if same { panel.job.whole } else { usize::from(!operations.is_empty()) };
-    panel.job = Job { design: Some(design), seen: Some(at), stored, operations, unreadable, whole, ..Job::default() };
+    panel.job = Job { design: Some(design), seen: Some(at), stored, operations, setups, unreadable, whole, ..Job::default() };
 }
 
 /// Writes the job and its setup into the design. A refusal is shown and the window goes back to
@@ -375,8 +407,10 @@ fn save_job(app: &mut SolveApp, panel: &mut CamPanel) {
     let value = if job.operations.is_empty() {
         Value::Null
     } else {
-        let setup = Fields::blank().in_job_of(&panel.fields);
-        json!({"version": JOB_VERSION, "setup": stored_fields(&setup), "operations": job.operations.iter().map(stored_fields).collect::<Vec<_>>()})
+        let mut value = job.stored_setups(&panel.fields);
+        value["version"] = json!(JOB_VERSION);
+        value["operations"] = job.operations.iter().map(stored_fields).collect();
+        value
     };
     match app.run("document.metadata.set", json!({"key": JOB_KEY, "value": value.clone()})) {
         Ok(_) => panel.job.stored = (!value.is_null()).then_some(value),
@@ -394,8 +428,31 @@ fn put_in_job(app: &mut SolveApp, panel: &mut CamPanel) {
     if panel.job.unreadable {
         return;
     }
-    panel.job.put(&panel.fields);
+    let held = setup_for(app, panel);
+    panel.job.turn_to(&mut panel.fields, held);
+    panel.job.put(&mut panel.fields);
     save_job(app, panel);
+    if panel.job.count() > 1 && !panel.job.operations.is_empty() {
+        let n = (panel.fields.held + 1).to_string();
+        app.set_status(torno_ui_text::format("ui.cam.held_added", &[("n", &n)]), false);
+    }
+}
+
+/// The setup the operation on show goes into: the one chosen, unless it holds the part another way;
+/// then the one that holds it as the operation needs, or a new one.
+fn setup_for(app: &SolveApp, panel: &CamPanel) -> usize {
+    use torno_engine::cmd::cam_frame::{same_way, way_held};
+    let way = |f: &Fields| f.params().ok().and_then(|p| way_held(&app.session, f.operation_name(), &p));
+    let (job, chosen) = (&panel.job, panel.fields.held);
+    let Some(needs) = way(&panel.fields) else { return chosen };
+    // The operation being changed does not count: its place is what is being decided.
+    let others = job.operations.iter().enumerate().filter(|(i, _)| job.editing != Some(*i)).map(|(_, op)| op);
+    let ways: Vec<_> = others.filter_map(|op| way(op).map(|w| (op.held, w))).collect();
+    if ways.iter().all(|(held, w)| *held != chosen || same_way(w, &needs)) {
+        return chosen;
+    }
+    let other = ways.iter().find(|(_, w)| same_way(w, &needs)).map(|(held, _)| *held);
+    other.unwrap_or_else(|| if job.count() < MAX_SETUPS { job.count() } else { chosen })
 }
 
 /// Moves, opens or removes an operation of the job.
@@ -417,7 +474,8 @@ fn edit_job(app: &mut SolveApp, panel: &mut CamPanel, edit: JobEdit) {
 fn keep_setup(app: &mut SolveApp, panel: &mut CamPanel) {
     follow_design(app, panel);
     let Some(stored) = panel.job.stored.as_ref().filter(|_| !panel.job.operations.is_empty()) else { return };
-    if stored["setup"] != stored_fields(&Fields::blank().in_job_of(&panel.fields)) {
+    let now = panel.job.stored_setups(&panel.fields);
+    if stored["setup"] != now["setup"] || stored["setups"] != now["setups"] {
         save_job(app, panel);
     }
 }
@@ -435,10 +493,78 @@ enum JobEdit {
 }
 
 impl Job {
+    /// How many ways of holding the part it has operations in.
+    fn count(&self) -> usize {
+        self.operations.last().map_or(0, |op| op.held + 1)
+    }
+
+    /// The work offset and reach of setup `held`, with what the window says now for the one on show.
+    fn own<'a>(&'a self, held: usize, now: &'a Fields) -> &'a Fields {
+        if held == now.held { now } else { self.setups.get(held).unwrap_or(now) }
+    }
+
+    /// The operations as they are cut: each with what the job and its setup say now.
+    fn asked(&self, now: &Fields) -> Vec<Fields> {
+        self.operations.iter().map(|op| op.in_job_of(self.own(op.held, now)).sharing(now)).collect()
+    }
+
+    /// `setup` (what the operations share, and the first setup's own) and `setups` (the others'), as
+    /// the design keeps them.
+    fn stored_setups(&self, now: &Fields) -> Value {
+        let first = Fields::blank().in_job_of(self.own(0, now)).sharing(now);
+        let mut value = json!({"setup": stored_fields(&first)});
+        if self.count() > 1 {
+            value["setups"] = (1..self.count()).map(|held| stored_fields(&self.own(held, now).own_setup())).collect();
+        }
+        value
+    }
+
+    /// Shows setup `held`; the one after the last is a new one.
+    fn turn_to(&mut self, fields: &mut Fields, held: usize) {
+        let held = held.min(self.count()).min(MAX_SETUPS - 1);
+        if held == fields.held {
+            return;
+        }
+        let len = self.setups.len().max(fields.held + 1).max(held + 1);
+        self.setups.resize_with(len, Fields::blank);
+        if let Some(own) = self.setups.get_mut(fields.held) {
+            *own = fields.own_setup();
+        }
+        if let Some(own) = self.setups.get(held) {
+            *fields = fields.in_job_of(own).sharing(fields);
+            fields.held = held;
+        }
+    }
+
+    /// Lets go of the setups that were left with no operation, and shows the one that took the place
+    /// of a setup that went.
+    fn close_up(&mut self, fields: &mut Fields) {
+        for gone in (0..self.count()).rev().filter(|k| !self.operations.iter().any(|op| op.held == *k)).collect::<Vec<_>>() {
+            // Turned away first, so that the fields are never those of a setup that is gone.
+            if fields.held == gone {
+                self.turn_to(fields, gone + 1);
+            }
+            if gone < self.setups.len() {
+                self.setups.remove(gone);
+            }
+            self.operations.iter_mut().filter(|op| op.held > gone).for_each(|op| op.held -= 1);
+            fields.held -= usize::from(fields.held > gone);
+        }
+        let last = self.count().saturating_sub(1);
+        if fields.held > last && !self.operations.is_empty() {
+            self.turn_to(fields, last);
+        }
+        self.setups.truncate(self.count());
+        if self.operations.is_empty() {
+            fields.held = 0;
+        }
+    }
+
     fn apply(&mut self, edit: JobEdit, fields: &mut Fields) {
         match edit {
             JobEdit::Swap(i) => {
-                if i + 1 < self.operations.len() {
+                let held = |i: usize| self.operations.get(i).map(|op| op.held);
+                if i + 1 < self.operations.len() && held(i) == held(i + 1) {
                     self.operations.swap(i, i + 1);
                     self.editing = self.editing.map(|e| match e {
                         e if e == i => i + 1,
@@ -448,7 +574,8 @@ impl Job {
                 }
             }
             JobEdit::Open(i) => {
-                if let Some(op) = self.operations.get(i) {
+                if let Some(op) = self.operations.get(i).cloned() {
+                    self.turn_to(fields, op.held);
                     *fields = op.in_job_of(fields);
                     self.editing = Some(i);
                 }
@@ -457,18 +584,27 @@ impl Job {
                 if i < self.operations.len() {
                     self.operations.remove(i);
                     self.editing = self.editing.filter(|e| *e != i).map(|e| if e > i { e - 1 } else { e });
+                    self.close_up(fields);
                 }
             }
         }
     }
 
-    /// Puts the operation in the list: in place of the one being changed, or last.
-    fn put(&mut self, fields: &Fields) {
+    /// Puts the operation in the list: in place of the one being changed, or last in its setup.
+    fn put(&mut self, fields: &mut Fields) {
         // What was read in the design is not part of the operation: it is read again when opened.
-        let new = Fields { design: 0, ..fields.clone() };
-        match self.editing.take().and_then(|i| self.operations.get_mut(i)) {
-            Some(op) => *op = new,
-            None => self.operations.push(new),
+        let new = Fields { design: 0, held: fields.held.min(self.count()), ..fields.clone() };
+        let old = self.editing.take().filter(|i| *i < self.operations.len());
+        match old.and_then(|i| self.operations.get_mut(i)) {
+            Some(op) if op.held == new.held => *op = new,
+            _ => {
+                if let Some(i) = old {
+                    self.operations.remove(i);
+                }
+                let after = self.operations.iter().take_while(|op| op.held <= new.held).count();
+                self.operations.insert(after, new);
+                self.close_up(fields);
+            }
         }
         self.whole = 1;
     }
@@ -501,14 +637,16 @@ impl Drawn {
 struct Worked {
     result: Result<Value, String>,
     drawn: Drawn,
-    lines: Vec<usize>,
+    /// Of its program, or of each of its setups'.
+    lines: Vec<Vec<usize>>,
 }
 
 impl Worked {
     fn of(result: Result<Value, String>) -> Self {
         let answer = result.as_ref().ok();
-        let code = answer.and_then(|v| v["gcode"].as_str()).unwrap_or_default();
-        Self { drawn: answer.map(Drawn::of).unwrap_or_default(), lines: line_starts(code), result }
+        let programs = answer.map_or(&[][..], |v| v["setups"].as_array().map_or(std::slice::from_ref(v), Vec::as_slice));
+        let lines = programs.iter().map(|v| line_starts(v["gcode"].as_str().unwrap_or_default())).collect();
+        Self { drawn: answer.map(Drawn::of).unwrap_or_default(), lines, result }
     }
 }
 
@@ -590,8 +728,8 @@ impl Fields {
         torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket"))
     }
 
-    /// This operation under the setup that `now` holds: work offset, travel, stock and dialect
-    /// belong to the job, whichever operation the window showed when they were typed.
+    /// This operation under the setup that `now` holds: work offset, travel, stock and dialect are
+    /// not its own, whichever operation the window showed when they were typed.
     fn in_job_of(&self, now: &Fields) -> Fields {
         Fields {
             wcs: now.wcs,
@@ -601,6 +739,16 @@ impl Fields {
             stock: now.stock.clone(),
             ..self.clone()
         }
+    }
+
+    /// The same with the stock and the dialect of `now`, which every setup of a job shares.
+    fn sharing(self, now: &Fields) -> Fields {
+        Fields { dialect: now.dialect, stock: now.stock.clone(), ..self }
+    }
+
+    /// What belongs to one way of holding the part and to no other, in blank fields.
+    fn own_setup(&self) -> Fields {
+        Fields { wcs: self.wcs, travel_min: self.travel_min.clone(), travel_max: self.travel_max.clone(), ..Fields::blank() }
     }
 
     fn tool(&self) -> Result<Value, String> {
@@ -768,6 +916,35 @@ impl Fields {
     }
 }
 
+/// The command that works `operations` out, and its call: `cam.job`, or `cam.setups` when the part is
+/// held in several ways.
+fn job_call(operations: &[Fields]) -> Result<(&'static str, Value), String> {
+    let setups: Vec<&[Fields]> = operations.chunk_by(|a, b| a.held == b.held).collect();
+    if let [only] = setups.as_slice() {
+        return Ok(("cam.job", job_params(only)?));
+    }
+    let mut call = json!({"title": "Job"});
+    let mut each = Vec::with_capacity(setups.len());
+    for (n, operations) in setups.iter().enumerate() {
+        let mut one = job_params(operations).map_err(|e| format!("{}: {e}", held_name(n)))?;
+        if let Some(one) = one.as_object_mut() {
+            one.remove("title");
+            for shared in ["stock", "dialect"] {
+                if let Some(v) = one.remove(shared) {
+                    call[shared] = v;
+                }
+            }
+        }
+        each.push(one);
+    }
+    call["setups"] = Value::Array(each);
+    Ok(("cam.setups", call))
+}
+
+fn held_name(held: usize) -> String {
+    torno_ui_text::format("ui.cam.held_n", &[("n", &(held + 1).to_string())])
+}
+
 /// The `cam.job` call for `operations`, whose setup is the first one's (they share it).
 fn job_params(operations: &[Fields]) -> Result<Value, String> {
     let mut job = json!({"title": "Job"});
@@ -879,7 +1056,7 @@ fn work_out(app: &SolveApp, panel: &mut CamPanel) {
         }
     };
     if let Some(Worked { result, drawn, lines }) = worked {
-        (panel.drawn, panel.lines) = (drawn, lines);
+        (panel.drawn, panel.lines) = (drawn, lines.into_iter().next().unwrap_or_default());
         panel.result = Some((panel.fields.clone(), result));
     }
 }
@@ -896,14 +1073,13 @@ fn work_out_job(app: &SolveApp, panel: &mut CamPanel) {
         panel.job.later.stop();
         return;
     }
-    let operations: Vec<Fields> = panel.job.operations.iter().map(|op| op.in_job_of(&panel.fields)).collect();
-    let key = (operations, app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr());
+    let key = (panel.job.asked(&panel.fields), app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr());
     if panel.job.result.as_ref().is_some_and(|(k, _)| *k == key) {
         panel.job.later.stop();
         return;
     }
-    let worked = match job_params(&key.0) {
-        Ok(params) => panel.job.later.answer(key.clone(), ask(app, "cam.job".into(), params)),
+    let worked = match job_call(&key.0) {
+        Ok((id, params)) => panel.job.later.answer(key.clone(), ask(app, id.into(), params)),
         Err(e) => {
             panel.job.later.stop();
             Some(Worked::of(Err(e)))
@@ -917,9 +1093,9 @@ fn work_out_job(app: &SolveApp, panel: &mut CamPanel) {
 
 impl CamPanel {
     /// Whether the numbers, or the program, on show are the job's: on its own tab, and on the last
-    /// one when that is what was chosen there.
+    /// one when that is what was chosen there. A new setup has none yet.
     fn shows_job(&self) -> bool {
-        !self.job.operations.is_empty() && (self.page == JOB_TAB || (self.page == CODE_TAB && self.job.whole == 1))
+        self.fields.held < self.job.count() && (self.page == JOB_TAB || (self.page == CODE_TAB && self.job.whole == 1))
     }
 
     /// Whether the operation's answer is the one of the fields as they are now.
@@ -932,9 +1108,13 @@ impl CamPanel {
         if self.shows_job() { self.job.later.waiting() } else { self.later.waiting() }
     }
 
-    /// The answer on show, or why there is none.
-    fn shown(&self) -> Option<&Result<Value, String>> {
-        if self.shows_job() { self.job.result.as_ref().map(|r| &r.1) } else { self.result.as_ref().map(|r| &r.1) }
+    /// The answer on show, or why there is none: of the job, that of the setup on show.
+    fn shown(&self) -> Option<Result<&Value, &String>> {
+        if !self.shows_job() {
+            return self.result.as_ref().map(|r| r.1.as_ref());
+        }
+        let result = self.job.result.as_ref()?.1.as_ref();
+        Some(result.map(|v| v["setups"].as_array().map_or(v, |all| all.get(self.fields.held).unwrap_or(&Value::Null))))
     }
 }
 
@@ -1083,7 +1263,7 @@ fn duration(seconds: f64) -> String {
     format!("{}:{:02}", total / 60, total % 60)
 }
 
-fn save(app: &mut SolveApp, name: &'static str, ext: &'static str, text: String) {
+fn save(app: &mut SolveApp, name: &str, ext: &'static str, text: String) {
     app.pick_save(name, &[ext], move |app, path| {
         let Some(path) = path else { return };
         if let Err(e) = std::fs::write(&path, text.as_bytes()) {
@@ -1096,7 +1276,8 @@ fn save(app: &mut SolveApp, name: &'static str, ext: &'static str, text: String)
 /// The setup sheet's text for the current answer, or why there is none.
 fn sheet_text(app: &mut SolveApp, panel: &CamPanel) -> Result<String, String> {
     if panel.shows_job() {
-        let text = panel.shown().and_then(|r| r.as_ref().ok()).and_then(|v| v["sheet"].as_str());
+        // One sheet for every setup: the operator turns the part between them.
+        let text = panel.job.result.as_ref().and_then(|(_, r)| r.as_ref().ok()).and_then(|v| v["sheet"].as_str());
         return text.map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string());
     }
     let Some((_, Ok(answer))) = panel.result.as_ref().filter(|_| panel.current()) else {
@@ -1120,35 +1301,57 @@ fn form(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked: &mu
     }
 }
 
+/// Which way of holding the part is on show; the choice after the last is a new one.
+fn setup_choice(ui: &mut egui::Ui, panel: &mut CamPanel, new: bool) {
+    let count = panel.job.count();
+    let mut names: Vec<String> = (1..=count).map(|n| n.to_string()).collect();
+    if new && count < MAX_SETUPS || panel.fields.held >= count {
+        names.push(torno_ui_text::tr("ui.cam.held_new").to_string());
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut held = panel.fields.held;
+    ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.held"), "cam_held", &mut held, &names);
+    panel.job.turn_to(&mut panel.fields, held);
+}
+
 fn job_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
+    // What the whole job shares, then what each way of holding the part has of its own.
+    let f = &mut panel.fields;
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, torno_ui_text::tr("ui.cam.hint_stock"));
+    let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
+    ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
+    if panel.job.count() > 0 {
+        setup_choice(ui, panel, true);
+    }
     let f = &mut panel.fields;
     ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
     ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
     ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
-    ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, torno_ui_text::tr("ui.cam.hint_stock"));
-    let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
-    ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
-    job_rows(ui, &panel.job, asked);
+    job_rows(ui, panel, asked);
 }
 
-/// The job's operations in the order they are cut, each with its tool and what can be done with it.
-fn job_rows(ui: &mut egui::Ui, job: &Job, asked: &mut Asked) {
+/// The operations of the setup on show in the order they are cut, each with its tool and what can be
+/// done with it.
+fn job_rows(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
+    let (job, held) = (&panel.job, panel.fields.held);
     if job.unreadable {
         ui_kit::text(ui, torno_ui_text::tr("ui.cam.job_unreadable"), ui_kit::Text::Error("cam_job_unreadable"));
     }
-    if job.operations.is_empty() {
+    if held >= job.count() {
         return;
     }
     ui_kit::section_heading(ui, "Operations");
-    let answered = job.result.as_ref().and_then(|(_, r)| r.as_ref().ok());
-    for (i, op) in job.operations.iter().enumerate() {
-        let name = format!("{}. {}", i + 1, op.label());
-        let number = answered.and_then(|v| v["operations"][i]["number"].as_u64()).map(|n| format!("T{n}, ")).unwrap_or_default();
+    let answered = panel.shown().and_then(Result::ok);
+    let first = job.operations.iter().take_while(|op| op.held < held).count();
+    for (n, op) in job.operations.iter().skip(first).take_while(|op| op.held == held).enumerate() {
+        let i = first + n;
+        let name = format!("{}. {}", n + 1, op.label());
+        let number = answered.and_then(|v| v["operations"][n]["number"].as_u64()).map(|n| format!("T{n}, ")).unwrap_or_default();
         ui_kit::row(ui, &name, |ui| {
             ui.push_id(("cam_job_row", i), |ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                let last = i + 1 == job.operations.len();
-                if ui_kit::compact_button(ui, ui_kit::MOVE_UP, "Move up", i > 0, false).clicked() {
+                let last = job.operations.get(i + 1).is_none_or(|next| next.held != held);
+                if ui_kit::compact_button(ui, ui_kit::MOVE_UP, "Move up", n > 0, false).clicked() {
                     asked.job = Some(JobEdit::Swap(i.saturating_sub(1)));
                 }
                 if ui_kit::compact_button(ui, ui_kit::MOVE_DOWN, "Move down", !last, false).clicked() {
@@ -1321,11 +1524,15 @@ fn code_tab(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked:
     if !panel.job.operations.is_empty() {
         // Its own id: the page tabs above are the same control and would share its clicks.
         ui.push_id("cam_job_scope", |ui| ui_kit::segmented(ui, &mut panel.job.whole, &["This operation", "Whole job"], Default::default()));
+        if panel.job.whole == 1 && panel.job.count() > 1 {
+            setup_choice(ui, panel, false);
+        }
     }
     computing_row(ui, panel);
     let Some(Ok(v)) = panel.shown() else { return };
     let code = v["gcode"].as_str().unwrap_or_default();
-    let starts = if panel.shows_job() { &panel.job.lines } else { &panel.lines };
+    let of_setup = panel.job.lines.get(if panel.job.lines.len() > 1 { panel.fields.held } else { 0 });
+    let starts: &[usize] = if panel.shows_job() { of_setup.map_or(&[], Vec::as_slice) } else { &panel.lines };
     let height = ui_kit::row_height() * CODE_ROWS;
     // Only the lines in view are laid out: a program can have a million.
     let row = ui.painter().layout_no_wrap("G".into(), egui::FontId::monospace(Tokens::get().font_small), Tokens::get().form_dim).size().y;
@@ -1342,7 +1549,8 @@ fn code_tab(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked:
             ctx.copy_text(code.to_string());
         }
         if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", ready, false).clicked() {
-            asked.save_code = Some(code.to_string());
+            let name = if panel.shows_job() && panel.job.count() > 1 { format!("setup-{}.nc", panel.fields.held + 1) } else { "toolpath.nc".into() };
+            asked.save_code = Some((name, code.to_string()));
         }
     });
     ui.horizontal_wrapped(|ui| {
@@ -1366,7 +1574,18 @@ fn computing_row(ui: &mut egui::Ui, panel: &CamPanel) {
 /// The toolpath's numbers and the simulation, or why there is no toolpath.
 fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
     let of_job = panel.shows_job();
-    ui_kit::section_heading(ui, if of_job { "Whole job" } else { "Toolpath" });
+    let several = of_job && panel.job.count() > 1;
+    let setup = held_name(panel.fields.held);
+    ui_kit::section_heading(
+        ui,
+        if several {
+            &setup
+        } else if of_job {
+            "Whole job"
+        } else {
+            "Toolpath"
+        },
+    );
     computing_row(ui, panel);
     match panel.shown() {
         None => {}
@@ -1385,6 +1604,13 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
             ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
             if let Some(changes) = v["tool_changes"].as_u64() {
                 ui_kit::row(ui, torno_ui_text::tr("ui.cam.tool_changes"), |ui| ui_kit::text(ui, &changes.to_string(), ui_kit::Text::Cell));
+            }
+            // Where the part stands in a later setup: what the ones before it left of the block.
+            if let Some((bottom, top)) = v["simulation"]["material"]["bottom"].as_f64().zip(v["simulation"]["material"]["top"].as_f64())
+                && panel.fields.held > 0
+            {
+                let from = format!("Z{bottom:.1} \u{2013} Z{top:.1}");
+                ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_material"), |ui| ui_kit::text(ui, &from, ui_kit::Text::Cell));
             }
             simulation_rows(ui, &v["simulation"]);
         }
@@ -1433,7 +1659,8 @@ pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewp
 /// What the buttons of the window asked for during one frame.
 #[derive(Default)]
 struct Asked {
-    save_code: Option<String>,
+    /// The file's name and its text.
+    save_code: Option<(String, String)>,
     copy_sheet: bool,
     save_sheet: bool,
     suggest: bool,
@@ -1510,8 +1737,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         }
     }
     app.cam_panel = Some(panel);
-    if let Some(code) = asked.save_code {
-        save(app, "toolpath.nc", "nc", code);
+    if let Some((name, code)) = asked.save_code {
+        save(app, &name, "nc", code);
     }
 }
 
@@ -1584,7 +1811,7 @@ mod tests {
         assert!(asked.elapsed() < std::time::Duration::from_secs(2), "{:?}", asked.elapsed());
         assert!(panel.waiting().is_some());
         // The last answer stays on show, and nothing of it can be taken for the new one.
-        assert_eq!(panel.shown().unwrap().clone().unwrap()["moves"], before);
+        assert_eq!(panel.shown().unwrap().unwrap()["moves"], before);
         assert!(!panel.current() && sheet_text(&mut h.app, &panel).is_err());
         h.app.cam_panel = Some(panel);
         h.frames(2);
@@ -1963,7 +2190,7 @@ mod tests {
     }
 
     fn job_answer(h: &crate::scenario::Harness) -> Value {
-        h.app.cam_panel.as_ref().unwrap().shown().unwrap().clone().unwrap()
+        h.app.cam_panel.as_ref().unwrap().shown().unwrap().unwrap().clone()
     }
 
     #[test]
@@ -1990,7 +2217,7 @@ mod tests {
         // The offset chosen now is the whole job's, whatever it was when each one was added.
         panel.fields.wcs = 2;
         recompute_job(&mut h.app, &mut panel);
-        let code = panel.shown().unwrap().clone().unwrap()["gcode"].as_str().unwrap().to_string();
+        let code = panel.shown().unwrap().unwrap()["gcode"].as_str().unwrap().to_string();
         assert!(code.contains("\nG56\n") && !code.contains("G54"), "{code}");
         // Open the drill, move it first and change its depth in place.
         panel.job.apply(JobEdit::Open(1), &mut panel.fields);
@@ -1998,19 +2225,19 @@ mod tests {
         panel.job.apply(JobEdit::Swap(0), &mut panel.fields);
         assert_eq!(panel.job.editing, Some(0));
         panel.fields.depth = "9".into();
-        panel.job.put(&panel.fields);
+        panel.job.put(&mut panel.fields);
         assert_eq!((panel.job.operations.len(), panel.job.editing), (2, None));
         let kinds: Vec<(&str, &str)> = panel.job.operations.iter().map(|o| (o.operation_name(), o.depth.as_str())).collect();
         assert_eq!(kinds, [("drill", "9"), ("pocket", "4")]);
         // What is wrong with one of them says which.
         panel.job.operations[1].feed = "fast".into();
         recompute_job(&mut h.app, &mut panel);
-        assert!(panel.shown().unwrap().clone().unwrap_err().starts_with("2. "));
+        assert!(panel.shown().unwrap().unwrap_err().starts_with("2. "));
         panel.job.apply(JobEdit::Remove(1), &mut panel.fields);
         panel.job.apply(JobEdit::Remove(7), &mut panel.fields);
         panel.job.apply(JobEdit::Swap(0), &mut panel.fields);
         recompute_job(&mut h.app, &mut panel);
-        assert_eq!(panel.shown().unwrap().clone().unwrap()["tool_changes"], json!(0));
+        assert_eq!(panel.shown().unwrap().unwrap()["tool_changes"], json!(0));
         // With none left the tab shows the operation's own numbers again.
         panel.job.apply(JobEdit::Remove(0), &mut panel.fields);
         assert!(!panel.shows_job() && panel.shown().is_some());
@@ -2055,12 +2282,142 @@ mod tests {
         assert_eq!(count(&h), 1);
     }
 
+    /// Puts an operation read from the face of "Part" at `point` in the job, as its button does.
+    fn add_from(h: &mut crate::scenario::Harness, facing_it: impl Fn(Vec3, Vec3) -> bool, point: Vec3) {
+        let index = facing(h, facing_it);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        h.app.cam_panel.as_mut().unwrap().fields.depth = "2".into();
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        put_in_job(&mut h.app, &mut panel);
+        h.app.cam_panel = Some(panel);
+    }
+
+    /// The top's pocket, the right side, the top again: two setups, the first with two operations.
+    fn two_setups(h: &mut crate::scenario::Harness) {
+        pocketed(h);
+        open(&mut h.app, Some(2));
+        h.app.cam_panel.as_mut().unwrap().fields.stock = "40,20,60".into();
+        add_from(h, |_, n| n.x > 0.9, Vec3::new(60., 5., 5.));
+        let top = |at: Vec3, n: Vec3| n.z > 0.9 && at.z > 19.9;
+        add_from(h, top, Vec3::new(2., 2., 20.));
+        add_from(h, |_, n| n.x > 0.9, Vec3::new(60., 5., 5.));
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        panel.page = JOB_TAB;
+        open(&mut h.app, None);
+    }
+
+    fn helds(panel: &CamPanel) -> Vec<usize> {
+        panel.job.operations.iter().map(|op| op.held).collect()
+    }
+
+    #[test]
+    fn a_face_on_another_side_goes_in_a_setup_of_its_own_with_its_own_program() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_setups(&mut h);
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        // The third one is on the first one's side, and went back to it.
+        assert_eq!((helds(panel), panel.fields.held), (vec![0, 0, 1], 0));
+        assert_eq!(panel.shown().unwrap().unwrap()["operations"].as_array().map(Vec::len), Some(2));
+        let first = panel.shown().unwrap().unwrap()["frame"]["z"].clone();
+        // Each has its own work offset and reach.
+        panel.job.turn_to(&mut panel.fields, 1);
+        assert_eq!((panel.fields.wcs, panel.fields.stock.as_str()), (0, "40,20,60"));
+        panel.fields.wcs = 1;
+        settle(&mut h.app);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        let second = panel.shown().unwrap().unwrap().clone();
+        assert_eq!((first, second["frame"]["z"].clone()), (json!([1.0, 0.0, 0.0]), json!([0.0, 0.0, 1.0])));
+        assert!(second["gcode"].as_str().unwrap().contains("\nG55\n"), "{}", second["gcode"]);
+        assert!(second["simulation"]["material"]["top"].is_number(), "{}", second["simulation"]);
+        assert_eq!(panel.job.lines.len(), 2);
+        let sheet = sheet_text(&mut h.app, &panel).unwrap();
+        assert!(sheet.contains("setup 1 of 2") && sheet.contains("setup 2 of 2") && sheet.contains("G55"), "{sheet}");
+        panel.job.turn_to(&mut panel.fields, 0);
+        assert_eq!(panel.fields.wcs, 0);
+        assert!(panel.shown().unwrap().unwrap()["gcode"].as_str().unwrap().contains("\nG54\n"));
+
+        // They are kept in the design, and come back with it.
+        keep_setup(&mut h.app, &mut panel);
+        let mut again = CamPanel::default();
+        follow_design(&mut h.app, &mut again);
+        assert_eq!((helds(&again), again.fields.held, again.fields.wcs), (vec![0, 0, 1], 0, 0));
+        assert_eq!(again.job.asked(&again.fields), panel.job.asked(&panel.fields));
+        again.job.turn_to(&mut again.fields, 1);
+        assert_eq!(again.fields.wcs, 1);
+    }
+
+    #[test]
+    fn a_job_of_one_setup_is_saved_as_before() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let kept = h.app.session.execute("document.metadata", &json!({})).unwrap()["metadata"][JOB_KEY].clone();
+        // An older Torno reads this; one it could not read would have a key it does not know.
+        assert!(kept.get("setups").is_none() && kept["operations"].as_array().unwrap().iter().all(|op| op.get("held").is_none()), "{kept}");
+    }
+
+    #[test]
+    fn setups_are_added_changed_and_closed_up() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        panel.fields.wcs = 3;
+        // The choice after the last one is a new setup; until it has an operation the numbers on show
+        // are the operation's own.
+        panel.job.turn_to(&mut panel.fields, 1);
+        assert_eq!((panel.fields.held, panel.fields.wcs, panel.shows_job()), (1, 0, false));
+        panel.fields.wcs = 4;
+        put_in_job(&mut h.app, &mut panel);
+        panel.job.turn_to(&mut panel.fields, 9);
+        assert_eq!(panel.fields.held, 2, "no further than a new one");
+        panel.fields.wcs = 5;
+        put_in_job(&mut h.app, &mut panel);
+        let offsets = |panel: &CamPanel| panel.job.asked(&panel.fields).iter().map(|op| (op.held, op.wcs)).collect::<Vec<_>>();
+        assert_eq!(offsets(&panel), [(0, 3), (0, 3), (1, 4), (2, 5)]);
+        // An operation moves within its setup only.
+        panel.job.apply(JobEdit::Swap(1), &mut panel.fields);
+        assert_eq!(panel.job.operations.iter().map(Fields::operation_name).collect::<Vec<_>>(), ["pocket", "drill", "drill", "drill"]);
+        // Opened and put in another setup it is cut last there, and the one it left is closed up.
+        panel.job.apply(JobEdit::Open(2), &mut panel.fields);
+        assert_eq!((panel.fields.held, panel.fields.wcs), (1, 4));
+        panel.job.turn_to(&mut panel.fields, 0);
+        panel.fields.depth = "7".into();
+        panel.job.put(&mut panel.fields);
+        assert_eq!(offsets(&panel), [(0, 3), (0, 3), (0, 3), (1, 5)]);
+        assert_eq!((panel.job.operations[2].depth.as_str(), panel.fields.held, panel.fields.wcs), ("7", 0, 3));
+        // Removing the last operation of the setup on show turns to the one that is left.
+        panel.job.turn_to(&mut panel.fields, 1);
+        panel.job.apply(JobEdit::Remove(3), &mut panel.fields);
+        assert_eq!((offsets(&panel), panel.fields.held, panel.fields.wcs), (vec![(0, 3); 3], 0, 3));
+        // Emptying a setup before the one on show does not take its offset away.
+        panel.job.turn_to(&mut panel.fields, 1);
+        panel.fields.wcs = 2;
+        panel.job.put(&mut panel.fields);
+        for _ in 0..3 {
+            panel.job.apply(JobEdit::Remove(0), &mut panel.fields);
+        }
+        assert_eq!((offsets(&panel), panel.fields.held, panel.fields.wcs), (vec![(0, 2)], 0, 2));
+        // What is wrong says in which setup.
+        panel.job.turn_to(&mut panel.fields, 1);
+        panel.job.put(&mut panel.fields);
+        panel.job.operations[1].feed = "fast".into();
+        recompute_job(&mut h.app, &mut panel);
+        let e = panel.shown().unwrap().unwrap_err();
+        assert!(e.starts_with("Setup 2: 1. "), "{e}");
+    }
+
     #[test]
     fn a_saved_job_the_window_cannot_read_is_left_as_it_is() {
         for saved in [
             json!({"version": 2, "operations": []}),
             json!({"version": 1, "operations": [{"operation": "turning"}]}),
             json!({"version": 1, "operations": [{"operation": "pocket", "wcs": 99}]}),
+            json!({"version": 1, "setup": {}, "operations": [{"operation": "pocket", "held": 1}]}),
+            json!({"version": 1, "setup": {}, "setups": [{}], "operations": [{"operation": "pocket"}]}),
+            json!({"version": 1, "setup": {}, "setups": [{"reach": 1}], "operations": [{"operation": "pocket"}, {"operation": "pocket", "held": 1}]}),
         ] {
             let mut h = crate::scenario::Harness::new();
             h.app.home.open = false;
@@ -2284,6 +2641,9 @@ mod tests {
                 ("job", Some("cam.pocket")),
                 ("job-code", Some("cam.pocket")),
                 ("computing", Some("cam.pocket")),
+                ("setups", Some("cam.pocket")),
+                ("setups-code", Some("cam.pocket")),
+                ("setups-spanish", Some("cam.pocket")),
             ] {
                 // One picture at a time while its part of the window is worked on.
                 if std::env::var("TORNO_CAM_EVIDENCE_ONLY").is_ok_and(|only| !name.contains(&only)) {
@@ -2297,7 +2657,7 @@ mod tests {
                 if let Some(id) = button {
                     h.step(&json!({"start": id})).unwrap();
                 }
-                if name == "spanish" {
+                if name.ends_with("spanish") {
                     // Longer words than the English ones: the tabs must still fit.
                     h.app.preferences.language = "es".into();
                 }
@@ -2331,10 +2691,17 @@ mod tests {
                     two_in_a_job(&mut h);
                     let mut panel = h.app.cam_panel.take().unwrap();
                     panel.fields = Fields { operation: 4, diameter: "10".into(), stock: panel.fields.stock.clone(), ..Fields::default() };
-                    panel.job.put(&panel.fields);
+                    panel.job.put(&mut panel.fields);
                     panel.page = if name == "job" { JOB_TAB } else { CODE_TAB };
                     h.app.cam_panel = Some(panel);
                     open(&mut h.app, None);
+                }
+                if name.starts_with("setups") {
+                    two_setups(&mut h);
+                    let panel = h.app.cam_panel.as_mut().unwrap();
+                    panel.job.turn_to(&mut panel.fields, 1);
+                    panel.page = if name == "setups-code" { CODE_TAB } else { JOB_TAB };
+                    settle(&mut h.app);
                 }
                 if name == "tap" {
                     let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
@@ -2381,7 +2748,7 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if matches!(name, "preview" | "face" | "side") && frame == 4 {
+                    if (matches!(name, "preview" | "face" | "side") || name.starts_with("setups")) && frame == 4 {
                         h.app.run("view.fit", json!({})).unwrap();
                     }
                     let mut output = h.ctx.run_ui(

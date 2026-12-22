@@ -4,11 +4,13 @@
 //! same call with the operation fixed, one per button of the Manufacture workspace. `cam.setup`
 //! checks a work offset and machine travel, `cam.feeds_speeds` suggests a tool's speeds and
 //! `cam.setup_sheet` writes the sheet an operator reads; `cam.job` (see `cam_job`) puts several
-//! operations in one program. An operation reads the design only through
+//! operations in one program and `cam.setups` (see `cam_setups`) makes one for each way of holding a part. An operation reads the design only through
 //! `sketch` (and `profile`), see `cam_sketch`, or through `face`, see `cam_face`. Nothing is
 //! changed, so none of them has an undo step.
 
-use nodalia_cam::{CamError, Cut, Cutter, Dialect, Material, SheetLine, Side, Step, Stock, Tool, Toolpath, Travel};
+use std::sync::Arc;
+
+use nodalia_cam::{CamError, Cut, Cutter, Dialect, Material, Placement, Report, SheetLine, Side, Simulation, Step, Stock, Tool, Toolpath, Travel};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -409,30 +411,69 @@ fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
 /// reported in the answer, not as a failure of the toolpath itself. With several paths the answer
 /// also says what each one did, in `operations`.
 pub(super) fn simulate(stock: &Stock, cell: Option<f64>, cuts: &[(Cutter, &Toolpath)]) -> Value {
+    let only = Held { place: UPRIGHT.placement(0.0), cuts: cuts.to_vec() };
+    simulate_setups(stock, cell, &[only]).pop().map_or(Value::Null, |s| s.answer)
+}
+
+/// One way of holding the part, and what is cut in it.
+pub(super) struct Held<'a> {
+    pub(super) place: Placement,
+    pub(super) cuts: Vec<(Cutter, &'a Toolpath)>,
+}
+
+/// What a setup's simulation says.
+pub(super) struct Simulated {
+    /// The lowest and the highest material there was before it.
+    pub(super) extent: Option<(f64, f64)>,
+    pub(super) answer: Value,
+}
+
+/// The same for a part held several ways, one after another: each setup cuts what the ones before it
+/// left of the block, which is the first one's. One answer for each.
+pub(super) fn simulate_setups(stock: &Stock, cell: Option<f64>, setups: &[Held]) -> Vec<Simulated> {
     let long = (stock.max[0] - stock.min[0]).max(stock.max[1] - stock.min[1]);
     let wanted = || !torno_doc::progress::cancelled();
-    let run = |cell: f64| -> std::result::Result<_, CamError> {
-        let mut sim = nodalia_cam::Simulation::new(stock, cell)?;
-        let reports = cuts.iter().map(|(cutter, path)| sim.run_while(cutter, path, &wanted)).collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok((sim.cell_size(), reports))
+    let one = |earlier: &[(Placement, Arc<Simulation>)], held: &Held, cell: f64| -> std::result::Result<_, CamError> {
+        let mut sim = if earlier.is_empty() { Simulation::new(stock, cell)? } else { Simulation::after(earlier, &held.place, cell, &wanted)? };
+        let extent = Some(sim.extent());
+        let reports = held.cuts.iter().map(|(cutter, path)| sim.run_while(cutter, path, &wanted)).collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok((Simulated { extent, answer: said(sim.cell_size(), &reports) }, sim))
     };
-    let run = match cell {
+    let run = |cell: f64| {
+        let (mut earlier, mut done) = (Vec::with_capacity(setups.len()), Vec::with_capacity(setups.len()));
+        for held in setups {
+            match one(&earlier, held, cell) {
+                Ok((simulated, sim)) => {
+                    done.push(simulated);
+                    earlier.push((held.place, Arc::new(sim)));
+                }
+                Err(e) => return (done, Some(e)),
+            }
+        }
+        (done, None)
+    };
+    let (mut done, failed) = match cell {
         Some(cell) => run(cell),
         None => {
             // A job too big for the usual cell is simulated on coarser ones; the answer says which.
             let mut cell = if long.is_finite() { (long / 300.0).clamp(0.05, 1.0) } else { 1.0 };
             loop {
                 match run(cell) {
-                    Err(CamError::TooLarge(_)) if cell < 25.0 => cell *= 2.0,
+                    (_, Some(CamError::TooLarge(_))) if cell < 25.0 => cell *= 2.0,
                     done => break done,
                 }
             }
         }
     };
-    let (cell, reports) = match run {
-        Ok(done) => done,
-        Err(e) => return json!({"error": e.to_string()}),
-    };
+    if let Some(e) = failed {
+        // Nor can the setups after the one that failed be, without what it left.
+        let error = e.to_string();
+        done.resize_with(setups.len(), || Simulated { extent: None, answer: json!({"error": error}) });
+    }
+    done
+}
+
+fn said(cell: f64, reports: &[Report]) -> Value {
     let mut out = json!({
         "removed_mm3": reports.iter().map(|r| r.removed_mm3).sum::<f64>(),
         "rapid_in_material": reports.iter().map(|r| r.rapid_in_material).sum::<u64>(),
@@ -519,7 +560,7 @@ fn setup_sheet(_s: &mut Session, p: &Value) -> Result<Value> {
         .iter()
         .map(|l| SheetLine { name: l.name.clone(), number: None, tool: l.tool.tool(), depth: l.depth, length_mm: l.length_mm, seconds: l.seconds })
         .collect();
-    let text = nodalia_cam::setup_sheet(i.title.as_deref().unwrap_or("Job"), &setup, i.stock, &lines);
+    let text = nodalia_cam::setup_sheet(i.title.as_deref().unwrap_or("Job"), &setup, i.stock.map(nodalia_cam::Block::Whole), &lines);
     Ok(json!({"text": text}))
 }
 

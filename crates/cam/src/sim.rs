@@ -172,6 +172,11 @@ impl Simulation {
         self.cell
     }
 
+    /// The lowest and the highest material there was before the first cut.
+    pub fn extent(&self) -> (f64, f64) {
+        (self.bottom, self.ceiling)
+    }
+
     /// The material height at a point, or `None` outside the stock.
     pub fn height_at(&self, x: f64, y: f64) -> Option<f64> {
         let (fx, fy) = ((x - self.origin[0]) / self.cell, (y - self.origin[1]) / self.cell);

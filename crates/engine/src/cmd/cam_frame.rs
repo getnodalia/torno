@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use solidcore_record::{Plane, Vec3};
 use torno_geom::prelude::*;
 
+use crate::Session;
+
 /// Three square directions of the part, right-handed: the program's axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
@@ -91,10 +93,16 @@ impl Frame {
         nodalia_cam::Turned { up: array(self.z), x: array(self.x) }
     }
 
+    /// Where a program with its zero `z0` up from the part's origin is in the part.
+    pub(super) fn placement(&self, z0: f64) -> nodalia_cam::Placement {
+        nodalia_cam::Placement { origin: array(self.z * z0), x: array(self.x), y: array(self.y), z: array(self.z) }
+    }
+
     /// The frame as an answer gives it: the program's axes in the part, and the place of its zero,
     /// `z0` up from the part's origin.
     pub(super) fn describe(&self, z0: f64) -> Value {
-        json!({"origin": array(self.z * z0), "x": array(self.x), "y": array(self.y), "z": array(self.z)})
+        let at = self.placement(z0);
+        json!({"origin": at.origin, "x": at.x, "y": at.y, "z": at.z})
     }
 }
 
@@ -140,6 +148,19 @@ fn exact(d: Vec3) -> Vec3 {
 /// Three numbers to write, without a negative zero.
 fn array(v: Vec3) -> [f64; 3] {
     [v.x + 0.0, v.y + 0.0, v.z + 0.0]
+}
+
+/// Where a `cam.<operation>` call has its program's zero and axes, when it reads a sketch or a face
+/// that is there. A shape given in numbers goes with any.
+pub fn way_held(s: &Session, operation: &str, call: &Value) -> Option<nodalia_cam::Placement> {
+    let read = super::cam::place(s, "cam.job", operation, call).ok()?.read?;
+    Some(read.frame.placement(read.z0))
+}
+
+/// Whether one program can cut what reads both, by the same measure as `cam.job`.
+pub fn same_way(a: &nodalia_cam::Placement, b: &nodalia_cam::Placement) -> bool {
+    let near = |a: [f64; 3], b: [f64; 3], by: f64| a.iter().zip(b).all(|(a, b)| (a - b).abs() < by);
+    near(a.x, b.x, SAME) && near(a.z, b.z, SAME) && near(a.origin, b.origin, 1e-4)
 }
 
 #[cfg(test)]

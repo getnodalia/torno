@@ -3,7 +3,7 @@
 //! is changed only when the next operation has another number, and the simulation cuts every
 //! operation from what the ones before it left. Nothing in the design changes.
 
-use nodalia_cam::{Cutter, SheetLine, Step};
+use nodalia_cam::{Block, Cutter, Dialect, SheetLine, Step};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -40,7 +40,7 @@ struct In {
 }
 
 /// One operation worked out, before the tools without a number get theirs.
-struct Op {
+pub(super) struct Op {
     name: String,
     number: Option<u32>,
     /// Two operations with the same one use the same tool.
@@ -48,27 +48,65 @@ struct Op {
     made: Made,
 }
 
+impl Op {
+    pub(super) fn diameter(&self) -> f64 {
+        self.made.tool.diameter
+    }
+}
+
+/// One program worked out, before its tools are numbered.
+pub(super) struct Plan {
+    title: String,
+    setup: nodalia_cam::Setup,
+    pub(super) ops: Vec<Op>,
+    frame: Frame,
+    /// The height of its z 0 over the part's origin, along the way that is up.
+    z0: f64,
+    /// What a block given by its size is centred on.
+    pub(super) reach: Option<[[f64; 2]; 2]>,
+}
+
+impl Plan {
+    pub(super) fn placement(&self) -> nodalia_cam::Placement {
+        self.frame.placement(self.z0)
+    }
+
+    pub(super) fn cuts(&self) -> Vec<(Cutter, &nodalia_cam::Toolpath)> {
+        self.ops.iter().map(|op| (op.made.cutter, &op.made.path)).collect()
+    }
+}
+
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(CMD, e.to_string()))?;
-    if i.operations.is_empty() {
-        return Err(bad(CMD, "`operations` needs at least one operation"));
-    }
-    if i.operations.len() > nodalia_cam::MAX_STEPS {
-        return Err(bad(CMD, format!("at most {} operations", nodalia_cam::MAX_STEPS)));
-    }
     let dialect = dialect_of(CMD, i.dialect.as_deref())?;
-    let mut setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
-    let title = i.title.as_deref().unwrap_or("Job");
+    let plan = plan(s, CMD, &i.operations, i.setup.as_ref(), i.title.as_deref().unwrap_or("Job"))?;
+    let numbers = number_tools(CMD, &plan.ops.iter().collect::<Vec<_>>(), &|n| (n + 1).to_string())?;
+    let stock = i.stock.as_ref().map(|st| st.block(CMD, plan.reach)).transpose()?;
+    let block = stock.as_ref().map(Block::of);
+    let mut out = answer(CMD, &plan, &numbers, dialect, block)?;
+    if let Some(stock) = &stock {
+        out["simulation"] = simulate(stock, i.cell, &plan.cuts());
+    }
+    Ok(out)
+}
 
-    let mut ops: Vec<Op> = Vec::with_capacity(i.operations.len());
+/// Works out the operations of one program and how it holds the part.
+pub(super) fn plan(s: &Session, cmd: &str, operations: &[Value], setup: Option<&SetupIn>, title: &str) -> Result<Plan> {
+    if operations.is_empty() {
+        return Err(bad(cmd, "`operations` needs at least one operation"));
+    }
+    if operations.len() > nodalia_cam::MAX_STEPS {
+        return Err(bad(cmd, format!("at most {} operations", nodalia_cam::MAX_STEPS)));
+    }
+    let mut ops: Vec<Op> = Vec::with_capacity(operations.len());
     let (mut held, mut moves) = (None, 0usize);
     let (mut body, mut drawn) = (None, Vec::new());
-    for (n, call) in i.operations.iter().enumerate() {
-        still_wanted(CMD)?;
-        let (op, read) = read(s, call).map_err(|e| in_operation(n, call, e))?;
+    for (n, call) in operations.iter().enumerate() {
+        still_wanted(cmd)?;
+        let (op, read) = read(s, cmd, call).map_err(|e| in_operation(cmd, n, call, e))?;
         if let Some(read) = read {
             let (first, frame, z) = *held.get_or_insert((n + 1, read.frame, read.z0));
-            hold(n + 1, &read, first, &frame, z)?;
+            hold(cmd, n + 1, &read, first, &frame, z)?;
             if read.face.is_some() {
                 body.get_or_insert(read.reach);
             } else {
@@ -77,21 +115,26 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
         moves += op.made.path.moves.len();
         if moves > nodalia_cam::MAX_MOVES {
-            return Err(bad(CMD, format!("the program would take more than {} moves; split the job", nodalia_cam::MAX_MOVES)));
+            return Err(bad(cmd, format!("the program would take more than {} moves; split the job", nodalia_cam::MAX_MOVES)));
         }
         ops.push(op);
     }
-    let numbers = number_tools(&ops)?;
+    let (_, frame, z0) = held.unwrap_or((0, UPRIGHT, 0.0));
+    let mut setup = setup.map(SetupIn::setup).unwrap_or_default();
+    setup.turned = Some(frame.turned());
+    let reach = body.or_else(|| (!drawn.is_empty()).then(|| reach_of(&drawn)));
+    Ok(Plan { title: title.to_string(), setup, ops, frame, z0, reach })
+}
 
-    let steps: Vec<Step> = ops
+/// The program, its sheet and its measures, with the tool number of each operation.
+pub(super) fn answer(cmd: &str, plan: &Plan, numbers: &[u32], dialect: Dialect, block: Option<Block>) -> Result<Value> {
+    let steps: Vec<Step> = plan
+        .ops
         .iter()
-        .zip(&numbers)
+        .zip(numbers)
         .map(|(op, number)| Step { name: &op.name, tool: &op.made.tool, number: *number, path: &op.made.path, safe_z: op.made.safe_z })
         .collect();
-    let (_, frame, z0) = held.unwrap_or((0, UPRIGHT, 0.0));
-    setup.turned = Some(frame.turned());
-    let gcode = nodalia_cam::program(title, &steps, dialect, &setup).map_err(|e| bad(CMD, e.to_string()))?;
-
+    let gcode = nodalia_cam::program(&plan.title, &steps, dialect, &plan.setup).map_err(|e| bad(cmd, e.to_string()))?;
     let lines: Vec<SheetLine> = steps
         .iter()
         .map(|st| SheetLine {
@@ -103,19 +146,16 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             seconds: st.path.estimated_seconds(5000.0),
         })
         .collect();
-    let reach = body.or_else(|| (!drawn.is_empty()).then(|| reach_of(&drawn)));
-    let stock = i.stock.as_ref().map(|st| st.block(CMD, reach)).transpose()?;
-    let block = stock.as_ref().map(|b| [b.max[0] - b.min[0], b.max[1] - b.min[1], b.thickness]);
     let mut tools: Vec<(u32, f64)> = Vec::new();
     for st in &steps {
         if !tools.iter().any(|(n, _)| *n == st.number) {
             tools.push((st.number, st.tool.diameter));
         }
     }
-    let mut out = json!({
-        "frame": frame.describe(z0),
+    Ok(json!({
+        "frame": plan.frame.describe(plan.z0),
         "gcode": gcode,
-        "moves": moves,
+        "moves": steps.iter().map(|st| st.path.moves.len()).sum::<usize>(),
         "cutting_length_mm": lines.iter().map(|l| l.length_mm).sum::<f64>(),
         "estimated_seconds": lines.iter().map(|l| l.seconds).sum::<f64>(),
         "min_z": steps.iter().filter_map(|st| st.path.min_z()).reduce(f64::min),
@@ -125,41 +165,36 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             "name": st.name, "number": st.number, "moves": st.path.moves.len(),
             "cutting_length_mm": l.length_mm, "estimated_seconds": l.seconds, "min_z": st.path.min_z(),
         })).collect::<Vec<_>>(),
-        "sheet": nodalia_cam::setup_sheet(title, &setup, block, &lines),
-    });
-    if let Some(stock) = &stock {
-        let cuts: Vec<_> = ops.iter().map(|op| (op.made.cutter, &op.made.path)).collect();
-        out["simulation"] = simulate(stock, i.cell, &cuts);
-    }
-    Ok(out)
+        "sheet": nodalia_cam::setup_sheet(&plan.title, &plan.setup, block, &lines),
+    }))
 }
 
 /// Operation `n` must hold the part as operation `first` does: the same way up, with z 0 at the same
 /// height. The part would have to be turned over between them, or both tops be cut as if they were one.
-fn hold(n: usize, read: &Read, first: usize, frame: &Frame, z: f64) -> Result<()> {
+fn hold(cmd: &str, n: usize, read: &Read, first: usize, frame: &Frame, z: f64) -> Result<()> {
     if !read.frame.is(frame) {
         let (here, there) = (read.frame.said(), frame.said());
         return Err(bad(
-            CMD,
+            cmd,
             format!("operation {n} has the part's {here} up and operation {first} its {there}; one program holds the part one way"),
         ));
     }
     if (z - read.z0).abs() > 1e-4 {
         let here = read.z0;
-        return Err(bad(CMD, format!("operation {n} has its z 0 at {here} mm in the part and operation {first} at {z} mm; one program has one z 0")));
+        return Err(bad(cmd, format!("operation {n} has its z 0 at {here} mm in the part and operation {first} at {z} mm; one program has one z 0")));
     }
     Ok(())
 }
 
 /// One operation of the job, and how it sits in the part when the design says.
-fn read(s: &Session, call: &Value) -> Result<(Op, Option<Read>)> {
-    let Some(asked) = call.as_object() else { return Err(bad(CMD, "it must be an object")) };
+fn read(s: &Session, cmd: &str, call: &Value) -> Result<(Op, Option<Read>)> {
+    let Some(asked) = call.as_object() else { return Err(bad(cmd, "it must be an object")) };
     if let Some(key) = OF_THE_JOB.iter().find(|k| asked.contains_key(**k)) {
-        return Err(bad(CMD, format!("`{key}` belongs to the job, not to one operation")));
+        return Err(bad(cmd, format!("`{key}` belongs to the job, not to one operation")));
     }
     let operation = call.get("operation").and_then(Value::as_str).unwrap_or_default().to_string();
-    let placed = place(s, CMD, &operation, call)?;
-    let made = make(CMD, &placed.params)?;
+    let placed = place(s, cmd, &operation, call)?;
+    let made = make(cmd, &placed.params)?;
     let name = call.get("name").and_then(Value::as_str).unwrap_or(&operation).to_string();
     let tool_key = match call.get("tool").and_then(Value::as_str) {
         Some(saved) => format!("saved {}", saved.trim().to_lowercase()),
@@ -176,8 +211,8 @@ fn read(s: &Session, call: &Value) -> Result<(Op, Option<Read>)> {
 }
 
 /// The tool number of each operation: its own, or the one of an operation with the same tool, or the
-/// next that no operation has.
-fn number_tools(ops: &[Op]) -> Result<Vec<u32>> {
+/// next that no operation has. `said` is how a message names one of them.
+pub(super) fn number_tools(cmd: &str, ops: &[&Op], said: &dyn Fn(usize) -> String) -> Result<Vec<u32>> {
     let mut known: Vec<(&str, u32)> = Vec::new();
     for op in ops {
         if let Some(n) = op.number
@@ -192,7 +227,7 @@ fn number_tools(ops: &[Op]) -> Result<Vec<u32>> {
             Some(n) => n,
             None => {
                 let taken = |n: &u32| known.iter().any(|(_, k)| k == n) || ops.iter().any(|o| o.number == Some(*n));
-                let n = (1..=999).find(|n| !taken(n)).ok_or_else(|| bad(CMD, "more than 999 tools"))?;
+                let n = (1..=999).find(|n| !taken(n)).ok_or_else(|| bad(cmd, "more than 999 tools"))?;
                 known.push((&op.tool_key, n));
                 n
             }
@@ -205,11 +240,11 @@ fn number_tools(ops: &[Op]) -> Result<Vec<u32>> {
         if let Some(j) = (0..i).find(clash) {
             let n = out.get(i).copied().unwrap_or_default();
             return Err(bad(
-                CMD,
+                cmd,
                 format!(
                     "operations {} and {} both use T{n}, one with a V cutter and the other with a flat tool; give each tool its own number",
-                    j + 1,
-                    i + 1
+                    said(j),
+                    said(i)
                 ),
             ));
         }
@@ -222,11 +257,11 @@ fn pointed(cutter: &Cutter) -> bool {
 }
 
 /// The error with the operation it is about.
-fn in_operation(n: usize, call: &Value, e: EngineError) -> EngineError {
+fn in_operation(cmd: &str, n: usize, call: &Value, e: EngineError) -> EngineError {
     let what = call.get("name").or_else(|| call.get("operation")).and_then(Value::as_str).unwrap_or("?");
     let what: String = what.chars().filter(|c| !c.is_control()).take(60).collect();
     match e {
-        EngineError::BadParams { msg, .. } => bad(CMD, format!("operation {} ({what}): {msg}", n + 1)),
+        EngineError::BadParams { msg, .. } => bad(cmd, format!("operation {} ({what}): {msg}", n + 1)),
         other => other,
     }
 }

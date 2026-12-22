@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{CamError, Tool, invalid};
+use crate::{CamError, Stock, Tool, invalid};
 
 /// Where the program's coordinates sit on the machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,9 +146,24 @@ fn clock(secs: f64) -> String {
     if m == 0 { format!("{s} s") } else { format!("{m} min {s} s") }
 }
 
+/// The material a setup starts with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Block {
+    /// An uncut block of this size, its top at Z0.
+    Whole([f64; 3]),
+    /// What earlier setups left, between these heights.
+    Left { bottom: f64, top: f64 },
+}
+
+impl Block {
+    pub fn of(stock: &Stock) -> Self {
+        Self::Whole([stock.max[0] - stock.min[0], stock.max[1] - stock.min[1], stock.thickness])
+    }
+}
+
 /// The sheet an operator reads at the machine: the job, the work offset, the stock and each
 /// operation's tool, speeds, depth and time.
-pub fn setup_sheet(title: &str, setup: &Setup, stock: Option<[f64; 3]>, lines: &[SheetLine]) -> String {
+pub fn setup_sheet(title: &str, setup: &Setup, block: Option<Block>, lines: &[SheetLine]) -> String {
     let mut out = String::new();
     let clean: String = title.chars().filter(|c| !c.is_control()).take(80).collect();
     let _ = writeln!(out, "Setup sheet: {clean}");
@@ -156,8 +171,14 @@ pub fn setup_sheet(title: &str, setup: &Setup, stock: Option<[f64; 3]>, lines: &
     if let Some(said) = setup.turned.and_then(|t| t.said()) {
         let _ = writeln!(out, "{said}");
     }
-    if let Some(s) = stock {
-        let _ = writeln!(out, "Stock: {} x {} x {} mm (X x Y x Z), top face at Z0", num(s[0]), num(s[1]), num(s[2]));
+    match block {
+        Some(Block::Whole([x, y, z])) => {
+            let _ = writeln!(out, "Stock: {} x {} x {} mm (X x Y x Z), top face at Z0", num(x), num(y), num(z));
+        }
+        Some(Block::Left { bottom, top }) => {
+            let _ = writeln!(out, "Stock: what the setups before this one left, from Z{} to Z{}", num(bottom), num(top));
+        }
+        None => {}
     }
     if let Some(t) = &setup.travel {
         let _ = writeln!(

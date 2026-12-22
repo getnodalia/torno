@@ -438,11 +438,18 @@ fn feeds_and_speeds_start_from_surface_speed_and_chip_load() {
 #[test]
 fn the_setup_sheet_lists_the_job_and_the_operations() {
     let line = SheetLine { name: "Pocket (1)".to_string(), number: None, tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
-    let s = setup_sheet("Bracket", &Setup { wcs: 54, travel: None, ..Setup::default() }, Some([80.0, 60.0, 12.0]), std::slice::from_ref(&line));
+    let s = setup_sheet(
+        "Bracket",
+        &Setup { wcs: 54, travel: None, ..Setup::default() },
+        Some(Block::Whole([80.0, 60.0, 12.0])),
+        std::slice::from_ref(&line),
+    );
     for want in ["Bracket", "G54", "80 x 60 x 12", "Pocket (1)", "6 mm", "8000", "800", "1 min 15 s", "321"] {
         assert!(s.contains(want), "missing `{want}` in\n{s}");
     }
     assert!(!s.contains("NaN"));
+    let left = setup_sheet("Bracket", &Setup::default(), Some(Block::Left { bottom: -38.0, top: 2.5 }), &[]);
+    assert!(left.contains("Stock: what the setups before this one left, from Z-38 to Z2.5\n"), "{left}");
     let empty = setup_sheet("Nothing", &Setup::default(), None, &[]);
     assert!(empty.contains("No operations"));
 }
