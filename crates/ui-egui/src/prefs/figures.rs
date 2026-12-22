@@ -89,7 +89,7 @@ pub(crate) fn status_palette_sample(ui: &mut Ui, mode: ColorVision) {
 }
 
 /// The names under the Colour vision sample (message ids), one per figure of
-/// [`ui_kit::paint_colour_vision`].
+/// [`super::pictures::colour_vision`].
 pub(crate) const COLOUR_VISION_SAMPLE: [&str; 6] =
     ["ui.colour_vision_fixed", "ui.colour_vision_projected", "ui.axes", "ui.colour_vision_bends", "ui.draft", "ui.colour_vision_failed"];
 
@@ -111,7 +111,7 @@ pub(crate) fn colour_vision_sample(ui: &mut Ui, t: &Tokens) {
     for (i, name) in COLOUR_VISION_SAMPLE.iter().enumerate() {
         let cell = Rect::from_min_size(area.min + vec2((width + gap) * i as f32, 0.0), vec2(width, figure_height));
         torno_ui_registry::publish_rect(&format!("prefs:colour_vision_sample:{i}"), cell);
-        ui_kit::paint_colour_vision(&p, cell, i, t);
+        super::pictures::colour_vision(&p, cell, i, t);
         ui_kit::centred_text(
             &p,
             Rect::from_min_size(cell.left_bottom() + vec2(0.0, t.space_3), vec2(cell.width(), t.space_16)),

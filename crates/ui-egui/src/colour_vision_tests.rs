@@ -1243,35 +1243,44 @@ fn the_sample_previews_the_mode_being_chosen() {
                 })
                 .collect();
             let near = |actual: [u8; 4], expected: egui::Color32| actual.into_iter().zip(expected.to_array()).all(|(a, b)| a.abs_diff(b) <= 2);
-            let pixel = |i: usize, x, y, colour| {
-                assert!(
-                    near(images[i].get_pixel(x, y).0, colour),
-                    "{base} {mode:?}: sample {i} pixel {x},{y} must be {colour:?}, got {:?}",
-                    images[i].get_pixel(x, y)
-                );
+            // Pictures are drawn on a 120 x 64 sheet, fitted and centred in the 84 x 44 cell.
+            let scale = 44.0_f32 / 64.0;
+            let on_cell = |x: f32, y: f32| (((84.0 - 120.0 * scale) / 2.0 + x * scale) as u32, (y * scale) as u32);
+            // A stroke is about two pixels wide, so its centre may fall between them.
+            let stroke = |i: usize, x, y, colour: egui::Color32| {
+                let (cx, cy) = on_cell(x, y);
+                let seen = (cx - 1..=cx + 1).any(|px| (cy - 1..=cy + 1).any(|py| near(images[i].get_pixel(px, py).0, colour)));
+                assert!(seen, "{base} {mode:?}: sample {i} must show {colour:?} at {x},{y}");
             };
-            pixel(0, 42, 22, want.sketch_locked);
-            pixel(1, 42, 22, want.sketch_projected);
-            pixel(2, 40, 34, want.axis_x);
-            pixel(2, 14, 20, want.axis_y);
-            // The canonical bends are dashed. Require visible runs in each semantic colour.
-            for (colour, y) in [(want.bend_up, 14), (want.bend_down, 30)] {
-                assert!((12..72).any(|x| near(images[3].get_pixel(x, y).0, colour)), "{base} {mode:?}: bend stroke {colour:?}");
+            let face = |i: usize, x, y, colour: egui::Color32| {
+                let (cx, cy) = on_cell(x, y);
+                let got = images[i].get_pixel(cx, cy);
+                assert!(near(got.0, colour), "{base} {mode:?}: sample {i} at {x},{y} must be {colour:?}, got {got:?}");
+            };
+            stroke(0, 37.0, 32.0, want.sketch_locked);
+            stroke(1, 37.0, 32.0, want.sketch_projected);
+            stroke(2, 66.0, 48.0, want.axis_x);
+            stroke(2, 40.0, 28.0, want.axis_y);
+            // Bends are dashed: require a visible run of each colour along its own line.
+            for (colour, x) in [(want.bend_up, 46.0), (want.bend_down, 74.0)] {
+                let (cx, _) = on_cell(x, 0.0);
+                let seen = (cx - 1..=cx + 1).any(|px| (12..32).any(|py| near(images[3].get_pixel(px, py).0, colour)));
+                assert!(seen, "{base} {mode:?}: bend stroke {colour:?}");
             }
-            pixel(4, 18, 18, torno_theme::srgb(want.analysis.draft[0]));
-            pixel(4, 40, 18, torno_theme::srgb(want.analysis.draft[1]));
-            pixel(4, 2, 2, want.figure_ground);
+            face(4, 32.0, 32.0, torno_theme::srgb(want.analysis.draft[0]));
+            face(4, 60.0, 32.0, torno_theme::srgb(want.analysis.draft[1]));
             let negative = torno_theme::srgb(want.analysis.draft[2]);
             let hatch = torno_theme::srgb(want.analysis.draft[2].map(|c| c * 0.6));
-            let draft = &images[4];
-            let band: Vec<_> = (54..74).flat_map(|x| (24..34).map(move |y| draft.get_pixel(x, y).0)).collect();
+            let (left, top) = on_cell(76.0, 16.0);
+            let (right, bottom) = on_cell(100.0, 48.0);
+            let band: Vec<_> = (left..right).flat_map(|x| (top..bottom).map(move |y| (x, y))).map(|(x, y)| images[4].get_pixel(x, y).0).collect();
             assert!(band.iter().any(|p| near(*p, negative)), "{base} {mode:?}: Draft retains its negative analysis colour");
             assert!(band.iter().any(|p| near(*p, hatch)), "{base} {mode:?}: Draft hatching is visible, including Off");
             // Both diagonals must be visible inside the error box; a blank rounded box fails.
-            for (x, y) in [(38, 19), (46, 18), (38, 25), (46, 25)] {
-                pixel(5, x, y, want.error);
+            for (x, y) in [(27.0, 29.0), (33.0, 29.0), (27.0, 35.0), (33.0, 35.0)] {
+                stroke(5, x, y, want.error);
             }
-            pixel(5, 24, 22, want.timeline_item_error);
+            face(5, 70.0, 25.0, want.timeline_item_error);
             let area = crate::scenario::rect_of("prefs:colour_vision_samples").unwrap();
             let page = crate::scenario::rect_of("prefs:page_body").unwrap();
             assert!(page.expand(1.0).contains_rect(area));

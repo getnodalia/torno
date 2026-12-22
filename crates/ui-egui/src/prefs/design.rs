@@ -172,14 +172,19 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 ui.spacing_mut().item_spacing.x = t.space_10;
                 for (id, label, y_up) in [("z", "Z up", false), ("y", "Y up", true)] {
                     let subtitle = Some(if id == "z" { app.tr("prefs.default") } else { "" });
-                    let response = ui_kit::option_card(
-                        ui,
-                        app.tr_label(label),
-                        subtitle,
-                        app.preferences.up_axis == id,
-                        true,
-                        ui_kit::PreferenceFigure::UpAxis(y_up),
-                    );
+                    let figure = if y_up { super::pictures::y_up } else { super::pictures::z_up };
+                    let selected = app.preferences.up_axis == id;
+                    let card = ui_kit::Card {
+                        label: app.tr_label(label),
+                        sub: subtitle,
+                        selected,
+                        enabled: true,
+                        options: None,
+                        check: selected,
+                        aspect: 120.0 / 64.0,
+                        figure: &figure,
+                    };
+                    let response = ui_kit::picture_card(ui, &card, (t.space_24 * 8.0).min(ui.max_rect().width()));
                     crate::scenario::publish_target(&format!("prefs:up_axis:{id}"), response.rect);
                     if response.clicked() {
                         app.preferences.up_axis = id.into();

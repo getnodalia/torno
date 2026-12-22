@@ -86,7 +86,7 @@ fn mouse(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
             app.tr("prefs.extra_navigation").to_owned()
         };
         let gestures = mapping_rows(app);
-        ui_kit::settings_mouse_mapping(ui, &gestures, |ui| {
+        ui_kit::settings_mouse_mapping(ui, &gestures, super::pictures::mouse, |ui| {
             let width = ui_kit::ContentWidth::label(ui, app.tr("prefs.mouse_mapping")) + t.space_16 + t.space_4;
             ui_kit::settings_form(ui, width, |ui| {
                 ui_kit::settings_row_help(ui, app.tr("prefs.mouse_mapping"), &help, |ui| {
@@ -150,9 +150,9 @@ fn mouse(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
 fn orbit(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
     ui_kit::settings_section(ui, "orbit_pivot", app.tr("ui.orbit_around"), |ui| {
         let options = [
-            ui_kit::PictureChoice { key: "Origin", label: app.tr("ui.origin"), figure: ui_kit::paint_orbit_origin },
-            ui_kit::PictureChoice { key: "View center", label: app.tr("ui.view_centre"), figure: ui_kit::paint_orbit_centre },
-            ui_kit::PictureChoice { key: "Under the cursor", label: app.tr("prefs.under_cursor"), figure: ui_kit::paint_orbit_cursor },
+            ui_kit::PictureChoice { key: "Origin", label: app.tr("ui.origin"), figure: super::pictures::orbit_origin },
+            ui_kit::PictureChoice { key: "View center", label: app.tr("ui.view_centre"), figure: super::pictures::orbit_view_centre },
+            ui_kit::PictureChoice { key: "Under the cursor", label: app.tr("prefs.under_cursor"), figure: super::pictures::orbit_cursor },
         ];
         let selected = match app.preferences.orbit_around {
             OrbitAround::Origin => 0,
@@ -289,14 +289,14 @@ fn wheel(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
 
 /// The Signed axes card: the navigator as the default view poses it.
 fn paint_signed_axes(p: &egui::Painter, rect: egui::Rect) {
-    ui_kit::paint_navigation_axes(p, rect, &crate::viewport::navigator_axes(&torno_viewport::Camera::default()));
+    super::pictures::navigator_axes(p, rect, &crate::viewport::navigator_axes(&torno_viewport::Camera::default()));
 }
 
 fn view(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
     ui_kit::settings_section(ui, "navigation_view", app.tr("ui.tab_view"), |ui| {
         let options = [
             ui_kit::PictureChoice { key: "Signed axes", label: app.tr("prefs.navigation.axes_signed"), figure: paint_signed_axes },
-            ui_kit::PictureChoice { key: "Custom", label: torno_ui_text::tr_label("Custom"), figure: ui_kit::paint_navigation_custom },
+            ui_kit::PictureChoice { key: "Custom", label: torno_ui_text::tr_label("Custom"), figure: super::pictures::navigator_custom },
         ];
         if let Some(index) = ui_kit::settings_picture_choices_sized(
             ui,

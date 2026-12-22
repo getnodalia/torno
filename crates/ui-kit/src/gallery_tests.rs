@@ -2,10 +2,16 @@
 //! specimen here is drawn from plain data; a host's own gallery (Torno's
 //! `kit_gallery_tests`) adds the specimens drawn from its data and checks them with
 //! [`check_elements`].
-use super::preferences_figures::{ThemeSample, paint_theme_thumbnail};
 use super::*;
 use egui::{Ui, vec2};
 use torno_theme::Tokens;
+
+/// The figure of the card specimens: the kit draws none of its own.
+pub fn plain_figure(p: &egui::Painter, rect: egui::Rect) {
+    let t = Tokens::get();
+    p.rect_filled(rect, 0.0, t.viewport_top);
+    p.circle_filled(rect.center(), rect.height().min(rect.width()) * 0.25, t.form_primary);
+}
 
 /// The editable state a specimen draws: two values, a selection and a check.
 pub struct Sample {
@@ -578,14 +584,16 @@ pub const ELEMENTS: &[Element] = &[
                 |ui| {
                     text(ui, "Controls", Text::Inline);
                 },
-                |ui, ()| layout_preview(ui, LayoutPreview { compact: true, labels: false, history_in_browser: false }, "Where the panels go"),
+                |ui, ()| {
+                    text(ui, "Where the panels go", Text::Inline);
+                },
             )
         });
     }),
     element!("settings_picture_choices", |ui, state| {
         let choices = [
-            PictureChoice { key: "bottom", label: "Bottom", figure: super::preferences_figure_data::paint_history_bottom },
-            PictureChoice { key: "left", label: "Left", figure: super::preferences_figure_data::paint_history_left },
+            PictureChoice { key: "bottom", label: "Bottom", figure: plain_figure },
+            PictureChoice { key: "left", label: "Left", figure: plain_figure },
         ];
         if let Some(selected) = settings_picture_choices(ui, "gallery_history", "History", &choices, state.selected % choices.len(), true) {
             state.selected = selected;
@@ -594,8 +602,8 @@ pub const ELEMENTS: &[Element] = &[
     }),
     element!("settings_picture_choices_sized", |ui, state| {
         let choices = [
-            PictureChoice { key: "origin", label: "Origin", figure: super::preferences_figure_data::paint_orbit_origin },
-            PictureChoice { key: "centre", label: "View center", figure: super::preferences_figure_data::paint_orbit_centre },
+            PictureChoice { key: "origin", label: "Origin", figure: plain_figure },
+            PictureChoice { key: "centre", label: "View center", figure: plain_figure },
         ];
         let t = Tokens::get();
         if let Some(selected) = settings_picture_choices_sized(
@@ -640,7 +648,6 @@ pub const ELEMENTS: &[Element] = &[
         );
     }),
     element!("picture_card", |ui, _| {
-        use super::preferences_figure_data as figures;
         let gap = ui.spacing().item_spacing.x;
         let width = card_width(ui.available_width(), 4, gap);
         ui.horizontal(|ui| {
@@ -654,7 +661,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_tess_coarse,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -668,7 +675,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: true,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_tess_normal,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -682,7 +689,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: Some("Has options"),
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_tess_fine,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -696,14 +703,13 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_aa_8x,
+                    figure: &plain_figure,
                 },
                 width,
             );
         });
     }),
     element!("toggle_tile", |ui, _| {
-        use super::preferences_figure_data as figures;
         let gap = ui.spacing().item_spacing.x;
         let width = card_width(ui.available_width(), 3, gap);
         ui.horizontal(|ui| {
@@ -717,7 +723,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_view_grid,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -731,7 +737,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_view_shadow,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -745,7 +751,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &figures::paint_view_perspective,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -772,31 +778,18 @@ pub const ELEMENTS: &[Element] = &[
             for kind in 0..2 {
                 let (rect, _) = ui.allocate_exact_size(vec2(88.0, 88.0 * 76.0 / 124.0), egui::Sense::hover());
                 match kind {
-                    0 => paint_theme_thumbnail(ui.painter(), rect, &light),
-                    1 => paint_theme_thumbnail(ui.painter(), rect, &dark),
+                    0 => paint_theme_sample(ui.painter(), rect, &light, 0.0),
+                    1 => paint_theme_sample(ui.painter(), rect, &dark, 0.0),
                     _ => {}
                 }
             }
         });
     }),
-    element!("preference_figures", |ui, _| {
-        ui.horizontal_wrapped(|ui| {
-            for (name, size, paint) in super::preferences_figure_data::FIGURES {
-                let width = 96.0;
-                let (rect, response) = ui.allocate_exact_size(vec2(width, width * size[1] / size[0]), egui::Sense::hover());
-                paint(ui.painter(), rect);
-                response.backing_on_hover_text(*name);
-            }
-        });
-    }),
     element!("preference_option_cards", |ui, _| {
         ui.horizontal_wrapped(|ui| {
-            for figure in [PreferenceFigure::Pivot(2), PreferenceFigure::UpAxis(true)] {
-                option_card(ui, "Choice", Some("Example"), true, true, figure);
-            }
             let t = Tokens::get();
             let width = t.space_24 * 5.0 + t.space_10;
-            for (label, figure) in [("Fine", paint_tess_fine as fn(&egui::Painter, egui::Rect)), ("8×", paint_aa_8x)] {
+            for (label, figure) in [("Fine", plain_figure as fn(&egui::Painter, egui::Rect)), ("8×", plain_figure)] {
                 picture_card(
                     ui,
                     &Card { label, sub: None, selected: true, enabled: true, options: None, check: true, aspect: 120.0 / 64.0, figure: &figure },
@@ -813,7 +806,7 @@ pub const ELEMENTS: &[Element] = &[
                     options: None,
                     check: false,
                     aspect: 120.0 / 64.0,
-                    figure: &paint_ao_on,
+                    figure: &plain_figure,
                 },
                 width,
             );
@@ -845,7 +838,7 @@ pub const ELEMENTS: &[Element] = &[
             |_| {},
             |_| {},
         );
-        settings_mouse_mapping(ui, &[(vec!["Shift".into(), "Middle drag".into()], "Orbit".into())], |_| {});
+        settings_mouse_mapping(ui, &[(vec!["Shift".into(), "Middle drag".into()], "Orbit".into())], plain_figure, |_| {});
     }),
     element!("assistant_entry", |ui, _| {
         let t = Tokens::get();
@@ -2504,7 +2497,7 @@ pub fn sample_card<'a>(label: &'a str, selected: bool, enabled: bool) -> super::
         options: None,
         check: selected,
         aspect: 120.0 / 64.0,
-        figure: &super::preferences_figure_data::paint_tess_normal,
+        figure: &plain_figure,
     }
 }
 
@@ -2608,26 +2601,22 @@ fn help_icon_opens_its_text_on_a_click_or_a_key() {
     assert!(popover().is_none(), "Escape closes the popover again");
 }
 
-/// Light and dark boards of the shared Preferences widgets and of every figure, rendered on the CPU.
+/// Light and dark boards of the shared Preferences widgets, rendered on the CPU.
 /// Set `TORNO_PREFERENCE_WIDGET_EVIDENCE` to a directory to keep the PNGs.
 #[test]
-fn preference_widgets_and_figures_board_in_both_themes() {
+fn preference_widgets_board_in_both_themes() {
     use super::test_support::{raster, textures_update};
     use std::collections::HashMap;
     let previous = torno_theme::is_dark();
     for dark in [false, true] {
         torno_theme::set_dark(dark);
-        for (board, names) in [
-            ("widgets", &["picture_card", "toggle_tile", "preset_card", "help_icon", "theme_browser", "preference_theme_thumbnails"][..]),
-            ("figures", &["preference_figures"][..]),
-        ] {
+        for (board, names) in
+            [("widgets", &["picture_card", "toggle_tile", "preset_card", "help_icon", "theme_browser", "preference_theme_thumbnails"][..])]
+        {
             for scale in [1.0_f32, 2.0] {
                 let ctx = super::test_support::context();
                 ctx.set_pixels_per_point(scale);
-                let bounds = egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    vec2(if board == "figures" { 700.0 } else { 360.0 }, if board == "figures" { 920.0 } else { 800.0 }),
-                );
+                let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(360.0, 800.0));
                 let mut textures = HashMap::new();
                 let mut image = None;
                 for _ in 0..3 {

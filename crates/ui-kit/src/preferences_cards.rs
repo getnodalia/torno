@@ -380,7 +380,12 @@ pub fn help_icon(ui: &mut Ui, text: &str) -> Response {
     }
     let t = Tokens::get();
     let size = t.space_12 + 1.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(size, size), Sense::click());
+    // A row that aligns to the top would hang the icon from its upper edge, so centre it on the
+    // control before it (on that control's first line when its label wraps).
+    let top_aligned = ui.layout().is_horizontal() && ui.layout().vertical_align() == egui::Align::Min;
+    let line = if top_aligned { ui.min_rect().height().min(ui.spacing().interact_size.y).max(size) } else { size };
+    let (slot, response) = ui.allocate_exact_size(vec2(size, line), Sense::click());
+    let rect = Rect::from_center_size(slot.center(), vec2(size, size));
     let popover = super::Container::new(ui.ctx(), super::Surface::Popup)
         .menu(&response)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)

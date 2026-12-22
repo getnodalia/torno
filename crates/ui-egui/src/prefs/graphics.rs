@@ -1,6 +1,6 @@
 //! Graphics preferences compose shared controls and canonical figures, preserving transactions.
+use super::pictures;
 use super::*;
-use ui_kit::PreferenceFigure;
 
 pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
@@ -46,10 +46,10 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             use torno_engine::doc::display_quality::DisplayQuality;
             let current = DisplayQuality::parse(&app.preferences.display_quality).unwrap_or_default();
             let figures: [fn(&egui::Painter, egui::Rect); 4] = [
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Quality(8)),
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Quality(16)),
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Quality(32)),
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Quality(64)),
+                |p, r| pictures::facets(p, r, 8),
+                |p, r| pictures::facets(p, r, 16),
+                |p, r| pictures::facets(p, r, 32),
+                |p, r| pictures::facets(p, r, 64),
             ];
             let notes = ["prefs.quality_fastest", "prefs.quality_default", "prefs.quality_smoother", "prefs.quality_slowest"];
             ui.horizontal_wrapped(|ui| {
@@ -88,10 +88,10 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 ui_kit::help_icon(ui, app.tr("settings.msaa_applies_on_restart"));
             });
             let figures: [fn(&egui::Painter, egui::Rect); 4] = [
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Antialiasing(1)),
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Antialiasing(2)),
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Antialiasing(4)),
-                |p, r| paint_graphics_figure(p, r, PreferenceFigure::Antialiasing(8)),
+                |p, r| pictures::edge_samples(p, r, 1),
+                |p, r| pictures::edge_samples(p, r, 2),
+                |p, r| pictures::edge_samples(p, r, 4),
+                |p, r| pictures::edge_samples(p, r, 8),
             ];
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
@@ -164,12 +164,10 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             ui_kit::settings_badge(ui, app.tr("prefs.graphics_page.view_bar"), false);
             let width = ((ui.available_width() - t.space_10 * 3.0) / 4.0).max(t.space_24 * 5.0 + t.space_10).min(ui.available_width());
             let tiles: [(_, _, _, fn(&egui::Painter, egui::Rect)); 4] = [
-                ("grid", "navbar.grid", app.ui.show_grid, ui_kit::paint_view_grid),
-                ("ground_shadow", "ui.ground_shadow", app.ui.ground_shadow, ui_kit::paint_view_shadow),
-                ("perspective", "navbar.perspective", app.ui.perspective, ui_kit::paint_view_perspective),
-                ("ambient_occlusion", "ui.ambient_occlusion", app.preferences.ambient_occlusion, |p, r| {
-                    paint_graphics_figure(p, r, PreferenceFigure::ContactShading(true));
-                }),
+                ("grid", "navbar.grid", app.ui.show_grid, pictures::grid),
+                ("ground_shadow", "ui.ground_shadow", app.ui.ground_shadow, pictures::ground_shadow),
+                ("perspective", "navbar.perspective", app.ui.perspective, pictures::perspective),
+                ("ambient_occlusion", "ui.ambient_occlusion", app.preferences.ambient_occlusion, pictures::contact_shading),
             ];
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
@@ -233,22 +231,22 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         ui_kit::settings_section(ui, "in_view", app.tr("prefs.graphics_page.in_view"), |ui| {
             let width = ((ui.available_width() - t.space_10 * 3.0) / 4.0).max(t.space_24 * 5.0 + t.space_10).min(ui.available_width());
             let tiles: [(_, _, _, _, fn(&egui::Painter, egui::Rect)); 4] = [
-                ("show_view_angles", "ui.view_angles", "ui.view_angles_help", app.preferences.show_view_angles, ui_kit::paint_view_angles),
+                ("show_view_angles", "ui.view_angles", "ui.view_angles_help", app.preferences.show_view_angles, pictures::view_angles),
                 (
                     "vertex_markers",
                     "Vertex markers",
                     "Show a small dot at every vertex wherever edges are drawn",
                     app.preferences.vertex_markers,
-                    ui_kit::paint_vertex_markers,
+                    pictures::vertex_markers,
                 ),
                 (
                     "quick_measure",
                     "prefs.graphics_page.quick_measure",
                     "prefs.quick_measure_note",
                     app.preferences.quick_measure,
-                    ui_kit::paint_quick_measure,
+                    pictures::quick_measure,
                 ),
-                ("show_frame_rate", "ui.frame_rate", "settings.frame_rate_note", app.preferences.show_frame_rate, ui_kit::paint_frame_rate),
+                ("show_frame_rate", "ui.frame_rate", "settings.frame_rate_note", app.preferences.show_frame_rate, pictures::frame_rate),
             ];
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
@@ -403,26 +401,6 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             });
         });
     });
-}
-
-/// Graphics uses the refined canonical pictures while retaining the shared legacy figure API.
-fn paint_graphics_figure(p: &egui::Painter, rect: egui::Rect, figure: PreferenceFigure) {
-    let paint: fn(&egui::Painter, egui::Rect) = match figure {
-        PreferenceFigure::Quality(8) => ui_kit::paint_tess_coarse,
-        PreferenceFigure::Quality(16) => ui_kit::paint_tess_normal,
-        PreferenceFigure::Quality(32) => ui_kit::paint_tess_fine,
-        PreferenceFigure::Quality(64) => ui_kit::paint_tess_ultra,
-        PreferenceFigure::Antialiasing(1) => ui_kit::paint_aa_off,
-        PreferenceFigure::Antialiasing(2) => ui_kit::paint_aa_2x,
-        PreferenceFigure::Antialiasing(4) => ui_kit::paint_aa_4x,
-        PreferenceFigure::Antialiasing(8) => ui_kit::paint_aa_8x,
-        PreferenceFigure::ContactShading(true) => ui_kit::paint_ao_on,
-        _ => {
-            ui_kit::paint_preference_figure(p, rect, figure, true);
-            return;
-        }
-    };
-    paint(p, rect);
 }
 
 /// One stroked glyph of a preset card on the design's 24 x 24 grid: a bolt, a gem or three sliders.
