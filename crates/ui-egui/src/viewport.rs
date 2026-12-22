@@ -7691,14 +7691,14 @@ impl ToastPlace {
     }
 }
 
-// The view toast is the kit's (`ui_kit::toast`): its card, buttons, × and countdown ring. Every
+// The view toast is `crate::toast`: its island, pills, × and countdown ring. Every
 // toast's width in the corner stack (`TOAST_WIDTH`) leaves room for three buttons on one row (the 3D
 // mouse offer's Calibrate…, Use Direct Driver and Never show again, #7971); longer text wraps.
-pub(crate) use crate::ui_kit::toast::{
+pub(crate) use crate::toast::{
     Action as ToastKind, Extras as ToastExtras, Lead as ToastLead, Shown as ToastShown, WIDTH as TOAST_WIDTH, countdown_left,
 };
 #[cfg(test)]
-use crate::ui_kit::toast::{action_spots as toast_action_spots, action_spots_trailing as toast_action_spots_trailing, countdown_arc};
+use crate::toast::{action_spots as toast_action_spots, action_spots_trailing as toast_action_spots_trailing, countdown_arc};
 
 /// Where the corner stack may go: the largest free rect in a `TOAST_WIDTH` column at the right of
 /// `view`, clear of `obstacles` (the axis view at the top, the view toolbar when a narrow
@@ -7756,7 +7756,7 @@ fn paint_toast_with(
     paint_toast_ext(ui, free, text, lead, actions, ToastExtras::default()).map(|toast| (toast.rect, toast.clicked, toast.buttons))
 }
 
-/// The one toast painter: the kit's toast ([`crate::ui_kit::toast::show`]) in `free`, where
+/// The one toast painter ([`crate::toast::show`]) in `free`, where
 /// Preferences › Interface › Notices places it ([`ToastPlace`]). With no actions and no extras the
 /// card is exactly the status and computing toast it always was. The buttons and the × are not
 /// live while an issue report holds CAD input.
@@ -7769,10 +7769,10 @@ fn paint_toast_ext(
     extras: ToastExtras<'_>,
 ) -> Option<ToastShown> {
     let place = match ToastPlace::current(ui.ctx()) {
-        ToastPlace::Corner => crate::ui_kit::toast::Place::Corner,
-        ToastPlace::Centre => crate::ui_kit::toast::Place::Centre,
+        ToastPlace::Corner => crate::toast::Place::Corner,
+        ToastPlace::Centre => crate::toast::Place::Centre,
     };
-    crate::ui_kit::toast::show(ui, free, place, text, lead, actions, extras)
+    crate::toast::show(ui, free, place, text, lead, actions, extras)
 }
 
 /// A click without a command: select the candidate (replacing the selection, or adding /

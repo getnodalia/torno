@@ -11,8 +11,8 @@ use torno_theme::Tokens;
 
 use super::{HOVER_BAND, OnScreen};
 use crate::{
-    SolveApp, drawing_workspace,
-    ui_kit::{self, BackingTooltipExt as _, Container, toast},
+    SolveApp, drawing_workspace, toast,
+    ui_kit::{self, BackingTooltipExt as _, Container},
 };
 
 #[derive(Default)]

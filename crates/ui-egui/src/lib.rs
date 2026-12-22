@@ -368,6 +368,7 @@ mod timeline_folders;
 pub mod timeline_left;
 mod timeline_scope;
 pub mod titlebar;
+mod toast;
 pub mod tool_cursor;
 pub mod tool_modifiers;
 pub mod toolbar;
