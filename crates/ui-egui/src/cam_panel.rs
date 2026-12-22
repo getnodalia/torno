@@ -4,18 +4,21 @@
 //! (`ui.start` of `cam.facing` … `cam.bore`); `engine.execute` still only returns the JSON. The
 //! job (work offset, machine travel, stock) sits at the top and applies to every operation. The
 //! result follows every edit of the fields. Nothing in the design changes, so closing the window
-//! leaves no undo step. Outlines come from the rectangle, points or hole list typed here; taking
-//! them from sketches and faces is the next step.
+//! leaves no undo step. Outlines come from the rectangle, points or hole list typed here, or from
+//! a sketch of the design; [`paint`] draws the resulting path over the design view.
 
 use serde_json::{Value, json};
+use solidcore_record::Vec3;
 
 use crate::SolveApp;
 use crate::ui_kit;
+use torno_theme::Tokens;
 
 /// Lines of G-code shown before the list scrolls.
 const CODE_ROWS: f32 = 12.0;
-/// The form's tabs, by the English names of what each holds; the toolpath stays beside them.
-const TABS: [&str; 4] = ["Operation", "Tool", "Cut", "Job setup"];
+/// The window's tabs, by the English names of what each holds; the toolpath's numbers stay below
+/// all but the last.
+const TABS: [&str; 5] = ["Operation", "Tool", "Cutting", "Job", "G-code"];
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
 const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
 const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Bore", "Drill"];
@@ -175,6 +178,28 @@ pub struct CamPanel {
     sketches: Vec<(u64, String)>,
     /// Which tab of the form shows (see `TABS`). Not part of the answer.
     page: usize,
+    /// The answer's path in the part's coordinates, to draw over the model.
+    drawn: Drawn,
+}
+
+/// A toolpath placed in the part: its stretches (cutting or travel), and where a rapid first ran
+/// through the stock.
+#[derive(Default)]
+struct Drawn {
+    runs: Vec<(bool, Vec<Vec3>)>,
+    crash: Option<Vec3>,
+}
+
+impl Drawn {
+    fn of(answer: &Value) -> Self {
+        let z0 = answer["path_z"].as_f64().unwrap_or(0.0);
+        let place = |p: &Value| Some(Vec3::new(p[0].as_f64()?, p[1].as_f64()?, p[2].as_f64()? + z0));
+        let run = |r: &Value| (r["cutting"].as_bool().unwrap_or(true), r["points"].as_array().into_iter().flatten().filter_map(place).collect());
+        Self {
+            runs: answer["path"].as_array().into_iter().flatten().map(run).collect(),
+            crash: place(&answer["simulation"]["first_rapid_in_material"]),
+        }
+    }
 }
 
 impl Default for CamPanel {
@@ -189,6 +214,7 @@ impl Default for CamPanel {
             library_error: None,
             sketches: Vec::new(),
             page: 0,
+            drawn: Drawn::default(),
         }
     }
 }
@@ -282,6 +308,8 @@ impl Fields {
             "dialect": DIALECTS.get(self.dialect).copied().unwrap_or("iso"),
             "setup": self.setup()?,
             "name": operation,
+            // Drawn over the model while the window is open.
+            "path": true,
         });
         // The stock sits with its corner at the work origin and its top at Z 0; the answer then
         // carries the simulated removal. A stock that is not three numbers just leaves it out:
@@ -414,6 +442,7 @@ fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
     }
     let id = format!("cam.{}", panel.fields.operation_name());
     let result = panel.fields.params().and_then(|p| app.session.execute(&id, &p).map_err(|e| e.to_string()));
+    panel.drawn = result.as_ref().map(Drawn::of).unwrap_or_default();
     panel.result = Some((panel.fields.clone(), result));
 }
 
@@ -581,14 +610,15 @@ fn sheet_text(app: &mut SolveApp, panel: &CamPanel) -> Result<String, String> {
 }
 
 /// The tab strip and the tab chosen.
-fn form(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
+fn form(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked: &mut Asked) {
     ui_kit::segmented(ui, &mut panel.page, &TABS, Default::default());
     panel.page = panel.page.min(TABS.len() - 1);
     match panel.page {
         0 => operation_tab(ui, panel),
         1 => tool_tab(ui, panel, asked),
         2 => cut_tab(ui, &mut panel.fields),
-        _ => job_tab(ui, &mut panel.fields),
+        3 => job_tab(ui, &mut panel.fields),
+        _ => code_tab(ui, ctx, panel, asked),
     }
 }
 
@@ -596,7 +626,7 @@ fn job_tab(ui: &mut egui::Ui, f: &mut Fields) {
     ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
     ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
     ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
-    ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, "x,y,z (corner at origin)");
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, torno_ui_text::tr("ui.cam.hint_stock"));
     let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
     ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
 }
@@ -700,7 +730,7 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel) {
         }
     }
     if matches!(operation, "pocket" | "contour") {
-        ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, "deg (empty: plunge)");
+        ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, torno_ui_text::tr("ui.cam.hint_ramp"));
     }
     let f = &mut panel.fields;
     if operation == "contour" {
@@ -718,8 +748,34 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel) {
     }
 }
 
-/// The toolpath's numbers, the simulation and the G-code, with what can be done with them.
-fn answer(ui: &mut egui::Ui, ctx: &egui::Context, panel: &CamPanel, asked: &mut Asked) {
+/// The program, with what can be done with it. Why there is none stands with the numbers below.
+fn code_tab(ui: &mut egui::Ui, ctx: &egui::Context, panel: &CamPanel, asked: &mut Asked) {
+    let Some((_, Ok(v))) = &panel.result else { return };
+    let code = v["gcode"].as_str().unwrap_or_default();
+    let height = ui_kit::row_height() * CODE_ROWS;
+    egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show(ui, |ui| {
+        ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", true, false).clicked() {
+            ctx.copy_text(code.to_string());
+        }
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
+            asked.save_code = Some(code.to_string());
+        }
+    });
+    ui.horizontal_wrapped(|ui| {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
+            asked.copy_sheet = true;
+        }
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
+            asked.save_sheet = true;
+        }
+    });
+}
+
+/// The toolpath's numbers and the simulation, or why there is no toolpath.
+fn answer(ui: &mut egui::Ui, panel: &CamPanel) {
     ui_kit::section_heading(ui, "Toolpath");
     match &panel.result {
         None => {}
@@ -734,29 +790,40 @@ fn answer(ui: &mut egui::Ui, ctx: &egui::Context, panel: &CamPanel, asked: &mut 
             let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
             ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
             simulation_rows(ui, &v["simulation"]);
-            let code = v["gcode"].as_str().unwrap_or_default();
-            let height = ui_kit::row_height() * CODE_ROWS;
-            egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show(ui, |ui| {
-                ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
-            });
-            ui.horizontal_wrapped(|ui| {
-                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", true, false).clicked() {
-                    ctx.copy_text(code.to_string());
-                }
-                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
-                    asked.save_code = Some(code.to_string());
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
-                    asked.copy_sheet = true;
-                }
-                if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
-                    asked.save_sheet = true;
-                }
-            });
         }
     }
+}
+
+/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, and a
+/// ring where a rapid first runs through the stock. Returns how many stretches it drew.
+pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) -> usize {
+    let Some(panel) = &app.cam_panel else { return 0 };
+    let (tokens, ink) = (Tokens::get(), crate::ink::Ink::get());
+    let cut = egui::Stroke::new(1.6, tokens.preview_sketch);
+    let travel = egui::Stroke::new(1.0, tokens.rubber_band);
+    let mut drawn = 0;
+    // Travel first, so the cuts stay on top.
+    for cutting in [false, true] {
+        for (_, points) in panel.drawn.runs.iter().filter(|r| r.0 == cutting) {
+            // A point behind the camera breaks the line there.
+            for line in points.iter().map(|p| proj.to_screen(*p)).collect::<Vec<_>>().split(Option::is_none) {
+                let line: Vec<egui::Pos2> = line.iter().flatten().copied().collect();
+                if line.len() < 2 {
+                    continue;
+                }
+                drawn += 1;
+                if cutting {
+                    painter.add(egui::Shape::line(line, cut));
+                } else {
+                    painter.extend(ui_kit::dashed_line(&line, painter.clip_rect(), travel, 5.0, 4.0));
+                }
+            }
+        }
+    }
+    if let Some(at) = panel.drawn.crash.and_then(|p| proj.to_screen(p)) {
+        painter.circle_stroke(at, 7.0, egui::Stroke::new(2.0, ink.form_error));
+    }
+    drawn
 }
 
 /// What the buttons of the window asked for during one frame.
@@ -776,21 +843,19 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(mut panel) = app.cam_panel.take() else { return };
     let title = torno_ui_text::tr_label("Toolpath");
     let mut asked = Asked::default();
+    // Beside the design, not over it: the path is drawn there while the fields are typed.
+    let (pivot, at) = crate::shell::floating_editor_anchor(app, ctx);
     let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
+        .placed(pivot, at)
         .fields()
-        .cards(3.6)
+        .cards(2.0)
         .actions("", torno_ui_text::tr("ui.close"), None)
         .show(ctx, true, |ui| {
-            // The form on the left, one tab at a time; the answer stays on the right while it is typed.
-            let gap = ui.spacing().item_spacing.x * 3.0;
-            let width = ui.available_width();
-            let (left, right) = (((width - gap) * 0.46).max(0.0), ((width - gap) * 0.54).max(0.0));
-            ui.horizontal_top(|ui| {
-                let top_down = egui::Layout::top_down(egui::Align::Min);
-                ui.allocate_ui_with_layout(egui::vec2(left, 0.0), top_down, |ui| form(ui, &mut panel, &mut asked));
-                ui.add_space(gap);
-                ui.allocate_ui_with_layout(egui::vec2(right, 0.0), top_down, |ui| answer(ui, ctx, &panel, &mut asked));
-            });
+            form(ui, ctx, &mut panel, &mut asked);
+            // The program's own tab needs the room; why there is none shows everywhere.
+            if panel.page != TABS.len() - 1 || !matches!(panel.result, Some((_, Ok(_)))) {
+                answer(ui, &panel);
+            }
         });
     if closed || action != ui_kit::Action::None {
         return;
@@ -970,6 +1035,30 @@ mod tests {
     }
 
     #[test]
+    fn the_path_is_placed_on_the_sketch_and_follows_the_fields() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel::default();
+        recompute(&mut h.app, &mut panel);
+        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.1).map(|p| p.z).fold(f64::INFINITY, f64::min);
+        assert!(panel.drawn.runs.iter().any(|r| r.0) && panel.drawn.runs.iter().any(|r| !r.0), "cuts and travel");
+        assert_eq!(low(&panel), -4.0, "typed values: the stock's top is the part's z 0");
+        // A sketch on a plane 12 mm up: the path is drawn from there.
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let sk = run(&mut h, "sketch.create", json!({"plane": "XY", "offset": "12 mm", "name": "Top"}))["sketch"].as_u64().unwrap();
+        run(&mut h, "sketch.line", json!({"points": [[0, 0], [60, 0], [60, 20], [0, 20]], "closed": true}));
+        run(&mut h, "sketch.finish", json!({}));
+        panel.fields.sketch = Some(sk);
+        refresh_sketches(&h.app, &mut panel);
+        recompute(&mut h.app, &mut panel);
+        assert!((low(&panel) - 8.0).abs() < 1e-9, "{}", low(&panel));
+        // Fields that make no toolpath leave nothing drawn.
+        panel.fields.diameter = "x".into();
+        recompute(&mut h.app, &mut panel);
+        assert!(panel.drawn.runs.is_empty());
+    }
+
+    #[test]
     fn a_ramp_angle_reaches_the_pocket_and_a_bad_one_says_so() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
@@ -1132,6 +1221,9 @@ mod tests {
                 ("sketch", Some("cam.pocket")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
+                ("preview", Some("cam.pocket")),
+                ("code", Some("cam.pocket")),
+                ("spanish", Some("cam.pocket")),
             ] {
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
@@ -1140,6 +1232,10 @@ mod tests {
                 crate::workspace::enter(&mut h.app, "manufacture").unwrap();
                 if let Some(id) = button {
                     h.step(&json!({"start": id})).unwrap();
+                }
+                if name == "spanish" {
+                    // Longer words than the English ones: the tabs must still fit.
+                    h.app.preferences.language = "es".into();
                 }
                 if name == "simulation" {
                     // A stock makes the window show what the program would take off.
@@ -1171,7 +1267,7 @@ mod tests {
                     h.app.cam_panel.as_mut().unwrap().fields.ramp = "3".into();
                     open(&mut h.app, None);
                 }
-                if name == "sketch" {
+                if matches!(name, "sketch" | "preview" | "code") {
                     // A bracket plate with a round hole, drawn in the design and picked as the outline.
                     let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
                     let sk = run(&mut h, "sketch.create", json!({"plane": "XY", "name": "Bracket plate"}))["sketch"].as_u64().unwrap();
@@ -1181,6 +1277,7 @@ mod tests {
                     let mut panel = h.app.cam_panel.take().unwrap();
                     panel.fields.sketch = Some(sk);
                     panel.fields.stock = "80,60,12".into();
+                    panel.page = if name == "code" { 4 } else { 0 };
                     h.app.cam_panel = Some(panel);
                     open(&mut h.app, None);
                 }
@@ -1191,10 +1288,13 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
+                    if name == "preview" && frame == 4 {
+                        h.app.run("view.fit", json!({})).unwrap();
+                    }
                     let mut output = h.ctx.run_ui(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
-                            time: Some(frame as f64 / 60.),
+                            time: Some(frame as f64 / 5.),
                             ..Default::default()
                         },
                         |ui| {

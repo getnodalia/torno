@@ -112,6 +112,14 @@ pub(super) fn resolve(s: &Session, cmd: &str, operation: &str, p: &Value) -> Res
     Ok(Value::Object(q))
 }
 
+/// The part's height of the program's z 0 for a call: its sketch's plane, or 0 with none. The
+/// sketch is taken to lie on the top of the stock.
+pub(super) fn height(s: &Session, cmd: &str, p: &Value) -> Result<f64> {
+    let Some(key) = p.get("sketch") else { return Ok(0.0) };
+    let id = super::features::sketch_id(s, Some(key), cmd, "sketch")?;
+    Ok(s.model.state().sketch(id).map_or(0.0, |ss| ss.plane.origin.z))
+}
+
 /// Sketch x along +X and y along +Y: the plane's own x and y are the part's, wherever its origin.
 fn on_xy(plane: &Plane) -> bool {
     let near = |a: Vec2, b: [f64; 2]| (a.x - b[0]).abs() < 1e-9 && (a.y - b[1]).abs() < 1e-9;
