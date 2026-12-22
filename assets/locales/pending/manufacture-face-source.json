@@ -1,0 +1,51 @@
+{
+  "en": {
+    "cmd.cam.bore": "Helical bore",
+    "ui.cam.face_take": "Use the selected face",
+    "ui.cam.face_on": "Face of {body}",
+    "ui.cam.face_hint": "from the face",
+    "ui.cam.face_hole_number": "Hole number"
+  },
+  "es": {
+    "cmd.cam.bore": "Agujero helicoidal",
+    "ui.cam.face_take": "Usar la cara seleccionada",
+    "ui.cam.face_on": "Cara de {body}",
+    "ui.cam.face_hint": "de la cara",
+    "ui.cam.face_hole_number": "Número de agujero"
+  },
+  "ar": {
+    "cmd.cam.bore": "ثقب حلزوني",
+    "ui.cam.face_take": "استخدام الوجه المحدد",
+    "ui.cam.face_on": "وجه من {body}",
+    "ui.cam.face_hint": "من الوجه",
+    "ui.cam.face_hole_number": "رقم الثقب"
+  },
+  "he": {
+    "cmd.cam.bore": "קדח לולייני",
+    "ui.cam.face_take": "שימוש בפאה שנבחרה",
+    "ui.cam.face_on": "פאה של {body}",
+    "ui.cam.face_hint": "מתוך הפאה",
+    "ui.cam.face_hole_number": "מספר חור"
+  },
+  "ja": {
+    "cmd.cam.bore": "ヘリカル穴加工",
+    "ui.cam.face_take": "選択した面を使用",
+    "ui.cam.face_on": "{body} の面",
+    "ui.cam.face_hint": "面から取得",
+    "ui.cam.face_hole_number": "穴番号"
+  },
+  "vi": {
+    "cmd.cam.bore": "Phay lỗ xoắn ốc",
+    "ui.cam.face_take": "Dùng mặt đã chọn",
+    "ui.cam.face_on": "Mặt của {body}",
+    "ui.cam.face_hint": "theo mặt",
+    "ui.cam.face_hole_number": "Lỗ số"
+  },
+  "zh": {
+    "cmd.cam.bore": "螺旋铣孔",
+    "ui.cam.face_take": "使用所选面",
+    "ui.cam.face_on": "{body} 的面",
+    "ui.cam.face_hint": "取自该面",
+    "ui.cam.face_hole_number": "孔编号"
+  }
+}

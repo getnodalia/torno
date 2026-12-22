@@ -11,10 +11,14 @@ pub fn render_tab(tab: &str) -> bool {
     RENDER_TABS.contains(&tab)
 }
 
-/// A tab's registry name in normal word casing: "SHEET METAL" → "Sheet Metal".
+/// A tab's registry name in normal word casing: "SHEET METAL" → "Sheet Metal". A word that starts
+/// with a digit stays as it is: "2D MILLING" → "2D Milling".
 pub fn word_cased(name: &str) -> String {
     name.split_whitespace()
         .map(|word| {
+            if word.starts_with(|c: char| c.is_ascii_digit()) {
+                return word.to_string();
+            }
             let lower = word.to_lowercase();
             let mut chars = lower.chars();
             chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
@@ -1109,6 +1113,13 @@ pub fn legacy_buttons(tab: &str, panel: &str) -> Vec<&'static str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn word_casing_leaves_a_word_that_starts_with_a_digit_alone() {
+        assert_eq!(word_cased("SHEET METAL"), "Sheet Metal");
+        assert_eq!(word_cased("2D MILLING"), "2D Milling");
+        assert_eq!(word_cased("FRESADO 2D"), "Fresado 2D");
+    }
 
     /// Every Construct command appears once, under its entity heading, including filtered menus.
     #[test]
