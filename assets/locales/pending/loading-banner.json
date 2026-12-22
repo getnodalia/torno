@@ -1,30 +1,72 @@
 {
   "en": {
     "prefs.loading_banner": "Show the loading banner",
-    "prefs.loading_banner_tip": "Torno's banner while the app gets ready. Off keeps the plain starting page."
+    "prefs.loading_banner_tip": "Torno's banner while the app gets ready. Off keeps the plain starting page.",
+    "prefs.splash_stay": "Keep the banner on screen",
+    "prefs.splash_stay_0": "Until the app is ready",
+    "prefs.splash_stay_1": "At least 1 s",
+    "prefs.splash_stay_2": "At least 2 s",
+    "prefs.splash_stay_3": "At least 3 s",
+    "prefs.splash_stay_5": "At least 5 s"
   },
   "es": {
     "prefs.loading_banner": "Mostrar el banner de carga",
-    "prefs.loading_banner_tip": "El banner de Torno mientras la app se prepara. Desactivado, queda la página de arranque sencilla."
+    "prefs.loading_banner_tip": "El banner de Torno mientras la app se prepara. Desactivado, queda la página de arranque sencilla.",
+    "prefs.splash_stay": "Mantener el banner en pantalla",
+    "prefs.splash_stay_0": "Hasta que la app esté lista",
+    "prefs.splash_stay_1": "Al menos 1 s",
+    "prefs.splash_stay_2": "Al menos 2 s",
+    "prefs.splash_stay_3": "Al menos 3 s",
+    "prefs.splash_stay_5": "Al menos 5 s"
   },
   "ar": {
     "prefs.loading_banner": "إظهار لافتة التحميل",
-    "prefs.loading_banner_tip": "لافتة Torno أثناء تجهيز التطبيق. عند الإيقاف تبقى صفحة البدء البسيطة."
+    "prefs.loading_banner_tip": "لافتة Torno أثناء تجهيز التطبيق. عند الإيقاف تبقى صفحة البدء البسيطة.",
+    "prefs.splash_stay": "إبقاء الشعار على الشاشة",
+    "prefs.splash_stay_0": "حتى يصبح التطبيق جاهزًا",
+    "prefs.splash_stay_1": "1 ث على الأقل",
+    "prefs.splash_stay_2": "2 ث على الأقل",
+    "prefs.splash_stay_3": "3 ث على الأقل",
+    "prefs.splash_stay_5": "5 ث على الأقل"
   },
   "he": {
     "prefs.loading_banner": "הצגת באנר הטעינה",
-    "prefs.loading_banner_tip": "הבאנר של Torno בזמן שהאפליקציה נערכת. בכיבוי נשאר דף הפתיחה הפשוט."
+    "prefs.loading_banner_tip": "הבאנר של Torno בזמן שהאפליקציה נערכת. בכיבוי נשאר דף הפתיחה הפשוט.",
+    "prefs.splash_stay": "השארת הכרזה על המסך",
+    "prefs.splash_stay_0": "עד שהיישום מוכן",
+    "prefs.splash_stay_1": "לפחות 1 שנ׳",
+    "prefs.splash_stay_2": "לפחות 2 שנ׳",
+    "prefs.splash_stay_3": "לפחות 3 שנ׳",
+    "prefs.splash_stay_5": "לפחות 5 שנ׳"
   },
   "ja": {
     "prefs.loading_banner": "読み込みバナーを表示",
-    "prefs.loading_banner_tip": "アプリの準備中に表示される Torno のバナー。オフにすると簡素な起動ページになります。"
+    "prefs.loading_banner_tip": "アプリの準備中に表示される Torno のバナー。オフにすると簡素な起動ページになります。",
+    "prefs.splash_stay": "バナーを表示する時間",
+    "prefs.splash_stay_0": "アプリの準備ができるまで",
+    "prefs.splash_stay_1": "1 秒以上",
+    "prefs.splash_stay_2": "2 秒以上",
+    "prefs.splash_stay_3": "3 秒以上",
+    "prefs.splash_stay_5": "5 秒以上"
   },
   "vi": {
     "prefs.loading_banner": "Hiện biểu ngữ khi tải",
-    "prefs.loading_banner_tip": "Biểu ngữ của Torno trong lúc ứng dụng chuẩn bị. Khi tắt, chỉ có trang khởi động đơn giản."
+    "prefs.loading_banner_tip": "Biểu ngữ của Torno trong lúc ứng dụng chuẩn bị. Khi tắt, chỉ có trang khởi động đơn giản.",
+    "prefs.splash_stay": "Giữ biểu ngữ trên màn hình",
+    "prefs.splash_stay_0": "Cho đến khi ứng dụng sẵn sàng",
+    "prefs.splash_stay_1": "Ít nhất 1 giây",
+    "prefs.splash_stay_2": "Ít nhất 2 giây",
+    "prefs.splash_stay_3": "Ít nhất 3 giây",
+    "prefs.splash_stay_5": "Ít nhất 5 giây"
   },
   "zh": {
     "prefs.loading_banner": "显示加载横幅",
-    "prefs.loading_banner_tip": "应用准备期间显示的 Torno 横幅。关闭后使用简单的启动页。"
+    "prefs.loading_banner_tip": "应用准备期间显示的 Torno 横幅。关闭后使用简单的启动页。",
+    "prefs.splash_stay": "横幅停留时间",
+    "prefs.splash_stay_0": "直到应用准备就绪",
+    "prefs.splash_stay_1": "至少 1 秒",
+    "prefs.splash_stay_2": "至少 2 秒",
+    "prefs.splash_stay_3": "至少 3 秒",
+    "prefs.splash_stay_5": "至少 5 秒"
   }
 }

@@ -10,9 +10,14 @@ const CREDIT: &str = "Lewis Hine, 1920";
 /// The portrait's side in pixels, twice its size on the banner.
 const ICON: u32 = 256;
 
-/// The banner; its colours are the theme's when it is drawn ([`show`]).
-pub fn new() -> Splash {
+/// The banner; its colours are the theme's when it is drawn ([`show`]). It stays at least `stay`
+/// seconds, as chosen in Preferences.
+pub fn new(stay: u64) -> Splash {
     let splash = Splash::new("Torno", torno_ui_egui::help::VERSION, colors()).with_backdrop_jpeg(BACKDROP).with_credit(CREDIT);
+    let splash = match stay {
+        0 => splash,
+        seconds => splash.with_min_visible(std::time::Duration::from_secs(seconds.min(10))),
+    };
     match crate::app_icon::rgba(ICON as usize) {
         Ok(rgba) => splash.with_icon_rgba(rgba, ICON, ICON),
         Err(e) => {

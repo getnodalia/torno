@@ -1767,7 +1767,8 @@ fn main() -> eframe::Result {
                     done
                 });
             // Not for a client on the control channel or safe mode, which keep the plain page.
-            let banner = (app.preferences.show_loading_banner && control_port.is_none() && !safe_mode).then(banner::new);
+            let stay = app.preferences.splash_stay.parse().unwrap_or(0);
+            let banner = (app.preferences.show_loading_banner && control_port.is_none() && !safe_mode).then(|| banner::new(stay));
             Ok(Box::new(App {
                 // Before `app` moves: the settings as read, already on disk.
                 prefs_writer: PrefsWriter::read(app.prefs()),

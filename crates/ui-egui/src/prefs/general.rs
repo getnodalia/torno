@@ -60,6 +60,29 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             });
             let tip = app.tr("prefs.loading_banner_tip").to_string();
             ui_kit::checkbox(ui, app.tr("prefs.loading_banner"), &mut app.preferences.show_loading_banner).backing_on_hover_text(tip);
+            if app.preferences.show_loading_banner {
+                ui_kit::settings_form(ui, labels, |ui| {
+                    ui_kit::row(ui, app.tr("prefs.splash_stay"), |ui| {
+                        const STAYS: [(&str, &str); 5] = [
+                            ("0", "prefs.splash_stay_0"),
+                            ("1", "prefs.splash_stay_1"),
+                            ("2", "prefs.splash_stay_2"),
+                            ("3", "prefs.splash_stay_3"),
+                            ("5", "prefs.splash_stay_5"),
+                        ];
+                        let selected = STAYS.iter().find(|(v, _)| *v == app.preferences.splash_stay).map_or("prefs.splash_stay_0", |(_, k)| *k);
+                        let selected = app.tr(selected).to_string();
+                        ui_kit::dropdown_menu(ui, "pref_splash_stay", &selected, |ui| {
+                            for (value, key) in STAYS {
+                                if ui_kit::list_picker(ui, key, torno_ui_text::tr(key), app.preferences.splash_stay == value).clicked() {
+                                    app.preferences.splash_stay = value.into();
+                                    ui.close();
+                                }
+                            }
+                        });
+                    });
+                });
+            }
         });
         ui_kit::settings_section(ui, "saving", app.tr("prefs.saving"), |ui| {
             ui_kit::checkbox(ui, app.tr("Reopen the designs that were open when Torno was last closed"), &mut app.preferences.reopen_designs);
