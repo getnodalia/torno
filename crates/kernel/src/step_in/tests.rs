@@ -3411,6 +3411,75 @@ fn a_face_smlib_refuses_by_its_index_is_named_as_the_files_face() {
     assert_eq!(super::parallel::name_record_face("SMLib: no face here", &[15]), "SMLib: no face here");
 }
 
+/// A drill point whose seam ends a few nanometres to a few micrometres off the cone's apex (NIST
+/// CTC 02's, whose degrees the file rounds to `0.0174532925`) reads as the cone: a form that stopped
+/// at the seam's end had a ring of arcs there too small to have weights, which SMLib took for no
+/// cone, and the solid came in open, a face short. (One further off than the file's own uncertainty
+/// is refused, by name: the seam's two uses do not meet.)
+#[test]
+fn a_drill_point_whose_seam_stops_just_off_the_apex_is_read() {
+    let apex = -33.03434613417659_f64;
+    let whole = std::f64::consts::PI * 5.05 * 5.05_f64.hypot(30.0 + apex);
+    for (uncertainty, offs) in [("0.0522", &[0.0, 1e-9, 8e-9, 2e-8, 1e-7, 1e-6, 1e-5, -8e-9][..]), ("1.E-07", &[0.0, 8e-9, 2e-8])] {
+        for off in offs {
+            let text = drill_point(apex + off, uncertainty);
+            let imp = step_import(&text).unwrap_or_else(|e| panic!("{off:e} mm off, to {uncertainty}: {e:?}"));
+            assert_eq!(imp.bodies.len(), 1, "{off:e} mm off, to {uncertainty}: {:?}", imp.warnings);
+            let b = &imp.bodies[0];
+            assert!(b.refused.is_none() && b.body.face_count() == 1, "{off:e} mm off, to {uncertainty}: {:?}", imp.warnings);
+            assert!(rel(measure(&b.body).unwrap().area, whole) < 1e-6, "{off:e} mm off: {}", measure(&b.body).unwrap().area);
+        }
+    }
+}
+
+/// The conical face of a 10.1 mm drill's 118° point, its seam from the rim to `tip` on the axis.
+fn drill_point(tip: f64, uncertainty: &str) -> String {
+    format!(
+        "ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('','',(''),(''),'','','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));
+ENDSEC;
+DATA;
+#5=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#6=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+#7=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());
+#8=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({uncertainty}),#5,'distance_accuracy_value','confusion accuracy');
+#9=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#8))GLOBAL_UNIT_ASSIGNED_CONTEXT((#5,#6,#7))REPRESENTATION_CONTEXT('',''));
+#11=DIRECTION('',(1.0,0.0,0.0));
+#12=DIRECTION('',(0.0,0.0,1.0));
+#13=DIRECTION('',(-1.0,0.0,0.0));
+#14=CARTESIAN_POINT('',(35.0,20.0,-33.03434613417659));
+#15=AXIS2_PLACEMENT_3D('',#14,#12,#13);
+#16=CONICAL_SURFACE('',#15,0.0,1.0297442575);
+#17=CARTESIAN_POINT('',(29.95,20.0,-30.0));
+#18=VERTEX_POINT('',#17);
+#19=CARTESIAN_POINT('',(35.0,20.0,{tip:?}));
+#20=VERTEX_POINT('',#19);
+#21=DIRECTION('',(0.8571673000960902,0.0,-0.5150380759186443));
+#22=VECTOR('',#21,5.891498660102743);
+#23=LINE('',#17,#22);
+#24=EDGE_CURVE('',#18,#20,#23,.T.);
+#25=ORIENTED_EDGE('',*,*,#24,.T.);
+#26=ORIENTED_EDGE('',*,*,#24,.F.);
+#27=CARTESIAN_POINT('',(35.0,20.0,-30.0));
+#28=AXIS2_PLACEMENT_3D('',#27,#12,#11);
+#29=CIRCLE('',#28,5.05);
+#30=EDGE_CURVE('',#18,#18,#29,.T.);
+#31=ORIENTED_EDGE('',*,*,#30,.T.);
+#32=EDGE_LOOP('',(#25,#26,#31));
+#33=FACE_OUTER_BOUND('',#32,.T.);
+#34=ADVANCED_FACE('',(#33),#16,.F.);
+#35=OPEN_SHELL('',(#34));
+#36=SHELL_BASED_SURFACE_MODEL('',(#35));
+#37=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#36),#9);
+ENDSEC;
+END-ISO-10303-21;
+"
+    )
+}
+
 /// A solid no B-rep can be made of comes in as an open surface body of its exact faces, the
 /// faces that make it refused left out and named, as Poppy Humanoid's stock head (a face around
 /// an open surface of revolution with one bound) and Congé19 (an edge further off its face than
