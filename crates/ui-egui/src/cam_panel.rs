@@ -123,6 +123,8 @@ struct Fields {
     /// typed values; and which of its profiles (empty: the first, and every one for a drill).
     sketch: Option<u64>,
     profile: String,
+    /// The tool comes down on the side the sketch does not face.
+    from_behind: bool,
     /// The flat face they are read from instead: its body and a point on it. With it, an empty depth
     /// is the face's own, `face_hole` is the diameter of the holes to go down (empty: the only one
     /// there is) and `profile` picks a bore's hole.
@@ -195,6 +197,7 @@ impl Fields {
             stock: empty(),
             sketch: None,
             profile: empty(),
+            from_behind: false,
             face: None,
             face_hole: empty(),
             design: 0,
@@ -245,6 +248,7 @@ impl Default for Fields {
             face: None,
             face_hole: String::new(),
             profile: String::new(),
+            from_behind: false,
             design: 0,
         }
     }
@@ -473,8 +477,11 @@ struct Drawn {
 
 impl Drawn {
     fn of(answer: &Value) -> Self {
-        let z0 = answer["path_z"].as_f64().unwrap_or(0.0);
-        let place = |p: &Value| Some(Vec3::new(p[0].as_f64()?, p[1].as_f64()?, p[2].as_f64()? + z0));
+        // The program's axes and zero in the part, whichever way it is turned.
+        let vector = |v: &Value| Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?));
+        let axis = |name: &str| vector(&answer["frame"][name]);
+        let Some((((origin, x), y), z)) = axis("origin").zip(axis("x")).zip(axis("y")).zip(axis("z")) else { return Self::default() };
+        let place = |p: &Value| vector(p).map(|p| origin + x * p.x + y * p.y + z * p.z);
         let run = |r: &Value| (r["cutting"].as_bool().unwrap_or(true), r["points"].as_array().into_iter().flatten().filter_map(place).collect());
         Self {
             runs: answer["path"].as_array().into_iter().flatten().map(run).collect(),
@@ -619,11 +626,11 @@ impl Fields {
         if faced.is_none() || !self.depth.trim().is_empty() {
             p["cut"]["depth"] = json!(number("Depth", &self.depth)?);
         }
-        // The stock sits with its corner at the work origin and its top at Z 0; the answer then
-        // carries the simulated removal. A stock that is not three numbers just leaves it out:
+        // The stock is centred on what the design gives, or has its corner at the work origin, with its
+        // top at Z 0; the answer then carries the simulated removal. A stock that is not three numbers just leaves it out:
         // the toolpath itself does not depend on it.
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
-            p["stock"] = json!({"min": [0.0, 0.0], "max": [x, y], "thickness": z});
+            p["stock"] = json!({"size": [x, y], "thickness": z});
         }
         if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
@@ -643,6 +650,9 @@ impl Fields {
             }
         } else if let Some(id) = self.sketch.filter(|_| operation != "slot") {
             p["sketch"] = json!(id);
+            if self.from_behind {
+                p["from_behind"] = json!(true);
+            }
             if let Some(n) = profile("ui.cam.sketch_profile")? {
                 p["profile"] = json!(n);
             }
@@ -718,6 +728,7 @@ impl Fields {
         let mut call = json!({
             "title": torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket")),
             "setup": self.setup()?,
+            "frame": answer["frame"],
             "operations": [{
                 "name": torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket")),
                 "tool": self.tool()?,
@@ -778,11 +789,17 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     app.cam_panel = Some(panel);
 }
 
-/// The one flat face selected in the design that faces up, as its body and the point picked.
+/// The one flat face selected in the design, as its body and the point picked.
 fn selected_face(app: &SolveApp) -> Option<(String, Vec3)> {
     let [torno_engine::Sel::Face { body, index, point }] = app.session.selection.as_slice() else { return None };
-    let (_, normal) = crate::dialogs::planar_face(&app.session, body, *index)?;
-    (normal.z > 1.0 - 1e-9).then(|| (body.clone(), *point))
+    crate::dialogs::planar_face(&app.session, body, *index)?;
+    Some((body.clone(), *point))
+}
+
+/// The side of the part that is up in an answer, as the program names it (`Y-`), when the part is
+/// not as it was modelled.
+fn way_up(answer: &Value) -> Option<String> {
+    torno_engine::cmd::cam_frame::way_up(&answer["frame"])
 }
 
 /// Takes the outline from the face selected in the design, and the depth too when there is one to
@@ -1167,6 +1184,7 @@ fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
     if f.sketch.is_some() {
         ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
+        ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.from_behind"), &mut f.from_behind);
     }
     if f.face.is_some() && matches!(f.operation_name(), "drill" | "bore") {
         ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.face_hole, torno_ui_text::tr("ui.cam.face_hint"));
@@ -1272,6 +1290,9 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
             ui_kit::text(ui, e, ui_kit::Text::Error("cam_error"));
         }
         Some(Ok(v)) => {
+            if let Some(up) = way_up(v) {
+                ui_kit::row(ui, torno_ui_text::tr("ui.cam.way_up"), |ui| ui_kit::text(ui, &up, ui_kit::Text::Cell));
+            }
             let moves = v["moves"].as_u64().map_or_else(|| "-".to_string(), |m| m.to_string());
             ui_kit::row(ui, torno_ui_text::tr_label("Moves"), |ui| ui_kit::text(ui, &moves, ui_kit::Text::Cell));
             let cutting = stat(v, "cutting_length_mm", "mm", 0);
@@ -1604,10 +1625,74 @@ mod tests {
             .unwrap();
         refresh_design(&h.app, &mut panel);
         assert_ne!(panel.fields.design, key);
-        // A face that points sideways is not offered.
-        let side = facing(&h, |_, normal| normal.x > 0.9);
-        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index: side, point: Vec3::new(60.0, 5.0, 5.0) }];
+        // Only a round face has nothing to give.
+        let faces = h.app.session.world_state().unwrap().body("Part").unwrap().body.face_count();
+        let round = (0..faces).find(|i| crate::dialogs::planar_face(&h.app.session, "Part", *i).is_none()).unwrap();
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index: round, point: Vec3::new(28.0, 20.0, 5.0) }];
         assert_eq!(selected_face(&h.app), None);
+    }
+
+    #[test]
+    fn a_side_of_the_part_is_milled_with_the_path_drawn_on_it_and_the_window_says_which_way_is_up() {
+        let mut h = crate::scenario::Harness::new();
+        pocketed(&mut h);
+        let index = facing(&h, |_, normal| normal.x > 0.9);
+        let point = Vec3::new(60.0, 5.0, 5.0);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        open(&mut h.app, Some(0));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert_eq!(panel.fields.face, Some(("Part".to_string(), point)));
+        // The side is the part's outermost there, so the depth is still the typed one.
+        panel.fields.depth = "1".into();
+        panel.fields.stock = "40,20,60".into();
+        recompute(&mut h.app, &mut panel);
+        let cuts: Vec<Vec3> = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| r.1.clone()).collect();
+        let low = cuts.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        assert!((low - 59.0).abs() < 1e-6, "1 mm into the side at x 60: {low}");
+        let mid = |f: fn(&Vec3) -> f64| {
+            let (a, b) = cuts.iter().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+            (a + b) / 2.0
+        };
+        assert!((mid(|p| p.y) - 20.0).abs() < 0.5 && (mid(|p| p.z) - 10.0).abs() < 0.5, "over the 40 x 20 side");
+        // The typed stock lies round the part, not beside it.
+        let answer = panel.result.clone().unwrap().1.unwrap();
+        assert!((answer["simulation"]["removed_mm3"].as_f64().unwrap() - 800.0).abs() < 1.0, "{}", answer["simulation"]);
+        assert_eq!(way_up(&answer).as_deref(), Some("X+"));
+        let sheet = h.app.session.execute("cam.setup_sheet", &panel.fields.sheet(&answer).unwrap()).unwrap();
+        assert!(sheet["text"].as_str().unwrap().contains("Part turned: Z+ is its X+"), "{sheet}");
+        // As it was modelled there is nothing to say.
+        panel.fields.face = None;
+        panel.fields.depth = "1".into();
+        recompute(&mut h.app, &mut panel);
+        assert_eq!(way_up(&panel.result.clone().unwrap().1.unwrap()), None);
+    }
+
+    #[test]
+    fn a_sketch_can_be_milled_from_behind() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let sk = run(&mut h, "sketch.create", json!({"plane": "XZ", "name": "Front"}))["sketch"].as_u64().unwrap();
+        run(&mut h, "sketch.line", json!({"points": [[0, 0], [60, 0], [60, 20], [0, 20]], "closed": true}));
+        run(&mut h, "sketch.finish", json!({}));
+        let mut panel = CamPanel::default();
+        panel.fields.sketch = Some(sk);
+        let reach = |h: &mut crate::scenario::Harness, panel: &mut CamPanel| {
+            refresh_design(&h.app, panel);
+            recompute(&mut h.app, panel);
+            let cuts = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1);
+            cuts.map(|p| p.y).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)))
+        };
+        // 4 mm deep from each side; a cut starts above the sketch, so the other end is no depth.
+        let (low, _) = reach(&mut h, &mut panel);
+        assert!((low + 4.0).abs() < 1e-9, "the XZ plane faces +Y: {low}");
+        panel.fields.from_behind = true;
+        let (_, high) = reach(&mut h, &mut panel);
+        assert!((high - 4.0).abs() < 1e-9, "{high}");
+        assert_eq!(restored_fields(&stored_fields(&panel.fields)).map(|f| f.from_behind), Some(true));
+        // It says nothing of a typed shape.
+        panel.fields.sketch = None;
+        assert!(panel.fields.params().unwrap().get("from_behind").is_none());
     }
 
     #[test]
@@ -1993,6 +2078,7 @@ mod tests {
                 ("library", Some("cam.pocket")),
                 ("sketch", Some("cam.pocket")),
                 ("face", Some("cam.pocket")),
+                ("side", Some("cam.pocket")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
@@ -2076,6 +2162,15 @@ mod tests {
                     h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(12., 12., 12.) }];
                     open(&mut h.app, Some(2));
                 }
+                if name == "side" {
+                    // The part's right side picked: it is milled with that side up.
+                    pocketed(&mut h);
+                    let index = facing(&h, |_, normal| normal.x > 0.9);
+                    h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(60., 5., 5.) }];
+                    let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
+                    (f.stock, f.depth) = ("40,20,60".into(), "2".into());
+                    open(&mut h.app, Some(2));
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
@@ -2083,7 +2178,7 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if matches!(name, "preview" | "face") && frame == 4 {
+                    if matches!(name, "preview" | "face" | "side") && frame == 4 {
                         h.app.run("view.fit", json!({})).unwrap();
                     }
                     let mut output = h.ctx.run_ui(

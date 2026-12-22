@@ -14,7 +14,7 @@ pub enum Dialect {
     Grbl,
 }
 
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     let s = format!("{v:.3}");
     let t = s.trim_end_matches('0').trim_end_matches('.');
     if t == "-0" || t.is_empty() { "0".to_string() } else { t.to_string() }
@@ -226,6 +226,9 @@ pub fn post(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dial
 fn head(out: &mut String, name: &str, setup: &Setup) {
     let _ = writeln!(out, "({})", comment(name));
     let _ = writeln!(out, "(Made by Torno; units millimetres, stock top at Z0)");
+    if let Some(said) = setup.turned.and_then(|t| t.said()) {
+        let _ = writeln!(out, "({said})");
+    }
     let _ = writeln!(out, "G21 G90 G17 G94");
     let _ = writeln!(out, "G{}", setup.wcs);
 }

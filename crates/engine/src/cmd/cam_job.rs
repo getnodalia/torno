@@ -8,7 +8,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::CommandSpec;
-use super::cam::{Made, SetupIn, StockIn, dialect_of, make, place, simulate};
+use super::cam::{Made, Read, SetupIn, StockIn, dialect_of, make, place, simulate};
+use super::cam_frame::{Frame, UPRIGHT};
+use super::cam_sketch::reach_of;
 use crate::params::bad;
 use crate::{EngineError, Result, Session};
 
@@ -20,9 +22,9 @@ const OF_THE_JOB: [&str; 6] = ["setup", "stock", "cell", "dialect", "path", "ope
 pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Job program", run).icon("sheet").noundo().read_only().any_part().params(
     "operations: [{operation, …}, …] (1 to 200, cut in this order; each is a `cam.toolpath` call without setup, stock, cell, dialect or path, and may say the tool's number; \
      without one, operations with the same library tool, or with the same kind and diameter of tool, share the next free number); \
-     every operation that reads a sketch or a face must have its z 0 at the same height; \
-     title?; setup? {wcs, travel?}; stock? {min: [x, y], max: [x, y], thickness} and cell?: simulates them one after another in the same block; dialect? \"iso\" (default) | \"grbl\" (one tool only) \
-     → gcode, moves, cutting_length_mm, estimated_seconds (without the tool changes), min_z, tool_changes, tools [{number, diameter}], operations [{name, number, moves, cutting_length_mm, estimated_seconds, min_z}], sheet (the setup sheet's text), \
+     every operation that reads a sketch or a face must have the same way up and its z 0 at the same height; \
+     title?; setup? {wcs, travel?}; stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (centred on the first face's body, or else on the profiles of the sketches) and cell?: simulates them one after another in the same block; dialect? \"iso\" (default) | \"grbl\" (one tool only) \
+     → frame (as in `cam.toolpath`), gcode, moves, cutting_length_mm, estimated_seconds (without the tool changes), min_z, tool_changes, tools [{number, diameter}], operations [{name, number, moves, cutting_length_mm, estimated_seconds, min_z}], sheet (the setup sheet's text), \
      simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm, operations?: [{removed_mm3, rapid_in_material, below_stock}]} or {error}",
 )];
 
@@ -55,23 +57,22 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, format!("at most {} operations", nodalia_cam::MAX_STEPS)));
     }
     let dialect = dialect_of(CMD, i.dialect.as_deref())?;
-    let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
+    let mut setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
     let title = i.title.as_deref().unwrap_or("Job");
 
     let mut ops: Vec<Op> = Vec::with_capacity(i.operations.len());
-    let (mut level, mut moves) = (None, 0usize);
+    let (mut held, mut moves) = (None, 0usize);
+    let (mut body, mut drawn) = (None, Vec::new());
     for (n, call) in i.operations.iter().enumerate() {
-        let (op, z0) = read(s, call).map_err(|e| in_operation(n, call, e))?;
-        // Two parts of the design at other heights would be cut as if both tops were z 0.
-        match (level, z0) {
-            (Some((first, z)), Some(here)) if f64::abs(z - here) > 1e-4 => {
-                return Err(bad(
-                    CMD,
-                    format!("operation {} has its z 0 at {here} mm in the part and operation {first} at {z} mm; one program has one z 0", n + 1),
-                ));
+        let (op, read) = read(s, call).map_err(|e| in_operation(n, call, e))?;
+        if let Some(read) = read {
+            let (first, frame, z) = *held.get_or_insert((n + 1, read.frame, read.z0));
+            hold(n + 1, &read, first, &frame, z)?;
+            if read.face.is_some() {
+                body.get_or_insert(read.reach);
+            } else {
+                drawn.extend(read.reach);
             }
-            (None, Some(here)) => level = Some((n + 1, here)),
-            _ => {}
         }
         moves += op.made.path.moves.len();
         if moves > nodalia_cam::MAX_MOVES {
@@ -86,6 +87,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         .zip(&numbers)
         .map(|(op, number)| Step { name: &op.name, tool: &op.made.tool, number: *number, path: &op.made.path, safe_z: op.made.safe_z })
         .collect();
+    let (_, frame, z0) = held.unwrap_or((0, UPRIGHT, 0.0));
+    setup.turned = Some(frame.turned());
     let gcode = nodalia_cam::program(title, &steps, dialect, &setup).map_err(|e| bad(CMD, e.to_string()))?;
 
     let lines: Vec<SheetLine> = steps
@@ -99,7 +102,9 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             seconds: st.path.estimated_seconds(5000.0),
         })
         .collect();
-    let block = i.stock.as_ref().map(|b| [b.max[0] - b.min[0], b.max[1] - b.min[1], b.thickness]);
+    let reach = body.or_else(|| (!drawn.is_empty()).then(|| reach_of(&drawn)));
+    let stock = i.stock.as_ref().map(|st| st.block(CMD, reach)).transpose()?;
+    let block = stock.as_ref().map(|b| [b.max[0] - b.min[0], b.max[1] - b.min[1], b.thickness]);
     let mut tools: Vec<(u32, f64)> = Vec::new();
     for st in &steps {
         if !tools.iter().any(|(n, _)| *n == st.number) {
@@ -107,6 +112,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let mut out = json!({
+        "frame": frame.describe(z0),
         "gcode": gcode,
         "moves": moves,
         "cutting_length_mm": lines.iter().map(|l| l.length_mm).sum::<f64>(),
@@ -120,15 +126,32 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         })).collect::<Vec<_>>(),
         "sheet": nodalia_cam::setup_sheet(title, &setup, block, &lines),
     });
-    if let Some(stock) = &i.stock {
+    if let Some(stock) = &stock {
         let cuts: Vec<_> = ops.iter().map(|op| (op.made.cutter, &op.made.path)).collect();
         out["simulation"] = simulate(stock, i.cell, &cuts);
     }
     Ok(out)
 }
 
-/// One operation of the job, and the height of its z 0 in the part when the design says.
-fn read(s: &Session, call: &Value) -> Result<(Op, Option<f64>)> {
+/// Operation `n` must hold the part as operation `first` does: the same way up, with z 0 at the same
+/// height. The part would have to be turned over between them, or both tops be cut as if they were one.
+fn hold(n: usize, read: &Read, first: usize, frame: &Frame, z: f64) -> Result<()> {
+    if !read.frame.is(frame) {
+        let (here, there) = (read.frame.said(), frame.said());
+        return Err(bad(
+            CMD,
+            format!("operation {n} has the part's {here} up and operation {first} its {there}; one program holds the part one way"),
+        ));
+    }
+    if (z - read.z0).abs() > 1e-4 {
+        let here = read.z0;
+        return Err(bad(CMD, format!("operation {n} has its z 0 at {here} mm in the part and operation {first} at {z} mm; one program has one z 0")));
+    }
+    Ok(())
+}
+
+/// One operation of the job, and how it sits in the part when the design says.
+fn read(s: &Session, call: &Value) -> Result<(Op, Option<Read>)> {
     let Some(asked) = call.as_object() else { return Err(bad(CMD, "it must be an object")) };
     if let Some(key) = OF_THE_JOB.iter().find(|k| asked.contains_key(**k)) {
         return Err(bad(CMD, format!("`{key}` belongs to the job, not to one operation")));
@@ -148,7 +171,7 @@ fn read(s: &Session, call: &Value) -> Result<(Op, Option<f64>)> {
             format!("{kind} {:?}", made.cutter)
         }
     };
-    Ok((Op { name, number: made.i.number, tool_key, made }, placed.z0))
+    Ok((Op { name, number: made.i.number, tool_key, made }, placed.read))
 }
 
 /// The tool number of each operation: its own, or the one of an operation with the same tool, or the

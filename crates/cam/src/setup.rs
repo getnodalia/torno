@@ -13,12 +13,40 @@ pub struct Setup {
     pub wcs: u8,
     /// How far the machine reaches, in the program's own coordinates. `None` checks nothing.
     pub travel: Option<Travel>,
+    /// How the part is turned from the way it was modelled. Said to the operator, not applied: the
+    /// program's coordinates are the turned part's already.
+    pub turned: Option<Turned>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { wcs: 54, travel: None }
+        Setup { wcs: 54, travel: None, turned: None }
     }
+}
+
+/// The directions of the part, as it was modelled, that are the program's Z+ and X+.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    pub up: [f64; 3],
+    pub x: [f64; 3],
+}
+
+impl Turned {
+    /// What the operator reads, or nothing when the part stands as it was modelled.
+    pub(crate) fn said(&self) -> Option<String> {
+        let (up, x) = (direction(self.up), direction(self.x));
+        (up != "Z+" || x != "X+").then(|| format!("Part turned: Z+ is its {up}, X+ is its {x}"))
+    }
+}
+
+/// A direction of the part by its axis, `Y-`, or by its components when it lies on none.
+pub fn direction(d: [f64; 3]) -> String {
+    for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
+        if d.iter().enumerate().all(|(i, v)| if i == k { v.abs() > 1e-9 } else { v.abs() <= 1e-9 }) {
+            return format!("{axis}{}", if d.get(k).is_some_and(|v| *v < 0.0) { "-" } else { "+" });
+        }
+    }
+    d.map(crate::post::num).join(" ")
 }
 
 /// The box the tool may move in, in work coordinates, mm.
@@ -125,6 +153,9 @@ pub fn setup_sheet(title: &str, setup: &Setup, stock: Option<[f64; 3]>, lines: &
     let clean: String = title.chars().filter(|c| !c.is_control()).take(80).collect();
     let _ = writeln!(out, "Setup sheet: {clean}");
     let _ = writeln!(out, "Work offset: G{}", setup.wcs);
+    if let Some(said) = setup.turned.and_then(|t| t.said()) {
+        let _ = writeln!(out, "{said}");
+    }
     if let Some(s) = stock {
         let _ = writeln!(out, "Stock: {} x {} x {} mm (X x Y x Z), top face at Z0", num(s[0]), num(s[1]), num(s[2]));
     }

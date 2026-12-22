@@ -8,11 +8,12 @@
 //! `sketch` (and `profile`), see `cam_sketch`, or through `face`, see `cam_face`. Nothing is
 //! changed, so none of them has an undo step.
 
-use nodalia_cam::{CamError, Cut, Cutter, Dialect, Material, SheetLine, Side, Step, Tool, Toolpath, Travel};
+use nodalia_cam::{CamError, Cut, Cutter, Dialect, Material, SheetLine, Side, Step, Stock, Tool, Toolpath, Travel};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::CommandSpec;
+use super::cam_frame::{Frame, FrameIn, UPRIGHT};
 use crate::params::bad;
 use crate::{Result, Session};
 
@@ -25,11 +26,11 @@ macro_rules! operation_doc {
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
-     sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
-     face? ([x, y, z] on a flat face of a body that faces up, or its name from model.faces) with face_body? instead of them too: its outer edge is the outline, the loops where the part stands up are a pocket's islands, and a drill or a bore goes down its round holes (hole_diameter chooses among several sizes, profile picks one from 0, sorted by x then y); z 0 is then the body's highest point, and cut.depth may be left out for a face below it, or for holes that end at one depth; \
+     sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the tool comes down on the side the sketch faces, or on the other one with from_behind? true; \
+     face? ([x, y, z] on a flat face of a body, or its name from model.faces) with face_body? instead of them too: the way it faces is up, its outer edge is the outline, the loops where the part stands up are a pocket's islands, and a drill or a bore goes down its round holes (hole_diameter chooses among several sizes, profile picks one from 0, sorted by x then y); z 0 is then the body's highest point, and cut.depth may be left out for a face below it, or for holes that end at one depth; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
-     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true, and path_z, the part's height of the program's z 0: the sketch's plane, the top of the face's body, or 0) \
-     → face {body, z, top} when one was read, gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
+     stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (the block's top is z 0; one given by its size is centred on the face's body or on the sketch's profiles, or has its corner at x 0 y 0 when neither is read) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true) \
+     → frame {origin, x, y, z}: the program's zero and axes in the part's coordinates (z is the way that is up; a side has its x level and its y up the part, the underside is the part rolled over its X; the origin is the part's, raised to the top of the face's body or to the sketch); face {body, z, top} when one was read (heights along the way that is up), gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
 
@@ -98,7 +99,7 @@ pub static COMMANDS: &[CommandSpec] = &[
          → tool {diameter, feed, plunge_feed, spindle_rpm}: starting values for a carbide end mill, not a validated cutting model",
     ),
     CommandSpec::new("cam.setup_sheet", "Setup sheet", setup_sheet).icon("sheet").noundo().read_only().any_part().params(
-        "title?; setup? {wcs, travel?}; stock? [x, y, z] (mm); operations: [{name, tool: {diameter, feed, plunge_feed, spindle_rpm}, depth, length_mm, seconds}] → text",
+        "title?; setup? {wcs, travel?}; stock? [x, y, z] (mm); frame? (as a cam operation answers it: how the part is turned); operations: [{name, tool: {diameter, feed, plunge_feed, spindle_rpm}, depth, length_mm, seconds}] → text",
     ),
 ];
 
@@ -144,9 +145,25 @@ struct TravelIn {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StockIn {
-    pub(super) min: [f64; 2],
-    pub(super) max: [f64; 2],
-    pub(super) thickness: f64,
+    min: Option<[f64; 2]>,
+    max: Option<[f64; 2]>,
+    size: Option<[f64; 2]>,
+    thickness: f64,
+}
+
+impl StockIn {
+    /// The block: between its corners, or of its size round the middle of `reach`.
+    pub(super) fn block(&self, cmd: &str, reach: Option<[[f64; 2]; 2]>) -> Result<Stock> {
+        let (min, max) = match (self.min, self.max, self.size) {
+            (Some(min), Some(max), None) => (min, max),
+            (None, None, Some(size)) => {
+                let min = reach.map_or([0.0; 2], |[lo, hi]| [0, 1].map(|k| (lo[k] + hi[k] - size[k]) / 2.0));
+                (min, [min[0] + size[0], min[1] + size[1]])
+            }
+            _ => return Err(bad(cmd, "a `stock` has its `min` and `max` corners, or its `size`")),
+        };
+        Ok(Stock { min, max, thickness: self.thickness })
+    }
 }
 
 #[derive(Deserialize)]
@@ -158,7 +175,7 @@ pub(super) struct SetupIn {
 
 impl SetupIn {
     pub(super) fn setup(&self) -> nodalia_cam::Setup {
-        nodalia_cam::Setup { wcs: self.wcs, travel: self.travel.as_ref().map(|t| Travel { min: t.min, max: t.max }) }
+        nodalia_cam::Setup { wcs: self.wcs, travel: self.travel.as_ref().map(|t| Travel { min: t.min, max: t.max }), turned: None }
     }
 }
 
@@ -206,10 +223,19 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
 /// A call's parameters with its geometry taken from the design where the call says so.
 pub(super) struct Placed {
     pub(super) params: Value,
-    /// The height in the part that the program's z 0 stands for, when the design says.
-    pub(super) z0: Option<f64>,
+    /// What the design said, when the geometry came from it.
+    pub(super) read: Option<Read>,
+}
+
+/// How an operation read from the design sits in the part.
+pub(super) struct Read {
+    pub(super) frame: Frame,
+    /// The height that the program's z 0 stands for, from the part's origin along the way that is up.
+    pub(super) z0: f64,
+    /// What a block given by its size is centred on: the face's body or the sketch's profiles.
+    pub(super) reach: [[f64; 2]; 2],
     /// What was read of the face, when it was one.
-    face: Option<Value>,
+    pub(super) face: Option<Value>,
 }
 
 pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Placed> {
@@ -218,24 +244,27 @@ pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Resul
         if named("sketch") {
             return Err(bad(cmd, "the geometry comes from a `sketch` or from a `face`, not both"));
         }
+        if named("from_behind") {
+            return Err(bad(cmd, "`from_behind` is for a `sketch`: a face is milled from the side it faces"));
+        }
         let face = super::cam_face::read(s, cmd, p)?;
-        let (about, top) = (face.describe(), face.top);
-        return Ok(Placed { params: face.into_params(cmd, operation, p)?, z0: Some(top), face: Some(about) });
+        let read = Read { frame: face.frame, z0: face.top, reach: face.reach, face: Some(face.describe()) };
+        return Ok(Placed { params: face.into_params(cmd, operation, p)?, read: Some(read) });
     }
-    let params = super::cam_sketch::resolve(s, cmd, operation, p)?;
-    let z0 = p.get("sketch").is_some().then(|| super::cam_sketch::height(s, cmd, p)).transpose()?;
-    Ok(Placed { params, z0, face: None })
+    Ok(match super::cam_sketch::resolve(s, cmd, operation, p)? {
+        Some(d) => Placed { params: d.params, read: Some(Read { frame: d.frame, z0: d.z0, reach: d.reach, face: None }) },
+        None => Placed { params: p.clone(), read: None },
+    })
 }
 
-/// The operation's answer; a call that asks for the path to draw also gets the height of z 0.
+/// The operation's answer, with how the program sits in the part.
 fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
     let placed = place(s, cmd, operation, p)?;
-    let mut out = toolpath(cmd, &placed.params)?;
-    if let Some(face) = placed.face {
+    let mut out = toolpath(cmd, &placed)?;
+    let (frame, z0) = placed.read.as_ref().map_or((UPRIGHT, 0.0), |r| (r.frame, r.z0));
+    out["frame"] = frame.describe(z0);
+    if let Some(face) = placed.read.and_then(|r| r.face) {
         out["face"] = face;
-    }
-    if out.get("path").is_some() {
-        out["path_z"] = json!(placed.z0.unwrap_or(0.0));
     }
     Ok(out)
 }
@@ -337,10 +366,13 @@ pub(super) fn dialect_of(cmd: &str, name: Option<&str>) -> Result<Dialect> {
     }
 }
 
-fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
-    let Made { i, tool, safe_z, cutter, path } = make(cmd, p)?;
+fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
+    let Made { i, tool, safe_z, cutter, path } = make(cmd, &placed.params)?;
     let dialect = dialect_of(cmd, i.dialect.as_deref())?;
-    let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
+    let read = placed.read.as_ref();
+    let mut setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
+    setup.turned = read.map(|r| r.frame.turned());
+    let block = i.stock.as_ref().map(|st| st.block(cmd, read.map(|r| r.reach))).transpose()?;
     let name = i.name.unwrap_or(i.operation);
     let gcode = match i.number {
         // A numbered tool is called by its number, with its own length offset.
@@ -360,8 +392,8 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
         out["path"] = runs.iter().map(|r| json!({"cutting": r.cutting, "points": r.points})).collect();
         out["path_truncated"] = json!(truncated);
     }
-    if let Some(st) = &i.stock {
-        out["simulation"] = simulate(st, i.cell, &[(cutter, &path)]);
+    if let Some(stock) = &block {
+        out["simulation"] = simulate(stock, i.cell, &[(cutter, &path)]);
     }
     Ok(out)
 }
@@ -369,11 +401,10 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
 /// Cuts the paths one after another in one block of stock; a stock that cannot be simulated is
 /// reported in the answer, not as a failure of the toolpath itself. With several paths the answer
 /// also says what each one did, in `operations`.
-pub(super) fn simulate(st: &StockIn, cell: Option<f64>, cuts: &[(Cutter, &Toolpath)]) -> Value {
-    let stock = nodalia_cam::Stock { min: st.min, max: st.max, thickness: st.thickness };
-    let long = (st.max[0] - st.min[0]).max(st.max[1] - st.min[1]);
+pub(super) fn simulate(stock: &Stock, cell: Option<f64>, cuts: &[(Cutter, &Toolpath)]) -> Value {
+    let long = (stock.max[0] - stock.min[0]).max(stock.max[1] - stock.min[1]);
     let run = |cell: f64| -> std::result::Result<_, CamError> {
-        let mut sim = nodalia_cam::Simulation::new(&stock, cell)?;
+        let mut sim = nodalia_cam::Simulation::new(stock, cell)?;
         let reports = cuts.iter().map(|(cutter, path)| sim.run(cutter, path)).collect::<std::result::Result<Vec<_>, _>>()?;
         Ok((sim.cell_size(), reports))
     };
@@ -466,13 +497,15 @@ fn setup_sheet(_s: &mut Session, p: &Value) -> Result<Value> {
         title: Option<String>,
         setup: Option<SetupIn>,
         stock: Option<[f64; 3]>,
+        frame: Option<FrameIn>,
         operations: Vec<Line>,
     }
     let i: In = serde_json::from_value(p.clone()).map_err(|e| bad("cam.setup_sheet", e.to_string()))?;
     if i.operations.len() > 500 {
         return Err(bad("cam.setup_sheet", "at most 500 operations"));
     }
-    let setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
+    let mut setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
+    setup.turned = i.frame.as_ref().map(FrameIn::turned);
     let lines: Vec<SheetLine> = i
         .operations
         .iter()
@@ -814,12 +847,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sketch_that_is_not_flat_on_xy_or_is_misused_is_refused_with_the_reason() {
-        let mut front = plate("XZ");
-        let mut p = base("contour");
-        p["sketch"] = json!("Plate");
-        assert!(exec(&mut front, "cam.contour", p).unwrap_err().to_string().contains("XY"));
-
+    fn a_sketch_that_is_misused_is_refused_with_the_reason() {
         let mut s = plate("XY");
         let mut p = base("contour");
         p["sketch"] = json!("Nothing");

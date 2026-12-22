@@ -398,21 +398,21 @@ fn a_steeper_cutter_goes_deeper_for_the_same_width_and_a_small_one_is_refused() 
 #[test]
 fn the_program_names_its_work_offset_and_refuses_what_the_machine_cannot_reach() {
     let tp = contour(&tool(), &cut(2.0), &rect(20.0, 20.0), Side::On).unwrap();
-    let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 55, travel: None }).unwrap();
+    let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 55, travel: None, ..Setup::default() }).unwrap();
     assert!(g.contains("\nG55\n"), "{g}");
     assert!(post("p", &tool(), &tp, 5.0, Dialect::Iso).contains("\nG54\n"));
-    let small = Setup { wcs: 54, travel: Some(Travel { min: [0.0, 0.0, -10.0], max: [15.0, 100.0, 10.0] }) };
+    let small = Setup { wcs: 54, travel: Some(Travel { min: [0.0, 0.0, -10.0], max: [15.0, 100.0, 10.0] }), ..Setup::default() };
     let e = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &small).unwrap_err();
     assert!(e.to_string().contains('X'), "{e}");
-    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 60, travel: None }).is_err());
-    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 53, travel: None }).is_err());
+    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 60, travel: None, ..Setup::default() }).is_err());
+    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 53, travel: None, ..Setup::default() }).is_err());
     // An arc's bulge counts, not only its end points.
     let t = Tool { diameter: 6.0, ..tool() };
     let bored = bore(&t, &cut(2.0), [10.0, 10.0], 10.0).unwrap();
-    let tight = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 11.5, 10.0] }) };
+    let tight = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 11.5, 10.0] }), ..Setup::default() };
     let e = post_with("b", &t, &bored, 5.0, Dialect::Iso, &tight).unwrap_err();
     assert!(e.to_string().contains('Y'), "only the arc's bulge leaves the box: {e}");
-    let roomy = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 12.5, 10.0] }) };
+    let roomy = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 12.5, 10.0] }), ..Setup::default() };
     assert!(post_with("b", &t, &bored, 5.0, Dialect::Iso, &roomy).is_ok());
 }
 
@@ -438,7 +438,7 @@ fn feeds_and_speeds_start_from_surface_speed_and_chip_load() {
 #[test]
 fn the_setup_sheet_lists_the_job_and_the_operations() {
     let line = SheetLine { name: "Pocket (1)".to_string(), number: None, tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
-    let s = setup_sheet("Bracket", &Setup { wcs: 54, travel: None }, Some([80.0, 60.0, 12.0]), std::slice::from_ref(&line));
+    let s = setup_sheet("Bracket", &Setup { wcs: 54, travel: None, ..Setup::default() }, Some([80.0, 60.0, 12.0]), std::slice::from_ref(&line));
     for want in ["Bracket", "G54", "80 x 60 x 12", "Pocket (1)", "6 mm", "8000", "800", "1 min 15 s", "321"] {
         assert!(s.contains(want), "missing `{want}` in\n{s}");
     }
@@ -997,7 +997,7 @@ fn steps(job: &[(Tool, u32, Toolpath, f64)]) -> Vec<Step<'_>> {
 #[test]
 fn a_program_of_several_operations_changes_tools_with_the_spindle_stopped_and_the_offset_on() {
     let job = job();
-    let g = program("Part", &steps(&job), Dialect::Iso, &Setup { wcs: 55, travel: None }).unwrap();
+    let g = program("Part", &steps(&job), Dialect::Iso, &Setup { wcs: 55, travel: None, ..Setup::default() }).unwrap();
     let lines: Vec<&str> = g.lines().collect();
     let changes: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].contains(" M6")).collect();
     assert_eq!(changes.iter().map(|i| lines[*i].split(' ').next().unwrap()).collect::<Vec<_>>(), ["T1", "T7", "T1"]);
@@ -1052,6 +1052,26 @@ fn a_program_that_cannot_run_names_the_operation() {
     refused(&|s| s[1].number = 0, &any, "Operation 2 (op): the tool number");
     refused(&|s| s[1].number = 1, &any, "T1 is 4 mm across here and 6 mm before");
     refused(&|s| s[2].safe_z = f64::NAN, &any, "Operation 3 (op): the safe height");
-    let shallow = Setup { wcs: 54, travel: Some(Travel { min: [-50.0, -50.0, -5.0], max: [100.0, 100.0, 50.0] }) };
+    let shallow = Setup { wcs: 54, travel: Some(Travel { min: [-50.0, -50.0, -5.0], max: [100.0, 100.0, 50.0] }), ..Setup::default() };
     refused(&|_| {}, &shallow, "Operation 2 (op): The program reaches Z -6");
+}
+
+#[test]
+fn a_turned_part_is_named_in_the_program_and_on_the_sheet() {
+    let of = |up: [f64; 3], x: [f64; 3]| Setup { turned: Some(Turned { up, x }), ..Setup::default() };
+    let tp = drill(&tool(), &cut(4.0), &[[1.0, 1.0]], 2.0).unwrap();
+    for (setup, said) in [
+        (of([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]), "Part turned: Z+ is its Y-, X+ is its X+"),
+        (of([0.0, 0.0, -1.0], [1.0, 0.0, 0.0]), "Part turned: Z+ is its Z-, X+ is its X+"),
+        (of([0.6, 0.0, 0.8], [0.0, -1.0, 0.0]), "Part turned: Z+ is its 0.6 0 0.8, X+ is its Y-"),
+    ] {
+        let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &setup).unwrap();
+        assert!(g.contains(&format!("\n({said})\n")), "{g}");
+        let sheet = setup_sheet("Bracket", &setup, None, &[]);
+        assert!(sheet.contains(&format!("\n{said}\n")), "{sheet}");
+    }
+    // As it was modelled there is nothing to say.
+    let upright = of([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    assert!(!post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &upright).unwrap().contains("turned"));
+    assert!(!setup_sheet("Bracket", &upright, None, &[]).contains("turned"));
 }
