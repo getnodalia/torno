@@ -1656,7 +1656,9 @@ pub fn slider<T: egui::emath::Numeric>(ui: &mut Ui, value: &mut T, range: std::o
         // NDL keeps a capsule at least twice as long as it is tall: a short row gets a lower one
         // instead of a slider that runs out of its panel.
         let height = (width / 2.0).clamp(CAPSULE_MIN, CAPSULE);
-        let response = ui.add(nodalia_theme::slider::Slider::from(inner).width(width).height(height));
+        // The one native slider, painted by NDL.
+        let painted: nodalia_theme::slider::Slider<'_> = inner.into();
+        let response = ui.add(painted.width(width).height(height));
         // Arrow keys belong to the slider or its box while either has the focus, not to the search.
         let ctx = ui.ctx();
         let focused_here = ctx.memory(|m| m.focused()).is_some_and(|id| {
