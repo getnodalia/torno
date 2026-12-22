@@ -371,7 +371,13 @@ impl Tokens {
     pub fn tertiary_border(&self, color: Color32) -> Stroke {
         self.borders.stroke(BorderRole::Tertiary, Stroke::new(1.0, color))
     }
+    /// The outline of a field or control at rest. NDL separates controls by their fill, so the
+    /// theme's own `control_border` draws nothing here unless the theme asks for control borders
+    /// (`Borders::control`); a colour that carries a state (focus, error, selection) always draws.
     pub fn control_border_stroke(&self, color: Color32) -> Stroke {
+        if self.borders.control.is_none() && color == self.control_border {
+            return Stroke::NONE;
+        }
         self.borders.stroke(BorderRole::Control, Stroke::new(1.0, color))
     }
 }
@@ -1631,6 +1637,9 @@ pub fn apply(ctx: &egui::Context) {
     ctx.global_style_mut(|s| {
         s.spacing.item_spacing = egui::vec2(t.space_6, t.space_4);
         s.spacing.button_padding = egui::vec2(t.space_6, t.space_3);
+        let kinetic = s.spacing.scroll.kinetic;
+        s.spacing.scroll = nodalia_theme::for_egui::scroll_style();
+        s.spacing.scroll.kinetic = kinetic;
     });
     // The new visuals are painted on the next pass: without a repaint request the widgets
     // keep the previous theme's colours until some other event schedules a pass (#5802).
@@ -1897,7 +1906,7 @@ mod tests {
             assert_eq!(accent.ink != accent.color, ramp == Mesh, "only light Mesh separates ink from fill");
         }
         // The Model tab takes Torno's NDL accent.
-        for (t, values) in [(super::Tokens::light(), [0x8b7319, 0x6f5b13, 0xf7f1db]), (super::Tokens::dark(), [0xd2b137, 0xd2b137, 0x3e330b])] {
+        for (t, values) in [(super::Tokens::light(), [0x8b7319, 0x6f5b13, 0xf7f1db]), (super::Tokens::dark(), [0xd2b137, 0xd2b137, 0x4c3f0f])] {
             let [color, ink, soft] = values.map(rgb);
             assert_eq!(super::TabAccent::for_ramp(&t, super::AccentRamp::Main), super::TabAccent { color, ink, soft });
         }

@@ -903,9 +903,7 @@ fn heading_weight_field_surfaces_and_disclosures_follow_tokens_in_both_themes() 
                     *section += 1;
                 }
             }
-            egui::Shape::Rect(rect) if rect.fill == t.control_fill && rect.stroke.width == 1.0 && rect.stroke.color == t.control_border => {
-                *fields += 1
-            }
+            egui::Shape::Rect(rect) if rect.fill == t.control_fill && rect.stroke == egui::Stroke::NONE => *fields += 1,
             _ => {}
         }
     }
@@ -932,7 +930,7 @@ fn heading_weight_field_surfaces_and_disclosures_follow_tokens_in_both_themes() 
         assert_eq!(registry::rect_of("dialog:header").unwrap().height(), Tokens::get().form_header_height);
         assert_eq!(title, 1, "the semibold heading is painted once");
         assert_eq!(section, 1, "semibold small caps are letter spaced and painted once");
-        assert!(fields > 0, "the actual text editor has a token field fill and one pixel border");
+        assert!(fields > 0, "the actual text editor has a token field fill and no outline");
     }
     torno_theme::set_dark(previous);
 }

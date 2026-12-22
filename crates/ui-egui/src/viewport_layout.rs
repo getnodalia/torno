@@ -604,6 +604,9 @@ pub(crate) fn fit_bounds_sized(mut cam: Camera, bounds: &Aabb3, layout: &Layout,
     }
     let hh = (hx * h / f64::from(room.width())).max(hy * h / f64::from(room.height())).max(0.5) / share;
     let offset = room.center() - layout.viewport.center();
+    // A model that fills the room exactly touches its edges: rounding must not count as outside,
+    // or the first correction below makes it 15 % smaller than asked.
+    let edges = room.expand(0.05);
     let tangent = if perspective { (fov * 0.5).tan() } else { 0.4 };
     cam.distance = hh / tangent + if perspective { depth } else { 0.0 };
     // Offset the target so the model projects into the free rectangle in the original viewport.
@@ -617,7 +620,7 @@ pub(crate) fn fit_bounds_sized(mut cam: Camera, bounds: &Aabb3, layout: &Layout,
                 x.is_finite()
                     && y.is_finite()
                     && (0.0..=1.0).contains(&z)
-                    && room.contains(pos2(layout.viewport.left() + x as f32, layout.viewport.top() + y as f32))
+                    && edges.contains(pos2(layout.viewport.left() + x as f32, layout.viewport.top() + y as f32))
             })
         });
         if fits {

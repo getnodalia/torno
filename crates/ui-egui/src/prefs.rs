@@ -8614,7 +8614,7 @@ mod tests {
                     assert!(neighbour.expand(1.0).contains_rect(control));
                     assert!(control.contains_rect(track) && control.contains_rect(readout));
                     assert!(
-                        (track.width() - (control.width() - reserved_readout - t.space_8 - t.space_4)).abs() <= 1.0,
+                        (track.width() - (control.width() - reserved_readout - t.space_8)).abs() <= 1.0,
                         "standalone slider must fill the width left by its natural label and readout: {base} {language} width={width}: {control:?} {track:?} {readout:?}"
                     );
                 }
