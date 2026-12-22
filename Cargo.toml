@@ -1,9 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-# Third-party code kept with local fixes (vendor/), and the vendored SolidCore kernel (solidcore/);
-# neither is linted as ours. See CONTRIBUTING.md, "How the code is laid out".
-exclude = ["solidcore", "vendor"]
+# The vendored SolidCore kernel (solidcore/) is not linted as ours. See CONTRIBUTING.md, "How the code is laid out".
+exclude = ["solidcore"]
 
 [workspace.package]
 version = "0.6.1"
@@ -213,23 +212,19 @@ codegen-units = 16
 debug = "line-tables-only"
 
 
-# Vendored crates with Torno fixes (see vendor/README.md and ATTRIBUTION.md).
+# The interface engine: Nodalia UI (egui 0.37.0 and winit 0.30.13 with Nodalia's changes, listed in its
+# PATCHES.md and winit/PATCHES.md). Every line takes the same commit.
 [patch.crates-io]
-# egui 0.37.0, vendored with `git subtree` so Torno can carry its own changes (vendor/README.md).
-# egui-wgpu keeps OpenGL pipelines, resolve textures and CAD callbacks at the same safe sample count.
-ecolor = { path = "vendor/egui/crates/ecolor" }
-eframe = { path = "vendor/egui/crates/eframe" }
-egui = { path = "vendor/egui/crates/egui" }
-egui-wgpu = { path = "vendor/egui/crates/egui-wgpu" }
-egui-winit = { path = "vendor/egui/crates/egui-winit" }
-egui_glow = { path = "vendor/egui/crates/egui_glow" }
-emath = { path = "vendor/egui/crates/emath" }
-epaint = { path = "vendor/egui/crates/epaint" }
-epaint_default_fonts = { path = "vendor/egui/crates/epaint_default_fonts" }
-
-# Deliver trackpad pinch and rotation gestures on Wayland (zwp_pointer_gestures_v1), which
-# winit 0.30 never binds and eframe 0.37 still requires winit 0.30.
-winit = { path = "vendor/winit" }
+ecolor = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+eframe = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+egui = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+egui-wgpu = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+egui-winit = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+egui_glow = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+emath = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+epaint = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+epaint_default_fonts = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+winit = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
 
 # Mutation testing (cargo-mutants, docs/mutation-testing.md): the ci profile with incremental
 # builds, since every mutant rebuilds the crates above the one it changes.

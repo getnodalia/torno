@@ -483,14 +483,17 @@ pub fn choose_adapter(adapters: &[AdapterChoice], environment: Option<&str>, pre
 /// Leave Automatic on wgpu's normal request path; named choices may defer to it too.
 pub fn configure_adapter(setup: &mut eframe::egui_wgpu::WgpuSetupCreateNew, cpu: bool, environment: Option<String>, preference: Option<String>) {
     if cpu {
-        setup.native_adapter_selector = Some(std::sync::Arc::new(|adapters, surface| pick_cpu_adapter(adapters, surface).map(Some)));
+        setup.native_adapter_selector = Some(std::sync::Arc::new(|adapters, surface| pick_cpu_adapter(adapters, surface)));
     } else if environment.as_deref().is_some_and(|s| !s.is_empty()) || preference.as_deref().is_some_and(|s| !s.is_empty()) {
         setup.native_adapter_selector = Some(std::sync::Arc::new(move |adapters, surface| {
             let choices: Vec<_> = adapters
                 .iter()
                 .map(|a| AdapterChoice { name: a.get_info().name, compatible: surface.is_none_or(|s| a.is_surface_supported(s)) })
                 .collect();
-            Ok(choose_adapter(&choices, environment.as_deref(), preference.as_deref()).and_then(|i| adapters.get(i)).cloned())
+            choose_adapter(&choices, environment.as_deref(), preference.as_deref())
+                .and_then(|i| adapters.get(i))
+                .cloned()
+                .ok_or_else(|| eframe::egui_wgpu::USE_DEFAULT_ADAPTER.to_owned())
         }));
     }
 }
@@ -793,7 +796,11 @@ mod tests {
         }
         let mut setup = WgpuSetupCreateNew::without_display_handle();
         configure_adapter(&mut setup, false, Some("missing".into()), Some("removed".into()));
-        assert!(setup.native_adapter_selector.unwrap()(&[], None).unwrap().is_none(), "missing names must use the normal request too");
+        assert_eq!(
+            setup.native_adapter_selector.unwrap()(&[], None).unwrap_err(),
+            eframe::egui_wgpu::USE_DEFAULT_ADAPTER,
+            "missing names must use the normal request too"
+        );
     }
 
     /// One launch: `begin` on the record, then the launch's outcome. Returns why it was safe.
