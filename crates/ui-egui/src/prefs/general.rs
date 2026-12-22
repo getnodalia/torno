@@ -73,6 +73,8 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
             }
             setting::save_prompt_one_at_a_time(app, ui).on_hover_text(app.tr("prefs.save_prompt_one_at_a_time_help"));
+            let older = setting::save_designs_as_sc(app, ui);
+            crate::scenario::publish_target("prefs:save_designs_as_sc", older.rect);
             ui_kit::settings_form(ui, labels, |ui| {
                 let shown = ui_kit::settings_row_help(ui, app.tr("ui.autosave_every"), torno_ui_text::tr_label("0 turns it off"), |ui| {
                     let number = ui_kit::settings_number(ui, &mut app.autosave_minutes, 0.0..=120.0, 0.5);

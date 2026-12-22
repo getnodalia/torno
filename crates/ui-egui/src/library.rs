@@ -1369,7 +1369,7 @@ mod tests {
         let raw =
             egui::RawInput { focused: true, events: vec![egui::Event::WindowFocused(false), egui::Event::WindowFocused(true)], ..Default::default() };
         let ctx = h.ctx.clone();
-        let _ = ctx.run_ui(raw, |ui| panel(&mut h.app, ui));
+        ctx.run_ui(raw, |ui| panel(&mut h.app, ui)).textures_delta.clear();
         wait(&mut h.app);
         assert_eq!(h.app.library.visible().len(), 1);
     }

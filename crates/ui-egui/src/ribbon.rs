@@ -114,10 +114,6 @@ impl Plan {
         Self { fit: Fit::Buttons, shown: panel.buttons.len(), widths: panel.buttons.iter().map(|b| b.width).collect() }
     }
 
-    fn more() -> Self {
-        Self { fit: Fit::More, shown: 0, widths: Vec::new() }
-    }
-
     /// The panel's width on the toolbar (0 in the » menu).
     pub fn width(&self) -> f32 {
         match self.fit {

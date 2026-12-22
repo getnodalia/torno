@@ -27,7 +27,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
             torno_ui_registry::publish_target(&format!("tab:close:{i}"), *close);
             area.set_right(close.left());
         }
-        let resp = ui.interact(area, ui.id().with(("design_tab", i)), Sense::click());
+        let resp = ui.interact(area, ui.scope_id().with(("design_tab", i)), Sense::click());
         // A middle click closes the tab, over its × as well.
         let middle = ui.input(|input| {
             input.pointer.button_clicked(egui::PointerButton::Middle) && input.pointer.interact_pos().is_some_and(|at| rect.contains(at))
@@ -97,7 +97,7 @@ fn rename_field(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, 
     let Some(tab) = targets.iter().find_map(|(a, r)| (*a == TitleAction::Document(selected)).then_some(*r)) else {
         return;
     };
-    let id = Id::new("design_tab_rename");
+    let id = Id::unique("design_tab_rename");
     let width = ui.painter().layout_no_wrap(editing.text.clone(), egui::FontId::proportional(14.0), egui::Color32::PLACEHOLDER).size().x + 28.0;
     let rect = Rect::from_min_size(tab.min, vec2(width.max(tab.width()), tab.height())).shrink2(vec2(4.0, 5.0));
     let out = ui.put(rect, |ui: &mut egui::Ui| crate::ui_kit::bounded_cell_editor(ui, id, &mut editing.text, "", false, MAX_NAME));

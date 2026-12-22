@@ -305,14 +305,14 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             ("FormFeature", Some("form")),
             ("ExtrudeFeature", None),
         ] {
-            for (surface, side) in [("history_names", 15), ("history_icons", 19)] {
+            for (surface, side) in [("history_names", 16), ("history_icons", 22)] {
                 cases.push((surface, "extrude", kind, "MODEL", ramp, side));
             }
         }
         // Surface feature names without the Surface prefix use the same alias rule
         // as the browser's timeline::icon_of assignments.
-        cases.push(("history_names", "surface_extrude", "ExtrudeFeature", "MODEL", Some("surface"), 15));
-        cases.push(("history_names", "continuity", "MatchFeature", "MODEL", Some("surface"), 15));
+        cases.push(("history_names", "surface_extrude", "ExtrudeFeature", "MODEL", Some("surface"), 16));
+        cases.push(("history_names", "continuity", "MatchFeature", "MODEL", Some("surface"), 16));
         let mut dominant_accents: std::collections::HashMap<&str, std::collections::HashSet<egui::Color32>> = std::collections::HashMap::new();
         for (surface, icon, kind, tab, ramp, side) in cases {
             let ctx = crate::fonts::test_context();

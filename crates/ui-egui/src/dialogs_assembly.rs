@@ -2462,7 +2462,7 @@ pub fn timeline_joints(app: &mut SolveApp, ui: &mut egui::Ui, p: &egui::Painter,
 /// The joints `ids` as chips from `x` on, grouped into one chip (open to show each) when there
 /// are many. Returns the x after them.
 pub(crate) fn joint_chips(app: &mut SolveApp, ui: &mut egui::Ui, p: &egui::Painter, mut x: f32, r: egui::Rect, ids: &[u64], set: JointRun) -> f32 {
-    let t = Tokens::get();
+    let accent = crate::workspace::tab_accent(&Tokens::get(), &app.ui.tab);
     let wanted: HashSet<u64> = ids.iter().copied().collect();
     // The design held, not its joints copied: this runs at every frame, for every joint.
     let doc = app.session.doc.clone();
@@ -2472,8 +2472,7 @@ pub(crate) fn joint_chips(app: &mut SolveApp, ui: &mut egui::Ui, p: &egui::Paint
     }
     if grouped(app, joints.len()) {
         let open = joints_open(app, joints.len(), set);
-        let accent = crate::workspace::tab_accent(&t, &app.ui.tab);
-        let (width, clicked) = joint_group_button(ui, p, egui::pos2(x, r.top() + 6.0), joints.len(), open, accent, set);
+        let (width, clicked) = joint_group_button(ui, p, egui::pos2(x, r.top() + crate::ui_kit::HISTORY_CHIP_TOP), joints.len(), open, accent, set);
         if clicked {
             toggle_joints(app, set);
         }
@@ -2489,7 +2488,7 @@ pub(crate) fn joint_chips(app: &mut SolveApp, ui: &mut egui::Ui, p: &egui::Paint
     // scroll area showing a few dozen. A chip out of view keeps its place and its handle.
     let shown = ui.clip_rect();
     for j in joints {
-        let br = egui::Rect::from_min_size(egui::pos2(x, r.top() + 6.0), vec2(28.0, 28.0));
+        let br = egui::Rect::from_min_size(egui::pos2(x, r.top() + crate::ui_kit::HISTORY_CHIP_TOP), vec2(28.0, 28.0));
         crate::scenario::publish_handle(&format!("timeline-joint:{}", j.name), br.center());
         if !br.intersects(shown) {
             x += 32.0;
@@ -2497,18 +2496,21 @@ pub(crate) fn joint_chips(app: &mut SolveApp, ui: &mut egui::Ui, p: &egui::Paint
         }
         let (id, name, kind, suppressed) = (j.id, j.name.as_str(), j.kind, j.suppressed);
         let resp = ui.interact(br, ui.scope_id().with(("joint", id)), egui::Sense::click());
-        let bg = if app.tree.picked_joints.contains(&id) {
-            t.accent_soft
-        } else if resp.hovered() {
-            t.hover
-        } else {
-            t.timeline_item
-        };
-        p.rect(br, t.radius_sm.saturating_sub(1), bg, t.control_border_stroke(t.border), egui::StrokeKind::Inside);
-        crate::icons::paint_icon(p, br.shrink(4.0), "joint", f32::from((if suppressed { t.border } else { t.icon }).a()) / 255.0);
-        if suppressed {
-            p.line_segment([br.left_bottom() + vec2(4.0, -4.0), br.right_top() + vec2(-4.0, 4.0)], Stroke::new(1.5, t.text_dim));
+        crate::ui_kit::HistoryChip {
+            icon: "joint",
+            name,
+            icon_accent: None,
+            selected: app.tree.picked_joints.contains(&id),
+            hovered: resp.hovered(),
+            dim: false,
+            suppressed,
+            error: false,
+            warning: false,
+            reference: false,
+            accent,
+            ink: None,
         }
+        .paint(p, br, crate::ui_kit::HistoryStyle::Bottom);
         let resp = resp.backing_on_hover_text(format!("{name}  ({kind:?} joint)\nDouble-click to edit · right-click for more"));
         if resp.double_clicked() {
             open = edit_joint(app, id);

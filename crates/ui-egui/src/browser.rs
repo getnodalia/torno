@@ -813,7 +813,7 @@ pub fn group_action(app: &mut SolveApp, action: &str, p: &Value) {
 
 /// The floating card's inner margin: the header highlight sits this far from the card's top, left
 /// and right edges, so its corners are concentric with the card's.
-const INDENT: f32 = 14.0;
+const INDENT: f32 = nodalia_theme::engineering::layout::TREE_INDENT;
 use crate::ui_kit::browser::{self as panel, Dragged, How, NodeId, Payload, Rows, Selectable, Zone};
 
 fn row_rect(ui: &egui::Ui) -> Rect {

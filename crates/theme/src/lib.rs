@@ -373,9 +373,10 @@ impl Tokens {
     }
     /// The outline of a field or control at rest. NDL separates controls by their fill, so the
     /// theme's own `control_border` draws nothing here unless the theme asks for control borders
-    /// (`Borders::control`); a colour that carries a state (focus, error, selection) always draws.
+    /// (`Borders::control`) or its line is there to be seen (3:1 on the panel, as in High
+    /// contrast); a colour that carries a state (focus, error, selection) always draws.
     pub fn control_border_stroke(&self, color: Color32) -> Stroke {
-        if self.borders.control.is_none() && color == self.control_border {
+        if self.borders.control.is_none() && color == self.control_border && contrast_ratio(color, self.panel) < 3.0 {
             return Stroke::NONE;
         }
         self.borders.stroke(BorderRole::Control, Stroke::new(1.0, color))

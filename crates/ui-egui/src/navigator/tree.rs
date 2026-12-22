@@ -1,18 +1,35 @@
-//! Shared Browser tree rows; feature modules supply content and dispatch commands.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The rows of Torno's trees, drawn to NDL Engineering's tree row: a fold arrow, an optional
+//! active mark, an icon and a name on the left, the eye and the row's own buttons in columns on the
+//! right, a rounded tint for the selection, and hairlines that join a branch to what is in it.
+//! Hosts give the content ([`Row`]) and act on what comes back ([`RowResp`]).
 use crate::ink::Ink;
 use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, pos2, vec2};
+use nodalia_theme::engineering::{layout, size};
 use torno_ui_kit::BackingTooltipExt as _;
 use torno_ui_kit::icons;
 use torno_ui_kit::icons::glyphs::badge;
-const ROW_H: f32 = super::TREE_ROW_HEIGHT;
-const INDENT: f32 = 14.0;
-const DIM_ICON_OPACITY: f32 = 0.4;
+
+/// The height of a compact row.
+const COMPACT_ROW: f32 = 28.0;
+/// The space between a row's edge and what is in it.
+const EDGE: f32 = 4.0;
+/// The widths of the columns: fold arrow, eye, active mark, icon, colour, badge.
+const FOLD: f32 = 16.0;
+const EYE: f32 = 20.0;
+const RADIO: f32 = 12.0;
+const ICON: f32 = 16.0;
+const SWATCH: f32 = 14.0;
+const BADGE: f32 = 15.0;
+/// The button after a name, and the gap that keeps clicks on the name off it.
+const NAME_ACTION: f32 = 20.0;
+const NAME_ACTION_GAP: f32 = 8.0;
+/// The icon of a hidden or faded row.
+const FADED: f32 = 0.4;
 /// A drag over the eyes scrolls the rows when the pointer is this near their top or bottom edge,
-/// by this many points a frame (#9680).
+/// by this many points a frame.
 const DRAG_EDGE: f32 = 24.0;
 const DRAG_SCROLL: f32 = 6.0;
-/// The radius of a row's highlight, from the NDL Engineering specification.
-const ROW_RADIUS: u8 = nodalia_theme::engineering::layout::ROW_RADIUS as u8;
 
 /// Trailing tree action; disabled actions retain their reason and a scenario rectangle.
 pub struct TreeAction<'a> {
@@ -172,321 +189,420 @@ pub fn eye_drag_id() -> egui::Id {
     egui::Id::unique("sc_tree_eye_drag")
 }
 
-/// Geometry used by Browser culling and the shared row painter.
+/// Where the next row of this kind is laid out: what the Browser culls by and [`tree_row`] draws in.
 pub fn tree_row_rect(ui: &egui::Ui, row: &Row<'_>) -> Rect {
-    let t = Ink::get();
-    let row_height = if row.compact { t.control_height } else { ROW_H };
-    let height = row_height + if row.compact || row.subtitle.is_empty() { 0.0 } else { t.font_small + t.space_4 };
-    Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), height))
+    let second_line = if row.compact || row.subtitle.is_empty() { 0.0 } else { size::CAPTION + 4.0 };
+    Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), line_height(row) + second_line))
 }
 
+/// The height of a row's first line, which holds its controls and its name.
+fn line_height(row: &Row<'_>) -> f32 {
+    if row.compact { COMPACT_ROW } else { super::TREE_ROW_HEIGHT }
+}
+
+/// The parts of a row a click can land on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// The row itself: select, open, drag.
+    Body,
+    Fold,
+    Eye,
+    Radio,
+    /// The buttons at the row's end, which are widgets of their own.
+    Actions,
+    /// The button after the name.
+    NameAction,
+}
+
+/// A row's controls, placed once from its rectangle: the same areas are drawn, hit and published.
+struct Slots {
+    /// Where the depth puts the row's first control.
+    start: f32,
+    /// The middle of the row's first line.
+    middle: f32,
+    fold: Rect,
+    eye: Rect,
+    radio: Rect,
+    /// Where the icon, the colour or the name starts.
+    content: f32,
+    /// Where the name and what trails it must end.
+    end: f32,
+    actions: f32,
+    action_width: f32,
+}
+
+impl Slots {
+    fn new(ui: &egui::Ui, r: Rect, row: &Row<'_>) -> Slots {
+        let middle = r.top() + line_height(row) / 2.0;
+        let column = |center: f32, width: f32| Rect::from_center_size(pos2(center, middle), vec2(width, line_height(row)));
+        let action_width = if row.compact { 18.0 } else { 24.0 };
+        let actions = (r.right() - EDGE - action_width * row.actions.len() as f32).max(r.left());
+        let start = r.left() + EDGE + row.depth as f32 * layout::TREE_INDENT;
+        let fold = column(start + FOLD / 2.0, FOLD + 4.0);
+        let mut x = start + FOLD;
+        // The eyes stand in one column at the row's end, clear of a scroll bar floating over them,
+        // or beside the fold arrow for a host that asks for it.
+        let beside = row.eye_left && !row.compact;
+        let eye = if beside {
+            x += EYE;
+            column(x - EYE / 2.0, EYE)
+        } else {
+            let scroll = &ui.spacing().scroll;
+            let bar = if scroll.floating { (scroll.bar_width + scroll.bar_outer_margin - scroll.floating_allocated_width).max(0.0) } else { 0.0 };
+            column(actions.min(r.right() - bar) - EYE / 2.0, EYE)
+        };
+        x += if row.compact { 0.0 } else { 4.0 };
+        let radio = column(x + 6.0 + RADIO / 2.0, RADIO + 4.0);
+        if row.radio.is_some() {
+            x += RADIO + 12.0;
+        }
+        let end = if row.eye.is_some() && !beside { eye.left() - 4.0 } else { actions };
+        Slots { start, middle, fold, eye, radio, content: x, end, actions, action_width }
+    }
+
+    fn part_at(&self, row: &Row<'_>, name_action: Option<Rect>, p: Pos2) -> Part {
+        if !row.actions.is_empty() && p.x >= self.actions {
+            Part::Actions
+        } else if row.fold.is_some() && self.fold.x_range().contains(p.x) {
+            Part::Fold
+        } else if row.eye.is_some() && self.eye.x_range().contains(p.x) {
+            Part::Eye
+        } else if row.radio.is_some() && self.radio.x_range().contains(p.x) {
+            Part::Radio
+        } else if name_action.is_some_and(|r| r.contains(p)) {
+            Part::NameAction
+        } else {
+            Part::Body
+        }
+    }
+}
+
+/// One line of `text` that ends in an ellipsis past `room`.
+fn one_line(painter: &egui::Painter, mut job: egui::text::LayoutJob, room: f32) -> std::sync::Arc<egui::Galley> {
+    job.wrap = egui::text::TextWrapping { max_width: room.max(0.0), max_rows: 1, break_anywhere: true, overflow_character: Some('\u{2026}') };
+    painter.layout_job(job)
+}
+
+fn caption_line(painter: &egui::Painter, text: &str, color: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
+    one_line(painter, egui::text::LayoutJob::simple_singleline(text.to_owned(), FontId::proportional(size::CAPTION), color), room)
+}
+
+/// The row's name as laid out, the part a search matched in the strong face.
+fn name_job(row: &Row<'_>, shown: &str, color: Color32) -> egui::text::LayoutJob {
+    let strong = torno_ui_kit::type_face::semibold(size::BODY);
+    let plain = if row.selected { strong.clone() } else { FontId::proportional(size::BODY) };
+    // The match is in the label as given: it says nothing about a translated or reordered one.
+    let matched = row.emphasis.clone().filter(|_| shown == row.label);
+    let parts = matched.and_then(|m| Some((shown.get(..m.start)?, shown.get(m.clone())?, shown.get(m.end..)?)));
+    let (before, hit, after) = parts.unwrap_or((shown, "", ""));
+    let mut job = egui::text::LayoutJob::default();
+    for (text, font) in [(before, &plain), (hit, &strong), (after, &plain)] {
+        if !text.is_empty() {
+            job.append(text, 0.0, egui::TextFormat::simple(font.clone(), color));
+        }
+    }
+    job
+}
+
+/// Draw one row and tell what happened on it. The row is one widget with a stable `id`, so a press
+/// and its release stay on the same row while others open or close, and where a click lands says
+/// what it does: a click on the arrow or the eye never also selects the row or starts its drag.
 pub fn tree_row(ui: &mut egui::Ui, id: egui::Id, row: &Row) -> RowResp {
-    let handle = row.handle.unwrap_or(row.label);
-    let t = Ink::get();
-    // Rows scrolled out of view only take their space: no widgets, no painting.
     let r = tree_row_rect(ui, row);
-    let height = r.height();
-    let row_height = if row.compact { t.control_height } else { ROW_H };
     if !ui.is_rect_visible(r) {
         ui.allocate_space(r.size());
         return RowResp { rect: Some(r), ..Default::default() };
     }
-    // A stable id per row (not the layout position), so a press and its release stay on the
-    // same row while rows above open or close.
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let ink = Ink::get();
+    let handle = row.handle.unwrap_or(row.label);
+    let publish = |what: &str, at: Pos2| torno_ui_registry::publish_handle(&format!("{what}:{handle}"), at);
+    let (r, _) = ui.allocate_exact_size(r.size(), Sense::hover());
     let resp = ui.interact(r, id, Sense::click_and_drag());
-    // While something is dragged (an appearance swatch, drawn under the pointer) `hovered` is
-    // off; the row under the pointer still counts, so a drop lands on it.
-    let dragged_over = egui::DragAndDrop::has_any_payload(ui.ctx()) && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| r.contains(p));
-    let mut out = RowResp { rect: Some(r), row_id: Some(id), hovered: resp.hovered() || dragged_over, ..Default::default() };
-    // NDL rows: a rounded tint for the selection and for the row under the pointer or the 3D
-    // view's pointer. No bars down the row's edge: what is lit is told by the tint alone.
-    if row.selected {
-        ui.painter().rect_filled(r, ROW_RADIUS, torno_theme::TabAccent::current(ui.ctx()).soft);
-    } else if resp.hovered() || row.mark == Mark::Here {
-        ui.painter().rect_filled(r, ROW_RADIUS, t.hover);
-    } else if row.mark == Mark::Branch && !row.compact {
-        ui.painter().rect_filled(r, ROW_RADIUS, t.hover.gamma_multiply(0.45));
-    }
-    let mut x = r.left() + if row.compact { t.space_8 + row.depth as f32 * t.space_14 } else { 2.0 + row.depth as f32 * INDENT };
-    let cy = r.top() + row_height / 2.0;
-    // Where the row's depth puts it, whatever controls it has.
-    torno_ui_registry::publish_handle(&format!("indent:{handle}"), pos2(x, cy));
-    let action_width = if row.compact { t.space_16 } else { t.form_close_size };
-    let action_left = (r.right() - if row.compact { t.space_8 } else { t.space_4 } - action_width * row.actions.len() as f32).max(r.left());
-    for (index, action) in row.actions.iter().enumerate() {
-        let rect = Rect::from_center_size(pos2(action_left + (index as f32 + 0.5) * action_width, cy), vec2(action_width, t.space_24));
-        // Hover actions keep a stable hit target and disabled tooltip without boxed letters.
-        let show = !action.hover_only || r.contains(ui.input(|i| i.pointer.hover_pos()).unwrap_or_default()) || row.selected;
-        let response = ui
-            .push_id(action.target, |ui| {
-                ui.add_enabled_ui(action.reason.is_none(), |ui| {
-                    if show {
-                        torno_ui_kit::quiet_icon_button_at(ui, rect, action.icon, action.label)
-                    } else {
-                        ui.interact(rect, ui.scope_id().with(action.target), Sense::hover())
-                    }
-                })
-                .inner
-            })
-            .inner;
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), action.label));
-        let response = match action.reason {
-            Some(reason) => response.backing_on_disabled_hover_text(format!("{}\n{reason}", action.label)),
-            None => response.backing_on_hover_text(action.label),
-        };
-        torno_ui_registry::publish_rect(action.target, rect);
-        if action.reason.is_none() {
-            torno_ui_registry::publish_target(action.target, rect);
-        }
-        out.actions.push(response);
-    }
-    // The row is one widget: where a click lands decides what it does (the fold arrow with
-    // padding, the eye, the radio, or the row itself), so a click on the arrow never also
-    // selects the row or starts a drag.
-    let fold_r = Rect::from_min_max(pos2(x - 4.0, r.top()), pos2(x + 15.0, r.bottom()));
-    // At the row's end the eyes form one column, clear of a floating scroll bar laid over the rows.
-    let eye_end = !row.compact && !row.eye_left;
-    let scroll = &ui.spacing().scroll;
-    let bar = if scroll.floating { (scroll.bar_width + scroll.bar_outer_margin - scroll.floating_allocated_width).max(0.0) } else { 0.0 };
-    let eye_width = t.space_16 + t.space_3;
-    let eye_x = if row.compact {
-        action_left - t.space_6
-    } else if eye_end {
-        action_left.min(r.right() - bar) - eye_width / 2.0
-    } else {
-        x + 14.0 + 8.0
-    };
-    let eye_r = Rect::from_center_size(pos2(eye_x, cy), vec2(eye_width, r.height()));
-    // After the fold arrow: the eye's slot, or a gap that keeps the arrow and the radio apart.
-    let slot = if eye_end { t.space_10 } else { 18.0 };
-    let radio_x = x + 14.0 + slot + 6.0;
-    let radio_r = Rect::from_center_size(pos2(radio_x, cy), vec2(t.space_12 + t.space_3, r.height()));
-    // The button right after the name takes room from the label; it is placed once the label is laid out.
-    let (name_action_gap, name_action_size) = (t.space_8, t.space_16 + t.space_4);
-    let name_action_width = if row.action.is_some() { name_action_gap + name_action_size } else { 0.0 };
-    let at = |p: Pos2| -> u8 {
-        if !row.actions.is_empty() && p.x >= action_left {
-            4
-        } else if row.fold.is_some() && fold_r.contains(p) {
-            1
-        } else if row.eye.is_some() && eye_r.contains(p) {
-            2
-        } else if row.radio.is_some() && radio_r.contains(p) {
-            3
-        } else {
-            0
-        }
-    };
-    let press_on = ui.input(|i| i.pointer.press_origin()).map_or(0, at);
-    let click_on = resp.interact_pointer_pos().map_or(0, at);
-    let hover_on = resp.hover_pos().map_or(0, at);
-    // Fold arrow.
-    if let Some(open) = row.fold {
-        torno_ui_kit::disclosure(ui.painter(), pos2(x + 6.0, cy), open, if hover_on == 1 { t.text } else { t.text_dim });
-        out.fold = resp.clicked() && click_on == 1;
-        out.fold_at = Some(fold_r.center());
-        torno_ui_registry::publish_handle(&format!("fold:{handle}"), fold_r.center());
-    }
-    x += if row.compact { t.space_16 } else { 14.0 };
-    // Eye.
-    if let Some(vis) = row.eye {
-        let eye_size = if row.compact { t.space_14 } else { t.space_12 + t.space_3 };
-        let er = Rect::from_center_size(eye_r.center(), vec2(eye_size, eye_size));
-        // Hidden or faded rows keep main's dimming, with the rounded suppression asset.
-        icons::paint_icon(ui.painter(), er, if vis { "eye" } else { "suppress" }, if vis && !row.dim { 0.85 } else { DIM_ICON_OPACITY });
-        out.eye = resp.clicked() && click_on == 2;
-        // A press on an eye that turns into a drag takes the opposite state, and each eye the
-        // pointer then passes over takes that same state (#9680).
-        if resp.drag_started() && press_on == 2 {
-            ui.data_mut(|d| d.insert_temp(eye_drag_id(), !vis));
-            out.eye = true;
-        } else if let Some(p) = ui.input(|i| i.pointer.primary_down().then(|| i.pointer.hover_pos()).flatten())
-            && at(p) == 2
-            && ui.rect_contains_pointer(eye_r)
-            && let Some(target) = ui.data(|d| d.get_temp::<bool>(eye_drag_id()))
-        {
-            out.eye |= target != vis;
-            // Within a few points of the rows' top or bottom edge, the drag scrolls them.
-            let clip = ui.clip_rect();
-            if p.y < clip.top() + DRAG_EDGE {
-                ui.scroll_to_rect(Rect::from_min_size(pos2(r.left(), clip.top() - DRAG_SCROLL), vec2(1.0, 1.0)), None);
-            } else if p.y > clip.bottom() - DRAG_EDGE {
-                ui.scroll_to_rect(Rect::from_min_size(pos2(r.left(), clip.bottom() + DRAG_SCROLL), vec2(1.0, 1.0)), None);
-            }
-            ui.ctx().request_repaint();
-        }
-        out.eye_rect = Some(eye_r.intersect(ui.clip_rect()));
-        out.eye_at = Some(er.center());
-        torno_ui_registry::publish_handle(&format!("eye:{handle}"), er.center());
-    }
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    // egui reports no hover while something is dragged; the row under it is where it would land.
+    let carried_over = egui::DragAndDrop::has_any_payload(ui.ctx()) && pointer.is_some_and(|p| r.contains(p));
+    let mut out = RowResp { rect: Some(r), row_id: Some(id), hovered: resp.hovered() || carried_over, ..Default::default() };
+    let slots = Slots::new(ui, r, row);
+    let cy = slots.middle;
+
+    row_ground(ui, r, row, resp.hovered(), &ink);
     if !row.compact {
-        x += slot;
+        depth_guides(ui, r, row.depth, &ink);
     }
-    // Activation radio (components).
-    if let Some(active) = row.radio {
-        let rc = pos2(x + 6.0, cy);
-        ui.painter().circle_stroke(rc, 5.0, Stroke::new(1.2, if active { t.accent } else { t.text_dim }));
-        if active {
-            ui.painter().circle_filled(rc, 2.8, t.accent);
-        }
-        out.radio = resp.clicked() && click_on == 3;
-        out.radio_at = Some(radio_r.center());
-        torno_ui_registry::publish_handle(&format!("radio:{handle}"), radio_r.center());
-        x += 15.0;
-    }
+    publish("indent", pos2(slots.start, cy));
+    out.actions = row_actions(ui, r, row, &slots, pointer);
+
+    // The name comes before the rest is hit-tested: the button after it sits where the name ends.
+    let mut x = slots.content;
     if !row.icon.is_empty() && !(row.compact && row.swatch.is_some()) {
-        let ir = Rect::from_min_size(pos2(x, cy - 8.0), vec2(t.space_16, t.space_16));
-        // Icons are full-colour images (a tint colour only sets their opacity): a hidden or
-        // faded row draws its icon faint, like its label.
-        let opacity = if row.dim { DIM_ICON_OPACITY } else { 1.0 };
+        let at = Rect::from_center_size(pos2(x + ICON / 2.0, cy), vec2(ICON, ICON));
+        let opacity = if row.dim { FADED } else { 1.0 };
         match row.icon_ink {
-            Some(ink) => icons::paint_ink(ui.painter(), ir, row.icon, ink.gamma_multiply(opacity)),
-            None => icons::paint_icon(ui.painter(), ir, row.icon, opacity),
+            Some(one) => icons::paint_ink(ui.painter(), at, row.icon, one.gamma_multiply(opacity)),
+            None => icons::paint_icon(ui.painter(), at, row.icon, opacity),
         }
-        x += 21.0;
+        x += ICON + 6.0;
     }
     if let Some(color) = row.swatch {
-        if row.compact {
-            x += t.space_3;
-        }
-        let size = if row.compact { t.space_14 } else { t.space_12 };
-        let swatch = Rect::from_center_size(pos2(x + size / 2.0, cy), vec2(size, size));
-        let radius = if row.compact { (size / 2.0) as u8 } else { t.radius_sm };
-        ui.painter().rect_filled(swatch, radius, color);
-        ui.painter().rect_stroke(swatch, radius, t.control_border_stroke(t.control_border), egui::StrokeKind::Inside);
-        x += if row.compact { t.space_14 + t.space_6 } else { t.space_16 };
+        ui.painter().circle(pos2(x + SWATCH / 2.0, cy), SWATCH / 2.0, color, Stroke::new(1.0, ink.control_border));
+        x += SWATCH + 6.0;
     }
-    let col =
-        if row.selected { torno_theme::TabAccent::current(ui.ctx()).ink } else { row.color.unwrap_or(if row.dim { t.text_dim } else { t.text }) };
-    let label_display = row_text(row.label, row.name);
-    let font = if row.selected { torno_ui_kit::type_face::semibold(t.font_label) } else { FontId::proportional(t.font_label) };
-    // The label stops before the badges and the card's edge; a longer name ends in an ellipsis
-    // and its full text is in the tooltip.
-    let badges_width = row.badges.len() as f32 * 15.0;
-    let end = if (row.compact || eye_end) && row.eye.is_some() { eye_r.left() - t.space_4 } else { action_left };
-    let mut right = end - badges_width;
-    if let Some(status) = row.status {
-        right -= t.space_16;
-        let sr = Rect::from_center_size(pos2(right + t.space_8, cy), vec2(t.space_14, t.space_14));
-        icons::paint_icon(ui.painter(), sr, status.icon(), 1.0);
-        torno_ui_registry::publish_handle(&format!("status:{}:{handle}", status.icon()), sr.center());
-        right -= t.space_4;
-    }
-    for text in [row.count, row.secondary, if row.compact { row.subtitle } else { "" }] {
-        if text.is_empty() {
-            continue;
-        }
-        let max_width = (right - x).max(0.0) * if row.compact { 0.65 } else { 0.45 };
-        let mut job = egui::text::LayoutJob::simple(text.to_string(), FontId::proportional(t.font_small), t.text_dim, max_width);
-        job.wrap.max_rows = 1;
-        job.wrap.overflow_character = Some('\u{2026}');
-        let galley = ui.painter().layout_job(job);
-        right -= galley.size().x;
-        ui.painter().with_clip_rect(ui.clip_rect().intersect(r)).galley(pos2(right, cy - galley.size().y / 2.0), galley, t.text_dim);
-        right -= t.space_6;
-    }
-    if row.modified {
-        right -= t.space_8;
-        ui.painter().circle_filled(pos2(right, cy), t.space_2, t.accent);
-    }
+    let badges = row.badges.len() as f32 * BADGE;
+    let right = trailing(ui, r, row, handle, &slots, x, slots.end - badges, &ink);
     if !row.compact && !row.subtitle.is_empty() {
-        let mut job = egui::text::LayoutJob::simple(row.subtitle.to_string(), FontId::proportional(t.font_small), t.text_dim, (right - x).max(0.0));
-        job.wrap.max_rows = 1;
-        job.wrap.overflow_character = Some('\u{2026}');
-        let galley = ui.painter().layout_job(job);
-        ui.painter().with_clip_rect(ui.clip_rect().intersect(r)).galley(pos2(x, r.top() + ROW_H), galley, t.text_dim);
+        let line = caption_line(ui.painter(), row.subtitle, ink.text_dim, right - x);
+        ui.painter().galley(pos2(x, r.top() + line_height(row)), line, ink.text_dim);
     }
-    let room = (right - name_action_width - x).max(0.0);
-    out.label_rect = Some(Rect::from_min_max(pos2(x, r.top() + 1.0), pos2(x + room, cy + row_height / 2.0 - 1.0)));
-    let emphasis = row.emphasis.clone().filter(|span| label_display == row.label && label_display.get(span.clone()).is_some());
-    let mut job = match emphasis {
-        Some(span) => {
-            let plain = egui::TextFormat::simple(font, col);
-            let strong = egui::TextFormat::simple(torno_ui_kit::type_face::semibold(t.font_label), col);
-            let mut job = egui::text::LayoutJob::default();
-            job.append(label_display.get(..span.start).unwrap_or_default(), 0.0, plain.clone());
-            job.append(label_display.get(span.clone()).unwrap_or_default(), 0.0, strong);
-            job.append(label_display.get(span.end..).unwrap_or_default(), 0.0, plain);
-            job.wrap.max_width = room;
-            job
-        }
-        None => egui::text::LayoutJob::simple(label_display.to_string(), font, col, room),
-    };
-    job.wrap.max_rows = 1;
-    job.wrap.break_anywhere = true;
-    job.wrap.overflow_character = Some('\u{2026}');
-    let galley = ui.painter().layout_job(job);
-    let lw = galley.size().x;
-    let elided = galley.elided;
-    torno_ui_registry::publish_rect(&format!("row_label:{handle}"), Rect::from_min_size(pos2(x, cy - galley.size().y / 2.0), galley.size()));
-    ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(r)).galley(pos2(x, cy - galley.size().y / 2.0), galley, col);
-    if row.cut {
-        let inside = r.shrink2(vec2(t.space_2, t.space_2));
-        let corners = [inside.left_top(), inside.right_top(), inside.right_bottom(), inside.left_bottom(), inside.left_top()];
-        ui.painter().add(egui::Shape::dashed_line(&corners, Stroke::new(1.2, t.text_dim), 4.0, 3.0));
-    }
+    let room = (right - x - if row.action.is_some() { NAME_ACTION_GAP + NAME_ACTION } else { 0.0 }).max(0.0);
     out.label_left = Some(x);
-    let mut bx = (x + lw + 6.0 + name_action_width).min(if eye_end && row.eye.is_some() { end } else { r.right() } - 16.0);
-    for b in row.badges {
-        let br = Rect::from_center_size(pos2(bx + 6.0, cy), vec2(t.space_12, t.space_12));
-        badge(ui.painter(), br, b, t.text_dim);
-        bx += 15.0;
-    }
-    // The name's action button sits right after the label; a press on it is not a press on the row.
-    // The gap before it belongs to the row: a click that lands just past the end of the name, or
-    // a press on the name that slips a few points before its release, selects the row instead of
-    // opening the feature's sketch (#10079). The gap is wider than egui's click slop (6 points).
-    let action_r = Rect::from_min_size(pos2(x + lw + name_action_gap, r.top()), vec2(name_action_size, r.height()));
-    let over_action = |p: Option<Pos2>| row.action.is_some() && p.is_some_and(|p| action_r.contains(p));
-    let action_hover = over_action(resp.hover_pos());
-    let action_click = over_action(resp.interact_pointer_pos());
-    if let Some((icon, _)) = row.action {
-        if action_hover {
-            ui.painter().rect_filled(action_r.shrink2(vec2(1.0, t.space_3)), t.radius_sm.saturating_sub(1), t.hover);
-        }
-        let ir = Rect::from_center_size(action_r.center(), vec2(t.space_14, t.space_14));
-        icons::paint_icon(ui.painter(), ir, icon, if action_hover { 1.0 } else { 0.6 });
-        out.action = resp.clicked() && action_click;
-        torno_ui_registry::publish_handle(&format!("action:{handle}"), action_r.center());
-    }
-    torno_ui_registry::publish_handle(&format!("row:{handle}"), r.center());
-    let tip = match hover_on {
-        0 if action_hover => row.action.map(|(_, tip)| torno_ui_text::tr_label(tip)),
-        1 => Some(if row.fold == Some(true) { torno_ui_text::tr("ui.collapse") } else { torno_ui_text::tr("ui.expand") }),
-        2 => Some(if row.eye == Some(true) { torno_ui_text::tr("ui.hide") } else { torno_ui_text::tr("ui.show") }),
-        3 if !row.radio_hint.is_empty() => Some(row.radio_hint),
-        3 => Some(if row.radio == Some(true) { torno_ui_text::tr("ui.active_component") } else { torno_ui_text::tr("ui.activate") }),
-        _ => None,
+    out.label_rect = Some(Rect::from_min_max(pos2(x, r.top() + 1.0), pos2(x + room, r.top() + line_height(row) - 1.0)));
+    let color = match (row.selected, row.color, row.dim) {
+        (true, ..) => torno_theme::TabAccent::current(ui.ctx()).ink,
+        (false, Some(color), _) => color,
+        (false, None, true) => ink.text_dim,
+        (false, None, false) => ink.text,
     };
-    let state = row.kind_tip.map(torno_ui_text::tr).or(row.tip);
-    let resp = match (tip, state) {
-        // The eye at the row's end shows its tip there, not under the name.
-        (Some(t), _) if hover_on == 2 && eye_end => {
-            let mut at_eye = resp.clone();
-            (at_eye.rect, at_eye.interact_rect) = (eye_r, eye_r);
-            at_eye.backing_on_hover_text(t);
-            resp
+    let shown = row_text(row.label, row.name);
+    let name = one_line(ui.painter(), name_job(row, &shown, color), room);
+    let elided = name.elided;
+    let name_rect = Rect::from_min_size(pos2(x, cy - name.size().y / 2.0), name.size());
+    torno_ui_registry::publish_rect(&format!("row_label:{handle}"), name_rect);
+    ui.painter().galley(name_rect.min, name, color);
+    // The gap before the button is the row's, and wider than a click's slop (6 points): a click
+    // just past the name selects the row and never presses the button.
+    let name_action = row.action.map(|_| Rect::from_min_size(pos2(name_rect.right() + NAME_ACTION_GAP, r.top()), vec2(NAME_ACTION, r.height())));
+    let mut badge_x = name_action.map_or(name_rect.right(), |r| r.right()) + 6.0;
+    for name in row.badges {
+        badge_x = badge_x.min(slots.end - BADGE);
+        badge(ui.painter(), Rect::from_center_size(pos2(badge_x + 6.0, cy), vec2(12.0, 12.0)), name, ink.text_dim);
+        badge_x += BADGE;
+    }
+    if row.cut {
+        let edge = r.shrink(2.0);
+        let corners = [edge.left_top(), edge.right_top(), edge.right_bottom(), edge.left_bottom(), edge.left_top()];
+        ui.painter().add(egui::Shape::dashed_line(&corners, Stroke::new(1.0, ink.text_dim), 4.0, 3.0));
+    }
+
+    let part = |p: Option<Pos2>| p.map_or(Part::Body, |p| slots.part_at(row, name_action, p));
+    let pressed_on = part(ui.input(|i| i.pointer.press_origin()));
+    let hovered_on = part(resp.hover_pos());
+    let clicked = |on: Part| resp.clicked() && part(resp.interact_pointer_pos()) == on;
+
+    if let Some(open) = row.fold {
+        let color = if hovered_on == Part::Fold { ink.text } else { ink.text_dim };
+        torno_ui_kit::disclosure(ui.painter(), slots.fold.center(), open, color);
+        out.fold = clicked(Part::Fold);
+        out.fold_at = Some(slots.fold.center());
+        publish("fold", slots.fold.center());
+    }
+    if let Some(shown) = row.eye {
+        out.eye = clicked(Part::Eye);
+        out.eye |=
+            eye_drag(ui, r, shown, resp.drag_started() && pressed_on == Part::Eye, pointer.is_some_and(|p| part(Some(p)) == Part::Eye), slots.eye);
+        out.eye_rect = Some(slots.eye.intersect(ui.clip_rect()));
+        out.eye_at = Some(slots.eye.center());
+        // A quiet column: what is shown needs no mark until the pointer is on its row, so the
+        // crossed eyes of what is hidden are what stands out.
+        let quiet = shown && !(out.hovered || row.selected || eye_dragging(ui));
+        let opacity = match (quiet, hovered_on == Part::Eye, shown) {
+            (true, ..) => 0.0,
+            (_, true, _) => 1.0,
+            (_, _, true) => 0.75,
+            (_, _, false) => 0.55,
+        };
+        if opacity > 0.0 {
+            let at = Rect::from_center_size(slots.eye.center(), vec2(15.0, 15.0));
+            icons::paint_icon(ui.painter(), at, if shown { "eye" } else { "suppress" }, opacity);
         }
-        (Some(t), _) => resp.backing_on_hover_text(t),
-        // It names the feature itself, so a name cut short is said there.
-        (None, _) if let Some(status) = row.status_tip => resp.backing_on_hover_status(status),
-        (None, Some(state)) if elided => resp.backing_on_hover_text(format!("{label_display}\n{state}")),
-        (None, Some(state)) => resp.backing_on_hover_text(state),
-        (None, None) if !row.secondary.is_empty() || !row.count.is_empty() => {
-            resp.backing_on_hover_text(format!("{label_display}\n{}\n{}", row.secondary, row.count))
+        publish("eye", slots.eye.center());
+    }
+    if let Some(active) = row.radio {
+        let at = slots.radio.center();
+        if active {
+            ui.painter().circle_filled(at, RADIO / 2.0, ink.accent.gamma_multiply(0.25));
+            ui.painter().circle_filled(at, 3.0, ink.accent);
+        } else {
+            let color = if hovered_on == Part::Radio { ink.text } else { ink.nav_dim };
+            ui.painter().circle_stroke(at, RADIO / 2.0 - 1.0, Stroke::new(1.0, color));
         }
-        (None, None) if elided => resp.backing_on_hover_text(label_display.to_string()),
-        (None, None) => resp,
-    };
-    out.on_control = press_on != 0 || over_action(ui.input(|i| i.pointer.press_origin()));
-    out.clicked = resp.clicked() && click_on == 0 && !action_click;
-    out.double = resp.double_clicked() && click_on == 0 && !action_click;
-    out.resp = Some(resp.clone());
+        out.radio = clicked(Part::Radio);
+        out.radio_at = Some(at);
+        publish("radio", at);
+    }
+    if let (Some((icon, _)), Some(at)) = (row.action, name_action) {
+        let hot = hovered_on == Part::NameAction;
+        if hot {
+            ui.painter().rect_filled(at.shrink2(vec2(0.0, 3.0)), 5, ink.nav_press);
+        }
+        icons::paint_icon(ui.painter(), Rect::from_center_size(at.center(), vec2(14.0, 14.0)), icon, if hot { 1.0 } else { 0.6 });
+        out.action = clicked(Part::NameAction);
+        publish("action", at.center());
+    }
+    publish("row", r.center());
+
+    let resp = row_tip(resp, row, hovered_on, &shown, elided, &slots);
+    out.on_control = pressed_on != Part::Body;
+    let on_body = part(resp.interact_pointer_pos()) == Part::Body;
+    out.clicked = resp.clicked() && on_body;
+    out.double = resp.double_clicked() && on_body;
     if resp.secondary_clicked() {
         out.secondary = resp.interact_pointer_pos().or(Some(r.left_bottom()));
     }
+    out.resp = Some(resp);
     out
+}
+
+/// What lies under a row: the selection's tint, or a lighter one for the row under the pointer,
+/// what the 3D view's pointer is on, and the rows that lead to it.
+fn row_ground(ui: &egui::Ui, r: Rect, row: &Row<'_>, hovered: bool, ink: &Ink) {
+    let fill = if row.selected {
+        torno_theme::TabAccent::current(ui.ctx()).soft
+    } else if hovered || row.mark == Mark::Here {
+        ink.hover
+    } else if row.mark == Mark::Branch && !row.compact {
+        ink.hover.gamma_multiply(0.45)
+    } else {
+        return;
+    };
+    // A hair apart, so neighbouring rows read as separate pills.
+    ui.painter().rect_filled(r.shrink2(vec2(0.0, 0.5)), layout::ROW_RADIUS, fill);
+}
+
+/// A hairline under each open branch's arrow, down the rows inside it.
+fn depth_guides(ui: &egui::Ui, r: Rect, depth: usize, ink: &Ink) {
+    for level in 0..depth {
+        let x = r.left() + EDGE + level as f32 * layout::TREE_INDENT + FOLD / 2.0;
+        ui.painter().vline(x.round() + 0.5, r.y_range(), Stroke::new(1.0, ink.border));
+    }
+}
+
+/// The buttons at a row's end. One that shows only under the pointer keeps its place and its
+/// tooltip, so nothing moves when the pointer comes.
+fn row_actions(ui: &mut egui::Ui, r: Rect, row: &Row<'_>, slots: &Slots, pointer: Option<Pos2>) -> Vec<egui::Response> {
+    let lit = row.selected || pointer.is_some_and(|p| r.contains(p));
+    let mut responses = Vec::with_capacity(row.actions.len());
+    for (index, action) in row.actions.iter().enumerate() {
+        let center = pos2(slots.actions + (index as f32 + 0.5) * slots.action_width, slots.middle);
+        let at = Rect::from_center_size(center, vec2(slots.action_width, 24.0));
+        let mut button = ui.new_child(egui::UiBuilder::new().max_rect(at).id_salt(action.target));
+        if action.reason.is_some() {
+            button.disable();
+        }
+        let response = if lit || !action.hover_only {
+            torno_ui_kit::quiet_icon_button_at(&mut button, at, action.icon, action.label)
+        } else {
+            let id = button.scope_id().with(action.target);
+            button.interact(at, id, Sense::hover())
+        };
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, action.reason.is_none(), action.label));
+        torno_ui_registry::publish_rect(action.target, at);
+        responses.push(match action.reason {
+            Some(reason) => response.backing_on_disabled_hover_text(format!("{}\n{reason}", action.label)),
+            None => {
+                torno_ui_registry::publish_target(action.target, at);
+                response.backing_on_hover_text(action.label)
+            }
+        });
+    }
+    responses
+}
+
+/// What stands between the name and the row's end, laid from the right: the build state, the
+/// count and secondary texts, the mark of an unsaved change. Returns where the name must stop.
+#[expect(clippy::too_many_arguments, reason = "one row's layout, read once")]
+fn trailing(ui: &egui::Ui, r: Rect, row: &Row<'_>, handle: &str, slots: &Slots, left: f32, end: f32, ink: &Ink) -> f32 {
+    let mut right = end;
+    if let Some(status) = row.status {
+        let at = Rect::from_center_size(pos2(right - 8.0, slots.middle), vec2(14.0, 14.0));
+        icons::paint_icon(ui.painter(), at, status.icon(), 1.0);
+        torno_ui_registry::publish_handle(&format!("status:{}:{handle}", status.icon()), at.center());
+        right = at.left() - 5.0;
+    }
+    let share = if row.compact { 0.65 } else { 0.45 };
+    let inline_subtitle = if row.compact { row.subtitle } else { "" };
+    for text in [row.count, row.secondary, inline_subtitle].into_iter().filter(|text| !text.is_empty()) {
+        let line = caption_line(ui.painter(), text, ink.text_dim, (right - left) * share);
+        right -= line.size().x;
+        ui.painter().with_clip_rect(ui.clip_rect().intersect(r)).galley(pos2(right, slots.middle - line.size().y / 2.0), line, ink.text_dim);
+        right -= 6.0;
+    }
+    if row.modified {
+        ui.painter().circle_filled(pos2(right - 5.0, slots.middle), 2.5, ink.accent);
+        right -= 10.0;
+    }
+    right
+}
+
+fn eye_dragging(ui: &egui::Ui) -> bool {
+    ui.data(|d| d.get_temp::<bool>(eye_drag_id())).is_some()
+}
+
+/// A press on an eye that becomes a drag sets the other state on it and on every eye the pointer
+/// then passes over (#9680). Whether this row's eye is to change.
+fn eye_drag(ui: &egui::Ui, r: Rect, shown: bool, started: bool, over: bool, eye: Rect) -> bool {
+    if started {
+        ui.data_mut(|d| d.insert_temp(eye_drag_id(), !shown));
+        return true;
+    }
+    let Some(target) = ui.data(|d| d.get_temp::<bool>(eye_drag_id())) else { return false };
+    let held = ui.input(|i| i.pointer.primary_down().then(|| i.pointer.hover_pos()).flatten());
+    let Some(p) = held.filter(|_| over && ui.rect_contains_pointer(eye)) else { return false };
+    let clip = ui.clip_rect();
+    let beyond = if p.y < clip.top() + DRAG_EDGE {
+        Some(clip.top() - DRAG_SCROLL)
+    } else if p.y > clip.bottom() - DRAG_EDGE {
+        Some(clip.bottom() + DRAG_SCROLL)
+    } else {
+        None
+    };
+    if let Some(y) = beyond {
+        ui.scroll_to_rect(Rect::from_min_size(pos2(r.left(), y), vec2(1.0, 1.0)), None);
+    }
+    ui.ctx().request_repaint();
+    target != shown
+}
+
+/// The row's tooltip: what the control under the pointer does, else what the row has to say (its
+/// build state, its kind or state, its trailing texts), with the full name when it is cut short.
+fn row_tip(resp: egui::Response, row: &Row<'_>, on: Part, shown: &str, elided: bool, slots: &Slots) -> egui::Response {
+    use torno_ui_text::tr;
+    let control = match on {
+        Part::Fold => Some(tr(if row.fold == Some(true) { "ui.collapse" } else { "ui.expand" })),
+        Part::Eye => Some(tr(if row.eye == Some(true) { "ui.hide" } else { "ui.show" })),
+        Part::Radio if !row.radio_hint.is_empty() => Some(row.radio_hint),
+        Part::Radio => Some(tr(if row.radio == Some(true) { "ui.active_component" } else { "ui.activate" })),
+        Part::NameAction => row.action.map(|(_, tip)| torno_ui_text::tr_label(tip)),
+        Part::Body | Part::Actions => None,
+    };
+    if let Some(tip) = control {
+        if on == Part::Eye && !row.compact && !row.eye_left {
+            // Beside the eye, not under the name at the other end of the row.
+            let mut eye = resp.clone();
+            (eye.rect, eye.interact_rect) = (slots.eye, slots.eye);
+            eye.backing_on_hover_text(tip);
+            return resp;
+        }
+        return resp.backing_on_hover_text(tip);
+    }
+    if let Some(status) = row.status_tip {
+        return resp.backing_on_hover_status(status);
+    }
+    let mut lines: Vec<&str> = Vec::new();
+    match row.kind_tip.map(tr).or(row.tip) {
+        Some(state) => {
+            if elided {
+                lines.push(shown);
+            }
+            lines.push(state);
+        }
+        None => {
+            lines.extend([row.secondary, row.count].into_iter().filter(|text| !text.is_empty()));
+            if elided || !lines.is_empty() {
+                lines.insert(0, shown);
+            }
+        }
+    }
+    if lines.is_empty() { resp } else { resp.backing_on_hover_text(lines.join("\n")) }
 }
 
 /// Tree-card title band with compact lens controls and a quiet search action.

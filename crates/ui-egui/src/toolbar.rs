@@ -5,8 +5,10 @@ use crate::ui_kit::{self, Container, Edge, Surface};
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 
+#[cfg(test)]
+use crate::bar_layout;
 use crate::ribbon::{self, BUTTON_MIN_WIDTH, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
-use crate::{SolveApp, bar_layout, icons};
+use crate::{SolveApp, icons};
 use torno_theme::Tokens;
 
 pub use crate::workspace::TABS;
