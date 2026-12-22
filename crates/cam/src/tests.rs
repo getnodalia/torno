@@ -1190,3 +1190,168 @@ fn what_is_left_after_setups_that_make_no_sense_is_refused() {
     assert!(Simulation::after(&[(upright_at(0.0), kept(&first))], &upright_at(0.0), 0.0, &|| true).is_err());
     assert_eq!(Simulation::after(&[(upright_at(0.0), kept(&first))], &upright_at(0.0), 1.0, &|| false).unwrap_err(), CamError::Stopped);
 }
+
+/// Boxes as one closed surface; a box inside another is a hollow in it.
+#[derive(Default)]
+struct Solid {
+    points: Vec<[f64; 3]>,
+    triangles: Vec<[u32; 3]>,
+}
+
+impl Solid {
+    fn of(boxes: &[([f64; 3], [f64; 3])]) -> Self {
+        let mut s = Self::default();
+        for (lo, hi) in boxes {
+            let at = s.points.len() as u32;
+            s.points.extend((0..8).map(|c| [0, 1, 2].map(|k| if c >> k & 1 == 0 { lo[k] } else { hi[k] })));
+            for [a, b, c, d] in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+                s.triangles.extend([[at + a, at + b, at + c], [at + a, at + c, at + d]]);
+            }
+        }
+        s
+    }
+
+    fn surface(&self) -> Surface<'_> {
+        Surface { points: &self.points, triangles: &self.triangles }
+    }
+}
+
+/// The 50 x 30 x 20 block of the part in its coordinates, and what a first setup makes of it.
+const WHOLE: ([f64; 3], [f64; 3]) = ([0.0, 0.0, 0.0], [50.0, 30.0, 20.0]);
+
+fn milled(paths: &[Toolpath]) -> (Placement, std::sync::Arc<Simulation>) {
+    let mut sim = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.25).unwrap();
+    for path in paths {
+        sim.run(&flat6(), path).unwrap();
+    }
+    (upright_at(20.0), std::sync::Arc::new(sim))
+}
+
+fn step(depth: f64) -> Toolpath {
+    let cut = Cut { depth, step_down: 3.0, safe_z: 5.0, stepover: 0.4 };
+    pocket(&tool(), &cut, &[[40.0, -10.0], [60.0, -10.0], [60.0, 40.0], [40.0, 40.0]], &[]).unwrap()
+}
+
+#[test]
+fn a_part_cut_to_its_shape_differs_nowhere() {
+    let done = milled(&[step(6.0)]);
+    let floor = done.1.height_at(41.0, 15.0).unwrap();
+    assert_eq!(floor, -6.0, "the step starts at x = 40");
+    let part = Solid::of(&[WHOLE, ([40.0, 0.0, 14.0], [50.0, 30.0, 20.0])]);
+    let f = finished(&[done], &part.surface(), &|| true).unwrap();
+    assert_eq!((f.left_mm3, f.left_at, f.gouged_mm3, f.gouged_at, f.gouged_in), (0.0, None, 0.0, None, None));
+    assert_eq!((f.tolerance_mm, f.outside_block), (0.25, false));
+}
+
+#[test]
+fn what_is_still_to_cut_is_measured_and_found() {
+    let part = Solid::of(&[WHOLE, ([10.0, 5.0, 8.0], [40.0, 25.0, 20.0])]);
+    // Nothing cut: the whole pocket, less the skin that is within the tolerance.
+    let f = finished(&[milled(&[])], &part.surface(), &|| true).unwrap();
+    assert!((f.left_mm3 / (29.5 * 19.5 * 11.75) - 1.0).abs() < 0.03, "{}", f.left_mm3);
+    assert_eq!(f.gouged_mm3, 0.0);
+    // Cut with a round tool, only its square corners are left.
+    let f = finished(&[milled(&[square_pocket(12.0, [5.0, 25.0])])], &part.surface(), &|| true).unwrap();
+    let corners = (4.0 - std::f64::consts::PI) * 9.0 * 12.0;
+    assert!(f.left_mm3 > 0.2 * corners && f.left_mm3 < corners, "{} of {corners}", f.left_mm3);
+    let at = f.left_at.unwrap();
+    assert!((at[0] - 25.0).abs() > 13.0 && (at[1] - 15.0).abs() > 8.0 && at[2] > 8.0 && at[2] < 20.0, "{at:?}");
+    assert_eq!(f.gouged_mm3, 0.0);
+}
+
+#[test]
+fn a_cut_into_the_part_is_found_with_the_setup_that_made_it() {
+    let part = Solid::of(&[WHOLE, ([10.0, 5.0, 8.0], [40.0, 25.0, 20.0])]);
+    // 2 mm deeper than the pocket.
+    let deep = milled(&[square_pocket(14.0, [5.0, 25.0])]);
+    let f = finished(&[deep], &part.surface(), &|| true).unwrap();
+    assert!((f.gouged_mm3 / (30.0 * 20.0 * 1.75) - 1.0).abs() < 0.05, "{}", f.gouged_mm3);
+    let at = f.gouged_at.unwrap();
+    assert!(at[2] > 6.0 && at[2] < 8.0 && at[0] > 10.0 && at[0] < 40.0, "{at:?}");
+    assert_eq!(f.gouged_in, Some(0));
+    // The pocket right, then a slot 3 mm deep in the underside, which the part does not have.
+    let first = milled(&[square_pocket(12.0, [5.0, 25.0])]);
+    let mut second = Simulation::after(std::slice::from_ref(&first), &underside_at(0.0), 0.25, &|| true).unwrap();
+    second.run(&flat6(), &square_pocket(3.0, [-20.0, -10.0])).unwrap();
+    let f = finished(&[first, (underside_at(0.0), kept(&second))], &part.surface(), &|| true).unwrap();
+    assert!((f.gouged_mm3 / (30.0 * 10.0 * 2.75) - 1.0).abs() < 0.05, "{}", f.gouged_mm3);
+    assert!(f.gouged_at.unwrap()[2] < 3.0);
+    assert_eq!(f.gouged_in, Some(1));
+}
+
+#[test]
+fn a_part_that_does_not_fit_the_block_is_said() {
+    let taller = Solid::of(&[([0.0, 0.0, 0.0], [50.0, 30.0, 21.0])]);
+    assert!(finished(&[milled(&[])], &taller.surface(), &|| true).unwrap().outside_block);
+    let wider = Solid::of(&[([-1.0, 0.0, 0.0], [50.0, 30.0, 20.0])]);
+    assert!(finished(&[milled(&[])], &wider.surface(), &|| true).unwrap().outside_block);
+}
+
+#[test]
+fn a_part_that_is_no_solid_is_refused() {
+    let whole = Solid::of(&[WHOLE]);
+    let one = [milled(&[])];
+    let refused = |points: &[[f64; 3]], triangles: &[[u32; 3]]| finished(&one, &Surface { points, triangles }, &|| true).unwrap_err().to_string();
+    assert!(refused(&whole.points, &whole.triangles[2..]).contains("closed"), "a lid is missing");
+    assert!(refused(&whole.points, &[]).contains("closed"));
+    assert!(refused(&whole.points, &[[0, 1, 99]]).contains("point"));
+    assert!(refused(&[[f64::NAN; 3]; 3], &[[0, 1, 2]]).contains("point"));
+    assert!(finished(&[], &whole.surface(), &|| true).is_err());
+    assert_eq!(finished(&one, &whole.surface(), &|| false).unwrap_err(), CamError::Stopped);
+}
+
+/// A flat outline drawn along `through` from `from` to `to`; the outline's plane has `u` and `v`.
+fn prism(outline: &[P], axes: [usize; 3], ends: [f64; 2]) -> Solid {
+    let n = outline.len() as u32;
+    let mut s = Solid::default();
+    for end in ends {
+        s.points.extend(outline.iter().map(|p| {
+            let mut at = [0.0; 3];
+            (at[axes[0]], at[axes[1]], at[axes[2]]) = (p[0], p[1], end);
+            at
+        }));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        s.triangles.extend([[i, j, n + j], [i, n + j, n + i]]);
+        if i > 1 {
+            s.triangles.extend([[0, i, i - 1], [n, n + i - 1, n + i]]);
+        }
+    }
+    s
+}
+
+#[test]
+fn round_walls_and_slanted_faces_are_not_taken_for_errors() {
+    // A hole 11 mm across through the block, bored a hair deeper than it.
+    let circle: Vec<P> =
+        (0..96).map(|i| (i as f64 * std::f64::consts::TAU / 96.0).sin_cos()).map(|(s, c)| [25.0 + 5.5 * c, 15.0 + 5.5 * s]).collect();
+    let mut part = Solid::of(&[WHOLE]);
+    let hole = prism(&circle, [0, 1, 2], [0.0, 20.0]);
+    let at = part.points.len() as u32;
+    part.points.extend(hole.points);
+    part.triangles.extend(hole.triangles.iter().map(|t| t.map(|i| i + at)));
+    let cut = Cut { depth: 20.2, step_down: 2.0, safe_z: 5.0, stepover: 0.4 };
+    let bored = milled(&[bore(&tool(), &cut, [25.0, 15.0], 11.0).unwrap()]);
+    let f = finished(&[bored], &part.surface(), &|| true).unwrap();
+    assert_eq!((f.left_mm3, f.gouged_mm3), (0.0, 0.0), "{f:?}");
+
+    // The edge at x = 50 taken off at 35 degrees, by a setup that holds the part turned that far.
+    let (s, c) = 35.0_f64.to_radians().sin_cos();
+    let profile = [[0.0, 0.0], [50.0, 0.0], [50.0, 10.0], [50.0 - 10.0 * c / s, 20.0], [0.0, 20.0]];
+    let part = prism(&profile, [0, 2, 1], [0.0, 30.0]);
+    let turned = |more: f64| Placement { origin: [50.0 + more * s, 0.0, 10.0 + more * c], x: [c, 0.0, -s], y: [0.0, 1.0, 0.0], z: [s, 0.0, c] };
+    let first = milled(&[]);
+    let slope = |depth: f64| {
+        let mut sim = Simulation::after(std::slice::from_ref(&first), &turned(2.0), 0.25, &|| true).unwrap();
+        let cut = Cut { depth, step_down: 2.0, safe_z: 9.0, stepover: 0.4 };
+        let all = [[-40.0, -10.0], [10.0, -10.0], [10.0, 40.0], [-40.0, 40.0]];
+        sim.run(&flat6(), &pocket(&tool(), &cut, &all, &[]).unwrap()).unwrap();
+        finished(&[first.clone(), (turned(2.0), kept(&sim))], &part.surface(), &|| true).unwrap()
+    };
+    let f = slope(2.0);
+    assert_eq!((f.left_mm3, f.gouged_mm3), (0.0, 0.0), "{f:?}");
+    let f = slope(3.0);
+    assert!(f.gouged_mm3 > 100.0 && f.gouged_in == Some(1), "{f:?}");
+    assert!(slope(1.0).left_mm3 > 100.0);
+}

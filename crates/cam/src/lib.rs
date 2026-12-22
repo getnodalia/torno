@@ -15,6 +15,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod finished;
 mod left;
 mod library;
 mod mill;
@@ -26,6 +27,7 @@ mod sim;
 
 use std::fmt;
 
+pub use finished::{Finished, Surface, finished};
 pub use left::Placement;
 pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
