@@ -53,7 +53,9 @@ fn parameter_columns_fit_controls_and_headers_share_cell_left_edges() {
             assert_eq!(header.left(), cell.left(), "{label}: {layout:?}");
             assert_eq!(header.width(), cell.width());
             let text = painted_text(&output, label, header);
-            assert!((text.pos.x - cell.left()).abs() <= 0.5, "{label}: painted header starts at {:?}, cell {cell:?}", text.pos);
+            // A column of typed fields heads its text, not the edge of the field's box.
+            let inset = if matches!(label, "Expression" | "Comment") { Tokens::get().form_inset } else { 0.0 };
+            assert!((text.pos.x - cell.left() - inset).abs() <= 0.5, "{label}: painted header starts at {:?}, cell {cell:?}", text.pos);
             assert!(!text.galley.elided);
         }
         let unit = scenario::rect_of("dialog:table:user:width:cell:Unit").unwrap();
@@ -85,7 +87,9 @@ fn configuration_columns_align_values_status_and_remove_actions() {
         let cell = scenario::rect_of(&format!("dialog:table:configuration_table:Default:cell:{label}")).unwrap();
         assert_eq!(header.left(), cell.left());
         assert_eq!(header.width(), cell.width());
-        assert!((painted_text(&output, label, header).pos.x - header.left()).abs() <= 0.5);
+        // A parameter's column holds typed values: its heading lines up with their text.
+        let inset = if label == "width" { Tokens::get().form_inset } else { 0.0 };
+        assert!((painted_text(&output, label, header).pos.x - header.left() - inset).abs() <= 0.5, "{label}");
     }
     let name = scenario::rect_of("dialog:table:configuration_table:Default:cell:Configuration").unwrap();
     assert!(!painted_text(&output, "Default", name).galley.elided, "strong names reserve their measured width");

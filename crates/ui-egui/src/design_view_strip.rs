@@ -5,15 +5,17 @@
 //! moves to a window or closes it, and the active view's × closes it.
 
 use egui::{Sense, vec2};
-use nodalia_theme::engineering as eng;
+use nodalia_theme::engineering::{self as eng, menu};
 
 use crate::bar_layout::TabAction;
 use crate::design_view_ui as actions;
-use crate::ui_kit::{BackingTooltipExt as _, Container, Edge, Surface};
+use crate::ui_kit::{self, BackingTooltipExt as _, Container, Edge, Surface};
 use crate::{SolveApp, documents};
 
 /// The strip's height.
 pub const HEIGHT: f32 = 30.0;
+/// The width of the field a view is renamed in.
+const RENAME_WIDTH: f32 = 140.0;
 
 /// Whether the strip is shown: a design with several views, not Home.
 pub fn shown(app: &SolveApp) -> bool {
@@ -39,8 +41,12 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             for (place, (id, name, active)) in views.iter().enumerate() {
                 // The tab whose name is being typed shows its field instead.
                 if let Some(rename) = app.docs.view_rename.as_mut().filter(|r| r.view == *id) {
-                    let field = egui::TextEdit::singleline(&mut rename.text).desired_width(120.0).id(ui.id().with(("view_rename", *id)));
-                    let resp = ui.add(field);
+                    let field = ui.scope_id().with(("view_rename", *id));
+                    let resp = ui
+                        .allocate_ui(egui::vec2(RENAME_WIDTH, HEIGHT), |ui| {
+                            ui_kit::bounded_cell_editor(ui, field, &mut rename.text, "", false, usize::MAX)
+                        })
+                        .inner;
                     if !rename.focused {
                         resp.request_focus();
                         rename.focused = true;
@@ -60,6 +66,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     chosen = Some(TabAction::CloseView(place));
                 }
                 Container::new(ui.ctx(), Surface::Popup).context_menu(&resp).show(|ui| {
+                    menu::style(&look)(ui.style_mut());
                     for (row, label) in [
                         (actions::VIEW_RENAME, "Rename view"),
                         (actions::VIEW_DUPLICATE, "Duplicate view"),
@@ -68,7 +75,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                         (actions::VIEW_CLOSE_OTHERS, "Close other views"),
                         (actions::VIEW_CLOSE_RIGHT, "Close views to the right"),
                     ] {
-                        if ui.button(torno_ui_text::tr_label(label)).clicked() {
+                        if menu::item(ui, &look, &menu::Item::new(torno_ui_text::tr_label(label))).clicked() {
                             chosen = Some(TabAction::ViewMenu { view: place, id: row.to_string() });
                             ui.close();
                         }
@@ -85,6 +92,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             let plus = icon_button(ui, "plus", torno_ui_text::tr_label("Open as a view"), 26.0, 16.0, &look);
             torno_ui_registry::publish_target("tab:view_new", plus.rect);
             Container::new(ui.ctx(), Surface::Popup).menu(&plus).show(|ui| {
+                menu::style(&look)(ui.style_mut());
                 for (row, label) in [
                     ("plus.model", "Model"),
                     ("plus.sketch", "Sketch"),
@@ -94,7 +102,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     (actions::PLUS_DUPLICATE, "Duplicate this view"),
                     (actions::PLUS_REOPEN, "Reopen closed view"),
                 ] {
-                    if ui.button(torno_ui_text::tr_label(label)).clicked() {
+                    if menu::item(ui, &look, &menu::Item::new(torno_ui_text::tr_label(label))).clicked() {
                         chosen = Some(TabAction::PlusMenu { id: row.to_string() });
                         ui.close();
                     }

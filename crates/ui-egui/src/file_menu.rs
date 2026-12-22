@@ -49,7 +49,8 @@ pub struct FileMenuOut {
     pub close: bool,
 }
 
-fn look() -> eng::Look {
+/// NDL's look for the theme in use.
+pub fn look() -> eng::Look {
     eng::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()))
 }
 

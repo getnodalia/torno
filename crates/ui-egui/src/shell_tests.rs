@@ -1936,8 +1936,9 @@ fn an_organizations_policy_says_managed_by_in_the_bar_preferences_and_about() {
     h.app.policy = crate::policy::Policy::from_json(r#"{"OrganizationName": "ACME"}"#);
     h.settle();
     let badge = rect_of("titlebar:managed").expect("the bar says it is managed");
-    let report = rect_of("titlebar:report").unwrap();
-    assert!(badge.right() <= report.left(), "{badge:?} {report:?}");
+    let search = rect_of("titlebar:search").unwrap();
+    let new = rect_of("titlebar:new").unwrap();
+    assert!(new.right() <= badge.left() && badge.right() <= search.left(), "{new:?} {badge:?} {search:?}");
     assert!(h.widget("Managed by ACME").is_some(), "a wide bar names the organization");
     assert!(!h.app.prefs_window.shell.open);
     h.step(&json!({"click":{"handle":"titlebar:managed"}})).unwrap();
@@ -1953,13 +1954,14 @@ fn an_organizations_policy_says_managed_by_in_the_bar_preferences_and_about() {
     assert!(!diagnostics.contains("ACME"), "a bug report does not carry the organization's name");
     h.app.help.about = false;
 
-    // A narrow bar keeps the badge clear of the controls, down to the briefcase alone.
+    // A narrow bar keeps the badge clear of the tabs and the controls, down to the briefcase alone.
     for width in [900.0, 700.0] {
         h.call("ui.resize", json!({"width": width, "height": 600}));
         h.settle();
         if let Some(badge) = rect_of("titlebar:managed") {
-            let report = rect_of("titlebar:report").unwrap();
-            assert!(badge.right() <= report.left() && badge.right() <= width, "{width}: {badge:?} {report:?}");
+            let search = rect_of("titlebar:search").unwrap();
+            let new = rect_of("titlebar:new").unwrap();
+            assert!(new.right() <= badge.left() && badge.right() <= search.left(), "{width}: {new:?} {badge:?} {search:?}");
         }
     }
 }
