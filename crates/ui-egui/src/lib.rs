@@ -706,8 +706,6 @@ pub struct SolveApp {
     pub sketch_report: Option<sketch_report::SketchReport>,
     /// The Toolpath window (`cam.toolpath` from the Manufacture tab), when open.
     pub cam_panel: Option<cam_panel::CamPanel>,
-    /// The machining jobs of the open designs while the Manufacturing window does not show them.
-    pub cam_jobs: cam_panel::Jobs,
     /// The KiCad import options window, when a board is chosen to open.
     pub kicad_import: Option<kicad_import_dialog::Dialog>,
     /// The Bill of Materials window, when open.
@@ -1075,7 +1073,6 @@ impl SolveApp {
             design_properties: None,
             sketch_report: None,
             cam_panel: None,
-            cam_jobs: Default::default(),
             kicad_import: None,
             bom: None,
             material_card_review: None,

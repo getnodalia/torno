@@ -42,6 +42,10 @@ fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
 
 const SIDES: [&str; 3] = ["outside", "inside", "on"];
 const DIALECTS: [&str; 2] = ["iso", "grbl"];
+/// How many choices a hole has: drill, tap, bore.
+const CYCLES: usize = 3;
+/// The most operations one job takes, as `cam.job`.
+const MAX_JOB: usize = 200;
 const WCS: [&str; 6] = ["G54", "G55", "G56", "G57", "G58", "G59"];
 /// The material's name for `cam.feeds_speeds` and its label.
 const MATERIALS: [(&str, &str); 6] = [
@@ -66,8 +70,9 @@ pub fn operation_for(id: &str) -> Option<Option<usize>> {
 type Source = (Option<(String, Vec3)>, Option<u64>);
 
 /// Everything typed or chosen. The answer is a function of these alone.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Fields {
+    #[serde(with = "by_name")]
     operation: usize,
     side: usize,
     dialect: usize,
@@ -125,7 +130,76 @@ struct Fields {
     face_hole: String,
     /// A fingerprint of that sketch or face as the design has it now, so the answer follows the
     /// design.
+    #[serde(skip)]
     design: u64,
+}
+
+/// An operation is saved by its command's name, so that the list may grow.
+mod by_name {
+    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
+
+    pub fn serialize<S: Serializer>(at: &usize, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(super::OPERATIONS.get(*at).copied().unwrap_or_default())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+        let name = String::deserialize(d)?;
+        // A blank's operation is read back as it was written.
+        if name.is_empty() {
+            return Ok(super::OPERATIONS.len());
+        }
+        super::OPERATIONS.iter().position(|o| *o == name).ok_or_else(|| D::Error::custom("unknown operation"))
+    }
+}
+
+impl Fields {
+    /// Every field empty, off or zero: what a saved one is read over, so a default that changes
+    /// later does not change a saved job.
+    fn blank() -> Self {
+        let empty = String::new;
+        Self {
+            operation: OPERATIONS.len(),
+            side: 0,
+            dialect: 0,
+            material: 0,
+            wcs: 0,
+            x: empty(),
+            y: empty(),
+            width: empty(),
+            height: empty(),
+            holes: empty(),
+            canned: false,
+            cycle: 0,
+            pitch: empty(),
+            from: empty(),
+            to: empty(),
+            slot_width: empty(),
+            centre: empty(),
+            hole_diameter: empty(),
+            ramp: empty(),
+            chamfer_width: empty(),
+            angle: empty(),
+            tip: empty(),
+            diameter: empty(),
+            flutes: empty(),
+            feed: empty(),
+            plunge_feed: empty(),
+            spindle_rpm: empty(),
+            number: empty(),
+            depth: empty(),
+            step_down: empty(),
+            safe_z: empty(),
+            stepover: empty(),
+            travel_min: empty(),
+            travel_max: empty(),
+            stock: empty(),
+            sketch: None,
+            profile: empty(),
+            face: None,
+            face_hole: empty(),
+            design: 0,
+        }
+    }
 }
 
 impl Default for Fields {
@@ -205,44 +279,135 @@ pub struct CamPanel {
     job: Job,
 }
 
+/// Where the job is saved in the design: its own namespaced key of the design's metadata, which
+/// every Torno keeps through open and save, and each change to it is one step of the history.
+const JOB_KEY: &str = "dev.danielmiguelt.torno.cam";
+const JOB_VERSION: u64 = 1;
+
 /// The operations put together in one program, in the order they are cut.
 #[derive(Default)]
 struct Job {
     /// The design it machines, by its session: sketches and faces are read by their place there.
     design: Option<u64>,
+    /// The design's revision and address the job was last looked for in, and what was there.
+    seen: Option<(u64, usize)>,
+    stored: Option<Value>,
     operations: Vec<Fields>,
     /// The one whose fields the window shows, to be changed in place.
     editing: Option<usize>,
+    /// The design holds a job this build can't read: it is left as it is.
+    unreadable: bool,
     /// Whether the G-code tab shows the job's program rather than the operation's: 1 when it does.
     whole: usize,
     /// What `cam.job` answered, or why it did not, with what it was asked.
     result: Option<(JobKey, Result<Value, String>)>,
 }
 
-/// The jobs of designs whose window is closed or shows another design, by session. They last as
-/// long as the program is open; nothing of them is in the design's file.
-#[derive(Default)]
-pub struct Jobs(Vec<(u64, Vec<Fields>)>);
+/// `fields` as the design keeps them: what is empty, off or zero is left out.
+fn stored_fields(fields: &Fields) -> Value {
+    let Ok(Value::Object(mut map)) = serde_json::to_value(fields) else { return Value::Null };
+    map.retain(|_, v| !(v.is_null() || v.as_str() == Some("") || v.as_u64() == Some(0) || v.as_bool() == Some(false)));
+    Value::Object(map)
+}
 
-impl Jobs {
-    fn keep(&mut self, job: Job) {
-        if let Some(design) = job.design.filter(|_| !job.operations.is_empty()) {
-            self.0.push((design, job.operations));
-        }
+/// What [`stored_fields`] wrote, or nothing for what this build would not write: a field it does
+/// not have (a newer one's), a value of the wrong kind or a choice that is not on its list.
+fn restored_fields(value: &Value) -> Option<Fields> {
+    let Ok(Value::Object(mut all)) = serde_json::to_value(Fields::blank()) else { return None };
+    for (key, v) in value.as_object()? {
+        *all.get_mut(key)? = v.clone();
     }
+    let f: Fields = serde_json::from_value(Value::Object(all)).ok()?;
+    let listed = f.side < SIDES.len() && f.dialect < DIALECTS.len() && f.wcs < WCS.len() && f.material < MATERIALS.len() && f.cycle < CYCLES;
+    listed.then_some(f)
+}
 
-    fn take(&mut self, design: u64) -> Job {
-        let operations = self.0.iter().position(|(d, _)| *d == design).map(|i| self.0.swap_remove(i).1).unwrap_or_default();
-        Job { design: Some(design), whole: usize::from(!operations.is_empty()), operations, ..Job::default() }
+/// The job a design holds: its setup and operations. `Err` when this build cannot read it.
+fn saved_job(value: &Value) -> Result<(Fields, Vec<Fields>), ()> {
+    let list = value["operations"].as_array().filter(|l| l.len() <= MAX_JOB && value["version"].as_u64() == Some(JOB_VERSION)).ok_or(())?;
+    let setup = restored_fields(&value["setup"]).ok_or(())?;
+    let operations = list.iter().map(|op| op.get("operation").and_then(|_| restored_fields(op))).collect::<Option<Vec<_>>>().ok_or(())?;
+    Ok((setup, operations))
+}
+
+/// Gives the window the job the open design holds, when the design or what it holds has changed:
+/// another design, a file just opened, an undo.
+fn follow_design(app: &mut SolveApp, panel: &mut CamPanel) {
+    let design = app.session.uid;
+    let at = (app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr());
+    let same = panel.job.design == Some(design);
+    if same && panel.job.seen == Some(at) {
+        return;
+    }
+    let stored = app.session.doc.metadata.get(JOB_KEY).cloned();
+    if same && panel.job.stored == stored {
+        panel.job.seen = Some(at);
+        return;
+    }
+    let read = stored.as_ref().map(saved_job);
+    let unreadable = matches!(read, Some(Err(())));
+    let (setup, operations) = match read {
+        Some(Ok((setup, operations))) => (Some(setup), operations),
+        _ => (None, Vec::new()),
+    };
+    if let Some(setup) = setup {
+        panel.fields = panel.fields.in_job_of(&setup);
+    }
+    let whole = if same { panel.job.whole } else { usize::from(!operations.is_empty()) };
+    panel.job = Job { design: Some(design), seen: Some(at), stored, operations, unreadable, whole, ..Job::default() };
+}
+
+/// Writes the job and its setup into the design. A refusal is shown and the window goes back to
+/// what the design holds.
+fn save_job(app: &mut SolveApp, panel: &mut CamPanel) {
+    let job = &panel.job;
+    let value = if job.operations.is_empty() {
+        Value::Null
+    } else {
+        let setup = Fields::blank().in_job_of(&panel.fields);
+        json!({"version": JOB_VERSION, "setup": stored_fields(&setup), "operations": job.operations.iter().map(stored_fields).collect::<Vec<_>>()})
+    };
+    match app.run("document.metadata.set", json!({"key": JOB_KEY, "value": value.clone()})) {
+        Ok(_) => panel.job.stored = (!value.is_null()).then_some(value),
+        Err(e) => {
+            app.set_status(e, true);
+            panel.job = Job::default();
+        }
     }
 }
 
-/// Gives the window the job of the design that is open now, and puts the one it had away.
-fn follow_design(app: &mut SolveApp, panel: &mut CamPanel) {
-    let design = app.session.uid;
-    if panel.job.design != Some(design) {
-        app.cam_jobs.keep(std::mem::take(&mut panel.job));
-        panel.job = app.cam_jobs.take(design);
+/// Puts the operation on show in the job.
+fn put_in_job(app: &mut SolveApp, panel: &mut CamPanel) {
+    // The job written is the open design's, whatever changed since the window drew it.
+    follow_design(app, panel);
+    if panel.job.unreadable {
+        return;
+    }
+    panel.job.put(&panel.fields);
+    save_job(app, panel);
+}
+
+/// Moves, opens or removes an operation of the job.
+fn edit_job(app: &mut SolveApp, panel: &mut CamPanel, edit: JobEdit) {
+    let shown = panel.job.stored.clone();
+    follow_design(app, panel);
+    // The button was beside another list than the design holds now.
+    if panel.job.stored != shown {
+        return;
+    }
+    panel.job.apply(edit, &mut panel.fields);
+    if !matches!(edit, JobEdit::Open(_)) {
+        save_job(app, panel);
+    }
+}
+
+/// Saves the job's setup when it was changed in the form: not while it is being typed, so that a
+/// change is one step of the history.
+fn keep_setup(app: &mut SolveApp, panel: &mut CamPanel) {
+    follow_design(app, panel);
+    let Some(stored) = panel.job.stored.as_ref().filter(|_| !panel.job.operations.is_empty()) else { return };
+    if stored["setup"] != stored_fields(&Fields::blank().in_job_of(&panel.fields)) {
+        save_job(app, panel);
     }
 }
 
@@ -288,9 +453,11 @@ impl Job {
 
     /// Puts the operation in the list: in place of the one being changed, or last.
     fn put(&mut self, fields: &Fields) {
+        // What was read in the design is not part of the operation: it is read again when opened.
+        let new = Fields { design: 0, ..fields.clone() };
         match self.editing.take().and_then(|i| self.operations.get_mut(i)) {
-            Some(op) => *op = fields.clone(),
-            None => self.operations.push(fields.clone()),
+            Some(op) => *op = new,
+            None => self.operations.push(new),
         }
         self.whole = 1;
     }
@@ -883,6 +1050,9 @@ fn job_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
 
 /// The job's operations in the order they are cut, each with its tool and what can be done with it.
 fn job_rows(ui: &mut egui::Ui, job: &Job, asked: &mut Asked) {
+    if job.unreadable {
+        ui_kit::text(ui, torno_ui_text::tr("ui.cam.job_unreadable"), ui_kit::Text::Error("cam_job_unreadable"));
+    }
     if job.operations.is_empty() {
         return;
     }
@@ -1116,7 +1286,9 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
     }
     let ready = matches!(panel.result, Some((_, Ok(_))));
     let (label, icon) = if panel.job.editing.is_some() { ("ui.cam.job_update", "save") } else { ("ui.cam.job_add", "plus") };
-    if (!of_job || panel.job.editing.is_some()) && ui_kit::icon_label_button(ui, torno_ui_text::tr(label), icon, ready, false).clicked() {
+    if (!of_job || panel.job.editing.is_some())
+        && ui_kit::icon_label_button(ui, torno_ui_text::tr(label), icon, ready && !panel.job.unreadable, false).clicked()
+    {
         asked.job_put = true;
     }
 }
@@ -1174,6 +1346,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(mut panel) = app.cam_panel.take() else { return };
     let title = torno_ui_text::tr_label("Toolpath");
     let mut asked = Asked::default();
+    // An undo or another design since the last frame.
+    follow_design(app, &mut panel);
     // Beside the design, not over it: the path is drawn there while the fields are typed.
     let (pivot, at) = crate::shell::floating_editor_anchor(app, ctx);
     let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
@@ -1189,7 +1363,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             }
         });
     if closed || action != ui_kit::Action::None {
-        app.cam_jobs.keep(panel.job);
+        keep_setup(app, &mut panel);
         return;
     }
     if asked.lib_picked {
@@ -1205,10 +1379,13 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         suggest(app, &mut panel);
     }
     if asked.job_put {
-        panel.job.put(&panel.fields);
+        put_in_job(app, &mut panel);
     }
     if let Some(edit) = asked.job {
-        panel.job.apply(edit, &mut panel.fields);
+        edit_job(app, &mut panel, edit);
+    }
+    if !ctx.egui_wants_keyboard_input() {
+        keep_setup(app, &mut panel);
     }
     follow_design(app, &mut panel);
     refresh_design(app, &mut panel);
@@ -1494,10 +1671,10 @@ mod tests {
         open(&mut h.app, Some(2));
         let mut panel = h.app.cam_panel.take().unwrap();
         panel.fields.stock = "80,60,12".into();
-        panel.job.put(&panel.fields);
+        put_in_job(&mut h.app, &mut panel);
         panel.fields.operation = OPERATIONS.iter().position(|o| *o == "drill").unwrap();
         (panel.fields.diameter, panel.fields.holes, panel.fields.depth) = ("4".into(), "10,10".into(), "8".into());
-        panel.job.put(&panel.fields);
+        put_in_job(&mut h.app, &mut panel);
         panel.page = JOB_TAB;
         h.app.cam_panel = Some(panel);
         open(&mut h.app, None);
@@ -1558,13 +1735,88 @@ mod tests {
     }
 
     #[test]
+    fn the_job_is_saved_in_the_designs_file_and_undone_with_it() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let count = |h: &crate::scenario::Harness| h.app.cam_panel.as_ref().unwrap().job.operations.len();
+        let path = std::env::temp_dir().join(format!("torno-cam-job-{}.sc", std::process::id()));
+        h.app.session.execute("file.save", &json!({"path": path})).unwrap();
+        let mut again = crate::scenario::Harness::new();
+        again.app.home.open = false;
+        again.app.session.execute("doc.open", &json!({"path": path})).unwrap();
+        let _ = std::fs::remove_file(&path);
+        open(&mut again.app, None);
+        assert_eq!(count(&again), 2, "the job came back with the file");
+        let kinds: Vec<&str> = again.app.cam_panel.as_ref().unwrap().job.operations.iter().map(Fields::operation_name).collect();
+        assert_eq!(kinds, ["pocket", "drill"]);
+        again.app.cam_panel.as_mut().unwrap().page = JOB_TAB;
+        open(&mut again.app, None);
+        assert_eq!(job_answer(&again), job_answer(&h));
+        // A setup changed in the form is saved with the job.
+        let mut panel = again.app.cam_panel.take().unwrap();
+        assert_eq!(panel.fields.stock, "80,60,12");
+        panel.fields.wcs = 2;
+        keep_setup(&mut again.app, &mut panel);
+        again.app.cam_panel = None;
+        open(&mut again.app, None);
+        assert_eq!(again.app.cam_panel.as_ref().unwrap().fields.wcs, 2);
+        // A long job still fits where it is saved.
+        let mut panel = again.app.cam_panel.take().unwrap();
+        for _ in 0..60 {
+            put_in_job(&mut again.app, &mut panel);
+        }
+        assert_eq!(panel.job.operations.len(), 62, "{:?}", again.app.status);
+        // Each change to the job is one step of the design's history.
+        h.app.session.execute("edit.undo", &json!({})).unwrap();
+        open(&mut h.app, None);
+        assert_eq!(count(&h), 1);
+    }
+
+    #[test]
+    fn a_saved_job_the_window_cannot_read_is_left_as_it_is() {
+        for saved in [
+            json!({"version": 2, "operations": []}),
+            json!({"version": 1, "operations": [{"operation": "turning"}]}),
+            json!({"version": 1, "operations": [{"operation": "pocket", "wcs": 99}]}),
+        ] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.home.open = false;
+            h.app.session.execute("document.metadata.set", &json!({"key": "dev.danielmiguelt.torno.cam", "value": saved})).unwrap();
+            open(&mut h.app, Some(2));
+            let mut panel = h.app.cam_panel.take().unwrap();
+            assert!(panel.job.unreadable && panel.job.operations.is_empty(), "{saved}");
+            put_in_job(&mut h.app, &mut panel);
+            assert!(panel.job.operations.is_empty(), "{saved}");
+            let kept = h.app.session.execute("document.metadata", &json!({})).unwrap();
+            assert_eq!(kept["metadata"]["dev.danielmiguelt.torno.cam"], saved);
+        }
+    }
+
+    #[test]
+    fn a_job_is_not_written_into_another_design() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        // Another design comes up before the window has followed it.
+        h.app.session = torno_engine::Session::default();
+        panel.fields.wcs = 2;
+        keep_setup(&mut h.app, &mut panel);
+        put_in_job(&mut h.app, &mut panel);
+        let other = h.app.session.execute("document.metadata", &json!({})).unwrap();
+        let saved = &other["metadata"]["dev.danielmiguelt.torno.cam"];
+        // The new design takes the operation on show, and nothing of the other design's job.
+        assert_eq!(saved["operations"].as_array().map(Vec::len), Some(1), "{saved}");
+    }
+
+    #[test]
     fn a_job_outlives_the_window_and_stays_with_its_design() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
         two_in_a_job(&mut h);
         let count = |h: &crate::scenario::Harness| h.app.cam_panel.as_ref().unwrap().job.operations.len();
-        let panel = h.app.cam_panel.take().unwrap();
-        h.app.cam_jobs.keep(panel.job);
+        h.app.cam_panel = None;
         open(&mut h.app, None);
         assert_eq!(count(&h), 2, "closing the window keeps the job");
         // Another design has a job of its own; the first one's waits for it.
