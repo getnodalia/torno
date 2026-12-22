@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["solidcore", "vendor"]
 
 [workspace.package]
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -78,6 +78,7 @@ nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "5
 # Where the API keys and the ticket sign-in live on macOS: read and written through Apple's own
 # `security` tool so that an update (a new ad hoc code identity) never makes the Keychain ask for the
 # login password again (getnodalia/nodalia-design, packages/secrets).
+nodalia-splash = { git = "https://github.com/getnodalia/nodalia-design", rev = "a996063857f50d350b2d3acd0d3f9867caa31c02", features = ["jpeg"] }
 nodalia-secrets = { git = "https://github.com/getnodalia/nodalia-design", rev = "6c87950ab99b50e07fd9c9aa421de8b371c54305" }
 
 # The in-app updater every Nodalia app shares: the check, the download and its SHA-256, the

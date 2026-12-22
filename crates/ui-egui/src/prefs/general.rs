@@ -58,6 +58,8 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 });
                 ui_kit::text(ui, app.tr("ui.on_startup_note"), ui_kit::Text::Note("startup"));
             });
+            let tip = app.tr("prefs.loading_banner_tip").to_string();
+            ui_kit::checkbox(ui, app.tr("prefs.loading_banner"), &mut app.preferences.show_loading_banner).backing_on_hover_text(tip);
         });
         ui_kit::settings_section(ui, "saving", app.tr("prefs.saving"), |ui| {
             ui_kit::checkbox(ui, app.tr("Reopen the designs that were open when Torno was last closed"), &mut app.preferences.reopen_designs);

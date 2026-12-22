@@ -1,0 +1,30 @@
+{
+  "en": {
+    "prefs.loading_banner": "Show the loading banner",
+    "prefs.loading_banner_tip": "Torno's banner while the app gets ready. Off keeps the plain starting page."
+  },
+  "es": {
+    "prefs.loading_banner": "Mostrar el banner de carga",
+    "prefs.loading_banner_tip": "El banner de Torno mientras la app se prepara. Desactivado, queda la página de arranque sencilla."
+  },
+  "ar": {
+    "prefs.loading_banner": "إظهار لافتة التحميل",
+    "prefs.loading_banner_tip": "لافتة Torno أثناء تجهيز التطبيق. عند الإيقاف تبقى صفحة البدء البسيطة."
+  },
+  "he": {
+    "prefs.loading_banner": "הצגת באנר הטעינה",
+    "prefs.loading_banner_tip": "הבאנר של Torno בזמן שהאפליקציה נערכת. בכיבוי נשאר דף הפתיחה הפשוט."
+  },
+  "ja": {
+    "prefs.loading_banner": "読み込みバナーを表示",
+    "prefs.loading_banner_tip": "アプリの準備中に表示される Torno のバナー。オフにすると簡素な起動ページになります。"
+  },
+  "vi": {
+    "prefs.loading_banner": "Hiện biểu ngữ khi tải",
+    "prefs.loading_banner_tip": "Biểu ngữ của Torno trong lúc ứng dụng chuẩn bị. Khi tắt, chỉ có trang khởi động đơn giản."
+  },
+  "zh": {
+    "prefs.loading_banner": "显示加载横幅",
+    "prefs.loading_banner_tip": "应用准备期间显示的 Torno 横幅。关闭后使用简单的启动页。"
+  }
+}
