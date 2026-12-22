@@ -1092,3 +1092,94 @@ fn a_simulation_nobody_waits_for_is_given_up() {
     let cut = sim.height_at(1.0, 15.0).unwrap() < 0.0;
     assert!(cut && sim.height_at(49.0, 15.0) == Some(0.0), "half cut");
 }
+
+/// The program's axes with the part as it was modelled, z 0 at `z0`.
+fn upright_at(z0: f64) -> Placement {
+    Placement { origin: [0.0, 0.0, z0], x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0], z: [0.0, 0.0, 1.0] }
+}
+
+/// The same part rolled over about its X, z 0 at the height `z0` of the part.
+fn underside_at(z0: f64) -> Placement {
+    Placement { origin: [0.0, 0.0, z0], x: [1.0, 0.0, 0.0], y: [0.0, -1.0, 0.0], z: [0.0, 0.0, -1.0] }
+}
+
+fn kept(sim: &Simulation) -> std::sync::Arc<Simulation> {
+    std::sync::Arc::new(sim.clone())
+}
+
+fn square_pocket(depth: f64, y: [f64; 2]) -> Toolpath {
+    let cut = Cut { depth, step_down: 2.0, safe_z: 5.0, stepover: 0.4 };
+    pocket(&tool(), &cut, &[[10.0, y[0]], [40.0, y[0]], [40.0, y[1]], [10.0, y[1]]], &[]).unwrap()
+}
+
+#[test]
+fn a_part_turned_over_starts_from_what_the_first_setup_left() {
+    // 50 x 30 x 20 block, its top at 20 in the part; 12 mm out of the top.
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.5).unwrap();
+    let top = first.run(&flat6(), &square_pocket(12.0, [5.0, 25.0])).unwrap();
+    // Turned over with z 0 at the part's underside, the block runs from y -30 to 0.
+    let mut second = Simulation::after(&[(upright_at(20.0), kept(&first))], &underside_at(0.0), 0.5, &|| true).unwrap();
+    assert_eq!(second.height_at(2.0, -15.0), Some(0.0), "the underside is whole");
+    assert_eq!(second.height_at(25.0, -15.0), Some(0.0), "also under the pocket");
+    // The same pocket from below, 12 mm deep, meets the first after 8 mm: the last 4 mm are air.
+    let below = second.run(&flat6(), &square_pocket(12.0, [-25.0, -5.0])).unwrap();
+    assert!((below.removed_mm3 / top.removed_mm3 - 8.0 / 12.0).abs() < 0.01, "{} of {}", below.removed_mm3, top.removed_mm3);
+    assert_eq!((below.rapid_in_material, below.below_stock), (0, false));
+    assert_eq!(second.height_at(25.0, -15.0), Some(-20.0), "nothing is left there, down to the table");
+}
+
+#[test]
+fn a_setup_from_the_side_sees_the_steps_the_others_cut() {
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.5).unwrap();
+    // A step 6 mm deep along the edge x = 50, from x = 40 (facing starts a tool's width before).
+    let cut = Cut { depth: 6.0, step_down: 3.0, safe_z: 5.0, stepover: 0.4 };
+    first.run(&flat6(), &facing(&tool(), &cut, [46.0, -5.0, 60.0, 35.0]).unwrap()).unwrap();
+    let floor = first.height_at(47.0, 15.0).unwrap();
+    assert_eq!(floor, -6.0);
+    // X+ up: the program's x is the part's y, its y the part's z, z 0 at x = 50.
+    let side = Placement { origin: [50.0, 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0], z: [1.0, 0.0, 0.0] };
+    let left = Simulation::after(&[(upright_at(20.0), kept(&first))], &side, 0.5, &|| true).unwrap();
+    assert_eq!(left.height_at(15.0, 7.0), Some(0.0), "below the step the side is where it was");
+    let back = left.height_at(15.0, 17.0).unwrap();
+    assert!((back + 10.0).abs() <= 0.5, "above it the side is 10 mm further in: {back}");
+}
+
+#[test]
+fn a_block_taller_than_the_part_stands_above_zero_when_it_is_turned_over() {
+    // 22 mm of block for a part 20 high: 2 mm more under it.
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 22.0 }, 0.5).unwrap();
+    first.run(&flat6(), &square_pocket(4.0, [5.0, 25.0])).unwrap();
+    let mut second = Simulation::after(&[(upright_at(20.0), kept(&first))], &underside_at(0.0), 0.5, &|| true).unwrap();
+    assert_eq!(second.height_at(25.0, -15.0), Some(2.0));
+    // A rapid 1 mm over the part's underside runs through those 2 mm.
+    let path = Toolpath { moves: vec![Move::Rapid([-10.0, -15.0, 1.0]), Move::Rapid([25.0, -15.0, 1.0])] };
+    let crash = second.run(&flat6(), &path).unwrap();
+    assert!(crash.rapid_in_material > 0 && crash.removed_mm3 > 0.0, "{crash:?}");
+    // What is under it now is the pocket's rim, so the table is at -20 and a cut below that reaches it.
+    let through = Toolpath { moves: vec![Move::Rapid([5.0, -2.0, 5.0]), Move::Feed([5.0, -2.0, -20.5], 100.0)] };
+    assert!(second.run(&flat6(), &through).unwrap().below_stock);
+}
+
+#[test]
+fn the_table_is_where_the_material_left_ends() {
+    // The whole top is taken down 3 mm: turned over, the part rests 3 mm higher.
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.5).unwrap();
+    let cut = Cut { depth: 3.0, step_down: 3.0, safe_z: 5.0, stepover: 0.4 };
+    first.run(&flat6(), &facing(&tool(), &cut, [0.0, 0.0, 50.0, 30.0]).unwrap()).unwrap();
+    let second = || Simulation::after(&[(upright_at(20.0), kept(&first))], &underside_at(0.0), 0.5, &|| true).unwrap();
+    let hole = |z: f64| Toolpath { moves: vec![Move::Rapid([25.0, -15.0, 5.0]), Move::Feed([25.0, -15.0, z], 100.0)] };
+    assert!(!second().run(&flat6(), &hole(-17.0)).unwrap().below_stock);
+    assert!(second().run(&flat6(), &hole(-17.5)).unwrap().below_stock);
+}
+
+#[test]
+fn what_is_left_after_setups_that_make_no_sense_is_refused() {
+    let first = Simulation::new(&block(), 1.0).unwrap();
+    assert!(Simulation::after(&[], &upright_at(0.0), 1.0, &|| true).is_err());
+    let crooked = Placement { x: [1.0, 0.5, 0.0], ..upright_at(0.0) };
+    assert!(Simulation::after(&[(crooked, kept(&first))], &upright_at(0.0), 1.0, &|| true).is_err());
+    let nowhere = Placement { origin: [f64::NAN, 0.0, 0.0], ..upright_at(0.0) };
+    assert!(Simulation::after(&[(upright_at(0.0), kept(&first))], &nowhere, 1.0, &|| true).is_err());
+    assert!(Simulation::after(&[(upright_at(0.0), kept(&first))], &upright_at(0.0), 0.0, &|| true).is_err());
+    assert_eq!(Simulation::after(&[(upright_at(0.0), kept(&first))], &upright_at(0.0), 1.0, &|| false).unwrap_err(), CamError::Stopped);
+}

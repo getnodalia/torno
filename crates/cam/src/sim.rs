@@ -12,8 +12,10 @@
 //! What it checks, besides how much was removed: a rapid move that cuts material (the tool would
 //! crash at full speed), a cut below the stock's bottom (the tool reaches the table or fixture),
 //! and, against a target surface the caller gives, material left standing and material cut away
-//! that should have stayed (a gouge).
+//! that should have stayed (a gouge). A part held another way afterwards starts from what is left
+//! ([`Simulation::after`]).
 
+use crate::left::Left;
 use crate::{CamError, Move, P, Toolpath, arc_sweep, invalid, move_len};
 
 /// Most cells a height map may have.
@@ -21,11 +23,11 @@ const MAX_CELLS: usize = 4_000_000;
 /// Most cutter positions one simulation may stamp.
 const MAX_STAMPS: u64 = 40_000_000;
 /// Most cells one simulation may look at (cutter positions times the cells each covers).
-const MAX_VISITS: f64 = 1e9;
+pub(crate) const MAX_VISITS: f64 = 1e9;
 /// A rapid counts as cutting only when it takes off more than this, mm (numerical noise).
 const RAPID_EPS: f64 = 1e-4;
 /// How many positions of the cutter are cut between two looks at whether the answer is still wanted.
-const POSITIONS_PER_ASK: u32 = 512;
+pub(crate) const POSITIONS_PER_ASK: u32 = 512;
 
 /// The block of material, its top face at `z = 0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,9 +130,15 @@ pub struct Simulation {
     cell: f64,
     nx: usize,
     ny: usize,
-    bottom: f64,
-    top: Vec<f64>,
+    pub(crate) bottom: f64,
+    /// The highest there was material to cut when it was new.
+    pub(crate) ceiling: f64,
+    pub(crate) top: Vec<f64>,
     stamps: u64,
+    /// The block itself: its lowest and highest corner.
+    pub(crate) block: ([f64; 3], [f64; 3]),
+    /// What the part's earlier setups left, when this is not its first.
+    pub(crate) left: Option<Left>,
 }
 
 impl Simulation {
@@ -155,7 +163,9 @@ impl Simulation {
             return Err(CamError::TooLarge(format!("The stock would take more than {MAX_CELLS} cells; use a larger cell size.")));
         }
         let (nx, ny) = (fx as usize, fy as usize);
-        Ok(Simulation { origin: stock.min, cell, nx, ny, bottom: -stock.thickness, top: vec![0.0; nx * ny], stamps: 0 })
+        let block = ([stock.min[0], stock.min[1], -stock.thickness], [stock.max[0], stock.max[1], 0.0]);
+        let top = vec![0.0; nx * ny];
+        Ok(Simulation { origin: stock.min, cell, nx, ny, bottom: -stock.thickness, ceiling: 0.0, top, stamps: 0, block, left: None })
     }
 
     pub fn cell_size(&self) -> f64 {
@@ -172,12 +182,19 @@ impl Simulation {
         (ix < self.nx && iy < self.ny).then(|| self.top.get(iy * self.nx + ix).copied()).flatten()
     }
 
-    /// Material removed so far from the whole block, mm³.
+    /// Material removed so far, mm³: from the whole block, or in this setup when it is a later one.
     pub fn removed_mm3(&self) -> f64 {
-        -self.top.iter().sum::<f64>() * self.cell * self.cell
+        match &self.left {
+            Some(left) => left.removed_mm3,
+            None => -self.top.iter().sum::<f64>() * self.cell * self.cell,
+        }
     }
 
-    fn centre(&self, ix: usize, iy: usize) -> P {
+    pub(crate) fn columns(&self) -> usize {
+        self.nx
+    }
+
+    pub(crate) fn centre(&self, ix: usize, iy: usize) -> P {
         [self.origin[0] + (ix as f64 + 0.5) * self.cell, self.origin[1] + (iy as f64 + 0.5) * self.cell]
     }
 
@@ -191,6 +208,7 @@ impl Simulation {
     pub fn run_while(&mut self, cutter: &Cutter, path: &Toolpath, wanted: &dyn Fn() -> bool) -> Result<Report, CamError> {
         cutter.check()?;
         let before = self.removed_mm3();
+        let tops = self.left.is_some().then(|| self.top.clone());
         let mut report = Report { removed_mm3: 0.0, rapid_in_material: 0, first_rapid_in_material: None, below_stock: false, min_z: None };
         let step = self.cell / 2.0;
         let path = path.expanded();
@@ -236,15 +254,18 @@ impl Simulation {
                 }
                 until_ask -= 1;
                 report.min_z = Some(report.min_z.map_or(p[2], |z: f64| z.min(p[2])));
-                if p[2] < self.bottom - 1e-9 {
+                if p[2] < self.bottom - 1e-6 {
                     report.below_stock = true;
                 }
                 // Above the stock's top there is nothing to cut.
-                if p[2] < 0.0 {
+                if p[2] < self.ceiling {
                     self.stamp(cutter, p, rapid, &mut report);
                 }
             }
             at = Some(end);
+        }
+        if let Some(tops) = tops {
+            self.settle(&tops, wanted)?;
         }
         report.removed_mm3 = self.removed_mm3() - before;
         Ok(report)
@@ -261,7 +282,7 @@ impl Simulation {
             let end = m.end();
             let n = at.map_or(Ok(0), |a| self.sample_count(move_len(a, m), step))? as u64 + 1;
             stamps = stamps.saturating_add(n);
-            if end[2] < 0.0 || at.is_some_and(|a| a[2] < 0.0) {
+            if end[2] < self.ceiling || at.is_some_and(|a| a[2] < self.ceiling) {
                 visits += n as f64 * covered;
             }
             at = Some(end);
