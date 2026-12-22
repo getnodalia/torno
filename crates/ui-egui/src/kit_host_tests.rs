@@ -549,9 +549,9 @@ mod layout {
                         196.0,
                         120.0 / 64.0,
                         vec![
-                            PictureChoice { key: "origin", label: "Origin", figure: paint_orbit_origin },
-                            PictureChoice { key: "centre", label: "View center", figure: paint_orbit_centre },
-                            PictureChoice { key: "cursor", label: "Under the cursor", figure: paint_orbit_cursor },
+                            PictureChoice { key: "origin", label: "Origin", figure: crate::prefs::pictures::orbit_origin },
+                            PictureChoice { key: "centre", label: "View center", figure: crate::prefs::pictures::orbit_view_centre },
+                            PictureChoice { key: "cursor", label: "Under the cursor", figure: crate::prefs::pictures::orbit_cursor },
                         ],
                     ),
                     (
@@ -563,10 +563,14 @@ mod layout {
                                 key: "axes",
                                 label: "Axes (signed)",
                                 figure: |p, rect| {
-                                    paint_navigation_axes(p, rect, &crate::viewport::navigator_axes(&torno_viewport::Camera::default()))
+                                    crate::prefs::pictures::navigator_axes(
+                                        p,
+                                        rect,
+                                        &crate::viewport::navigator_axes(&torno_viewport::Camera::default()),
+                                    )
                                 },
                             },
-                            PictureChoice { key: "custom", label: "Custom", figure: paint_navigation_custom },
+                            PictureChoice { key: "custom", label: "Custom", figure: crate::prefs::pictures::navigator_custom },
                         ],
                     ),
                 ] {

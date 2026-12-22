@@ -79,7 +79,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             setting::fillet_legacy_radius(app, ui);
         });
         ui_kit::settings_section(ui, "joint_move", app.tr("joint_move.settings"), |ui| {
-            tool_group(ui, "", ui_kit::paint_assembly_move, |ui| {
+            tool_group(ui, "", super::pictures::assembly_move, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     let response = setting::assembly_move_handles(app, ui).backing_on_hover_text(app.tr("joint_move.legacy_hint"));
                     crate::scenario::publish_target("prefs:assembly_move_handles", response.rect);
@@ -129,10 +129,10 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     "measure_axis_distances",
                     app.tr("settings.measure_axis_distances"),
                     app.preferences.measure_axis_distances,
-                    ui_kit::paint_measure_axis_distances,
+                    super::pictures::axis_distances,
                 ),
-                ("tool_cursor", app.tr_label("Show tool at cursor"), app.ui.tool_cursor, ui_kit::paint_tool_cursor),
-                ("direct_interaction", app.tr("ui.direct_interaction"), app.preferences.direct_interaction, ui_kit::paint_direct_interaction),
+                ("tool_cursor", app.tr_label("Show tool at cursor"), app.ui.tool_cursor, super::pictures::tool_at_cursor),
+                ("direct_interaction", app.tr("ui.direct_interaction"), app.preferences.direct_interaction, super::pictures::direct_interaction),
             ];
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);

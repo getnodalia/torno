@@ -34,6 +34,7 @@ mod mouse3d;
 mod navbar;
 mod navigation;
 mod panel_layout;
+pub(crate) mod pictures;
 mod security;
 mod sketch;
 mod theme_picker;

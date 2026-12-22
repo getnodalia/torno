@@ -33,7 +33,7 @@ fn snapping(app: &mut SolveApp, ui: &mut egui::Ui) {
             ui.spacing_mut().item_spacing.x = t.space_14;
             if !crate::ui_kit::settings_search::suppress_chrome(ui) {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(figure_width.min(available), t.space_24 * 2.0 + t.space_16), egui::Sense::hover());
-                ui_kit::paint_sketch_guides(&ui.painter_at(rect), rect);
+                super::pictures::sketch_guides(&ui.painter_at(rect), rect);
             }
             ui.allocate_ui_with_layout(egui::vec2(controls_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                 check(
@@ -324,15 +324,15 @@ fn opening(app: &mut SolveApp, ui: &mut egui::Ui) {
                         "previous",
                         "prefs.sketch.exit_previous",
                         "",
-                        ui_kit::paint_sketch_exit_previous as fn(&egui::Painter, egui::Rect),
+                        super::pictures::sketch_exit_previous as fn(&egui::Painter, egui::Rect),
                     ),
-                    (SketchExitView::Keep, "keep", "prefs.sketch.exit_keep", app.tr("prefs.default"), ui_kit::paint_sketch_exit_keep),
+                    (SketchExitView::Keep, "keep", "prefs.sketch.exit_keep", app.tr("prefs.default"), super::pictures::sketch_exit_keep),
                     (
                         SketchExitView::UnlessRotated,
                         "unless_rotated",
                         "prefs.sketch.exit_unless_rotated",
                         app.tr("prefs.sketch.unless_turned_note"),
-                        ui_kit::paint_sketch_exit_unless_turned,
+                        super::pictures::sketch_exit_unless_turned,
                     ),
                 ] {
                     let response = ui_kit::picture_card(
@@ -393,21 +393,21 @@ fn marks(app: &mut SolveApp, ui: &mut egui::Ui) {
                     "prefs.sketch.state_icons",
                     "prefs.sketch_state_icons_note",
                     &mut app.preferences.sketch_state_icons,
-                    ui_kit::paint_sketch_state_icons as fn(&egui::Painter, egui::Rect),
+                    super::pictures::sketch_state_icons as fn(&egui::Painter, egui::Rect),
                 ),
                 (
                     "sketch_conflict_colour",
                     "prefs.sketch.conflict_colour",
                     "prefs.sketch_conflict_colour_note",
                     &mut app.preferences.sketch_conflict_colour,
-                    ui_kit::paint_sketch_conflict,
+                    super::pictures::sketch_conflict,
                 ),
                 (
                     "hide_constraint_glyphs_zoomed_out",
                     "prefs.sketch.hide_glyphs",
                     "prefs.hide_constraint_glyphs_zoomed_out_note",
                     &mut app.preferences.hide_constraint_glyphs_zoomed_out,
-                    ui_kit::paint_sketch_hide_glyphs,
+                    super::pictures::sketch_hide_glyphs,
                 ),
             ] {
                 let response = ui_kit::toggle_tile(
@@ -452,8 +452,8 @@ fn selecting(app: &mut SolveApp, ui: &mut egui::Ui) {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
                 let width = (t.space_24 * 6.0 + t.space_6).min(ui.max_rect().width());
                 for (bodies, key, label, figure) in [
-                    (false, "faces_edges", "prefs.sketch.faces_edges", ui_kit::paint_select_faces_edges as fn(&egui::Painter, egui::Rect)),
-                    (true, "bodies", "prefs.sketch.whole_bodies", ui_kit::paint_select_bodies),
+                    (false, "faces_edges", "prefs.sketch.faces_edges", super::pictures::select_faces_edges as fn(&egui::Painter, egui::Rect)),
+                    (true, "bodies", "prefs.sketch.whole_bodies", super::pictures::select_bodies),
                 ] {
                     let response = ui_kit::picture_card(
                         ui,

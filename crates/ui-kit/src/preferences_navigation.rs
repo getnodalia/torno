@@ -1,6 +1,4 @@
 //! Compact navigation preference compositions and explanatory figures.
-pub use super::preferences_figure_data::{paint_orbit_centre, paint_orbit_cursor, paint_orbit_origin};
-pub use super::preferences_figure_ops::{NavigatorAxis, paint_navigation_axes, paint_navigation_custom};
 use super::{metrics::dimension, text::paint_text};
 use crate::BackingTooltipExt as _;
 use egui::{FontId, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -8,7 +6,7 @@ use torno_theme::Tokens;
 
 /// One mouse silhouette beside the actual mapping selector and binding legend.
 /// The figure is descriptive content, not an icon asset or an application viewport.
-pub fn settings_mouse_mapping(ui: &mut Ui, bindings: &[(Vec<String>, String)], mapping: impl FnOnce(&mut Ui)) {
+pub fn settings_mouse_mapping(ui: &mut Ui, bindings: &[(Vec<String>, String)], picture: fn(&egui::Painter, Rect), mapping: impl FnOnce(&mut Ui)) {
     let keys: Vec<Vec<&str>> = bindings.iter().map(|(keys, _)| keys.iter().map(String::as_str).collect()).collect();
     let rows: Vec<(&[&str], &str)> = bindings.iter().zip(&keys).map(|((_, action), keys)| (keys.as_slice(), action.as_str())).collect();
     if super::settings_search::suppress_chrome(ui) {
@@ -33,7 +31,7 @@ pub fn settings_mouse_mapping(ui: &mut Ui, bindings: &[(Vec<String>, String)], m
         });
         let centre_y = if beside { content.response.rect.center().y } else { figure.center().y };
         let figure = Rect::from_center_size(pos2(figure.center().x, centre_y), figure.size());
-        super::preferences_figure_ops::paint_mouse(&ui.painter_at(figure), figure);
+        picture(&ui.painter_at(figure), figure);
     });
 }
 

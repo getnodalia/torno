@@ -300,13 +300,13 @@ pub(super) fn layout(app: &mut SolveApp, ui: &mut egui::Ui) {
                             "file_operations_wait",
                         );
                     });
-                    ui_kit::LayoutPreview {
+                    super::pictures::LayoutPreview {
                         compact: app.ui.layout == crate::ui_kit::LayoutMode::Docked,
                         labels: app.preferences.ribbon_labels,
                         history_in_browser: app.preferences.history_in_browser,
                     }
                 },
-                |ui, state| ui_kit::layout_preview(ui, state, torno_ui_text::tr("prefs.layout_note")),
+                |ui, state| super::pictures::layout_preview(ui, state, torno_ui_text::tr("prefs.layout_note")),
             );
             layout_check(
                 ui,
