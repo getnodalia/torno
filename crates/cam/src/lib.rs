@@ -144,9 +144,15 @@ impl Cut {
         Ok(())
     }
 
+    /// How many passes of at most the step down reach the depth. A millionth of a step over a whole
+    /// number is rounding, not another pass.
+    pub(crate) fn passes(&self) -> usize {
+        (self.depth / self.step_down - 1e-6).ceil().max(1.0) as usize
+    }
+
     /// The depth of every pass, shallowest first, the last one at the full depth.
     pub(crate) fn levels(&self) -> Vec<f64> {
-        let n = (self.depth / self.step_down).ceil().max(1.0) as usize;
+        let n = self.passes();
         (1..=n).map(|i| -(self.depth * i as f64 / n as f64)).collect()
     }
 }
