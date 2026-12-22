@@ -67,8 +67,8 @@ pub fn slot(tool: &Tool, cut: &Cut, from: P, to: P, width: f64) -> Result<Toolpa
 /// depth down the wall. `Side::Outside` runs round a part's edge, `Side::Inside` round a hole's.
 pub fn chamfer(tool: &Tool, safe_z: f64, outline: &[P], side: Side, width: f64, angle: f64, tip: f64) -> Result<Toolpath, CamError> {
     tool.check()?;
-    if !(safe_z.is_finite() && safe_z > 0.0) {
-        return Err(invalid("The safe height must be a positive number."));
+    if !(safe_z.is_finite() && safe_z > 0.0 && safe_z <= crate::MAX_HEIGHT) {
+        return Err(invalid("The safe height must be a positive number of at most 10000 mm."));
     }
     if side == Side::On {
         return Err(CamError::Unsupported("A chamfer runs on the \"inside\" or the \"outside\" of an outline.".to_string()));
