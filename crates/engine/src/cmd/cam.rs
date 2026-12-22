@@ -26,7 +26,7 @@ macro_rules! operation_doc {
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the sketch must lie on XY; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
-     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line) \
+     stock? {min: [x, y], max: [x, y], thickness} (the block's top is z 0) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true, and path_z, the part's height of the program's z 0: the sketch's plane, or 0) \
      → gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
@@ -74,8 +74,7 @@ fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
             obj.insert("operation".into(), json!(operation));
         }
     }
-    let q = super::cam_sketch::resolve(s, cmd, operation, &q)?;
-    toolpath(cmd, &q)
+    answer(s, cmd, operation, &q)
 }
 
 pub static COMMANDS: &[CommandSpec] = &[
@@ -190,12 +189,26 @@ struct In {
     cell: Option<f64>,
     dialect: Option<String>,
     name: Option<String>,
+    path: Option<bool>,
 }
+
+/// Most points of a path returned to be drawn.
+const MAX_DRAWN: usize = 20_000;
 
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let operation = p.get("operation").and_then(Value::as_str).unwrap_or_default();
-    let q = super::cam_sketch::resolve(s, CMD, operation, p)?;
-    toolpath(CMD, &q)
+    answer(s, CMD, operation, p)
+}
+
+/// The operation with its geometry taken from the design where the call says so, and, for a call
+/// that asks for the path to draw, the height in the part that the program's z 0 stands for.
+fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
+    let q = super::cam_sketch::resolve(s, cmd, operation, p)?;
+    let mut out = toolpath(cmd, &q)?;
+    if out.get("path").is_some() {
+        out["path_z"] = json!(super::cam_sketch::height(s, cmd, p)?);
+    }
+    Ok(out)
 }
 
 fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
@@ -285,6 +298,11 @@ fn toolpath(cmd: &str, p: &Value) -> Result<Value> {
         "estimated_seconds": path.estimated_seconds(5000.0),
         "min_z": path.min_z(),
     });
+    if i.path == Some(true) {
+        let (runs, truncated) = path.runs(MAX_DRAWN);
+        out["path"] = runs.iter().map(|r| json!({"cutting": r.cutting, "points": r.points})).collect();
+        out["path_truncated"] = json!(truncated);
+    }
     if let Some(st) = &i.stock {
         // A V cutter from the library cuts a V whatever the operation, not the flat slot of an end mill.
         let cutter = if i.operation == "chamfer" || library_angle.is_some() {
