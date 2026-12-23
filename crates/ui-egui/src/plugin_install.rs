@@ -136,8 +136,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let title = tr("plugin_install.title").to_string();
     let (install, cancel) = (tr("plugin_install.install").to_string(), tr("plugin_install.cancel").to_string());
     let valid = crate::plugins::valid_grants(&ask.grants) && !crate::plugins::busy(app);
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_plugin_install"), "import", &title)
-        .tone(if replaces.is_some() { ui_kit::Tone::Warning } else { ui_kit::Tone::Info })
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_plugin_install"), "import", &title)
+        .tone(if replaces.is_some() { crate::confirm::Tone::Warning } else { crate::confirm::Tone::Info })
         .actions(&install, &cancel, None)
         .show(ctx, valid, |ui| {
             egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.55).show(ui, |ui| {

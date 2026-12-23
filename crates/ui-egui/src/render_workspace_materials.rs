@@ -1517,8 +1517,8 @@ pub(super) fn confirmation(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     let title = app.tr(if pending.coat { "render.coat_remove_title" } else { "render.appearance_editor.remove_title" }).to_owned();
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("render_remove_optics"), "delete", &title)
-        .tone(ui_kit::Tone::Danger)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("render_remove_optics"), "delete", &title)
+        .tone(crate::confirm::Tone::Danger)
         .actions(app.tr("render.appearance_editor.remove"), app.tr("render.keep_editing"), None)
         .selected(ui_kit::Action::Cancel)
         .show(ctx, true, |ui| {

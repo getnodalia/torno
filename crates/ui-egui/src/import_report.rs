@@ -344,8 +344,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let heading = format("import_report.heading", &[("name", &shown.design), ("plugin", &shown.plugin)]);
     let counts = ORDER.map(|severity| (severity, shown.report.items.iter().filter(|i| i.severity == severity).count()));
     let (mut copy, mut save_it) = (false, false);
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_import_report"), "import", &title)
-        .tone(if counts[0].1 > 0 { ui_kit::Tone::Warning } else { ui_kit::Tone::Info })
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_import_report"), "import", &title)
+        .tone(if counts[0].1 > 0 { crate::confirm::Tone::Warning } else { crate::confirm::Tone::Info })
         .actions(&ok, "", None)
         .show(ctx, true, |ui| {
             ui_kit::text(ui, &heading, ui_kit::Text::Heading("import_report_heading"));

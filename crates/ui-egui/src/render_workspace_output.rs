@@ -196,8 +196,8 @@ pub(super) fn confirmation(app: &mut SolveApp, ctx: &egui::Context) {
     let primary = app.tr(if removing { "render.stage_panels.remove_shot" } else { "render.save_continue" }).to_string();
     let discard = app.tr("render.discard_continue").to_string();
     let message = app.tr(if removing { "render.shot_remove_help" } else { "render.draft_confirm_help" }).to_string();
-    let (closed, answer) = ui_kit::Confirm::new(egui::Id::unique("render_pending_shot"), if removing { "delete" } else { "save" }, &title)
-        .tone(if removing { ui_kit::Tone::Danger } else { ui_kit::Tone::Warning })
+    let (closed, answer) = crate::confirm::Confirm::new(egui::Id::unique("render_pending_shot"), if removing { "delete" } else { "save" }, &title)
+        .tone(if removing { crate::confirm::Tone::Danger } else { crate::confirm::Tone::Warning })
         .actions(&primary, &keep, (!removing).then_some(discard.as_str()))
         .selected(ui_kit::Action::Cancel)
         .show(ctx, removing || setups::snapshot(app).is_ok(), |ui| {

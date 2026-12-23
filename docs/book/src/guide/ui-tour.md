@@ -18,8 +18,9 @@ view.
   unsaved changes). Double-click a design's tab to rename the design: type the name, then press
   Enter or click elsewhere to keep it, or Esc to leave the old one (Preferences › Interface turns
   this off, for a double-click that maximizes the window instead). On the right: Report a bug,
-  Help (?), Preferences (which hold the theme) and the window's buttons. On Linux, to have your
-  desktop's own title bar and window buttons instead, set
+  Help (?), Preferences (which hold the theme) and the window's buttons. To have your
+  desktop's own title bar and window buttons instead, choose it in Preferences › Graphics ›
+  Window controls, set
   `TORNO_TITLEBAR=system` or put `"titlebar": "system"` in `graphics.json` in the settings
   folder (see [Troubleshooting](troubleshooting.md#reset-the-settings)) and restart; `app` (the
   default) puts the application bar back.

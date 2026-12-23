@@ -822,7 +822,6 @@ fn toast_stays_in_free_content_above_history_and_navigation() {
 #[test]
 fn toast_card_uses_shell_tokens_wraps_and_rejects_hostile_rects() {
     let ctx = crate::fonts::test_context();
-    let t = Tokens::get();
     let free = Rect::from_min_size(pos2(30.0, 30.0), vec2(200.0, 200.0));
     for (error, computing) in [(false, false), (true, false), (false, true)] {
         let output = draw(&ctx, |ui| {
@@ -840,21 +839,19 @@ fn toast_card_uses_shell_tokens_wraps_and_rejects_hostile_rects() {
                 assert!(paint_toast(ui, bad, "Message".into(), error, computing).is_none());
             }
         });
-        fn card(shape: &Shape, t: Tokens) -> bool {
+        // An NDL island: the panel surface with the island's radius.
+        let ink = crate::ink::Ink::get();
+        fn island(shape: &Shape, fill: Color32) -> bool {
             match shape {
-                Shape::Rect(r) => r.fill == t.panel && r.stroke.color == t.border && r.corner_radius == t.radius_md.into(),
-                Shape::Vec(shapes) => shapes.iter().any(|s| card(s, t)),
+                Shape::Rect(r) => r.fill == fill && r.corner_radius == egui::CornerRadius::same(12),
+                Shape::Vec(shapes) => shapes.iter().any(|s| island(s, fill)),
                 _ => false,
             }
         }
-        assert!(output.shapes.iter().any(|s| card(&s.shape, t)));
+        assert!(output.shapes.iter().any(|s| island(&s.shape, ink.panel)));
         if !computing {
-            assert!(
-                output
-                    .shapes
-                    .iter()
-                    .any(|s| matches!(&s.shape, Shape::Circle(c) if c.radius == 3.0 && c.fill == if error { t.error } else { t.text }))
-            );
+            let dot = if error { ink.form_error } else { ink.form_primary };
+            assert!(output.shapes.iter().any(|s| matches!(&s.shape, Shape::Circle(c) if c.radius == 3.5 && c.fill == dot)));
         }
     }
 }
@@ -1001,11 +998,10 @@ fn compass_circle_grabs_on_hover_and_the_home_chip_points() {
     assert_ne!(h.output.cursor_icon, egui::CursorIcon::Grab, "no hand away from the compass");
 }
 
-/// At the bottom centre (the `centre` preference, the place before #7893) the status and computing
-/// toasts keep the size and place they always had: the text's size plus 40 by 16, centred at the
-/// bottom of the free rect.
+/// At the bottom centre (the `centre` preference) the status and computing toasts are as wide as
+/// their text beside the badge and sit centred at the bottom of the free rect.
 #[test]
-fn the_shared_toast_draws_old_callers_exactly_as_before() {
+fn centred_toasts_size_to_their_text_at_the_bottom_of_the_free_part() {
     let ctx = crate::fonts::test_context();
     ToastPlace::Centre.publish(&ctx);
     for width in [200.0_f32, 300.0, 500.0, 900.0] {
@@ -1014,9 +1010,10 @@ fn the_shared_toast_draws_old_callers_exactly_as_before() {
             draw(&ctx, |ui| {
                 let t = Tokens::get();
                 let text = "A message that is long enough to wrap in the narrow cases, and not in the wide ones".to_string();
-                let galley =
-                    ui.painter().layout(text.clone(), crate::ui_kit::type_face::medium(t.font_label), t.text, (free.width() - 40.0).min(440.0));
-                let size = galley.size() + vec2(40.0, 16.0);
+                // 12 pt padding each side, a 24 pt badge and 8 pt before the text.
+                let wrap = (free.width() - 24.0).min(472.0) - 32.0;
+                let galley = ui.painter().layout(text.clone(), crate::ui_kit::type_face::medium(t.font_label), t.text, wrap);
+                let size = vec2(galley.size().x + 32.0 + 24.0, galley.size().y.max(24.0) + 20.0);
                 let expected = Rect::from_center_size(pos2(free.center().x, free.bottom() - size.y * 0.5), size);
                 let got = paint_toast(ui, free, text, error, computing);
                 if size.x > free.width() || size.y > free.height() {

@@ -211,14 +211,14 @@ rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
 
 | Component | Contract |
 | --- | --- |
-| `ReviewAndApply` | Shared resource card, wrapping Replaces/Kept rows, variant content, acknowledgement, Cancel and a gated apply action. Physical plans offer Copy plan. Composes `Confirm`. Gallery: `review_and_apply`. |
+| `ReviewAndApply` | Shared resource card, wrapping Replaces/Kept rows, variant content, acknowledgement, Cancel and a gated apply action. Physical plans offer Copy plan. Lives in the app (`render_review.rs`) over its NDL `Confirm` (`confirm.rs`). |
 | `SphereTile::badge` | Optional availability text on a three-column library tile, alongside the user-count badge. Uses theme tokens. |
 | `catalog_footer`, `catalog_footer_with_tip`, `catalog_footer_height` | One-line information note with ellipsis and full guidance on hover; optional separate tooltip text. |
 | `CatalogLayout` | Fills the remaining panel height with a scroll body above a measured bottom footer. Optional minimum search-row count keeps lists usable while a long detail card scrolls independently. |
 
 - Every outer host uses `ui_kit::Container` with a semantic `Surface`. The shell
   publishes the layout once per frame; `Container::floating()` and `frame()` own
-  adaptive placement policy and chrome. `Panel`, `Window`, `Confirm` and `Menu`
+  adaptive placement policy and chrome. `Panel`, `Window` and `Menu`
   compose it. Raw egui hosts and outer shadows are rejected recursively, including
   platform apps. The mandatory `cargo xtask ui-containers` gate runs in fast CI and
   scans new crates/apps automatically, including macro bodies and alias chains. See the [container audit and migration inventory](ui-container-audit.md).
@@ -228,6 +228,8 @@ rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
   selection pill. `selection_actions` composes its name chip and quiet icon actions;
   callers supply command data and dispatch the chosen action. `Container::tooltip`
   shares the library samples' tooltip frame and padding.
+- Fields and controls at rest have a fill and no outline (`Tokens::control_border_stroke`); a border
+  means a state: focus, error, active pick. A theme that sets `Borders::control` draws them all.
 - Sliders only via `ui_kit::slider`; `Slider` options change behaviour, never appearance.
   Raw sliders and duplicate track/thumb painters are forbidden in the UI and apps.
 - `scope(ui, add)` supplies form styling. `row(ui, label, add)` aligns labels and
@@ -287,7 +289,7 @@ rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
   `page_rows` opts into a taller body while preserving viewport bounds.
   `actions`, `anchor`/`placed`, `cards`, `fields` and `keep_open_on_escape` retain
   existing window behavior. Empty action labels omit the footer.
-- `Confirm` is an input-blocking modal using the same card frame and footer controls.
+- Confirmations are not kit elements: the app's `confirm.rs` draws them as NDL islands.
   It shows a 36 pt icon disc in warning, danger or info tone, a title, caller-supplied
   message and optional monospace `detail`, above a 52 pt footer. Glyphs use the construction
   ramp for warning, the shared shaded danger treatment for danger, and base blue for info;
@@ -360,7 +362,7 @@ callers exclude them from exported images and result canvases.
 
 Module names below describe implementation locations, not caller import paths.
 Every inline element/variant has one entry in the light/dark `gallery::ELEMENTS`
-table. Panel/Window/Confirm compositions also have dedicated geometry and interaction tests.
+table. Panel/Window compositions also have dedicated geometry and interaction tests.
 
 | Module / element | Use and options | Main tokens |
 | --- | --- | --- |
@@ -374,7 +376,6 @@ table. Panel/Window/Confirm compositions also have dedicated geometry and intera
 | menu: `Menu`, `MenuItem` | Shared popup, 30 pt rows, 28 pt icon column, clipped labels, right-aligned mono shortcuts, submenu chevrons, checked/unchecked and document swatches, inert 40% disabled rows and danger ink; headings and separators; ribbon drag/pin targets retained | `dialog_body/border/rule`, `radius_xl`, `control_height/radius`, `form_ink/dim/primary/error`, `accent_soft`, typography and spacing |
 | radial: `radial_menu` | Eight rounded annular sectors, parallel 4 pt gaps, 9 pt circular corner joins, tab-accent artwork and hover, centre label/key; existing hold/flick/release dispatch | `dialog_body/border`, `form_ink/dim`, `TabAccent`, icon palette, font/spacing tokens |
 | panel: `Window`, `WindowPage` | Shared card frame, header, optional page list, bounded content and footer with a left action | `form_header/footer_height`, `form_card_width`, `form_label_width`, `control_height`, `dialog_footer/rule`, `selected_bg/ink`, spacing |
-| confirm: `Confirm`, `Tone` | Modal warning/danger/info, title/message, mono detail and ghost/cancel/primary actions | `warning`, `form_error/fill`, `accent_soft`, `form_primary`, `on_accent`, `tab_on_fill_dark`, `font_subtitle`, spacing |
 | status: `completion_text` | Compact strip readout with an optional green completion tick and caller-supplied result identity | `font_small`, `control_height`, `form_ink/success/dim`, `space_4/14` |
 | metrics: `row_height`, `table_row_height`, `header_height` | Shared control/header heights | `control_height`, `space_8`, `form_header_height` |
 | layout: `scope`, `row`, `value_row` | Form styling and aligned label/control columns; `value_row` shows read-only text that wraps in the control column and grows its row to hold every line (one line keeps the 28 pt row) | `form_label_width`, `form_gap_y`, `control_*`, `font_label`, `dialog_label`, `space_4/8` |
@@ -406,7 +407,7 @@ table. Panel/Window/Confirm compositions also have dedicated geometry and intera
 | `number_field` | Integer/decimal field with caller range, drag speed and suffix | form control/font tokens |
 | `number_fields` | N numeric cells sharing a row's remaining width equally, including gaps; returns each field response in order | `control_height`, inherited item spacing, number-field tokens |
 | `length_field`, `angle_field` | Length in design units, angle in degrees | form control/font tokens |
-| `slider` + `Slider` options | One token-painted track/thumb over native slider/value interaction; optional step, caller formatting, whole-step manipulation and hidden value editor | `control_height`, `space_24/8/4/2`, form control/font tokens |
+| `slider` + `Slider` options | NDL's capsule (`nodalia_theme::slider`) with Torno's value box; optional step, caller formatting, whole-step manipulation and hidden value editor | `form_primary`, `form_dim` (off), active `TabAccent`, form font tokens |
 | `placement_field` | Stable focus ID; drawing tool owns Enter/Tab validation and completion | `control_fill`, `font_body`, `text`, `control_height`, spacing |
 | `color_field`, `color_field_with_opacity`, `mixed_color_field`, `color_popover` | Document RGB swatch and kit popover; global U8/F/Hex segments, active-format copy, gamma-byte or linear RGB fields or one Hex editor, painter-drawn HSV square/hue and current strip; outside click dismisses. The opacity-aware field edits the caller's separate `f64` opacity, never premultiplied RGB. Six Hex digits preserve exact opacity; eight set alpha to `aa / 255`. RGB-only callers reject non-FF alpha without applying RGB. Incomplete text remains editable without changing the last valid colour. The mixed-aware wrapper adds a non-editable label and reports accepting the first colour as an edit, so the caller can set all selected targets. | `control_*`, `form_*`, `border`, `on_accent`, `space_*` |
 | choice: `segmented`, `Segments` | Equal text choices; `states` supplies mixed selection, `enabled` keeps unsupported choices faded and inert, `disabled_reasons` also disables choices and supplies hover explanations, `compact` clips instead of falling back to a dropdown, `primary` uses accent/on-accent for the selected segment, `glyphs` draws a symbol per segment in place of its label (the label stays the hover text and accessible name) | `control_*`, `selected_bg/ink`, `font_label`, `space_4/8` |
@@ -597,7 +598,7 @@ Panel and Window use 28 pt controls, a 40 pt title band (14 pt semibold title,
 19 pt command icon and 26 pt close/fold targets), and a 48 pt footer with
 28 pt actions. Table rows are `control_height + space_8` (36 pt), independent
 of control height. Bodies use 12 pt insets. Width limits and scroll boundaries
-remain owned by Panel/Window/Confirm. Titles retain the supplied case.
+remain owned by Panel/Window. Titles retain the supplied case.
 
 The `form_ink`, `form_dim`, `form_primary`, `form_error` and `form_error_fill`
 colour keys match the approved light cards. Dark values follow existing text,

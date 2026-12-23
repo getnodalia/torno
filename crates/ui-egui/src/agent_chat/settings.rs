@@ -1122,8 +1122,8 @@ pub fn dialog(app: &mut SolveApp, ctx: &egui::Context) {
         s.refused = None;
     }
     if let Some(url) = app.agent_chat.settings.add.as_ref().and_then(|s| s.confirm_insecure_http.clone()) {
-        let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_ai_http_consent"), "status_warning", tr("ai.http.allow"))
-            .tone(ui_kit::Tone::Warning)
+        let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_ai_http_consent"), "status_warning", tr("ai.http.allow"))
+            .tone(crate::confirm::Tone::Warning)
             .actions(tr("ai.http.confirm"), tr("ui.cancel"), None)
             .selected(ui_kit::Action::Cancel)
             .detail(&url)
