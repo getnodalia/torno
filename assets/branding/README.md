@@ -1,6 +1,6 @@
 # Torno brand kit
 
-Torno's mark is its app icon: a portrait of Henry Maudslay over Torno's gold, in a rounded tile.
+Torno's mark is its app icon: a drawing of Henry Maudslay in straight facets over a turned part, in a rounded tile.
 The source picture is `assets/icons/app/shared/source/torno-portrait-512.rgba`, and every size is
 made from it, so the desktop, the packages, the web app and these files always show the same image.
 
