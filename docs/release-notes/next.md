@@ -1,6 +1,4 @@
-Torno 0.7.0 estrena los iconos propios de Nodalia y un icono de aplicación nuevo.
-
-*Torno 0.7.0 brings Nodalia's own icons and a new app icon.*
+# Pendiente para la próxima versión · Pending for the next release
 
 ## Español
 
@@ -21,12 +19,3 @@ Torno 0.7.0 estrena los iconos propios de Nodalia y un icono de aplicación nuev
 - **Sharp in light and dark.** Edges are fitted to the pixels of the screen, and a disabled command is drawn in a single tone.
 - **Solids stay as they are.** The 3D operations keep their icons in volume.
 - **A new app icon.** Henry Maudslay is still the face of Torno, now drawn by Nodalia, in front of a large gear. The Engineering apps share the graphite ground and one luminous shape in their colour, so they are recognised together at a glance.
-
-## Descargas · Downloads
-
-| Sistema · System | Archivo · File |
-|---|---|
-| Windows x64 | `torno-0.7.0-windows-x64.msi` |
-| macOS (Apple Silicon e Intel) | `torno-0.7.0-macos-universal.dmg` |
-| Linux x86_64 | `torno-0.7.0-linux-x86_64.AppImage`, `.deb`, `.rpm` |
-| Comprobación · Checksums | `SHA256SUMS.txt`, `SHA256SUMS.txt.minisig` |
