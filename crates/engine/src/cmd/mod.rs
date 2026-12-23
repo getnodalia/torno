@@ -25,6 +25,7 @@ mod board_layers;
 mod bom;
 pub(crate) mod browser;
 pub(crate) mod cam;
+pub mod cam_face;
 pub mod cam_sketch;
 pub mod cam_tools;
 mod cell_grid;

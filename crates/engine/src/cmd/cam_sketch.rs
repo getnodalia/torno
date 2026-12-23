@@ -14,11 +14,11 @@ use crate::params::bad;
 use crate::{Result, Session};
 
 /// Longest loop read from a sketch, in points; a curve this fine is not milled by a polyline.
-const MAX_POINTS: usize = 20_000;
+pub(super) const MAX_POINTS: usize = 20_000;
 /// Most profiles a drill takes holes from.
-const MAX_PROFILES: usize = 10_000;
+pub(super) const MAX_PROFILES: usize = 10_000;
 /// Chord tolerance when curves are flattened into the outline, mm.
-const TOLERANCE: f64 = 0.01;
+pub(super) const TOLERANCE: f64 = 0.01;
 
 /// `p` with `sketch` and `profile` replaced by the geometry `operation` needs; `p` itself when it
 /// has neither. A value the call also gives by hand is refused rather than silently overridden.
@@ -110,6 +110,14 @@ pub(super) fn resolve(s: &Session, cmd: &str, operation: &str, p: &Value) -> Res
         other => return Err(bad(cmd, format!("`{other}` takes no geometry from a sketch (give its own values)"))),
     }
     Ok(Value::Object(q))
+}
+
+/// The part's height of the program's z 0 for a call: its sketch's plane, or 0 with none. The
+/// sketch is taken to lie on the top of the stock.
+pub(super) fn height(s: &Session, cmd: &str, p: &Value) -> Result<f64> {
+    let Some(key) = p.get("sketch") else { return Ok(0.0) };
+    let id = super::features::sketch_id(s, Some(key), cmd, "sketch")?;
+    Ok(s.model.state().sketch(id).map_or(0.0, |ss| ss.plane.origin.z))
 }
 
 /// Sketch x along +X and y along +Y: the plane's own x and y are the part's, wherever its origin.

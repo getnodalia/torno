@@ -144,9 +144,15 @@ impl Cut {
         Ok(())
     }
 
+    /// How many passes of at most the step down reach the depth. A millionth of a step over a whole
+    /// number is rounding, not another pass.
+    pub(crate) fn passes(&self) -> usize {
+        (self.depth / self.step_down - 1e-6).ceil().max(1.0) as usize
+    }
+
     /// The depth of every pass, shallowest first, the last one at the full depth.
     pub(crate) fn levels(&self) -> Vec<f64> {
-        let n = (self.depth / self.step_down).ceil().max(1.0) as usize;
+        let n = self.passes();
         (1..=n).map(|i| -(self.depth * i as f64 / n as f64)).collect()
     }
 }
@@ -220,6 +226,13 @@ pub(crate) fn move_len(at: [f64; 3], m: &Move) -> f64 {
     }
 }
 
+/// A stretch of a toolpath that is all cutting or all travel, for drawing it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Run {
+    pub cutting: bool,
+    pub points: Vec<[f64; 3]>,
+}
+
 /// The moves of one operation.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Toolpath {
@@ -270,6 +283,45 @@ impl Toolpath {
             }
         }
         std::borrow::Cow::Owned(out)
+    }
+
+    /// The path as polylines to draw, each starting where the one before ended: cycles written
+    /// out, arcs in steps of at most ten degrees. Stops after `max_points`; the flag says whether
+    /// it did, and then the rest of the path is missing.
+    pub fn runs(&self, max_points: usize) -> (Vec<Run>, bool) {
+        let mut runs: Vec<Run> = Vec::new();
+        let mut at: Option<[f64; 3]> = None;
+        let mut total = 0usize;
+        for m in &self.expanded().moves {
+            let end = m.end();
+            let Some(a) = at.replace(end) else { continue };
+            let cutting = !matches!(m, Move::Rapid(_));
+            let mut points = Vec::new();
+            if let Move::Arc { to, center, ccw, .. } = m {
+                let sweep = arc_sweep([a[0], a[1]], [to[0], to[1]], *center, *ccw);
+                let r = (a[0] - center[0]).hypot(a[1] - center[1]);
+                let a0 = (a[1] - center[1]).atan2(a[0] - center[0]);
+                let n = (sweep / 10f64.to_radians()).ceil().max(1.0) as usize;
+                for i in 1..n {
+                    let t = i as f64 / n as f64;
+                    let ang = a0 + if *ccw { sweep * t } else { -sweep * t };
+                    points.push([center[0] + r * ang.cos(), center[1] + r * ang.sin(), a[2] + (to[2] - a[2]) * t]);
+                }
+            }
+            points.push(end);
+            total += points.len();
+            if total > max_points {
+                return (runs, true);
+            }
+            match runs.last_mut().filter(|r| r.cutting == cutting) {
+                Some(run) => run.points.append(&mut points),
+                None => {
+                    points.insert(0, a);
+                    runs.push(Run { cutting, points });
+                }
+            }
+        }
+        (runs, false)
     }
 
     /// Length of all cutting moves, mm.

@@ -54,6 +54,21 @@ fn levels_end_at_the_full_depth() {
     assert!(l[0] < 0.0 && l[0] > l[1]);
 }
 
+/// 4.2 / 1.4 is 3.0000000000000004 in floating point, and a depth measured from a part carries the
+/// last digits of the measurement: neither is one more pass.
+#[test]
+fn a_depth_that_is_a_whole_number_of_steps_takes_that_many_passes() {
+    let passes = |depth: f64, step_down: f64| Cut { step_down, ..cut(depth) }.levels().len();
+    assert_eq!((passes(4.2, 1.4), passes(2.1, 0.3), passes(8.000_000_01, 2.0)), (3, 7, 4));
+    assert_eq!((passes(4.3, 1.4), passes(8.001, 2.0), passes(0.1, 2.0)), (4, 5, 1));
+    let tool = Tool { diameter: 6.0, ..tool() };
+    let turns = |depth: f64| {
+        let tp = bore(&tool, &Cut { step_down: 1.4, ..cut(depth) }, [0.0, 0.0], 10.0).unwrap();
+        tp.moves.iter().filter(|m| matches!(m, Move::Arc { .. })).count()
+    };
+    assert_eq!(turns(4.2), turns(4.1), "a bore's turns too");
+}
+
 #[test]
 fn facing_covers_the_rectangle_and_stays_at_depth() {
     let tp = facing(&tool(), &cut(1.0), [0.0, 0.0, 50.0, 30.0]).unwrap();
@@ -936,4 +951,31 @@ fn a_program_is_plain_ascii_whatever_the_operation_is_called() {
     let g = post("Operación nº 1\t(año)\u{0} 削", &tool(), &tp, 5.0, Dialect::Iso);
     assert!(g.is_ascii(), "{g}");
     assert_eq!(g.lines().next(), Some("(Operacion n 1 ano )"));
+}
+
+#[test]
+fn the_runs_drawn_are_the_path_without_a_gap() {
+    let length = |runs: &[Run], cutting: bool| -> f64 {
+        runs.iter().filter(|r| r.cutting == cutting).flat_map(|r| r.points.windows(2).map(|w| dist3(w[0], w[1])).collect::<Vec<_>>()).sum()
+    };
+    let paths = [
+        pocket(&tool(), &cut(4.0), &rect(40.0, 30.0), &[]).unwrap(),
+        bore(&tool(), &cut(6.0), [5.0, 5.0], 10.0).unwrap(),
+        drill_cycles(&tool(), &cut(4.0), &[[0.0, 0.0], [10.0, 0.0]], 2.0).unwrap(),
+    ];
+    for tp in &paths {
+        let (runs, short) = tp.runs(100_000);
+        assert!(!short);
+        for w in runs.windows(2) {
+            assert_eq!(w[0].points.last(), w[1].points.first(), "one run starts where the last one ended");
+            assert_ne!(w[0].cutting, w[1].cutting);
+        }
+        // Chords of ten degrees are 0.13 % shorter than their arc.
+        assert!((length(&runs, true) / tp.cutting_length() - 1.0).abs() < 2e-3);
+        assert!(length(&runs, false) > 0.0);
+    }
+    // The limit cuts the drawing short and says so; it never draws more than asked.
+    let (runs, short) = paths[0].runs(10);
+    assert!(short && runs.iter().map(|r| r.points.len()).sum::<usize>() <= 10 + runs.len());
+    assert_eq!(Toolpath::default().runs(10), (Vec::new(), false));
 }
