@@ -2871,7 +2871,7 @@ mod tests {
         open(&mut h.app, None);
         assert_eq!(count(&h), 2, "closing the window keeps the job");
         // Another design has a job of its own; the first one's waits for it.
-        let first = std::mem::replace(&mut h.app.session, torno_engine::Session::default());
+        let first = std::mem::take(&mut h.app.session);
         open(&mut h.app, None);
         assert_eq!(count(&h), 0);
         h.app.session = first;

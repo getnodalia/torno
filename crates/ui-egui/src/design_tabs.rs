@@ -39,10 +39,11 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
         if middle {
             chosen = Some(Chosen::Close(i));
         }
-        if resp.double_clicked() && app.preferences.tab_double_click_renames {
-            if let Some((name, _)) = info.get(i) {
-                chosen = Some(Chosen::Rename(i, name.clone(), *rect));
-            }
+        if resp.double_clicked()
+            && app.preferences.tab_double_click_renames
+            && let Some((name, _)) = info.get(i)
+        {
+            chosen = Some(Chosen::Rename(i, name.clone(), *rect));
         }
         Container::new(ui.ctx(), Surface::Popup).context_menu(&resp).show(|ui| {
             let look = crate::file_menu::look();
