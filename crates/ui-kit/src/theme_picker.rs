@@ -471,14 +471,18 @@ pub fn theme_browser(
             }
         }
         offset = offset.clamp(0.0, max);
-        let out = egui::ScrollArea::horizontal()
+        // Give the area an offset only when it moves somewhere: an offset given on every frame
+        // would cancel its own scrolling, such as to the card a settings search opens.
+        let left_at = key.with("left_at");
+        let moved = ui.data(|d| d.get_temp::<f32>(left_at)).is_none_or(|last| (last - offset).abs() > 0.1);
+        let area = egui::ScrollArea::horizontal();
+        let out = if moved { area.horizontal_scroll_offset(offset) } else { area }
             .id_salt((id, "carousel"))
             .auto_shrink([false, true])
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
             // egui normally maps vertical wheels to a horizontal-only scroll area.
             // Handle the horizontal axis below, leaving vertical input for the page.
             .scroll_source(egui::scroll_area::ScrollSource { mouse_wheel: false, ..Default::default() })
-            .horizontal_scroll_offset(offset)
             .max_width(width)
             .max_height(card_height + padding * 2.0)
             .show(ui, |ui| {
@@ -498,6 +502,7 @@ pub fn theme_browser(
                 }
             });
         offset = out.state.clamped_offset().x;
+        ui.data_mut(|d| d.insert_temp(left_at, offset));
         let r = out.inner_rect;
         let hovered = ui.rect_contains_pointer(r);
         let wheel = if hovered { super::wheel::take_horizontal_wheel(ui, offset, max) } else { 0.0 };

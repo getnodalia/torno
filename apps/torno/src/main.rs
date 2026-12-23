@@ -1178,24 +1178,20 @@ fn msaa() -> Option<u16> {
         .filter(|m| [1, 2, 4, 8].contains(m))
 }
 
-/// Linux: no OS title bar; the application bar is the title bar, with the Nodalia Design
-/// Language's round window controls (`torno_ui_egui::titlebar`). macOS keeps its traffic lights
-/// over the integrated bar and Windows its own title bar and caption buttons: Nodalia apps draw
-/// their own window controls on Linux only.
-const CUSTOM_TITLEBAR: bool = cfg!(all(unix, not(target_os = "macos")));
+/// Linux and Windows: no OS title bar; the application bar is the title bar, with the Nodalia
+/// Design Language's round window controls on Linux and Windows-style ones on Windows
+/// (`torno_ui_egui::titlebar`). macOS keeps its traffic lights over the integrated bar.
+const CUSTOM_TITLEBAR: bool = !cfg!(target_os = "macos");
 
-/// Linux: the window manager's own decorations (server-side, or the compositor's frame) can be
-/// asked for instead of the application bar ([`titlebar_choice`]). Elsewhere always `true`.
+/// Linux and Windows: the system's own title bar can be asked for instead of the application bar
+/// ([`titlebar_choice`]). macOS never asks ([`CUSTOM_TITLEBAR`]).
 fn app_titlebar_wanted() -> bool {
-    if !cfg!(all(unix, not(target_os = "macos"))) {
-        return true;
-    }
     let setting = graphics().and_then(|v| v.get("titlebar").and_then(serde_json::Value::as_str).map(str::to_string));
     titlebar_choice(torno_engine::geom::env::var("TITLEBAR").as_deref(), setting.as_deref())
 }
 
-/// Linux: whether the application bar is the title bar. `TORNO_TITLEBAR` (else
-/// `graphics.json`'s `titlebar`) set to `system` gives the window the desktop's own title bar and
+/// Whether the application bar is the title bar. `TORNO_TITLEBAR` (else `graphics.json`'s
+/// `titlebar`) set to `system` gives the window the desktop's own title bar and
 /// buttons; `app` (or anything else, or nothing) keeps the application bar as the title bar.
 fn titlebar_choice(env: Option<&str>, setting: Option<&str>) -> bool {
     let choice = env.map(str::trim).filter(|v| !v.is_empty()).or(setting.map(str::trim));

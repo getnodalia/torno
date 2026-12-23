@@ -1,8 +1,8 @@
 # torno-ui-text
 
 Translated interface text: the message catalogs, lookup by stable id, label resolution,
-`{name}` substitution, the language choice and the per-thread language, plus right-to-left
-display order (`bidi`). It holds no app types and depends on no UI toolkit, so any front end
+`{name}` substitution, the language choice and the per-thread language, plus the placeholders of
+right-to-left messages (`bidi`). It holds no app types and depends on no UI toolkit, so any front end
 or shared component can draw translated text without depending on the app.
 
 The host owns the catalogs (their JSON and the list) and installs them once. English, the
@@ -33,7 +33,7 @@ carry into a worker thread.
 | `effective_language(preference)` | The catalog id a preference resolves to |
 | `pin_system_language()` | Make the system language English, for tests outside this crate |
 | `each_english_message(f)` | Every English `(id, text)` |
-| `bidi::visual`, `bidi::visual_template`, `bidi::has_rtl`, `bidi::screen_order` | Right-to-left text in the order a left-to-right layout draws correctly |
+| `bidi::isolated_template`, `bidi::has_rtl`, `bidi::screen_order` | Right-to-left messages whose placeholders keep their own direction; the order a line has on screen, for tests |
 
 ## Installing catalogs
 

@@ -1,6 +1,6 @@
 //! A surface the driver fails to reconfigure was a crash (#1935): on D3D12, `Surface::configure`
 //! reported "Failed to wait for GPU to come idle before reconfiguring the Surface", and the
-//! device's default uncaptured-error handler panicked on it. The vendored egui-wgpu configures
+//! device's default uncaptured-error handler panicked on it. Nodalia UI's egui-wgpu configures
 //! its surfaces under `capture_errors`, logs the error and tries again once the retry is due. A
 //! driver's refusal can't be provoked here, so these check the capture on a real device with an
 //! error the validation always reports, and the retry policy with a stand-in clock and device.

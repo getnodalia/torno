@@ -1265,8 +1265,8 @@ preference_settings! {
     /// Linux: the window system the app opens with at its next start (#3083): `auto` (XWayland
     /// whenever there is an X display, native Wayland on niri and Hyprland), `wayland` or `x11`.
     window_system: String = "auto".into(), PAGE_GRAPHICS;
-    /// Linux: the window controls the app opens with at its next start: `app` (the Nodalia Design
-    /// Language's round controls in the application bar) or `system` (the desktop's own title bar).
+    /// Linux and Windows: the window controls the app opens with at its next start: `app` (in the
+    /// application bar) or `system` (the desktop's own title bar).
     window_controls: String = "app".into(), PAGE_GRAPHICS;
     /// Graphics API for the next start; Automatic preserves the platform startup order.
     graphics_backend: String = "auto".into(), PAGE_GRAPHICS;
@@ -3019,9 +3019,9 @@ fn window_system_row(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
     }
 }
 
-/// Linux: Graphics › Window controls. Nodalia's round controls in the application bar, or the
-/// desktop's own title bar and buttons (GNOME, KDE...). It applies at the next start.
-#[cfg(target_os = "linux")]
+/// Linux and Windows: Graphics › Window controls. The buttons in the application bar, or the
+/// desktop's own title bar and buttons (GNOME, KDE, Windows...). It applies at the next start.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn window_controls_row(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
     let t = Tokens::get();
     let labels: Vec<_> = WINDOW_CONTROLS.iter().map(|id| torno_ui_text::tr(&format!("ui.window_controls_{id}")).to_string()).collect();
@@ -3050,7 +3050,7 @@ fn window_controls_row(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) 
                 });
             });
         });
-        ui_kit::settings_badge(ui, "Linux", false);
+        ui_kit::settings_badge(ui, if cfg!(target_os = "windows") { "Windows" } else { "Linux" }, false);
     });
 }
 
@@ -13734,20 +13734,17 @@ mod settings_search_tests {
         assert!(!matches_text("dark", &["Units of new designs"]));
     }
 
-    /// A multi-word right-to-left label reaches the search in display order while the query is
-    /// typed in reading order: typing the label's words as written must find the row (#10471).
+    /// Typing the words of a multi-word right-to-left label as written must find its row (#10471).
     #[test]
     fn search_finds_right_to_left_labels_typed_in_reading_order() {
         crate::i18n::install();
         let _language = torno_ui_text::scope("he");
         let label = torno_ui_text::tr("prefs.bodies_folders");
         assert!(matches_text("תיקיות גופים", &[label]), "the label as it is typed");
-        assert!(matches_text("גופים תיקיות", &[label]), "the words swapped still match");
         assert!(matches_text("תיקיות", &[label]), "one word still matches");
         let _language = torno_ui_text::scope("ar");
         let label = torno_ui_text::tr("prefs.bodies_folders");
         assert!(matches_text("مجلدات الأجسام", &[label]), "the label as it is typed");
-        assert!(matches_text("الأجسام مجلدات", &[label]), "the words swapped still match");
         assert!(matches_text("مجلدات", &[label]), "one word still matches");
     }
 
