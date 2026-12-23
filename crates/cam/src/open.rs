@@ -92,7 +92,7 @@ fn edges(l: &[P]) -> impl Iterator<Item = (&P, &P)> {
     l.iter().zip(l.iter().cycle().skip(1))
 }
 
-fn reach_of(l: &[P]) -> [P; 2] {
+pub(crate) fn reach_of(l: &[P]) -> [P; 2] {
     let ends = |k: usize| l.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p[k]), hi.max(p[k])));
     let (x, y) = (ends(0), ends(1));
     [[x.0, y.0], [x.1, y.1]]

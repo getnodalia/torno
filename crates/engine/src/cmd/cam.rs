@@ -30,6 +30,7 @@ macro_rules! operation_doc {
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
      parallel: passes side by side over a whole body of any shape, stepover apart, in steps down that each go only where the one before did not reach the part: body? (its name; the design's only one needs none), up? (\"Z+\", the default, \"Z-\", \"X+\", \"X-\", \"Y+\", \"Y-\" or [x, y, z]: which way it is held), direction? (which way the passes go, degrees round from x), leave? (material to leave all over it, mm), rect? (where the tool's axis may go, else over all the body); z 0 is then the body's highest point and cut.depth its height unless given; \
+     rough: clears the block round and over a whole body before it is finished, level by level (one on each level face of the body, and between them at most the step down apart), at each going round the walls and then ring after ring a stepover further out: body?, up?, leave?, rect? and cut.depth as in a parallel, and ramp? as in a pocket; without rect it also goes past the body's edges, by almost the tool's radius; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the tool comes down on the side the sketch faces, or on the other one with from_behind? true; \
      face? ([x, y, z] on a flat face of a body, or its name from model.faces) with face_body? instead of them too: the way it faces is up, its outer edge is the outline, the loops where the part stands up are a pocket's islands, and a drill or a bore goes down its round holes (hole_diameter chooses among several sizes, profile picks one from 0, sorted by x then y); z 0 is then the body's highest point, and cut.depth may be left out for a face below it, or for holes that end at one depth; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
@@ -74,6 +75,9 @@ fn drill(s: &mut Session, p: &Value) -> Result<Value> {
 fn parallel(s: &mut Session, p: &Value) -> Result<Value> {
     run_as(s, "cam.parallel", "parallel", p)
 }
+fn rough(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.rough", "rough", p)
+}
 
 /// The same call as `cam.toolpath` with `operation` set (a call that names another one is refused).
 fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
@@ -90,7 +94,7 @@ fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
 
 pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(CMD, "Toolpath", run).noundo().read_only().any_part().params(
-        concat!("operation: \"facing\" | \"contour\" | \"pocket\" | \"slot\" | \"chamfer\" | \"bore\" | \"drill\" | \"parallel\"; ", operation_doc!()),
+        concat!("operation: \"facing\" | \"contour\" | \"pocket\" | \"slot\" | \"chamfer\" | \"bore\" | \"drill\" | \"parallel\" | \"rough\"; ", operation_doc!()),
     ),
     CommandSpec::new("cam.setup", "Job setup", setup).at("MANUFACTURE", "SETUP").icon("origin").noundo().read_only().any_part().params(
         "wcs: 54 to 59 (the work offset the program selects); travel?: {min: [x, y, z], max: [x, y, z]} (the machine's reach in work coordinates, mm) → wcs, travel, checked",
@@ -102,6 +106,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     op!("cam.chamfer", "Chamfer", chamfer, "chamfer", "2D MILLING", "chamfer"),
     op!("cam.drill", "Drill", drill, "drill", "DRILLING", "hole"),
     op!("cam.bore", "Helical bore", bore, "bore", "DRILLING", "circle"),
+    op!("cam.rough", "Roughing by levels", rough, "rough", "3D MILLING", "cam_rough"),
     op!("cam.parallel", "Parallel passes", parallel, "parallel", "3D MILLING", "cam_parallel"),
     CommandSpec::new("cam.feeds_speeds", "Feeds and speeds", feeds_speeds).icon("graph").noundo().read_only().any_part().params(
         "material: \"aluminium\" | \"brass\" | \"mild_steel\" | \"stainless_steel\" | \"plastic\" | \"hardwood\"; diameter (mm); flutes? (default 2); max_rpm? (default 24000) \
@@ -244,7 +249,7 @@ pub(super) struct Placed {
     pub(super) params: Value,
     /// What the design said, when the geometry came from it.
     pub(super) read: Option<Read>,
-    /// The body a parallel mills.
+    /// The body a parallel or a rough mills.
     shape: Option<Shape>,
 }
 
@@ -261,11 +266,11 @@ pub(super) struct Read {
 
 /// The operations each parameter means something to.
 const MEANT_FOR: &[(&str, &[&str])] = &[
-    ("rect", &["facing", "parallel"]),
+    ("rect", &["facing", "parallel", "rough"]),
     ("outline", &["contour", "pocket", "chamfer"]),
     ("islands", &["pocket"]),
     ("side", &["contour", "chamfer"]),
-    ("ramp", &["contour", "pocket"]),
+    ("ramp", &["contour", "pocket", "rough"]),
     ("open", &["pocket"]),
     ("from", &["slot"]),
     ("to", &["slot"]),
@@ -279,10 +284,10 @@ const MEANT_FOR: &[(&str, &[&str])] = &[
     ("canned", &["drill"]),
     ("cycle", &["drill"]),
     ("pitch", &["drill"]),
-    ("body", &["parallel"]),
-    ("up", &["parallel"]),
+    ("body", &["parallel", "rough"]),
+    ("up", &["parallel", "rough"]),
     ("direction", &["parallel"]),
-    ("leave", &["parallel"]),
+    ("leave", &["parallel", "rough"]),
 ];
 
 /// Refuses a parameter that `operation` would pass over: an island a contour never looks at would be
@@ -305,7 +310,7 @@ fn only_its_own(cmd: &str, operation: &str, p: &Value) -> Result<()> {
 pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Placed> {
     let named = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
     only_its_own(cmd, operation, p)?;
-    if operation == "parallel" {
+    if matches!(operation, "parallel" | "rough") {
         let (shape, params) = super::cam_body::read(s, cmd, p)?;
         let read = Read { frame: shape.frame, z0: shape.top, reach: shape.reach, said: Some(("body", shape.describe())) };
         return Ok(Placed { params, read: Some(read), shape: Some(shape) });
@@ -413,19 +418,24 @@ pub(super) fn make(cmd: &str, placed: &Placed) -> Result<Made> {
                 _ => nodalia_cam::drill(&tool, &cut, points, peck),
             }
         }
-        "parallel" => {
+        whole @ ("parallel" | "rough") => {
             if library_angle.is_some() {
-                return Err(bad(cmd, "a V cutter can't follow a surface: a parallel takes a flat, a rounded or a ball end mill"));
+                return Err(bad(cmd, format!("a V cutter can't follow a body: a {whole} takes a flat, a rounded or a ball end mill")));
             }
             let shape = placed.shape.as_ref().ok_or_else(|| need("a `body`"))?;
-            let how = nodalia_cam::Parallel { direction: i.direction.unwrap_or(0.0), leave: i.leave.unwrap_or(0.0), area: i.rect };
-            shape.parallel(&tool, &cut, &how)
+            let (leave, area) = (i.leave.unwrap_or(0.0), i.rect);
+            if whole == "rough" {
+                shape.milled(|part, wanted| nodalia_cam::rough(&tool, &cut, &nodalia_cam::Rough { leave, area, entry }, part, wanted))
+            } else {
+                let how = nodalia_cam::Parallel { direction: i.direction.unwrap_or(0.0), leave, area };
+                shape.milled(|part, wanted| nodalia_cam::parallel(&tool, &cut, &how, part, wanted))
+            }
         }
         other => {
             return Err(bad(
                 cmd,
                 format!(
-                    "`operation` is \"facing\", \"contour\", \"pocket\", \"slot\", \"chamfer\", \"bore\", \"drill\" or \"parallel\", not \"{other}\""
+                    "`operation` is \"facing\", \"contour\", \"pocket\", \"slot\", \"chamfer\", \"bore\", \"drill\", \"parallel\" or \"rough\", not \"{other}\""
                 ),
             ));
         }
@@ -829,6 +839,7 @@ mod tests {
             ("contour", "width", json!(3), "slot"),
             ("pocket", "center", json!([5, 5]), "bore"),
             ("chamfer", "leave", json!(1), "parallel"),
+            ("chamfer", "ramp", json!(3), "rough"),
         ] {
             let mut p = base(operation);
             p["outline"] = square.clone();

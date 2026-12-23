@@ -1,4 +1,4 @@
-//! A whole body for `cam.parallel`, which mills its shape instead of an outline: `body` names it
+//! A whole body for `cam.parallel` and `cam.rough`, which mill its shape instead of an outline: `body` names it
 //! (the only one of the design needs no name) and `up` says which way it is held, the part's Z+
 //! unless it says another. The program's z 0 is the body's highest point that way, as with a face.
 
@@ -51,7 +51,7 @@ fn frame(cmd: &str, up: Option<&Value>) -> Result<Frame> {
 pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<(Shape, Value)> {
     let mut q = p.as_object().cloned().unwrap_or_default();
     if let Some(key) = ["face", "face_body", "sketch", "profile", "from_behind"].iter().find(|k| p.get(**k).is_some_and(|v| !v.is_null())) {
-        return Err(bad(cmd, format!("a parallel mills a whole `body`, so it takes no `{key}`")));
+        return Err(bad(cmd, format!("this mills a whole `body`, so it takes no `{key}`")));
     }
     let frame = frame(cmd, q.remove("up").as_ref())?;
     let state = s.world_state()?;
@@ -81,18 +81,16 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<(Shape, Value)> 
 }
 
 impl Shape {
-    /// The passes over it. Its surface is worked out here and not when it is read, which is also
-    /// done only to know how a program holds the part.
-    pub(super) fn parallel(
+    /// The path `make` finds for its surface. That is worked out here and not when it is read, which
+    /// is also done only to know how a program holds the part.
+    pub(super) fn milled(
         &self,
-        tool: &nodalia_cam::Tool,
-        cut: &nodalia_cam::Cut,
-        how: &nodalia_cam::Parallel,
+        make: impl FnOnce(&nodalia_cam::Surface, &dyn Fn() -> bool) -> std::result::Result<nodalia_cam::Toolpath, nodalia_cam::CamError>,
     ) -> std::result::Result<nodalia_cam::Toolpath, nodalia_cam::CamError> {
         let mesh = self.body.mesh(&MeshTolerance::chord(TOLERANCE)).map_err(|e| nodalia_cam::CamError::Unsupported(e.to_string()))?;
         let points = self.frame.points(&mesh.positions, self.top);
         let part = nodalia_cam::Surface { points: &points, triangles: &mesh.triangles };
-        nodalia_cam::parallel(tool, cut, how, &part, &|| !torno_doc::progress::cancelled())
+        make(&part, &|| !torno_doc::progress::cancelled())
     }
 
     /// What the answer says of it: its name, how high the program's z 0 is from the part's origin,
@@ -208,6 +206,45 @@ mod tests {
         let points = out["path"].as_array().unwrap().iter().flat_map(|r| r["points"].as_array().unwrap());
         for q in points {
             assert!(num(&q[0]) > 20.0 - 1e-6 && num(&q[0]) < 40.0 + 1e-6 && num(&q[1]) > 10.0 - 1e-6 && num(&q[1]) < 30.0 + 1e-6, "{q}");
+        }
+    }
+
+    #[test]
+    fn a_rough_clears_the_block_in_levels_and_leaves_the_rest_to_the_finish() {
+        let mut s = dome();
+        let rough = |more: Value| {
+            let mut p = with(json!({"operation": "rough", "corner": 0, "leave": 0.5}), json!({}));
+            p["tool"] = json!({"diameter": 10, "feed": 900, "plunge_feed": 300, "spindle_rpm": 6000});
+            p["cut"] = json!({"step_down": 3, "safe_z": 5, "stepover": 0.4});
+            p["body"] = json!("Dome");
+            p.as_object_mut().unwrap().remove("corner");
+            with(p, more)
+        };
+        let job = |ops: Vec<Value>| json!({"operations": ops, "stock": {"size": [60, 40], "thickness": 20}, "part": "Dome"});
+        let whole = 60.0 * 40.0 * 20.0;
+        let out = run(&mut s, "cam.job", job(vec![rough(json!({}))]));
+        assert_eq!((&out["simulation"]["rapid_in_material"], &out["simulation"]["below_stock"]), (&json!(0), &json!(false)));
+        assert_eq!(out["finished"]["gouged_mm3"], json!(0.0), "{}", out["finished"]);
+        // What stays is the skin asked for and steps no higher than the step down.
+        let left = num(&out["finished"]["left_mm3"]);
+        assert!(left > 0.5 * 2400.0 && left < 0.09 * whole, "{left} of {whole}");
+        // With the finish after it hardly anything is left, and the part is still whole.
+        let finish = op(json!({}));
+        let both = run(&mut s, "cam.job", job(vec![rough(json!({"ramp": 3})), finish.clone()]));
+        assert_eq!(both["finished"]["gouged_mm3"], json!(0.0));
+        assert!(num(&both["finished"]["left_mm3"]) < 0.002 * whole, "{}", both["finished"]);
+        // Alone it is one call, which says which body it read and draws its path.
+        let mut p = rough(json!({"path": true}));
+        p.as_object_mut().unwrap().remove("operation");
+        let one = run(&mut s, "cam.rough", p.clone());
+        assert_eq!((&one["body"]["name"], &one["scallop_mm"]), (&json!("Dome"), &Value::Null));
+        assert!(one["path"].as_array().is_some_and(|runs| runs.len() > 10));
+        // The passes' direction means nothing to it, and a ramp must be one a tool can take.
+        for (key, v) in [("direction", json!(30)), ("ramp", json!(80)), ("face", json!([30, 20, 20])), ("leave", json!(-1))] {
+            let mut p = p.clone();
+            p[key] = v;
+            let why = refused(&mut s, "cam.rough", p);
+            assert!(why.contains(if key == "face" { "body" } else { key }), "{key}: {why}");
         }
     }
 

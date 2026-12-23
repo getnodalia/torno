@@ -1,5 +1,5 @@
 //! The Manufacturing window: one milling operation (facing, contour, pocket, slot, chamfer, bore,
-//! drill, or parallel passes over a whole body) set up with numbers, and the toolpath and G-code
+//! drill, or the roughing of a whole body or parallel passes over it) set up with numbers, and the toolpath and G-code
 //! `cam.<operation>` returns for it. Each button of the Manufacture workspace opens it with its
 //! operation chosen (`ui.start` of `cam.facing` … `cam.parallel`); `engine.execute` still only returns the JSON. The
 //! job (work offset, machine travel, stock) sits at the top and applies to every operation. The
@@ -27,8 +27,8 @@ const TABS: [&str; 5] = ["Operation", "Tool", "Cutting", "Job", "G-code"];
 const JOB_TAB: usize = 3;
 const CODE_TAB: usize = 4;
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
-const OPERATIONS: [&str; 8] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill", "parallel"];
-const LABELS: [&str; 8] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill", "Parallel passes"];
+const OPERATIONS: [&str; 9] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill", "parallel", "rough"];
+const LABELS: [&str; 9] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill", "Parallel passes", "Roughing by levels"];
 /// The drill operation's rows: which cycle each hole gets, and what it needs.
 fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
     let names: Vec<&str> = ["ui.cam.cycle_drill", "ui.cam.cycle_tap", "ui.cam.cycle_bore"].iter().map(|k| torno_ui_text::tr(k)).collect();
@@ -739,13 +739,14 @@ impl Fields {
         OPERATIONS.get(self.operation).copied().unwrap_or("pocket")
     }
 
-    fn is_parallel(&self) -> bool {
-        self.operation_name() == "parallel"
+    /// Whether it mills a whole body.
+    fn takes_body(&self) -> bool {
+        matches!(self.operation_name(), "parallel" | "rough")
     }
 
-    /// Whether its outline can come from the design: a slot is typed, and the passes follow a body.
+    /// Whether its outline can come from the design: a slot is typed, and some mill a whole body.
     fn takes_outline(&self) -> bool {
-        !matches!(self.operation_name(), "slot" | "parallel")
+        self.operation_name() != "slot" && !self.takes_body()
     }
 
     /// The face it reads.
@@ -755,12 +756,12 @@ impl Fields {
 
     /// The body it reads, or whose face it does.
     fn part(&self) -> Option<&str> {
-        if self.is_parallel() { self.body.as_deref() } else { self.faced().map(|(body, _)| body.as_str()) }
+        if self.takes_body() { self.body.as_deref() } else { self.faced().map(|(body, _)| body.as_str()) }
     }
 
     fn source(&self) -> Source {
         match (&self.face, self.sketch, &self.body) {
-            (_, _, Some(body)) if self.is_parallel() => Source::Body(body.clone()),
+            (_, _, Some(body)) if self.takes_body() => Source::Body(body.clone()),
             (Some((body, at)), _, _) => Source::Face(body.clone(), *at),
             (None, Some(id), _) => Source::Sketch(id),
             (None, None, _) => Source::Typed,
@@ -847,7 +848,7 @@ impl Fields {
             p["number"] = json!(self.number.trim().parse::<u32>().map_err(bad)?);
         }
         let faced = self.faced();
-        if !(faced.is_some() || self.is_parallel()) || !self.depth.trim().is_empty() {
+        if !(faced.is_some() || self.takes_body()) || !self.depth.trim().is_empty() {
             p["cut"]["depth"] = json!(number("Depth", &self.depth)?);
         }
         // The stock is centred on what the design gives, or has its corner at the work origin, with its
@@ -856,7 +857,7 @@ impl Fields {
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
             p["stock"] = json!({"size": [x, y], "thickness": z});
         }
-        if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
+        if matches!(operation, "pocket" | "contour" | "rough") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
         }
         if operation == "pocket" && self.open {
@@ -886,11 +887,11 @@ impl Fields {
         }
         let sketched = p.get("sketch").is_some() || faced.is_some();
         match operation {
-            "parallel" => {
+            "parallel" | "rough" => {
                 p["body"] = json!(self.body);
                 p["up"] = json!(WAYS.get(self.up).map(|w| w.0));
                 for (key, label, value) in [("direction", "Pass direction", &self.direction), ("leave", "Material to leave", &self.leave)] {
-                    if !value.trim().is_empty() {
+                    if !value.trim().is_empty() && (key != "direction" || operation == "parallel") {
                         p[key] = json!(number(label, value)?);
                     }
                 }
@@ -1060,7 +1061,7 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     follow_design(app, &mut panel);
     refresh_design(app, &mut panel);
     // A face selected before the button was pressed is what the operation is for.
-    if panel.fields.is_parallel() {
+    if panel.fields.takes_body() {
         if operation.is_some() {
             take_body(app, &mut panel);
         }
@@ -1118,7 +1119,7 @@ fn refresh_design(app: &SolveApp, panel: &mut CamPanel) {
         panel.fields.sketch = None;
     }
     panel.offered = selected_face(app).filter(|face| panel.fields.face.as_ref() != Some(face));
-    if panel.fields.is_parallel() {
+    if panel.fields.takes_body() {
         panel.bodies = cam_body::bodies(&app.session);
         if panel.fields.body.is_none() {
             panel.fields.body = panel.bodies.first().cloned();
@@ -1512,7 +1513,7 @@ fn cut_tab(ui: &mut egui::Ui, f: &mut Fields) {
     let chamfer = f.operation_name() == "chamfer";
     let mut rows: Vec<(&str, &mut String, &str)> = Vec::new();
     if !chamfer {
-        let hint = if f.is_parallel() {
+        let hint = if f.takes_body() {
             torno_ui_text::tr("ui.cam.body_hint")
         } else if f.faced().is_some() {
             torno_ui_text::tr("ui.cam.face_hint")
@@ -1613,8 +1614,8 @@ fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
 }
 
-/// The body the passes follow, how it is held and how they go over it.
-fn parallel_rows(ui: &mut egui::Ui, panel: &mut CamPanel) {
+/// The body to mill, how it is held and what is asked of the way it is done.
+fn body_rows(ui: &mut egui::Ui, panel: &mut CamPanel) {
     let f = &mut panel.fields;
     // One that is no longer in the design stays on show: the answer says that it is gone.
     let gone = f.body.as_ref().filter(|b| !panel.bodies.contains(b));
@@ -1629,7 +1630,9 @@ fn parallel_rows(ui: &mut egui::Ui, panel: &mut CamPanel) {
     }
     let ways: Vec<&str> = WAYS.iter().map(|w| w.0).collect();
     ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.way_up"), "cam_up", &mut f.up, &ways);
-    ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.direction"), &mut f.direction, torno_ui_text::tr("ui.cam.hint_direction"));
+    if f.operation_name() == "parallel" {
+        ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.direction"), &mut f.direction, torno_ui_text::tr("ui.cam.hint_direction"));
+    }
     ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.leave"), &mut f.leave, "mm");
 }
 
@@ -1645,7 +1648,7 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
     let f = &mut panel.fields;
     match operation {
-        "parallel" => parallel_rows(ui, panel),
+        "parallel" | "rough" => body_rows(ui, panel),
         "drill" if from_design => cycle_rows(ui, f),
         "bore" if from_design && f.face.is_none() => {
             ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
@@ -1671,7 +1674,7 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
             }
         }
     }
-    if matches!(operation, "pocket" | "contour") {
+    if matches!(operation, "pocket" | "contour" | "rough") {
         ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, torno_ui_text::tr("ui.cam.hint_ramp"));
     }
     let f = &mut panel.fields;
@@ -1886,7 +1889,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         keep_setup(app, &mut panel);
         return;
     }
-    if panel.fields.operation != operation && panel.fields.is_parallel() {
+    if panel.fields.operation != operation && panel.fields.takes_body() {
         take_body(app, &mut panel);
     }
     if asked.lib_picked {
@@ -2977,6 +2980,8 @@ mod tests {
                 ("step", Some("cam.pocket")),
                 ("parallel", Some("cam.parallel")),
                 ("parallel-tool", Some("cam.parallel")),
+                ("rough", Some("cam.rough")),
+                ("rough-spanish", Some("cam.rough")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
@@ -3084,8 +3089,8 @@ mod tests {
                     h.app.cam_panel.as_mut().unwrap().fields.stock = "60,40,20".into();
                     open(&mut h.app, Some(2));
                 }
-                if name.starts_with("parallel") {
-                    // A dome milled with a ball, simulated in the block it comes out of.
+                if name.starts_with("parallel") || name.starts_with("rough") {
+                    // A dome milled, simulated in the block it comes out of.
                     let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
                     run(&mut h, "solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Dome"}));
                     let ball = json!({"radius": 40, "center": [30, 20, -20], "operation": "intersect", "targets": ["Dome"]});
@@ -3094,7 +3099,11 @@ mod tests {
                     let f = &mut panel.fields;
                     (f.diameter, f.corner, f.step_down, f.stepover, f.stock) = ("8".into(), "4".into(), "10".into(), "0.2".into(), "60,40,20".into());
                     panel.page = usize::from(name == "parallel-tool");
-                    open(&mut h.app, Some(PARALLEL));
+                    if name.starts_with("rough") {
+                        (f.diameter, f.corner, f.step_down) = ("10".into(), String::new(), "3".into());
+                        (f.stepover, f.leave, f.ramp) = ("0.4".into(), "0.5".into(), "3".into());
+                    }
+                    open(&mut h.app, OPERATIONS.iter().position(|o| name.starts_with(o)));
                 }
                 if name == "side" {
                     // The part's right side picked: it is milled with that side up.
@@ -3112,7 +3121,10 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if (matches!(name, "preview" | "face" | "side" | "step") || name.starts_with("parallel") || name.starts_with("setups"))
+                    if (matches!(name, "preview" | "face" | "side" | "step")
+                        || name.starts_with("parallel")
+                        || name.starts_with("rough")
+                        || name.starts_with("setups"))
                         && frame == 4
                     {
                         h.app.run("view.fit", json!({})).unwrap();

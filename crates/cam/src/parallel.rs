@@ -6,7 +6,7 @@ use crate::drop::{Drop, round_rise};
 use crate::{CamError, Cut, MAX_MOVES, P, Surface, Tool, Toolpath, check_moves, invalid};
 
 /// How far the straight moves may stray from the path that touches the surface, mm.
-const TOLERANCE: f64 = 0.005;
+pub(crate) const TOLERANCE: f64 = 0.005;
 /// A cutter whose edge is rounded by less than this, mm, is let down closer together on slopes.
 const SHARP: f64 = 0.5;
 /// Most places the cutter is let down at.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Nodalia's own milling: toolpaths for facing, contours, pockets with islands and drilling, passes
-//! side by side over a surface of any shape, and the G-code that runs them.
+//! Nodalia's own milling: toolpaths for facing, contours, pockets with islands and drilling, the
+//! roughing of a surface of any shape and passes side by side over it, and the G-code that runs them.
 //!
 //! Everything is in millimetres with the stock's top face at `z = 0`; cuts go to negative `z`
 //! and `safe_z` is the positive height where the tool may travel. Every number from outside
@@ -11,7 +11,8 @@
 //! segments (arcs and helixes exist only where an operation makes them: [`bore`]), a pocket is
 //! cleared in concentric rings entered by a straight plunge or, when asked, a ramp along each
 //! ring (no helical entry), [`open_pocket`] knows only what it is told stands,
-//! [`parallel`] sees a surface as triangles and not the tool's shank or holder, the stock simulation
+//! [`parallel`] and [`rough`] see a surface as triangles and not the tool's shank or holder, the stock
+//! simulation
 //! ([`Simulation`]) is a sampled height map accurate to one cell, cutters are flat, V or
 //! round-edged, and nothing has run on a real machine.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -27,6 +28,7 @@ mod open;
 mod ops;
 mod parallel;
 mod post;
+mod rough;
 mod setup;
 mod sim;
 
@@ -40,6 +42,7 @@ pub use open::{open_pocket, section};
 pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
 pub use parallel::{Parallel, parallel, scallop};
 pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
+pub use rough::{Rough, rough};
 pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
 

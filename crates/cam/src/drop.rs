@@ -137,17 +137,27 @@ impl Drop {
     /// The height of the cutter's tip when it rests on the surface with its axis at `p`; `None`
     /// where it touches nothing however low it goes.
     pub(crate) fn at(&self, p: P) -> Option<f64> {
+        self.found(p, f64::NEG_INFINITY, f64::INFINITY)
+    }
+
+    /// Whether the cutter over `p` is held up higher than `z`, which is quicker to tell than where.
+    pub(crate) fn over(&self, p: P, z: f64) -> bool {
+        self.found(p, z, z).is_some()
+    }
+
+    /// How high it is held up, if that is over `least`; at once when it is over `enough`.
+    fn found(&self, p: P, least: f64, enough: f64) -> Option<f64> {
         let [x, y] = [0, 1].map(|k| (p[k] - self.origin[k]) / self.square);
         // The far side of the last square is still in it.
         let within = |v: f64, count: usize| (v >= 0.0 && v <= count as f64).then(|| (v as usize).min(count.saturating_sub(1)));
         let n = within(y, self.ny)? * self.nx + within(x, self.nx)?;
         let here = self.listed.get(*self.starts.get(n)?..*self.starts.get(n + 1)?)?;
-        let mut best = f64::NEG_INFINITY;
+        let mut best = least;
         for t in here {
             let Some(corners) = self.faces.get(*t as usize) else { continue };
             let top = corners[0][2].max(corners[1][2]).max(corners[2][2]);
             // The tip is never higher than what holds it up, and the rest of the list is lower.
-            if top <= best {
+            if top <= best || best > enough {
                 break;
             }
             let [a, b, c] = corners.map(|c| [c[0] - p[0], c[1] - p[1], c[2]]);
@@ -165,7 +175,7 @@ impl Drop {
                 best = self.on_edge(a, b, best);
             }
         }
-        (best > f64::NEG_INFINITY).then_some(best)
+        (best > least).then_some(best)
     }
 
     /// Where the tip is when the cutter at the origin touches the inside of the triangle.
