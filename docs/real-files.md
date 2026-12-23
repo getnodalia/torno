@@ -40,7 +40,7 @@ says of them that they are not error-free reference files, which makes them a go
 | `geometry/nist_ftc_10_asme1_rb.stp` | 0.3 | 1 | 214 | 3e-16 / 9e-16 | 1.5 | same | no loss |
 | `geometry/nist_ftc_11_asme1_rb.stp` | 0.0 | 1 | 6 | 2e-14 / 1e-14 | 0.2 | same | no loss |
 | `ap203-pmi/nist_ctc_01_asme1_ap203.stp` | 1.2 | 1 | 139 | 6e-14 / 2e-13 | 0.6 | same | no loss |
-| `ap203-pmi/nist_ctc_02_asme1_ap203.stp` | 3.4 | 1 | 487 | solid became a surface body / 4e-05 | 4.3 | same | **loses one face** |
+| `ap203-pmi/nist_ctc_02_asme1_ap203.stp` | 3.4 | 1 | 487 | 5e-12 / 3e-06 | 4.3 | same | no loss (lost one face until 2026-12-22) |
 | `ap203-pmi/nist_ctc_03_asme1_ap203.stp` | 2.0 | 1 | 139 | 5e-15 / 2e-16 | 0.6 | same | no loss |
 | `ap203-pmi/nist_ctc_04_asme1_ap203.stp` | 1.4 | 2 | 406 | 5e-14 / 3e-13 | 2.4 | same | no loss |
 | `ap203-pmi/nist_ctc_05_asme1_ap203.stp` | 1.1 | 1 | 156 | 4e-14 / 2e-13 | 1.0 | same | no loss |
@@ -62,18 +62,20 @@ says of them that they are not error-free reference files, which makes them a go
 | `nist_stc_09_asme1_ap242-e3.stp` | 5.3 | 1 | 125 | 2e-16 / 2e-16 | 1.6 | same | no loss |
 | `nist_stc_10_asme1_ap242-e2.stp` | 4.9 | 1 | 256 | 2e-11 / 4e-07 | 1.6 | same | no loss |
 
-Result: 31 of 33 files come back with the same bodies and faces and a volume and area that agree
-to better than 1e-8 (most to 1e-14). Saving as `.torno` and opening it returns every measured
+Result: 32 of 33 files come back with the same bodies and faces, a volume that agrees to better
+than 1e-10 and an area that agrees to better than 3e-6 (most of both to 1e-14); run again on
+2026-12-22 after the cone fix below. Saving as `.torno` and opening it returns every measured
 number unchanged for all 32 files that open.
 
 ## What is still lost or not read
 
-- **One face on a round trip.** `AP203 with PMI/nist_ctc_02_asme1_ap203.stp` opens as a closed
-  solid of 487 faces. Torno writes all 487 faces to STEP, but reading that export back refuses
-  one of them ("a NURBS form that is not its analytic surface", the face SMLib numbers 96), leaves
-  it out, and the solid comes back as an open surface body of 486 faces: 100 mm² of 2.48 m² and no
-  volume. The original file also carries edges up to 0.052 mm off their faces, so the case was
-  already known to be hard (`crates/kernel/src/step_in/tests.rs`, "NIST CTC 02"). Not fixed here.
+- **A drill point's tip (fixed 2026-12-22).** `AP203 with PMI/nist_ctc_02_asme1_ap203.stp` used to
+  lose one of its 487 faces on a round trip and come back as an open surface body. The file rounds
+  its degrees to 0.0174532925, so the tip of a 10.1 mm drill point lies 8 nm from the apex of its
+  own cone; the NURBS form made on reading the export ended there, on a ring of arcs too small to
+  have weights, and was refused as "not its analytic surface". A cone's form now ends on the apex
+  when the face ends within the file's own tolerance of it (at most 0.1 µm). A tip further off than
+  the uncertainty the file states is still refused, by name.
 - **Tessellated geometry.** `nist_ftc_08_asme1_ap242-e1-tg.stp` has its part as
   `TESSELLATED_SHELL`; Torno says so and imports no body.
 - **PMI.** Semantic PMI (dimensions, tolerances, datums: `DIMENSIONAL_SIZE`,
