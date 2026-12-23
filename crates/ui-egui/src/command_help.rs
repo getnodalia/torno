@@ -21,6 +21,7 @@ pub const DOCUMENTED: &[&str] = &[
     "cam.rough",
     "cam.setup",
     "cam.slot",
+    "cam.waterline",
     "canvas.decal",
     "canvas.edit",
     "canvas.insert",

@@ -30,9 +30,9 @@ const MAX_NODES: f64 = 6e6;
 /// Most depths, those of the part's own level faces among them.
 const MAX_LEVELS: usize = crate::MAX_PASSES;
 
-/// How the block is cleared.
+/// How a part is gone over level by level.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rough {
+pub struct Levels {
     /// Material to leave all over the part, mm.
     pub leave: f64,
     /// Where the tool's axis may go, `[min_x, min_y, max_x, max_y]`; without it, over all the part
@@ -45,40 +45,20 @@ pub struct Rough {
 /// Clears what stands over `part` (its coordinates the program's, the stock's top at `z = 0`) down to
 /// `cut.depth`, in levels at most `cut.step_down` apart with one on each level face of the part. Given
 /// up with [`CamError::Stopped`] soon after `wanted` says no.
-pub fn rough(tool: &Tool, cut: &Cut, how: &Rough, part: &Surface, wanted: &dyn Fn() -> bool) -> Result<Toolpath, CamError> {
-    tool.check()?;
-    cut.check()?;
-    how.entry.check()?;
+pub fn rough(tool: &Tool, cut: &Cut, how: &Levels, part: &Surface, wanted: &dyn Fn() -> bool) -> Result<Toolpath, CamError> {
     let radius = tool.diameter / 2.0;
-    if !(how.leave >= 0.0 && how.leave <= 100.0) {
-        return Err(invalid("The material to leave must be between 0 and 100 mm."));
-    }
-    // As in the passes side by side, a cutter larger by what is to be left stands for the leaving.
-    let round = tool.corner.min(radius) + how.leave;
-    let exact = Drop::new(part, radius + how.leave, round, wanted)?;
-    let wide = Drop::new(part, radius + how.leave + SKIN, round + SKIN, wanted)?;
-    if exact.high[2] + how.leave > cut.safe_z {
-        return Err(CamError::Unsupported("The part stands higher than the tool travels; raise the safe height.".to_string()));
-    }
-    let past = radius - HOLD.min(radius / 10.0);
-    let area = how.area.unwrap_or([exact.low[0] - past, exact.low[1] - past, exact.high[0] + past, exact.high[1] + past]);
-    if area.iter().any(|v| !(v.is_finite() && v.abs() < 1e7)) || area[0] >= area[2] || area[1] >= area[3] {
-        return Err(invalid("The area to mill needs its lower corner first, and some size."));
-    }
     // At half the tool, what is left in the middle of the last ring would be out of reach by rounding.
     let pitch = (tool.diameter * cut.stepover).min(0.95 * radius);
-    let near = how.area.is_none().then_some(([exact.low[0], exact.low[1], exact.high[0], exact.high[1]], past));
-    let grid = Grid::new(area, near, (radius / 8.0).min(pitch / 4.0))?;
-    let heights = grid.heights(&wide, how.leave, wanted)?;
+    let ready = Ready::new(tool, cut, how, part, radius - HOLD.min(radius / 10.0), (radius / 8.0).min(pitch / 4.0), wanted)?;
 
     let mut tp = Toolpath::default();
     let mut above = 0.0;
     for z in levels(cut, part, how.leave, radius * radius)? {
-        let level = Level { grid: &grid, wide: &wide, radius, leave: how.leave, z };
-        let rings = level.rings(&heights, pitch, wanted)?;
+        let level = ready.level(z);
+        let rings = level.rings(&ready.heights, pitch, wanted)?;
         let start = tp.moves.len();
         level.run(&mut tp, rings, above, tool, cut.safe_z, how.entry, pitch)?;
-        kept_out(&mut tp, start, &exact, how.leave, tool.plunge_feed, (8.0 * radius * TOLERANCE).sqrt() / 4.0);
+        ready.kept_out(&mut tp, start);
         check_moves(tp.moves.len() as f64)?;
         above = z;
         if !wanted() {
@@ -89,6 +69,56 @@ pub fn rough(tool: &Tool, cut: &Cut, how: &Rough, part: &Surface, wanted: &dyn F
         return Err(CamError::Unsupported("There is nothing to clear there: the tool fits nowhere beside the part.".to_string()));
     }
     Ok(tp)
+}
+
+/// What both ways of going over a part in levels ask of it.
+struct Ready {
+    /// The cutter let down on the part, and one a little wider that keeps the moves off it.
+    exact: Drop,
+    wide: Drop,
+    grid: Grid,
+    /// How low the wider one can come at each node of the grid.
+    heights: Vec<f64>,
+    radius: f64,
+    leave: f64,
+    plunge: f64,
+}
+
+impl Ready {
+    /// `past`: how far beyond the part's edges the axis goes where no area is given; `most`: how far
+    /// apart the grid's nodes may be.
+    fn new(tool: &Tool, cut: &Cut, how: &Levels, part: &Surface, past: f64, most: f64, wanted: &dyn Fn() -> bool) -> Result<Ready, CamError> {
+        tool.check()?;
+        cut.check()?;
+        how.entry.check()?;
+        let radius = tool.diameter / 2.0;
+        if !(how.leave >= 0.0 && how.leave <= 100.0) {
+            return Err(invalid("The material to leave must be between 0 and 100 mm."));
+        }
+        // As in the passes side by side, a cutter larger by what is to be left stands for the leaving.
+        let round = tool.corner.min(radius) + how.leave;
+        let exact = Drop::new(part, radius + how.leave, round, wanted)?;
+        let wide = Drop::new(part, radius + how.leave + SKIN, round + SKIN, wanted)?;
+        if exact.high[2] + how.leave > cut.safe_z {
+            return Err(CamError::Unsupported("The part stands higher than the tool travels; raise the safe height.".to_string()));
+        }
+        let area = how.area.unwrap_or([exact.low[0] - past, exact.low[1] - past, exact.high[0] + past, exact.high[1] + past]);
+        if area.iter().any(|v| !(v.is_finite() && v.abs() < 1e7)) || area[0] >= area[2] || area[1] >= area[3] {
+            return Err(invalid("The area to mill needs its lower corner first, and some size."));
+        }
+        let near = how.area.is_none().then_some(([exact.low[0], exact.low[1], exact.high[0], exact.high[1]], past));
+        let grid = Grid::new(area, near, most)?;
+        let heights = grid.heights(&wide, how.leave, wanted)?;
+        Ok(Ready { exact, wide, grid, heights, radius, leave: how.leave, plunge: tool.plunge_feed })
+    }
+
+    fn level(&self, z: f64) -> Level<'_> {
+        Level { grid: &self.grid, wide: &self.wide, radius: self.radius, leave: self.leave, z }
+    }
+
+    fn kept_out(&self, tp: &mut Toolpath, start: usize) {
+        kept_out(tp, start, &self.exact, self.leave, self.plunge, (8.0 * self.radius * TOLERANCE).sqrt() / 4.0);
+    }
 }
 
 /// The depths to clear at: one for each level face of the part of at least `least` mm², and between
@@ -236,43 +266,54 @@ impl Level<'_> {
         self.grid.holds(p) && !self.wide.over(p, self.z + LEVEL - self.leave)
     }
 
-    /// The last free place on the way from `free` to `other`, which is not.
-    fn last_free(&self, free: P, other: P) -> P {
+    /// The last free place on the way from `free` to `other`, which is not, and one past it.
+    fn last_free(&self, free: P, other: P) -> [P; 2] {
         let (mut a, mut b) = (free, other);
         for _ in 0..14 {
             let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
             if self.free(m) { a = m } else { b = m }
         }
-        a
+        [a, b]
     }
 
-    /// The rings to follow: along the edge of where the tool may be, then further and further from it.
-    fn rings(&self, heights: &[f64], pitch: f64, wanted: &dyn Fn() -> bool) -> Result<Vec<Vec<P>>, CamError> {
-        let free: Vec<bool> = heights.iter().map(|z| *z <= self.z + LEVEL).collect();
+    /// The loops round where the tool may be, with the last free place on each of their edges and
+    /// whether it is the part that ends it there and not the area.
+    #[allow(clippy::type_complexity)]
+    fn loops(&self, free: &[bool], wanted: &dyn Fn() -> bool) -> Result<Vec<(Vec<Edge>, Vec<(P, bool)>)>, CamError> {
         let mut loops = Loops::default();
         for square in self.grid.squares() {
             loops.add(square, square.map(|n| free[n]));
         }
-        let loops = loops.all();
-        let mut found: HashMap<Edge, P> = HashMap::new();
-        for (n, edge) in loops.iter().flatten().enumerate() {
-            if n.is_multiple_of(1024) && !wanted() {
-                return Err(CamError::Stopped);
+        let mut out = Vec::new();
+        for ring in loops.all() {
+            let mut places = Vec::with_capacity(ring.len());
+            for (n, edge) in ring.iter().enumerate() {
+                if n.is_multiple_of(256) && !wanted() {
+                    return Err(CamError::Stopped);
+                }
+                let (a, b) = if free[edge.0] { *edge } else { (edge.1, edge.0) };
+                let [last, past] = self.last_free(self.grid.place(a), self.grid.place(b));
+                places.push((last, self.grid.holds(past)));
             }
-            let (a, b) = if free[edge.0] { *edge } else { (edge.1, edge.0) };
-            found.insert(*edge, self.last_free(self.grid.place(a), self.grid.place(b)));
+            out.push((ring, places));
         }
+        Ok(out)
+    }
+
+    /// Which nodes the tool may be at.
+    fn open(&self, heights: &[f64]) -> Vec<bool> {
+        heights.iter().map(|z| *z <= self.z + LEVEL).collect()
+    }
+
+    /// The rings to follow: along the edge of where the tool may be, then further and further from it.
+    fn rings(&self, heights: &[f64], pitch: f64, wanted: &dyn Fn() -> bool) -> Result<Vec<Vec<P>>, CamError> {
+        let free = self.open(heights);
         let mut out: Vec<Vec<P>> = Vec::new();
         let mut edge = Outline::default();
-        for ring in &loops {
-            let places: Vec<P> = ring.iter().filter_map(|e| found.get(e).copied()).collect();
-            edge.add(ring, &places);
-            let mut fine = Vec::with_capacity(places.len() * 2);
-            for (n, a) in places.iter().enumerate() {
-                fine.push(*a);
-                self.round(*a, places[(n + 1) % places.len()], 0, &mut fine);
-            }
-            let ring = thinned(&fine, THIN);
+        for (ring, places) in self.loops(&free, wanted)? {
+            let places: Vec<P> = places.into_iter().map(|(p, _)| p).collect();
+            edge.add(&ring, &places);
+            let ring = self.fine(&places, true, false);
             if ring.len() >= 2 {
                 out.push(ring);
             }
@@ -298,7 +339,7 @@ impl Level<'_> {
                     let (a, b, t) = (self.grid.place(e.0), self.grid.place(e.1), (at - far[e.0]) / (far[e.1] - far[e.0]));
                     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
                 };
-                let ring = thinned(&ring.iter().map(place).collect::<Vec<_>>(), (pitch / 50.0).min(0.02));
+                let ring = thinned(&ring.iter().map(place).collect::<Vec<_>>(), (pitch / 50.0).min(0.02), true);
                 // What so small a ring is round is still cut from the one before it.
                 let [lo, hi] = crate::open::reach_of(&ring);
                 let small = (hi[0] - lo[0]).hypot(hi[1] - lo[1]) / 2.0 < spare;
@@ -310,8 +351,21 @@ impl Level<'_> {
         Ok(out)
     }
 
+    /// The way along `places` and, if `closed`, back to the first, kept to the free side; `into` the
+    /// corners between them too, where the free side goes further than the straight way.
+    fn fine(&self, places: &[P], closed: bool, into: bool) -> Vec<P> {
+        let mut fine = Vec::with_capacity(places.len() * 2);
+        for (n, a) in places.iter().enumerate() {
+            fine.push(*a);
+            if closed || n + 1 < places.len() {
+                self.round(*a, places[(n + 1) % places.len()], into, 0, &mut fine);
+            }
+        }
+        thinned(&fine, THIN, closed)
+    }
+
     /// Adds the places needed between `a` and `b` for the way there to keep to the free side.
-    fn round(&self, a: P, b: P, deep: usize, out: &mut Vec<P>) {
+    fn round(&self, a: P, b: P, into: bool, deep: usize, out: &mut Vec<P>) {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let len = dx.hypot(dy);
         if deep > 8 || len < 4.0 * CHORD {
@@ -320,22 +374,27 @@ impl Level<'_> {
         let side = [-dy / len, dx / len];
         let off = |t: f64, by: f64| [a[0] + dx * t + side[0] * by, a[1] + dy * t + side[1] * by];
         // The middle first: where the way bends evenly it strays most there.
-        let Some(t) = [0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875].into_iter().find(|t| !self.free(off(*t, 0.0)) && !self.free(off(*t, CHORD)))
-        else {
+        let blocked = [0.5, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875].into_iter().find(|t| !self.free(off(*t, 0.0)) && !self.free(off(*t, CHORD)));
+        // Off to the left until it is clear, or to the right until it is not.
+        let (t, way) = if let Some(t) = blocked {
+            (t, 1.0)
+        } else if let Some(t) = [0.5, 0.25, 0.75].into_iter().find(|t| into && self.free(off(*t, -2.0 * CHORD))) {
+            (t, -1.0)
+        } else {
             return;
         };
-        // Where the way over is clear again.
         let mut by = 2.0 * CHORD;
-        while by < len && !self.free(off(t, by)) {
+        while by < len && self.free(off(t, way * by)) != (way > 0.0) {
             by *= 2.0;
         }
         if by >= len {
             return;
         }
-        let m = self.last_free(off(t, by), off(t, 0.0));
-        self.round(a, m, deep + 1, out);
+        let (free, other) = if way > 0.0 { (by, 0.0) } else { (-by / 2.0, -by) };
+        let [m, _] = self.last_free(off(t, free), off(t, other));
+        self.round(a, m, into, deep + 1, out);
         out.push(m);
-        self.round(m, b, deep + 1, out);
+        self.round(m, b, into, deep + 1, out);
     }
 
     /// Follows the rings, going on from one to the next without lifting where that is one stepover away.
@@ -553,23 +612,24 @@ fn nearest_places(grid: &Grid, places: &[P], edges: &[Edge]) -> Vec<Option<usize
     place
 }
 
-/// A closed ring without the points nearer than `by` to the straight line past them.
-fn thinned(ring: &[P], by: f64) -> Vec<P> {
+/// A ring, or an open way, without the points nearer than `by` to the straight line past them.
+fn thinned(ring: &[P], by: f64, closed: bool) -> Vec<P> {
     let n = ring.len();
     if n < 3 {
         return ring.to_vec();
     }
     let at = |i: usize| ring[i % n];
-    let far = (1..n).max_by(|a, b| {
-        let d = |i: usize| (at(i)[0] - at(0)[0]).hypot(at(i)[1] - at(0)[1]);
-        d(*a).total_cmp(&d(*b))
-    });
+    let off = |i: usize| (at(i)[0] - at(0)[0]).hypot(at(i)[1] - at(0)[1]);
+    let far = if closed { (1..n).max_by(|a, b| off(*a).total_cmp(&off(*b))) } else { Some(n - 1) };
     let mut keep = vec![false; n];
     keep[0] = true;
     let mut todo = Vec::new();
     if let Some(far) = far {
         keep[far] = true;
-        todo.extend([(0, far), (far, n)]);
+        todo.push((0, far));
+        if closed {
+            todo.push((far, n));
+        }
     }
     while let Some((a, b)) = todo.pop() {
         let mut worst = (by, 0);
@@ -588,6 +648,10 @@ fn thinned(ring: &[P], by: f64) -> Vec<P> {
     out.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6);
     out
 }
+
+#[path = "waterline.rs"]
+mod waterline;
+pub use waterline::waterline;
 
 #[cfg(test)]
 #[path = "rough_tests.rs"]

@@ -27,8 +27,9 @@ const TABS: [&str; 5] = ["Operation", "Tool", "Cutting", "Job", "G-code"];
 const JOB_TAB: usize = 3;
 const CODE_TAB: usize = 4;
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
-const OPERATIONS: [&str; 9] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill", "parallel", "rough"];
-const LABELS: [&str; 9] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill", "Parallel passes", "Roughing by levels"];
+const OPERATIONS: [&str; 10] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill", "parallel", "rough", "waterline"];
+const LABELS: [&str; 10] =
+    ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill", "Parallel passes", "Roughing by levels", "Walls by levels"];
 /// The drill operation's rows: which cycle each hole gets, and what it needs.
 fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
     let names: Vec<&str> = ["ui.cam.cycle_drill", "ui.cam.cycle_tap", "ui.cam.cycle_bore"].iter().map(|k| torno_ui_text::tr(k)).collect();
@@ -741,7 +742,7 @@ impl Fields {
 
     /// Whether it mills a whole body.
     fn takes_body(&self) -> bool {
-        matches!(self.operation_name(), "parallel" | "rough")
+        matches!(self.operation_name(), "parallel" | "rough" | "waterline")
     }
 
     /// Whether its outline can come from the design: a slot is typed, and some mill a whole body.
@@ -857,7 +858,7 @@ impl Fields {
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
             p["stock"] = json!({"size": [x, y], "thickness": z});
         }
-        if matches!(operation, "pocket" | "contour" | "rough") && !self.ramp.trim().is_empty() {
+        if matches!(operation, "pocket" | "contour" | "rough" | "waterline") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
         }
         if operation == "pocket" && self.open {
@@ -887,7 +888,7 @@ impl Fields {
         }
         let sketched = p.get("sketch").is_some() || faced.is_some();
         match operation {
-            "parallel" | "rough" => {
+            "parallel" | "rough" | "waterline" => {
                 p["body"] = json!(self.body);
                 p["up"] = json!(WAYS.get(self.up).map(|w| w.0));
                 for (key, label, value) in [("direction", "Pass direction", &self.direction), ("leave", "Material to leave", &self.leave)] {
@@ -1648,7 +1649,7 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
     let f = &mut panel.fields;
     match operation {
-        "parallel" | "rough" => body_rows(ui, panel),
+        "parallel" | "rough" | "waterline" => body_rows(ui, panel),
         "drill" if from_design => cycle_rows(ui, f),
         "bore" if from_design && f.face.is_none() => {
             ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
@@ -1674,7 +1675,7 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
             }
         }
     }
-    if matches!(operation, "pocket" | "contour" | "rough") {
+    if matches!(operation, "pocket" | "contour" | "rough" | "waterline") {
         ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, torno_ui_text::tr("ui.cam.hint_ramp"));
     }
     let f = &mut panel.fields;
@@ -2982,6 +2983,8 @@ mod tests {
                 ("parallel-tool", Some("cam.parallel")),
                 ("rough", Some("cam.rough")),
                 ("rough-spanish", Some("cam.rough")),
+                ("waterline", Some("cam.waterline")),
+                ("waterline-spanish", Some("cam.waterline")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
@@ -3089,7 +3092,7 @@ mod tests {
                     h.app.cam_panel.as_mut().unwrap().fields.stock = "60,40,20".into();
                     open(&mut h.app, Some(2));
                 }
-                if name.starts_with("parallel") || name.starts_with("rough") {
+                if ["parallel", "rough", "waterline"].iter().any(|o| name.starts_with(o)) {
                     // A dome milled, simulated in the block it comes out of.
                     let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
                     run(&mut h, "solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Dome"}));
@@ -3102,6 +3105,9 @@ mod tests {
                     if name.starts_with("rough") {
                         (f.diameter, f.corner, f.step_down) = ("10".into(), String::new(), "3".into());
                         (f.stepover, f.leave, f.ramp) = ("0.4".into(), "0.5".into(), "3".into());
+                    }
+                    if name.starts_with("waterline") {
+                        (f.step_down, f.ramp) = ("1".into(), "3".into());
                     }
                     open(&mut h.app, OPERATIONS.iter().position(|o| name.starts_with(o)));
                 }
@@ -3124,6 +3130,7 @@ mod tests {
                     if (matches!(name, "preview" | "face" | "side" | "step")
                         || name.starts_with("parallel")
                         || name.starts_with("rough")
+                        || name.starts_with("waterline")
                         || name.starts_with("setups"))
                         && frame == 4
                     {

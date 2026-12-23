@@ -238,27 +238,33 @@ impl Drop {
             let t = near + rho * d[2] / (flat2 * (flat2 + d[2] * d[2])).sqrt();
             return best.max(over(t.clamp(from, to)));
         }
-        // Up to its highest point this climbs and past it falls: halve towards where it turns.
-        let climbs = |t: f64| {
+        // This climbs to its highest point and falls past it, ever more steeply: halve towards where
+        // it turns, until a straight line on from there would gain nothing worth having.
+        let climb = |t: f64| {
             let r = (off2 + (t - near) * (t - near) * flat2).sqrt();
             let in_edge = r - (self.radius - self.corner);
             if in_edge <= 0.0 {
-                return d[2] > 0.0 || (d[2] == 0.0 && t < near);
+                return d[2];
             }
             let slope = in_edge / (self.corner * self.corner - in_edge * in_edge).max(0.0).sqrt();
-            d[2] > slope * (t - near) * flat2 / r
+            d[2] - slope * (t - near) * flat2 / r
         };
+        let mut best = best.max(over(from)).max(over(to));
         let (mut lo, mut hi) = (from, to);
-        // To a millionth of the stretch, where the top is level: far under a micrometre.
-        for _ in 0..20 {
+        for _ in 0..24 {
             let mid = (lo + hi) / 2.0;
-            if climbs(mid) {
+            let (here, climb) = (over(mid), climb(mid));
+            best = best.max(here);
+            if here + (climb * (hi - mid)).max(climb * (lo - mid)) <= best + 1e-7 {
+                break;
+            }
+            if climb > 0.0 {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        best.max(over((lo + hi) / 2.0)).max(over(from)).max(over(to))
+        best
     }
 
     /// How high the cutter's surface is over its tip at `r` from its axis.

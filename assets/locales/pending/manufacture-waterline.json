@@ -1,0 +1,37 @@
+{
+  "en": {
+    "ui.cam.walls": "Walls",
+    "cmd.cam.waterline": "Walls by levels",
+    "help.cam.waterline": "Finishes the steep walls of a whole body: once along them at each level, and down the same wall to the next without lifting. The step down is how far apart its lines are. Use it after a roughing, and leave the flat and gently sloping faces to parallel passes."
+  },
+  "es": {
+    "ui.cam.walls": "Paredes",
+    "cmd.cam.waterline": "Paredes por niveles",
+    "help.cam.waterline": "Acaba las paredes empinadas de un cuerpo entero: una vuelta a lo largo de ellas en cada nivel, y baja por la misma pared al siguiente sin levantar la fresa. La profundidad de pasada es la separación entre líneas. Úsalo después de un desbaste y deja las caras planas o poco inclinadas a las pasadas paralelas."
+  },
+  "ar": {
+    "ui.cam.walls": "الجدران",
+    "cmd.cam.waterline": "جدران على مستويات",
+    "help.cam.waterline": "يشطّب الجدران الشديدة الانحدار لجسم كامل: مرة على طولها في كل مستوى، ثم ينزل على الجدار نفسه إلى المستوى التالي دون رفع الأداة. عمق التمريرة هو المسافة بين خطوطه. استخدمه بعد التخشين، واترك الأوجه المسطحة والقليلة الميل للمسارات المتوازية."
+  },
+  "he": {
+    "ui.cam.walls": "דפנות",
+    "cmd.cam.waterline": "דפנות לפי מפלסים",
+    "help.cam.waterline": "מגמר את הדפנות התלולות של גוף שלם: פעם אחת לאורכן בכל מפלס, ויורד לאורך אותה דופן אל המפלס הבא בלי להרים את הכלי. עומק המעבר הוא המרחק בין הקווים. השתמשו בו אחרי חיספוס, והשאירו את הפאות השטוחות והמתונות למעברים מקבילים."
+  },
+  "ja": {
+    "ui.cam.walls": "壁面",
+    "cmd.cam.waterline": "等高線仕上げ",
+    "help.cam.waterline": "ボディ全体の急な壁を仕上げます。高さごとに壁に沿って一周し、工具を上げずに同じ壁を次の高さまで下ります。切り込み深さが線の間隔になります。荒加工の後に使い、平らな面や緩やかな面は平行パスに任せます。"
+  },
+  "vi": {
+    "ui.cam.walls": "Vách",
+    "cmd.cam.waterline": "Vách theo từng mức",
+    "help.cam.waterline": "Gia công tinh các vách dốc của cả một khối: chạy một lần dọc theo vách ở mỗi mức, rồi đi xuống mức kế tiếp trên cùng vách đó mà không nhấc dao. Chiều sâu mỗi lớp là khoảng cách giữa các đường. Dùng sau khi phay thô, và để các mặt phẳng hoặc dốc nhẹ cho đường chạy song song."
+  },
+  "zh": {
+    "ui.cam.walls": "侧壁",
+    "cmd.cam.waterline": "分层侧壁精加工",
+    "help.cam.waterline": "精加工整个实体的陡峭侧壁：每层沿侧壁走一圈，再沿同一侧壁下到下一层，不抬刀。每层切深就是刀路之间的距离。在粗加工之后使用，平坦和缓坡的面留给平行走刀。"
+  }
+}

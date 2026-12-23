@@ -2,23 +2,23 @@
 use crate::drop::Drop;
 use crate::*;
 
-type Mesh = (Vec<[f64; 3]>, Vec<[u32; 3]>);
+pub(super) type Mesh = (Vec<[f64; 3]>, Vec<[u32; 3]>);
 
 const CELL: f64 = 0.25;
 
-fn tool(corner: f64) -> Tool {
+pub(super) fn tool(corner: f64) -> Tool {
     Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 8000.0, corner }
 }
 
-fn cut(depth: f64) -> Cut {
+pub(super) fn cut(depth: f64) -> Cut {
     Cut { depth, step_down: 2.0, safe_z: 5.0, stepover: 0.4 }
 }
 
-fn how() -> Rough {
-    Rough { leave: 0.0, area: None, entry: Entry::Plunge }
+pub(super) fn how() -> Levels {
+    Levels { leave: 0.0, area: None, entry: Entry::Plunge }
 }
 
-fn slab(low: [f64; 3], high: [f64; 3], (points, triangles): &mut Mesh) {
+pub(super) fn slab(low: [f64; 3], high: [f64; 3], (points, triangles): &mut Mesh) {
     let base = points.len() as u32;
     points.extend((0..8).map(|n| [0, 1, 2].map(|k| if n >> k & 1 == 1 { high[k] } else { low[k] })));
     for [a, b, c, d] in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
@@ -38,7 +38,7 @@ fn cone(at: P, r: f64, h: f64, (points, triangles): &mut Mesh) {
 }
 
 /// A plate 60 x 40 at `z = -10` with a wall round a corner, a block with a shelf, and a cone.
-fn scene() -> Mesh {
+pub(super) fn scene() -> Mesh {
     let mut mesh = Mesh::default();
     slab([-30.0, -20.0, -14.0], [30.0, 20.0, -10.0], &mut mesh);
     slab([-30.0, 10.0, -12.0], [-5.0, 20.0, 0.0], &mut mesh);
@@ -48,16 +48,16 @@ fn scene() -> Mesh {
     mesh
 }
 
-fn surface(mesh: &Mesh) -> Surface<'_> {
+pub(super) fn surface(mesh: &Mesh) -> Surface<'_> {
     Surface { points: &mesh.0, triangles: &mesh.1 }
 }
 
-fn made(mesh: &Mesh, corner: f64, cut: &Cut, how: &Rough) -> Toolpath {
+fn made(mesh: &Mesh, corner: f64, cut: &Cut, how: &Levels) -> Toolpath {
     rough(&tool(corner), cut, how, &surface(mesh), &|| true).unwrap()
 }
 
 /// The deepest the path goes under where the cutter would touch the part, or the material to leave.
-fn deepest(path: &Toolpath, mesh: &Mesh, corner: f64, leave: f64) -> f64 {
+pub(super) fn deepest(path: &Toolpath, mesh: &Mesh, corner: f64, leave: f64) -> f64 {
     let drop = Drop::new(&surface(mesh), 3.0 + leave, corner + leave, &|| true).unwrap();
     let mut worst = 0.0_f64;
     for pair in path.moves.windows(2) {
@@ -79,7 +79,7 @@ fn the_tool_never_reaches_into_the_part_or_what_is_to_stay() {
     for corner in [0.0, 1.0, 3.0] {
         for leave in [0.0, 0.4] {
             for entry in [Entry::Plunge, Entry::Ramp(3.0)] {
-                let path = made(&mesh, corner, &cut(10.0), &Rough { leave, entry, ..how() });
+                let path = made(&mesh, corner, &cut(10.0), &Levels { leave, entry, ..how() });
                 let deep = deepest(&path, &mesh, corner, leave);
                 assert!(deep <= 0.0055, "{corner} {leave} {entry:?}: {deep}");
             }
@@ -141,7 +141,7 @@ fn a_ramp_never_goes_straight_down_into_a_closed_hollow() {
     for (a, b) in [([0.0, 0.0], [40.0, 10.0]), ([0.0, 30.0], [40.0, 40.0]), ([0.0, 0.0], [10.0, 40.0]), ([30.0, 0.0], [40.0, 40.0])] {
         slab([a[0], a[1], -8.0], [b[0], b[1], 0.0], &mut mesh);
     }
-    let path = made(&mesh, 0.0, &cut(6.0), &Rough { entry: Entry::Ramp(5.0), ..how() });
+    let path = made(&mesh, 0.0, &cut(6.0), &Levels { entry: Entry::Ramp(5.0), ..how() });
     let steepest = 5.0_f64.to_radians().tan() * 1.001;
     let mut floor = 0.0_f64;
     for pair in path.moves.windows(2) {
@@ -173,11 +173,11 @@ fn a_point_too_thin_for_the_grid_is_still_gone_over() {
 fn what_can_not_be_cleared_is_said() {
     let mesh = scene();
     let part = surface(&mesh);
-    let go = |tool: &Tool, cut: &Cut, how: &Rough| rough(tool, cut, how, &part, &|| true).unwrap_err().to_string();
-    assert!(go(&tool(0.0), &cut(10.0), &Rough { leave: -1.0, ..how() }).contains("leave"));
-    assert!(go(&tool(0.0), &cut(10.0), &Rough { area: Some([5.0, 5.0, 5.0, 9.0]), ..how() }).contains("area"));
-    assert!(go(&tool(0.0), &cut(10.0), &Rough { entry: Entry::Ramp(80.0), ..how() }).contains("ramp"));
-    assert!(go(&tool(0.0), &cut(10.0), &Rough { area: Some([-29.0, 11.0, -6.0, 19.0]), ..how() }).contains("nothing"));
+    let go = |tool: &Tool, cut: &Cut, how: &Levels| rough(tool, cut, how, &part, &|| true).unwrap_err().to_string();
+    assert!(go(&tool(0.0), &cut(10.0), &Levels { leave: -1.0, ..how() }).contains("leave"));
+    assert!(go(&tool(0.0), &cut(10.0), &Levels { area: Some([5.0, 5.0, 5.0, 9.0]), ..how() }).contains("area"));
+    assert!(go(&tool(0.0), &cut(10.0), &Levels { entry: Entry::Ramp(80.0), ..how() }).contains("ramp"));
+    assert!(go(&tool(0.0), &cut(10.0), &Levels { area: Some([-29.0, 11.0, -6.0, 19.0]), ..how() }).contains("nothing"));
     let mut high = scene();
     slab([0.0, 0.0, 0.0], [1.0, 1.0, 9.0], &mut high);
     assert!(rough(&tool(0.0), &cut(10.0), &how(), &surface(&high), &|| true).unwrap_err().to_string().contains("safe"));
@@ -200,7 +200,7 @@ fn random_shapes_are_cleared_and_never_cut_into() {
         let corner = [0.0, 3.0, 0.4, 1.0][n % 4];
         let cut = Cut { stepover: next(0.05, 0.5), step_down: next(1.0, 4.0), ..cut(8.0) };
         let entry = if n % 3 == 0 { Entry::Ramp(next(1.0, 20.0)) } else { Entry::Plunge };
-        let how = Rough { leave: [0.0, 0.3][n % 2], entry, area: (n % 5 == 0).then_some([-9.0, -14.0, 11.0, 8.0]) };
+        let how = Levels { leave: [0.0, 0.3][n % 2], entry, area: (n % 5 == 0).then_some([-9.0, -14.0, 11.0, 8.0]) };
         let Ok(path) = rough(&tool(corner), &cut, &how, &surface(&mesh), &|| true) else { continue };
         let deep = deepest(&path, &mesh, corner, how.leave);
         assert!(deep <= 0.0055, "{n}: {deep}, corner {corner}, {cut:?}, {how:?}");

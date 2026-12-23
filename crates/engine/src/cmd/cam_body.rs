@@ -1,4 +1,4 @@
-//! A whole body for `cam.parallel` and `cam.rough`, which mill its shape instead of an outline: `body` names it
+//! A whole body for `cam.parallel`, `cam.rough` and `cam.waterline`, which mill its shape instead of an outline: `body` names it
 //! (the only one of the design needs no name) and `up` says which way it is held, the part's Z+
 //! unless it says another. The program's z 0 is the body's highest point that way, as with a face.
 
@@ -220,7 +220,7 @@ mod tests {
             p.as_object_mut().unwrap().remove("corner");
             with(p, more)
         };
-        let job = |ops: Vec<Value>| json!({"operations": ops, "stock": {"size": [60, 40], "thickness": 20}, "part": "Dome"});
+        let job = |ops: Vec<Value>| json!({"operations": ops, "stock": {"size": [60, 40], "thickness": 20}, "cell": 0.4, "part": "Dome"});
         let whole = 60.0 * 40.0 * 20.0;
         let out = run(&mut s, "cam.job", job(vec![rough(json!({}))]));
         assert_eq!((&out["simulation"]["rapid_in_material"], &out["simulation"]["below_stock"]), (&json!(0), &json!(false)));
@@ -246,6 +246,36 @@ mod tests {
             let why = refused(&mut s, "cam.rough", p);
             assert!(why.contains(if key == "face" { "body" } else { key }), "{key}: {why}");
         }
+    }
+
+    #[test]
+    fn a_waterline_finishes_steep_walls_with_lower_ridges_than_parallel_passes() {
+        let mut s = Session::default();
+        // A block 20 x 20 x 10 cut down to a cone with walls at 70 degrees.
+        run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "Cone"}));
+        let cone = json!({"radius": 8, "top_radius": 4.36, "height": 10, "base": [10, 10, 0], "operation": "intersect", "targets": ["Cone"]});
+        run(&mut s, "solid.cone", cone);
+        let ball = |operation: &str, more: Value| {
+            let p = json!({"operation": operation, "body": "Cone", "tool": {"diameter": 3, "corner": 1.5, "feed": 800, "plunge_feed": 300, "spindle_rpm": 8000},
+                "cut": {"step_down": 0.5, "safe_z": 5, "stepover": 1.0 / 6.0}});
+            with(p, more)
+        };
+        let clear = with(ball("rough", json!({"leave": 0.15})), json!({"cut": {"step_down": 1, "safe_z": 5, "stepover": 0.3}}));
+        let job = |ops: Vec<Value>| json!({"operations": ops, "stock": {"size": [20, 20], "thickness": 10}, "cell": 0.1, "part": "Cone"});
+        let mut left = Vec::new();
+        for finish in ["parallel", "waterline"] {
+            let more = if finish == "parallel" { json!({"cut": {"step_down": 10, "safe_z": 5, "stepover": 1.0 / 6.0}}) } else { json!({"ramp": 3}) };
+            let out = run(&mut s, "cam.job", job(vec![clear.clone(), ball(finish, more)]));
+            assert_eq!((&out["finished"]["gouged_mm3"], &out["simulation"]["rapid_in_material"]), (&json!(0.0), &json!(0)), "{finish}: {out}");
+            left.push(num(&out["finished"]["left_mm3"]));
+        }
+        assert!(left[1] < left[0], "{left:?}");
+        // Alone it is one call; what only passes side by side have is refused.
+        let mut p = ball("waterline", json!({}));
+        p.as_object_mut().unwrap().remove("operation");
+        assert_eq!(run(&mut s, "cam.waterline", p.clone())["body"]["name"], json!("Cone"));
+        p["direction"] = json!(30);
+        assert!(refused(&mut s, "cam.waterline", p).contains("direction"));
     }
 
     #[test]

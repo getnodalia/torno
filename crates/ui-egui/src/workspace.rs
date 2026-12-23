@@ -479,7 +479,7 @@ pub const SECTIONS: &[Section] = &[
     },
     Section { tab: "MANUFACTURE", panel: "SETUP", promoted: 1, ids: &["cam.setup"] },
     Section { tab: "MANUFACTURE", panel: "2D MILLING", promoted: 4, ids: &["cam.facing", "cam.contour", "cam.pocket", "cam.slot", "cam.chamfer"] },
-    Section { tab: "MANUFACTURE", panel: "3D MILLING", promoted: 2, ids: &["cam.rough", "cam.parallel"] },
+    Section { tab: "MANUFACTURE", panel: "3D MILLING", promoted: 3, ids: &["cam.rough", "cam.parallel", "cam.waterline"] },
     Section { tab: "MANUFACTURE", panel: "DRILLING", promoted: 2, ids: &["cam.drill", "cam.bore"] },
     Section { tab: "INSPECT", panel: "HISTORY", promoted: 3, ids: &["timeline.play", "timeline.dependents", "document.inspect"] },
     Section {
@@ -690,6 +690,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("config.table", "Config Table"),
     ("cam.parallel", "Parallel"),
     ("cam.rough", "Roughing"),
+    ("cam.waterline", "Walls"),
     ("contact.check", "Contact"),
     ("contact.enable_sets", "Contact Sets"),
     ("document.inspect", "Inspect"),
