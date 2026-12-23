@@ -154,8 +154,8 @@ fn show_lock_prompt(app: &mut SolveApp, ctx: &egui::Context) {
         "document.open_elsewhere_detail",
         &[("name", &name), ("who", &who), ("when", &crate::recovery_ui::ago(lock.opened)), ("app", &lock.app)],
     );
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_open_elsewhere"), "status_warning", &title)
-        .tone(ui_kit::Tone::Warning)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_open_elsewhere"), "status_warning", &title)
+        .tone(crate::confirm::Tone::Warning)
         .actions(torno_ui_text::tr("document.open_read_only"), torno_ui_text::tr("ui.cancel"), Some(torno_ui_text::tr("document.open_anyway")))
         .selected(ui_kit::Action::Ok)
         .show(ctx, true, |ui| {
@@ -224,8 +224,8 @@ fn show_disk_prompt(app: &mut SolveApp, ctx: &egui::Context) {
     let name = app.session.path.as_deref().map(file_name).unwrap_or_default();
     let title = torno_ui_text::format("document.changed_on_disk", &[("name", &name)]);
     let detail = torno_ui_text::format("document.changed_on_disk_detail", &[("name", &name)]);
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_changed_on_disk"), "status_warning", &title)
-        .tone(ui_kit::Tone::Warning)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_changed_on_disk"), "status_warning", &title)
+        .tone(crate::confirm::Tone::Warning)
         .actions(torno_ui_text::tr("document.save_copy"), torno_ui_text::tr("ui.cancel"), Some(torno_ui_text::tr("document.overwrite")))
         .selected(ui_kit::Action::Ok)
         .show(ctx, true, |ui| {

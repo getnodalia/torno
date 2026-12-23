@@ -306,8 +306,8 @@ fn confirm_discard_all(app: &mut SolveApp, ctx: &egui::Context) {
     } else {
         torno_ui_text::format("recovery.discard_all_title", &[("count", &count.to_string())])
     };
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_recover_discard_all"), "delete", &title)
-        .tone(ui_kit::Tone::Danger)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_recover_discard_all"), "delete", &title)
+        .tone(crate::confirm::Tone::Danger)
         .actions(torno_ui_text::tr("recovery.discard_all"), torno_ui_text::tr("ui.cancel"), None)
         .show(ctx, true, |ui| {
             ui_kit::text(ui, torno_ui_text::tr("recovery.discard_all_detail"), ui_kit::Text::Report("discard_all", false));

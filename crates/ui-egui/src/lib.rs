@@ -32,6 +32,7 @@ mod colour_tokens_tests;
 #[cfg(test)]
 mod colour_vision_tests;
 pub mod command_help;
+mod confirm;
 pub mod context_menu;
 pub mod control;
 pub mod control_job;
@@ -273,6 +274,7 @@ mod quick_measure_tests;
 pub mod recovery_ui;
 pub mod ref_images;
 pub(crate) mod refused_part;
+mod render_review;
 mod render_ui;
 pub mod render_workspace;
 pub mod resume_ui;
@@ -368,6 +370,7 @@ mod timeline_folders;
 pub mod timeline_left;
 mod timeline_scope;
 pub mod titlebar;
+mod toast;
 pub mod tool_cursor;
 pub mod tool_modifiers;
 pub mod toolbar;
@@ -4160,7 +4163,7 @@ impl SolveApp {
         canvas::set_boxes_shown(ui.ctx(), self.preferences.value_boxes_in_view);
         // #9841: dialog buttons answer their first letter only when the preference says so;
         // off is the old behaviour, so the kit default and this preference default agree.
-        ui_kit::set_dialog_mnemonics(self.preferences.dialog_first_letter_buttons);
+        confirm::set_dialog_mnemonics(self.preferences.dialog_first_letter_buttons);
         prefs::apply_scroll_stretch(ui.ctx(), self.preferences.large_scroll_stretch);
         recent_colors::share(ui.ctx(), &mut self.ui.recent_colors);
         let t0 = now_ms();

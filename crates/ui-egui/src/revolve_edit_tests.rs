@@ -255,17 +255,21 @@ fn only_the_active_selection_field_looks_active() {
     let mut h = make(Harness::new(), json!("Y"));
     open(&mut h);
     let t = torno_theme::Tokens::get();
-    let border = |h: &Harness, label: &str| {
+    // The outline that shows (none at rest) and the fill.
+    let look = |h: &Harness, label: &str| {
         let field = crate::scenario::rect_of(&format!("dialog:field:{label}")).unwrap();
         h.shapes
             .iter()
             .rev()
             .find_map(|s| match &s.shape {
-                egui::Shape::Rect(r) if r.rect == field || r.rect == field.shrink(t.space_2) => Some(r.stroke.color),
+                egui::Shape::Rect(r) if r.rect == field || r.rect == field.shrink(t.space_2) => {
+                    Some((if r.stroke.width > 0.0 { r.stroke.color } else { egui::Color32::TRANSPARENT }, r.fill))
+                }
                 _ => None,
             })
             .unwrap()
     };
+    let border = |h: &Harness, label: &str| look(h, label).0;
     let click = |h: &mut Harness, handle: &str| {
         let at = crate::scenario::rect_of(handle).map(|r| r.center()).or_else(|| crate::scenario::handle_at(handle)).unwrap();
         h.step(&json!({"click":[at.x, at.y]})).unwrap();
@@ -279,17 +283,18 @@ fn only_the_active_selection_field_looks_active() {
     click(&mut h, "dialog:field:Axis");
     assert_eq!(h.app.dialog.as_ref().unwrap().active, 1);
     assert_eq!((border(&h, "Profile") == t.form_primary, border(&h, "Axis") == t.form_primary), (false, true));
-    let filled = border(&h, "Profile");
+    let filled = look(&h, "Profile");
     click(&mut h, "dialog:Angle");
     assert_eq!(h.app.dialog.as_ref().unwrap().active, 1, "picks still go to Axis while Angle is typed into");
     assert_ne!(border(&h, "Axis"), t.form_primary, "only the field with the keyboard looks active (#10066)");
     click(&mut h, "dialog:clear:Axis");
     click(&mut h, "dialog:field:Profile");
     assert_eq!(crate::scenario::count_of("dialog:selection:Axis:filled"), Some(0.0));
-    assert_eq!((border(&h, "Profile"), border(&h, "Axis")), (t.form_primary, t.control_border));
+    assert_eq!((border(&h, "Profile"), border(&h, "Axis")), (t.form_primary, egui::Color32::TRANSPARENT));
+    let empty = look(&h, "Axis");
     click(&mut h, "dialog:field:Axis");
-    assert_eq!(border(&h, "Profile"), filled, "filled inactive");
-    assert_ne!(filled, t.control_border, "filled inactive differs from empty inactive");
+    assert_eq!(look(&h, "Profile"), filled, "filled inactive");
+    assert_ne!(filled.1, empty.1, "filled inactive differs from empty inactive by its tint");
 }
 
 /// A solid (or surface) revolve named `Turn` about `axis`, made in a new component `Owner` that is

@@ -11,8 +11,8 @@ use torno_theme::Tokens;
 
 use super::{HOVER_BAND, OnScreen};
 use crate::{
-    SolveApp, drawing_workspace,
-    ui_kit::{self, BackingTooltipExt as _, Container, toast},
+    SolveApp, drawing_workspace, toast,
+    ui_kit::{self, BackingTooltipExt as _, Container},
 };
 
 #[derive(Default)]
@@ -231,11 +231,12 @@ impl Canvas<'_> {
     fn confirm_delete(&self, app: &mut SolveApp, ui: &egui::Ui, state: &mut State) {
         let Some(view) = state.delete else { return };
         let tr = torno_ui_text::tr;
-        let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("drawing_delete_view"), "delete", tr("ui.drawing_view_selection.delete"))
-            .actions(tr("ui.drawing_view_selection.delete"), tr("ui.cancel"), None)
-            .show(ui.ctx(), true, |ui| {
-                ui.label(tr("ui.drawing_view_selection.delete_prompt"));
-            });
+        let (closed, action) =
+            crate::confirm::Confirm::new(egui::Id::unique("drawing_delete_view"), "delete", tr("ui.drawing_view_selection.delete"))
+                .actions(tr("ui.drawing_view_selection.delete"), tr("ui.cancel"), None)
+                .show(ui.ctx(), true, |ui| {
+                    ui.label(tr("ui.drawing_view_selection.delete_prompt"));
+                });
         if matches!(action, ui_kit::Action::Ok) {
             match app.run(
                 "selection.delete",

@@ -2,6 +2,7 @@
 //! from `context_menu`, the history strip and browser of a sample design, the continuity rows
 //! of its surface dialogs) and the boards that need a running app. The kit's own gallery,
 //! drawn from plain data, is `ui_kit::gallery`; these are checked with its `check_elements`.
+use crate::confirm::{Confirm, Tone};
 use crate::dialogs_surface::{continuity_row, continuity_row_explained, continuity_tip};
 use crate::ui_kit::element;
 use crate::ui_kit::gallery::{ELEMENTS, Element, Sample, check_elements, example};
@@ -11,6 +12,40 @@ use torno_engine::kernel::Continuity;
 use torno_theme::Tokens;
 
 const APP_ELEMENTS: &[Element] = &[
+    element!("confirm_warning", "dialog:footer", Some("dialog:apply"), |ui, _| {
+        Confirm::new(ui.scope_id().with("confirm"), "status_warning", "Save changes?")
+            .tone(Tone::Warning)
+            .actions("Save", "Cancel", Some("Don't Save"))
+            .content(ui, true, |ui| {
+                text(ui, "Your changes will be lost.", Text::Report("message", false));
+            });
+    }),
+    element!("confirm_danger", "dialog:footer", Some("dialog:ok"), |ui, _| {
+        Confirm::new(ui.scope_id().with("confirm"), "delete", "Delete")
+            .tone(Tone::Danger)
+            .detail("Fillet2 · Chamfer1")
+            .actions("Delete", "Cancel", None)
+            .content(ui, true, |ui| {
+                text(ui, "These features will be deleted:", Text::Report("message", false));
+            });
+    }),
+    element!("review_and_apply", |ui, state| {
+        crate::render_review::ReviewAndApply {
+            title: "Review native studio",
+            name: "Soft enveloping studio",
+            subtitle: "Native studio · whole scene",
+            replaces_label: "Replaces",
+            replaces: "Lighting, environment, exposure and stage",
+            kept_label: "Keeps",
+            kept: "Camera, sampling, dimensions, optical bindings and geometry",
+            acknowledgement: "Confirm replacing saved state",
+            acknowledge_handle: "review:acknowledge",
+            apply: "Apply studio",
+            secondary: None,
+            notice: None,
+        }
+        .content(ui, &mut state.checked, |_| {});
+    }),
     element!("history_icons", |ui, _| history_example(ui, false)),
     element!("history_names", |ui, _| history_example(ui, true)),
     element!("radial_menu", |ui, _| {

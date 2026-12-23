@@ -37,7 +37,8 @@ pub(super) fn paint_box(ui: &Ui, square: Rect, response: &Response, on: bool, mi
         square,
         t.radius_sm,
         fill,
-        if selected || response.hovered() || response.has_focus() { egui::Stroke::new(1.0, border) } else { t.control_border_stroke(border) },
+        // The one control with an outline at rest: an empty box is nothing but its edge.
+        egui::Stroke::new(1.0, border),
         egui::StrokeKind::Inside,
     );
     if let Some(bevel) = t.borders.bevel {

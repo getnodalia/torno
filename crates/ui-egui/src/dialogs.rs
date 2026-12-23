@@ -4366,8 +4366,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let mut painted = false;
     if let Kind::ConfirmDelete { with, fail, .. } = &d.kind {
         let detail = with.join(" · ");
-        let (closed, action) = crate::ui_kit::Confirm::new(egui::Id::unique(("sc_dialog", title_of(&d))), "delete", &heading)
-            .tone(crate::ui_kit::Tone::Danger)
+        let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique(("sc_dialog", title_of(&d))), "delete", &heading)
+            .tone(crate::confirm::Tone::Danger)
             .actions("Delete", "Cancel", None)
             .detail(&detail)
             .show(ctx, true, |ui| {
