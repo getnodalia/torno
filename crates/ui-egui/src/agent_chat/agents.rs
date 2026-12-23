@@ -215,6 +215,7 @@ impl Entry {
     /// A short line under the name: the version, the model, the command, or why it can't start.
     pub fn detail(&self) -> String {
         match self.kind {
+            Kind::Api | Kind::Anthropic if self.model.is_empty() => self.base_url.clone(),
             Kind::Api | Kind::Anthropic => format!("{} · {}", self.model, self.base_url),
             Kind::Acp => match (&self.problem, &self.version) {
                 (Some(p), _) => torno_ui_text::format("ui.agent_chat_cannot_start", &[("error", p)]),
@@ -235,7 +236,8 @@ impl Entry {
     }
 }
 
-/// Every agent the chat can use: the installed ones found, then the ones the user added.
+/// Every agent the chat can use: the installed ones found, the ones the user added, then the
+/// provider chosen in another Nodalia app (last, so it never takes over as the first agent).
 pub fn entries(app: &crate::SolveApp) -> Vec<Entry> {
     let mut out = Vec::new();
     #[cfg(not(target_arch = "wasm32"))]
@@ -259,6 +261,10 @@ pub fn entries(app: &crate::SolveApp) -> Vec<Entry> {
         }));
     }
     out.extend(app.preferences.agents.iter().map(Entry::from_config));
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(shared) = app.agent_chat.detection.as_ref().and_then(|d| d.suite.as_ref()) {
+        out.push(shared.entry(app.preferences.agent_models.get(super::suite::ID)));
+    }
     for entry in &mut out {
         if entry.kind == Kind::Acp
             && let Some(signed_in) = app.agent_chat.login_results.get(&entry.id)
@@ -267,6 +273,17 @@ pub fn entries(app: &crate::SolveApp) -> Vec<Entry> {
         }
     }
     out
+}
+
+/// Where the key of agent `id` is, and under which account: Torno's own keychain service, or the
+/// one the Nodalia apps share for the provider chosen in another of them.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn key_store(app: &crate::SolveApp, id: &str) -> Option<(std::sync::Arc<dyn super::backend::Secrets>, String)> {
+    if id != super::suite::ID {
+        return app.services.secrets.clone().map(|s| (s, id.to_string()));
+    }
+    let shared = app.agent_chat.detection.as_ref()?.suite.as_ref()?;
+    app.services.suite_secrets.clone().map(|s| (s, shared.account.to_string()))
 }
 
 /// The agent a conversation uses: the one picked in the panel, else the default, else the first.

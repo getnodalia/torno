@@ -4,15 +4,16 @@
 //! is a pocket's island unless the wall there goes down, which makes it a hole the tool passes over;
 //! and the round holes in it are what a drill or a bore goes down. The program's z 0 is the body's
 //! highest point, so when the call has no depth a face below it gives one, and so do the holes, whose
-//! own bottom is the depth of a drill or a bore.
+//! own bottom is the depth of a drill or a bore. A pocket with `open` sides takes as its islands
+//! whatever of the body stands just above the face instead, on it or beside it.
 
 use serde_json::{Value, json};
 use solidcore_record::brep::Loop;
 use solidcore_record::{Loop2, Seg2, Vec2, Vec3};
 use torno_geom::prelude::*;
-use torno_kernel::Body;
+use torno_kernel::{Body, MeshTolerance};
 
-use super::cam_frame::Frame;
+use super::cam_frame::{Frame, height};
 use super::cam_sketch::{MAX_POINTS, MAX_PROFILES, TOLERANCE, reach_of};
 use super::face::{FaceRefForm, face_at_state, face_ref_form};
 use crate::params::{bad, str_};
@@ -32,6 +33,8 @@ pub(super) struct Face {
     /// The other loops, each with how far below the body's top the wall there ends when it goes
     /// down (a hole in the face), or `None` when the part stands up.
     inner: Vec<(Loop2, Option<f64>)>,
+    /// The outlines of what stands above the face's height, read only for a pocket with open sides.
+    standing: Vec<Vec<[f64; 2]>>,
 }
 
 /// A round hole in the face, and how far below the body's top its wall ends.
@@ -67,8 +70,6 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<Face> {
     let index = index as usize;
     let plane = body.planar_face(index).ok_or_else(|| bad(cmd, "that face is not flat; only a flat face is read"))?;
     let frame = Frame::facing(plane.normal()).ok_or_else(|| bad(cmd, "that face has no direction"))?;
-    // Measured heights carry the kernel's last digits; a hundredth of a micrometre is enough.
-    let height = |z: f64| (z * 1e5).round() / 1e5;
     let z = height(frame.height(plane.origin));
     let (lo, hi) = frame.bounds(body).map_err(|e| bad(cmd, e))?;
     let top = height(hi[2]);
@@ -82,7 +83,17 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<Face> {
     let mut loops: Vec<(Loop2, Option<f64>)> = rings.into_iter().zip(down).collect();
     let largest = loops.iter().enumerate().max_by(|(_, a), (_, b)| a.0.signed_area().abs().total_cmp(&b.0.signed_area().abs())).map(|(at, _)| at);
     let outer = loops.remove(largest.ok_or_else(|| bad(cmd, "that face has no edge"))?).0.ccw();
-    Ok(Face { body: name, frame, z, top, reach: [[lo[0], lo[1]], [hi[0], hi[1]]], outer, inner: loops })
+    let open = p.get("open").and_then(Value::as_bool) == Some(true);
+    let standing = if open { standing(cmd, body, &frame, z)? } else { Vec::new() };
+    Ok(Face { body: name, frame, z, top, reach: [[lo[0], lo[1]], [hi[0], hi[1]]], outer, inner: loops, standing })
+}
+
+/// The outlines of what `body` has a hair above the height `z` of `frame`.
+fn standing(cmd: &str, body: &Body, frame: &Frame, z: f64) -> Result<Vec<Vec<[f64; 2]>>> {
+    let mesh = body.mesh(&MeshTolerance::chord(TOLERANCE)).map_err(|e| bad(cmd, e.to_string()))?;
+    let points = frame.points(&mesh.positions, 0.0);
+    let part = nodalia_cam::Surface { points: &points, triangles: &mesh.triangles };
+    nodalia_cam::section(&part, z + TOLERANCE).map_err(|e| bad(cmd, e.to_string()))
 }
 
 /// For each loop of edges of face `index`, how far down what lies beyond it goes when it goes down
@@ -174,8 +185,12 @@ impl Face {
             }
             "pocket" => {
                 q.insert("outline".into(), json!(flat(&self.outer)?));
-                let islands = self.inner.iter().filter(|(_, down)| down.is_none()).map(|(ring, _)| flat(ring)).collect::<Result<Vec<_>>>()?;
-                q.insert("islands".into(), json!(islands));
+                if q.get("open").and_then(Value::as_bool) == Some(true) {
+                    q.insert("islands".into(), json!(self.standing));
+                } else {
+                    let islands = self.inner.iter().filter(|(_, down)| down.is_none()).map(|(ring, _)| flat(ring)).collect::<Result<Vec<_>>>()?;
+                    q.insert("islands".into(), json!(islands));
+                }
             }
             "drill" | "bore" => {
                 let asked = q.get("hole_diameter").and_then(Value::as_f64);
@@ -268,6 +283,10 @@ pub fn fingerprint(s: &Session, body: &str, point: Vec3) -> u64 {
     use std::hash::{Hash, Hasher};
     let Ok(face) = at(s, body, point) else { return 1 };
     let mut h = std::collections::hash_map::DefaultHasher::new();
+    // What stands beside the face matters to a pocket with open sides.
+    if let Some(body) = s.world_state().ok().and_then(|state| state.body(body).map(|b| b.body.clone())) {
+        body.record().vertices.iter().flat_map(|v| v.point).for_each(|v| v.to_bits().hash(&mut h));
+    }
     let up = face.frame.up();
     [up.x, up.y, up.z, face.z].map(f64::to_bits).hash(&mut h);
     face.top.to_bits().hash(&mut h);
@@ -352,6 +371,70 @@ mod tests {
         // A depth in the call is kept.
         p["cut"]["depth"] = json!(3);
         assert!((s.execute("cam.pocket", &p).unwrap()["min_z"].as_f64().unwrap() + 3.0).abs() < 1e-6);
+    }
+
+    /// A block 60 x 40 x 20 with a step across one end, 20 long and 8 deep, open on three sides, and
+    /// under it, out of a ledge that goes on 10 mm further down, a post as high as the block.
+    fn stepped() -> Session {
+        let mut s = Session::default();
+        let mut run = |id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        run("solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Part"}));
+        run("solid.box", json!({"length": 20, "width": 40, "height": 8, "corner": [0, 0, 12], "operation": "cut", "targets": ["Part"]}));
+        run("solid.box", json!({"length": 10, "width": 40, "height": 6, "corner": [-10, 0, 0], "operation": "join", "targets": ["Part"]}));
+        run("solid.box", json!({"length": 4, "width": 6, "height": 14, "corner": [-6, 17, 6], "operation": "join", "targets": ["Part"]}));
+        s
+    }
+
+    #[test]
+    fn a_step_open_to_the_outside_is_milled_to_its_edges_and_round_what_stands_by_it() {
+        let job = |open: bool| {
+            let mut p = call();
+            let q = p.as_object_mut().unwrap();
+            q.insert("operation".into(), json!("pocket"));
+            q.insert("face".into(), json!([10, 5, 12]));
+            q.insert("face_body".into(), json!("Part"));
+            q.insert("open".into(), json!(open));
+            // The block as high as the part and as wide as its ledge.
+            json!({"stock": {"size": [70, 40], "thickness": 20}, "part": "Part", "cell": 0.25, "operations": [p]})
+        };
+        let run = |open: bool| stepped().execute("cam.job", &job(open)).unwrap();
+        let (shut, open) = (run(false), run(true));
+        assert_eq!(open["finished"]["gouged_mm3"], json!(0.0), "{}", open["finished"]);
+        // The ledge beside it is another operation's work; what is on the step is this one's.
+        let left = |v: &Value| v["finished"]["left_mm3"].as_f64().unwrap();
+        assert!(left(&open) < left(&shut) - 20.0, "{} against {}", left(&open), left(&shut));
+
+        let mut s = stepped();
+        let mut p = job(true)["operations"][0].clone();
+        p["path"] = json!(true);
+        let out = s.execute("cam.pocket", &p).unwrap();
+        // Past the open sides, by up to the tool's radius, and 2 mm from the post, whose near side is at x -2.
+        for past in [[10.0, -1.9], [10.0, 41.9], [-1.9, 5.0]] {
+            assert!(nearest_cut(&out, past) < 0.02, "{past:?}");
+        }
+        let post = nearest_cut(&out, [-2.0, 20.0]);
+        assert!((1.98..2.1).contains(&post), "{post}");
+        assert!((nearest_cut(&out, [20.0, 20.0]) - 2.0).abs() < 0.02, "the wall behind it");
+
+        // The pocket in a block is the same one either way: it has no open side.
+        let mut s = part();
+        let mut p = call();
+        let shut = length(&s.execute("cam.pocket", &p).unwrap());
+        p["open"] = json!(true);
+        let open = length(&s.execute("cam.pocket", &p).unwrap());
+        assert!((open / shut - 1.0).abs() < 1e-3, "{open} against {shut}");
+        assert!(s.execute("cam.contour", &p).unwrap_err().to_string().contains("`open` applies to a pocket"));
+    }
+
+    #[test]
+    fn the_fingerprint_follows_what_stands_beside_the_face() {
+        let at = |s: &Session| fingerprint(s, "Part", Vec3::new(10.0, 5.0, 12.0));
+        let mut s = stepped();
+        let before = at(&s);
+        assert_eq!(before, at(&stepped()));
+        s.execute("solid.box", &json!({"length": 4, "width": 6, "height": 10, "corner": [-6, 30, 6], "operation": "join", "targets": ["Part"]}))
+            .unwrap();
+        assert_ne!(before, at(&s));
     }
 
     #[test]

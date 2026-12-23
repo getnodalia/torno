@@ -405,10 +405,17 @@ impl Harness {
         }
         for _ in 0..32 {
             let (Some(rect), Some(page)) = (rect_of(name), rect_of("prefs:page_body")) else { return };
-            if !page.x_range().contains(rect.center().x) || page.contains(rect.center()) {
+            // The whole target has to be inside, not just its centre: rows below it move when a
+            // page grows. A target taller than the page only needs its centre.
+            let shown = if rect.height() > page.height() {
+                page.y_range().contains(rect.center().y)
+            } else {
+                page.y_range().contains(rect.top()) && page.y_range().contains(rect.bottom())
+            };
+            if !page.x_range().contains(rect.center().x) || shown {
                 return;
             }
-            let delta = if rect.center().y < page.top() { 100 } else { -100 };
+            let delta = if rect.center().y < page.center().y { 100 } else { -100 };
             self.call("ui.scroll", json!({"x":page.center().x,"y":page.center().y,"delta":delta}));
             for _ in 0..120 {
                 if self.ctx.input(|input| !input.is_scrolling()) {

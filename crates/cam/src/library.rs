@@ -67,6 +67,9 @@ impl LibraryTool {
         if self.kind == ToolKind::VCutter && !(self.angle.is_finite() && self.angle > 0.0 && self.angle < 180.0) {
             return Err(invalid("A V cutter's angle is over 0 and under 180 degrees."));
         }
+        if self.kind != ToolKind::EndMill && self.tool.corner > 0.0 {
+            return Err(invalid("Only an end mill has a rounded edge."));
+        }
         Ok(())
     }
 }

@@ -112,7 +112,7 @@ pub fn feeds_speeds(material: Material, diameter: f64, flutes: u32, max_rpm: f64
     let (vc, chip) = material.data();
     let rpm = (vc * 1000.0 / (std::f64::consts::PI * diameter)).min(max_rpm);
     let feed = rpm * flutes as f64 * chip * diameter;
-    Ok(Tool { diameter, feed, plunge_feed: feed / 3.0, spindle_rpm: rpm })
+    Ok(Tool { diameter, feed, plunge_feed: feed / 3.0, spindle_rpm: rpm, corner: 0.0 })
 }
 
 /// One operation on the setup sheet.
@@ -202,9 +202,10 @@ pub fn setup_sheet(title: &str, setup: &Setup, block: Option<Block>, lines: &[Sh
         let _ = writeln!(out, "{}. {name}", i + 1);
         let _ = writeln!(
             out,
-            "   Tool {}{} mm, spindle {} rev/min, feed {} mm/min, plunge {} mm/min",
+            "   Tool {}{} mm{}, spindle {} rev/min, feed {} mm/min, plunge {} mm/min",
             l.number.map(|n| format!("T{n}, ")).unwrap_or_default(),
             num(l.tool.diameter),
+            if l.tool.corner > 0.0 { format!(", corner radius {} mm", num(l.tool.corner)) } else { String::new() },
             num(l.tool.spindle_rpm),
             num(l.tool.feed),
             num(l.tool.plunge_feed)

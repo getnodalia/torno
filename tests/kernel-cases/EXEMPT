@@ -42,7 +42,9 @@ cam.drill                         CAM: pure 2.5D toolpaths from outlines given i
 cam.facing                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.feeds_speeds                  CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.job                           CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.parallel                      CAM: passes over the body's own mesh (crates/cam parallel tests, cmd/cam_body.rs tests)
 cam.pocket                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
+cam.rough                         CAM: levels round the body's own mesh (crates/cam rough tests, cmd/cam_body.rs tests)
 cam.setup                         CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.setup_sheet                   CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.setups                        CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
@@ -51,6 +53,7 @@ cam.tool_delete                   the shop's tool library file (crates/cam libra
 cam.tool_save                     the shop's tool library file (crates/cam library tests, cmd/cam_tools.rs tests), no kernel geometry
 cam.toolpath                      CAM: pure 2.5D toolpaths from outlines given in the call, no kernel geometry (crates/cam tests, cmd/cam.rs tests)
 cam.tools                         the shop's tool library file (crates/cam library tests, cmd/cam_tools.rs tests), no kernel geometry
+cam.waterline                     CAM: lines along the body's own mesh (crates/cam waterline tests, cmd/cam_body.rs tests)
 canvas.calibrate                  reference images, and sketches traced from them (sketch only)
 canvas.decal                      reference images, and sketches traced from them (sketch only)
 canvas.delete                     reference images, and sketches traced from them (sketch only)
