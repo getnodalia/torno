@@ -30,6 +30,7 @@ torno-ui-text = { workspace = true }
 # The token contract every component draws with; the theme system here resolves and sets it.
 torno-theme = { workspace = true }
 # The About page every Nodalia app shows (icon, name, version, links), in the engineering suite's faces.
+nodalia-caption = { workspace = true }
 nodalia-theme = { workspace = true }
 egui = { workspace = true }
 egui-wgpu = { workspace = true }
@@ -84,6 +85,9 @@ arboard = { version = "3.6", default-features = false, features = ["image-data"]
 lopdf = { version = "0.45", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+# surface_clamp_tests reads the painter's surface size (egui_wgpu::winit), which the apps turn on;
+# winit does not build on Linux without a display backend
+egui-wgpu = { workspace = true, features = ["winit", "x11"] }
 wat = "1"
 # The offscreen viewport render test opens a device without a window.
 pollster = { workspace = true }

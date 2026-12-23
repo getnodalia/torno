@@ -28,5 +28,5 @@ Torno's side (`tests/kernel-cases/README.md`).
 `solidcore` is vendored in the `solidcore/` directory with `git subtree` and is built from
 there as the path dependencies `solidcore` and `solidcore-record`. Develop it there, in a normal
 commit; `.github/workflows/solidcore-mirror.yml` mirrors changes under it back to
-[tangency-labs/solidcore](https://github.com/tangency-labs/solidcore). `solidcore/` and `vendor/`
-are excluded from our fmt and clippy rules because they are not our code.
+[tangency-labs/solidcore](https://github.com/tangency-labs/solidcore). `solidcore/`
+is excluded from our fmt and clippy rules because it is not our code.

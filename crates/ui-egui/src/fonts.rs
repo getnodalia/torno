@@ -1070,7 +1070,7 @@ mod tests {
         assert!(hebrew(with_fallback(look::definitions(), HEBREW_FALLBACK, bytes).unwrap()), "Hebrew draws with the fallback");
     }
 
-    /// What a Hebrew interface shows depends on egui's own shaping as much as on `torno_ui_text::bidi::visual`:
+    /// What a Hebrew interface shows is laid out by Nodalia UI:
     /// lay messages out with a real Hebrew font and read the glyphs left to right, as they land on
     /// screen. They must come out in the order the line has on screen (#3457).
     #[test]
@@ -1092,14 +1092,14 @@ mod tests {
         };
         for text in ["עץ התכן", "שמירה בשם", "יחידות: mm", "ייצוא STEP", "פרמטרים (5)", "עומק 20.5 mm", "לשמור את השינויים ב־Bracket?"]
         {
-            assert_eq!(on_screen(&torno_ui_text::bidi::visual(text)), torno_ui_text::bidi::screen_order(text), "{text}");
+            assert_eq!(on_screen(text), torno_ui_text::bidi::screen_order(text), "{text}");
         }
         let he = torno_ui_text::Locale::for_language("he");
         for id in ["ui.preferences", "ui.new_design", "ui.feature_history", "ui.needs_design"] {
             let logical = he.text(id).to_owned();
             assert_eq!(
                 on_screen(&logical).chars().filter(|c| !c.is_whitespace()).count(),
-                logical.chars().filter(|c| !c.is_whitespace()).count(),
+                torno_ui_text::bidi::screen_order(&logical).chars().filter(|c| !c.is_whitespace()).count(),
                 "{id}"
             );
         }
@@ -1139,7 +1139,7 @@ mod tests {
         }
         // Read right to left, the screen shows the sentence's words in reading order.
         for text in ["حفظ باسم", "تحليل خطوط المعامِل", "إعادة تعيين الكل", "تصدير STEP"] {
-            let mut read = words_left_to_right(&torno_ui_text::bidi::visual(text));
+            let mut read = words_left_to_right(text);
             read.reverse();
             let expected: Vec<Vec<char>> = text.split(' ').map(|word| char_set(word.chars().collect())).collect();
             assert_eq!(read, expected, "{text}");

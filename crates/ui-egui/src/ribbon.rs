@@ -197,23 +197,16 @@ pub fn gallery_columns(labels: bool, cells: usize) -> usize {
 /// Unicode character boundaries. An oversized word stays on one line with an ellipsis.
 pub fn button_lines(painter: &egui::Painter, label: &str, width: f32) -> Vec<String> {
     let mut lines = label_lines(painter, label, width);
-    // Right-to-left labels come in display order (see `bidi`): a line reads from its right end,
-    // so a shortened line loses characters on the left, where the ellipsis then goes.
-    let rtl = torno_ui_text::bidi::has_rtl(label);
+    // Text is in reading order: a shortened line loses its last characters, and Nodalia UI puts the
+    // ellipsis on the left of a right-to-left line.
     for line in &mut lines {
         if label_width(painter, line) > width {
-            while !line.is_empty() {
-                if rtl {
-                    line.remove(0);
-                } else {
-                    line.pop();
-                }
-                let shortened = if rtl { format!("…{}", line.trim_start()) } else { format!("{}…", line.trim_end()) };
-                if label_width(painter, &shortened) <= width {
+            while line.pop().is_some() {
+                if label_width(painter, &format!("{}…", line.trim_end())) <= width {
                     break;
                 }
             }
-            *line = if rtl { format!("…{}", line.trim_start()) } else { format!("{}…", line.trim_end()) };
+            *line = format!("{}…", line.trim_end());
         }
     }
     lines
@@ -286,27 +279,6 @@ pub fn label_lines(painter: &egui::Painter, label: &str, width: f32) -> Vec<Stri
     let measure = |text: &str| label_width(painter, text);
     let normalized = label.split_whitespace().collect::<Vec<_>>().join(" ");
     let label = normalized.as_str();
-    if torno_ui_text::bidi::has_rtl(label) {
-        // Display-order right-to-left text reads from its end: the first line takes the words
-        // at the end of the string, the second line the words before them.
-        let breaks = label.char_indices().filter(|(_, c)| c.is_whitespace() || *c == '/').map(|(at, c)| at + c.len_utf8());
-        let mut start = label.len();
-        for cut in std::iter::once(0).chain(breaks).collect::<Vec<_>>().into_iter().rev() {
-            if cut >= start {
-                continue;
-            }
-            if start < label.len() && measure(label.get(cut..).unwrap_or_default().trim()) > width {
-                break;
-            }
-            start = cut;
-        }
-        let (rest, first) = label.split_at(start);
-        let mut lines = vec![first.trim().to_owned()];
-        if !rest.trim().is_empty() {
-            lines.push(rest.trim().to_owned());
-        }
-        return lines;
-    }
     let has_delimiters = label.chars().any(|c| c.is_whitespace() || c == '/');
     let mut end = 0;
     for (at, ch) in label.char_indices() {
