@@ -1096,6 +1096,10 @@ preference_settings! {
     }
     /// Show Home on an ordinary empty launch and after closing the last design.
     show_home_on_startup: bool = true, PAGE_GENERAL;
+    /// Show the loading banner while the app gets ready; off keeps the plain starting page.
+    show_loading_banner: bool = true, PAGE_GENERAL;
+    /// Seconds the loading banner stays at least, one of "0", "1", "2", "3" or "5".
+    splash_stay: String = "0".into(), PAGE_GENERAL;
     /// Show the optional document browser beside the design.
     show_document_browser: bool = false, PAGE_LAYOUT;
     /// Preview card density in the document browser; Large preserves the existing layout.

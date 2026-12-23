@@ -9,6 +9,10 @@
 - **Nítidos en claro y en oscuro.** Los bordes se ajustan a los píxeles de la pantalla, y una orden desactivada se ve en un solo tono.
 - **Los sólidos no cambian.** Las operaciones en 3D siguen con sus iconos en volumen.
 - **Icono de la aplicación nuevo.** Henry Maudslay sigue siendo la cara de Torno, ahora dibujado por Nodalia, delante de un gran engranaje. Las apps de ingeniería comparten el fondo de grafito y una forma luminosa en su color, para reconocerlas juntas de un vistazo.
+- **Banner de carga**: aparece al instante al abrir Torno, con el nombre, la versión, el progreso y la fotografía de Lewis Hine de un mecánico de central eléctrica (1920), de dominio público, en claro y en oscuro. Se cierra en cuanto la aplicación está lista, o después del tiempo mínimo que elijas en Preferencias › General (1, 2, 3 o 5 segundos).
+- **Se puede desactivar** en Preferencias › General. Sin él, la ventana se abre directamente.
+- **Fabricación** en su propio espacio de trabajo: ajuste de la pieza, planeado, contorno, cajera, ranura, chaflán y taladrado con entrada en rampa, ciclos G81/G83/G84/G85, contornos sacados de un croquis, biblioteca de herramientas, trayectoria dibujada sobre el diseño, simulación del material y G-code ISO o GRBL.
+- **Ventana más ordenada**: selector de espacios de trabajo como desplegable, historial flotante sobre el modelo, y cinta, menús y barra de navegación con el diseño de Nodalia.
 
 ## English
 
@@ -19,3 +23,7 @@
 - **Sharp in light and dark.** Edges are fitted to the pixels of the screen, and a disabled command is drawn in a single tone.
 - **Solids stay as they are.** The 3D operations keep their icons in volume.
 - **A new app icon.** Henry Maudslay is still the face of Torno, now drawn by Nodalia, in front of a large gear. The Engineering apps share the graphite ground and one luminous shape in their colour, so they are recognised together at a glance.
+- **Loading banner**: it appears at once when Torno opens, with the name, the version, the progress and Lewis Hine's photograph of a power house mechanic (1920), in the public domain, in light and dark. It closes as soon as the app is ready, or after the minimum time chosen in Preferences › General (1, 2, 3 or 5 seconds).
+- **It can be turned off** in Preferences › General. Without it the window opens directly.
+- **Manufacture** in its own workspace: setup, facing, contour, pocket, slot, chamfer and drilling with ramped entry, G81/G83/G84/G85 cycles, outlines from a sketch, a tool library, the toolpath drawn over the design, material simulation and ISO or GRBL G-code.
+- **A tidier window**: the workspace switcher is a drop-down, the history floats over the model, and the ribbon, menus and navigation bar follow the Nodalia design.

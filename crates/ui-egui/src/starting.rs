@@ -125,6 +125,14 @@ impl<T> Starting<T> {
         true
     }
 
+    /// How far the setup is (0 to 1) and what the next step does, in the interface's language:
+    /// what the loading banner shows.
+    pub fn progress(&self) -> (f32, String) {
+        let share = if self.total == 0 { 1.0 } else { (self.total - self.steps.len()) as f32 / self.total as f32 };
+        let label = self.steps.front().map_or("", |(label, _)| *label);
+        (share, if label.is_empty() { String::new() } else { torno_ui_text::tr(label).to_string() })
+    }
+
     /// The page: the name, a progress bar and what the next step does, in the theme's colours.
     /// Dragging it moves the window (there may be no OS title bar yet).
     pub fn ui(&self, ui: &mut egui::Ui) {
@@ -287,6 +295,19 @@ mod tests {
         assert!(starting.done());
         assert_eq!(log, ["fonts", "design", "recovery"]);
         assert!(painted.is_empty(), "{painted:?}");
+    }
+
+    #[test]
+    fn the_progress_follows_the_steps() {
+        let ctx = egui::Context::default();
+        let mut starting = three_steps();
+        let mut log = Vec::new();
+        frame(&ctx, &mut starting, &mut log);
+        assert_eq!(starting.progress(), (0.0, String::new()));
+        frame(&ctx, &mut starting, &mut log);
+        let (share, label) = starting.progress();
+        assert!((share - 1.0 / 3.0).abs() < 1e-6);
+        assert_eq!(label, "Opening the design…");
     }
 
     #[test]
