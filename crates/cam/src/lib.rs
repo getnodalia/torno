@@ -10,7 +10,7 @@
 //! Limits, stated plainly: outlines are flattened by the caller and followed in straight
 //! segments (arcs and helixes exist only where an operation makes them: [`bore`]), a pocket is
 //! cleared in concentric rings entered by a straight plunge or, when asked, a ramp along each
-//! ring (no helical entry), only flat and V cutters are modelled, and
+//! ring (no helical entry), [`open_pocket`] knows only what it is told stands, only flat and V cutters are modelled, and
 //! the stock simulation ([`Simulation`]) is a sampled height map accurate to one cell and models only flat and V cutters, and nothing has run on a real machine.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
@@ -20,6 +20,7 @@ mod left;
 mod library;
 mod mill;
 mod offset;
+mod open;
 mod ops;
 mod post;
 mod setup;
@@ -31,6 +32,7 @@ pub use finished::{Finished, Surface, finished};
 pub use left::Placement;
 pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
+pub use open::{open_pocket, section};
 pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
 pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
 pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};

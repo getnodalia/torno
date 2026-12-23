@@ -25,7 +25,7 @@ macro_rules! operation_doc {
     () => {
         "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle); number? (1 to 999, its place in the changer: the iso program then calls it with its length offset, T M6 and G43 H; without one it is T1 with no offset); \
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
-     facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …]; \
+     facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …] and open? (true: the outline is only what to clear, and the tool goes past it by up to its radius wherever no island stands there, as on a step that comes out at the side of the part; the islands may then lie across the outline or outside it, and with a face they are whatever of its body stands just above the face); \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the tool comes down on the side the sketch faces, or on the other one with from_behind? true; \
@@ -195,6 +195,7 @@ pub(super) struct In {
     points: Option<Vec<[f64; 2]>>,
     peck: Option<f64>,
     ramp: Option<f64>,
+    open: Option<bool>,
     canned: Option<bool>,
     cycle: Option<String>,
     pitch: Option<f64>,
@@ -298,6 +299,10 @@ pub(super) fn make(cmd: &str, p: &Value) -> Result<Made> {
     if i.ramp.is_some() && !matches!(i.operation.as_str(), "contour" | "pocket") {
         return Err(bad(cmd, "`ramp` applies to a contour or a pocket"));
     }
+    let open = i.open == Some(true);
+    if open && i.operation != "pocket" {
+        return Err(bad(cmd, "`open` applies to a pocket"));
+    }
     let cycle = i.cycle.as_deref().unwrap_or("drill");
     if i.operation == "drill" && !matches!(cycle, "drill" | "tap" | "bore") {
         return Err(bad(cmd, format!("`cycle` is \"drill\", \"tap\" or \"bore\", not \"{cycle}\"")));
@@ -315,7 +320,11 @@ pub(super) fn make(cmd: &str, p: &Value) -> Result<Made> {
     let path = match i.operation.as_str() {
         "facing" => nodalia_cam::facing(&tool, &cut, i.rect.ok_or_else(|| need("`rect`"))?),
         "contour" => nodalia_cam::contour_with(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, side("outside")?, entry),
-        "pocket" => nodalia_cam::pocket_with(&tool, &cut, i.outline.as_deref().ok_or_else(|| need("`outline`"))?, &i.islands, entry),
+        "pocket" => {
+            let outline = i.outline.as_deref().ok_or_else(|| need("`outline`"))?;
+            let pocket = if open { nodalia_cam::open_pocket } else { nodalia_cam::pocket_with };
+            pocket(&tool, &cut, outline, &i.islands, entry)
+        }
         "slot" => nodalia_cam::slot(
             &tool,
             &cut,

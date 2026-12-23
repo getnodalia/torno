@@ -102,6 +102,9 @@ struct Fields {
     hole_diameter: String,
     /// A pocket's or contour's ramp angle in degrees; empty plunges straight down.
     ramp: String,
+    /// A pocket's tool runs past the outline where nothing stands. On when a face is taken: one with
+    /// walls all round is milled the same either way.
+    open: bool,
     /// A chamfer's width across the top face, the cutter's included angle and its flat tip.
     chamfer_width: String,
     angle: String,
@@ -185,6 +188,7 @@ impl Fields {
             centre: empty(),
             hole_diameter: empty(),
             ramp: empty(),
+            open: false,
             chamfer_width: empty(),
             angle: empty(),
             tip: empty(),
@@ -235,6 +239,7 @@ impl Default for Fields {
             centre: s("20,15"),
             hole_diameter: s("10"),
             ramp: String::new(),
+            open: false,
             chamfer_width: s("1"),
             angle: s("90"),
             tip: s("0"),
@@ -815,6 +820,9 @@ impl Fields {
         if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
         }
+        if operation == "pocket" && self.open {
+            p["open"] = json!(true);
+        }
         let profile = |label: &str| match self.profile.trim() {
             "" => Ok(None),
             n => n.parse::<u64>().map(Some).map_err(|_| torno_ui_text::tr(label).to_string()),
@@ -1035,6 +1043,7 @@ fn take_face(app: &SolveApp, panel: &mut CamPanel) {
     panel.fields.profile.clear();
     panel.fields.sketch = None;
     panel.fields.face = Some((body, at));
+    panel.fields.open = true;
     refresh_design(app, panel);
 }
 
@@ -1506,6 +1515,7 @@ fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
         ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
         if pick != picked {
             f.face = None;
+            f.open = false;
             f.sketch = pick.checked_sub(first).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
         }
     }
@@ -1565,6 +1575,9 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
         ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, torno_ui_text::tr("ui.cam.hint_ramp"));
     }
     let f = &mut panel.fields;
+    if operation == "pocket" {
+        ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.open_sides"), &mut f.open);
+    }
     if operation == "contour" {
         let sides: Vec<&str> = ["Outside", "Inside", "On the line"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
         ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
@@ -2234,6 +2247,39 @@ mod tests {
         assert!(panel.fields.params().unwrap().get("ramp").is_none());
     }
 
+    /// A block 60 x 40 x 20 with a step 25 long and 8 deep across one end, and a boss on the step.
+    fn stepped(h: &mut crate::scenario::Harness) -> Vec3 {
+        h.app.home.open = false;
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        run(h, "solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Part"}));
+        run(h, "solid.box", json!({"length": 25, "width": 40, "height": 8, "corner": [0, 0, 12], "operation": "cut", "targets": ["Part"]}));
+        run(h, "solid.cylinder", json!({"diameter": 8, "height": 8, "base": [11, 20, 12], "operation": "join", "targets": ["Part"]}));
+        let point = Vec3::new(3.0, 3.0, 12.0);
+        let index = facing(h, |at, normal| normal.z > 0.9 && (at.z - 12.0).abs() < 1e-6);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        point
+    }
+
+    #[test]
+    fn a_step_taken_from_the_design_is_milled_past_its_open_sides_until_told_not_to() {
+        let mut h = crate::scenario::Harness::new();
+        stepped(&mut h);
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert!(panel.fields.face.is_some() && panel.fields.open);
+        recompute(&mut h.app, &mut panel);
+        let least = |p: &CamPanel| p.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1).map(|p| p.x).fold(f64::INFINITY, f64::min);
+        assert!(least(&panel) < -2.8, "past the side at x 0: {}", least(&panel));
+        panel.fields.open = false;
+        recompute(&mut h.app, &mut panel);
+        assert!((least(&panel) - 3.0).abs() < 0.01, "{}", least(&panel));
+        // Typed values are a pocket in the block, and another operation has no open sides.
+        assert!(!Fields::default().open && !Fields::blank().open);
+        panel.fields.open = true;
+        panel.fields.operation = 1;
+        assert!(panel.fields.params().unwrap().get("open").is_none());
+    }
+
     #[test]
     fn the_setup_sheet_follows_the_answer_and_waits_for_one() {
         let mut h = crate::scenario::Harness::new();
@@ -2744,6 +2790,7 @@ mod tests {
                 ("sketch", Some("cam.pocket")),
                 ("face", Some("cam.pocket")),
                 ("side", Some("cam.pocket")),
+                ("step", Some("cam.pocket")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
@@ -2845,6 +2892,12 @@ mod tests {
                     h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(12., 12., 12.) }];
                     open(&mut h.app, Some(2));
                 }
+                if name == "step" {
+                    // A step picked in the design, compared with the part it should leave.
+                    stepped(&mut h);
+                    h.app.cam_panel.as_mut().unwrap().fields.stock = "60,40,20".into();
+                    open(&mut h.app, Some(2));
+                }
                 if name == "side" {
                     // The part's right side picked: it is milled with that side up.
                     pocketed(&mut h);
@@ -2861,7 +2914,7 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if (matches!(name, "preview" | "face" | "side") || name.starts_with("setups")) && frame == 4 {
+                    if (matches!(name, "preview" | "face" | "side" | "step") || name.starts_with("setups")) && frame == 4 {
                         h.app.run("view.fit", json!({})).unwrap();
                     }
                     let mut output = h.ctx.run_ui(
