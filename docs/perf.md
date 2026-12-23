@@ -48,6 +48,42 @@ While bodies are being meshed, the estimate now runs on a thread of its own and 
 on a later frame; a design changed meanwhile gets no offer. The same frame now takes 136–168 ms,
 none of it in the offer.
 
+## Two heavy STEP files: a part that was refused, and pipes meshed far too fine (2026-12-23)
+
+Measured with `torno-cli bench-open FILE --save OUT` on a 4-core Linux x86-64 machine with 15 GB and
+no graphics card, release profile, one run each (timings of a minute vary by a few seconds). The
+files are public: a 130 MB one-part assembly (Zenodo 21162295, CC-BY-4.0) and an 81 MB reactor
+core (Zenodo 15000209, CC-BY-4.0). Neither is in the repository.
+
+**The 130 MB part did not open.** The reader builds a record of each solid and checked it with the
+limit meant for records that come from outside (`brep::MAX_ITEMS`, 4,000,000 items), so after 36 s
+the part was refused as "item budget". A record the reader built is bounded by the file it was read
+from, so it now takes the check the kernel's own bodies take (`validate_built`). It opens in 42 s
+and is meshed in 3.1 s (115,394 triangles).
+
+**Saving that part waited for nothing.** A save keeps what the check of an import found, so it waits
+for a check still running. This part's check runs for about 90 s, and its geometry is over what a
+file may keep, so the wait was thrown away. A save now asks whether the file can keep the bodies
+before it waits. The save goes from 95 s to 1.6 s; the file is the same (without the geometry, so
+opening it reads the STEP again).
+
+**Long thin faces with holes had thousands of rows.** Where a trimmed face is cut into patches, the
+cuts were spaced along the face as finely as round it, though a pipe is straight along its axis: the
+spacing there only keeps the cells near square. A pipe 1.4 m long and 8 mm across with a row of
+holes had half a million triangles. Along a straight direction a cut now takes at most 64 rows for
+that, and more only where the boundary or the size rules ask.
+
+| 81 MB reactor core | Before | After |
+| --- | ---: | ---: |
+| Triangles, the vessel (one body) | 9,686,892 | 539,718 |
+| Triangles, whole file | about 24,300,000 | 6,643,932 |
+| Meshing | over 120 s | 37.2 s |
+
+The size rules (chord and turn) are the same, so the surface is followed as closely as before.
+`a_long_pipe_with_holes_is_not_cut_at_the_spacing_round_it` counts the triangles of such a pipe:
+796,418 without the change, under 6,000 with it. `a_solid_past_the_file_item_budget_is_read` and
+`a_model_with_a_body_over_a_limit_is_known_not_to_be_kept` cover the other two.
+
 ## Edges made by booleans: each point evaluated once (2026-10-16)
 
 A boolean meshes both operands with truck-meshalgo, which first divides every edge into a

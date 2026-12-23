@@ -16,7 +16,7 @@ mod provenance;
 mod thumbnail;
 pub use drawing::{FileKind, file_kind, read_drawing, read_drawing_file, write_drawing_container};
 pub use import_cache::ImportCache;
-pub use native_cache::read_design_geometry;
+pub use native_cache::{keeps_bodies, read_design_geometry};
 pub use provenance::{
     OpenPgpSignature, OpenPgpSigner, ProvenanceChain, ProvenanceRecord, ProvenanceReport, ProvenanceSave, ProvenanceSigner, ProvenanceStatus,
     ProvenanceSummary, SignatureSource, Signer,
@@ -1733,6 +1733,20 @@ mod tests {
         assert!(read.bodies.iter().all(|b| b.paint().is_none_or(|p| p.name.is_none())), "the body encoding has no names");
         let reopened = torno_doc::Model::adopt(&doc, &read).unwrap();
         assert_eq!(names(&reopened), evaluated);
+    }
+
+    /// Whether a file can keep a model's bodies is known without writing it: not when one of them
+    /// is over a limit (here, more face paint than a mesh body's header may hold).
+    #[test]
+    fn a_model_with_a_body_over_a_limit_is_known_not_to_be_kept() {
+        use solidcore_record::Vec3;
+        let corners = [Vec3::ZERO, Vec3::new(10., 0., 0.), Vec3::new(0., 10., 0.), Vec3::new(0., 0., 10.)];
+        let tetra = torno_kernel::mesh_body(&corners, &[[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]).unwrap();
+        let block = torno_kernel::box_solid(Vec3::ZERO, Vec3::new(10., 20., 30.)).unwrap();
+        assert!(keeps_bodies(&saved_model(vec![block.clone(), tetra.clone()])));
+        let face = torno_kernel::FacePaint { face: 0, color: [0.25, 0.5, 0.75], opacity: 0.6, name: None };
+        let painted = tetra.with_paint(Some(torno_kernel::Paint { opacity: 1.0, faces: vec![face; 400_000], name: None }));
+        assert!(!keeps_bodies(&saved_model(vec![block, painted])));
     }
 
     #[test]
