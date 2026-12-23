@@ -359,10 +359,13 @@ impl Harness {
 
     /// The widget showing `text` nearest the label `near` (the field in a label's row).
     pub fn widget_near(&self, text: &str, near: &str) -> Option<[f64; 2]> {
-        let [lx, ly] = self.widgets(near).into_iter().next()?;
-        self.widgets(text).into_iter().filter(|[x, _]| *x > lx).min_by(|a, b| {
-            let d = |p: &[f64; 2]| (p[1] - ly).abs() * 4.0 + (p[0] - lx).abs();
-            d(a).total_cmp(&d(b))
+        let fields = self.widgets(text);
+        // The field itself is named by its label too, and nothing is to the right of it.
+        self.widgets(near).into_iter().find_map(|[lx, ly]| {
+            fields.iter().copied().filter(|[x, _]| *x > lx).min_by(|a, b| {
+                let d = |p: &[f64; 2]| (p[1] - ly).abs() * 4.0 + (p[0] - lx).abs();
+                d(a).total_cmp(&d(b))
+            })
         })
     }
 

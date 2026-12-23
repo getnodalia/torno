@@ -1,82 +1,86 @@
-//! Dashed lines for painters whose points may reach far outside the painted area.
-use egui::{Pos2, Rect, Shape, Stroke, pos2};
+//! Dashed lines whose points can be anywhere, even a very long way out of the view.
+use egui::{Pos2, Rangef, Rect, Shape, Stroke, pos2};
 
-/// [`Shape::dashed_line`] for points projected into the viewport, cut to `clip` (grown by two
-/// dash periods, so the cuts lie off screen). epaint makes one shape per dash and steps along in
-/// f32, so a line reaching far off screen made millions of shapes, or never ended: an Extrude
-/// distance of 1e9 mm filled the memory within a second. A line inside the bounds is dashed as
-/// before; a cut one keeps its dashes in phase along the whole line, so they don't crawl as the
-/// view moves.
+/// Dashes along `pts`, only where they can be seen in `clip`. egui draws a shape for each dash,
+/// and a line that leaves the view for kilometres would take all the memory. The dashes are the
+/// ones the whole line would have, so they stay still while the view moves.
 pub fn dashed_line(pts: &[Pos2], clip: Rect, stroke: Stroke, dash: f32, gap: f32) -> Vec<Shape> {
-    let bounds = clip.expand(2.0 * (dash + gap));
-    if pts.iter().all(|p| bounds.contains(*p)) {
+    // Room for what a cut changes: it all happens out of sight.
+    let seen = clip.expand(2.0 * (dash + gap));
+    if pts.iter().all(|point| seen.contains(*point)) {
         return Shape::dashed_line(pts, stroke, dash, gap);
     }
-    let period = f64::from(dash + gap);
-    let mut out = Vec::new();
-    let mut run: Vec<Pos2> = Vec::new();
-    let mut offset = 0.0;
-    let mut flush = |run: &mut Vec<Pos2>, offset: f32| {
-        if run.len() >= 2 && period > 0.0 {
-            out.extend(Shape::dashed_line_with_offset(run, stroke, &[dash], &[gap], offset));
+    let period = f64::from(dash) + f64::from(gap);
+    if period <= 0.0 {
+        return Vec::new();
+    }
+    let mut shapes = Vec::new();
+    let mut draw = |piece: &Piece| {
+        if piece.points.len() > 1 {
+            shapes.extend(Shape::dashed_line_with_offset(&piece.points, stroke, &[dash], &[gap], piece.wait));
         }
-        run.clear();
     };
-    let mut along = 0.0_f64;
-    for w in pts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let len = f64::from(a.distance(b));
-        match clip_segment(a, b, bounds).filter(|_| len.is_finite()) {
-            Some((t0, t1)) => {
-                // In f64: a cut a trillion points from `a` is lost in f32.
-                let at = |t: f64| pos2((f64::from(a.x) + f64::from(b.x - a.x) * t) as f32, (f64::from(a.y) + f64::from(b.y - a.y) * t) as f32);
-                let (from, to) = (at(t0), at(t1));
-                if run.is_empty() || t0 > 0.0 {
-                    flush(&mut run, offset);
-                    // How far into its period the pattern is where the run begins: a cut run
-                    // waits for the next dash (the wait is off screen), the line's start begins one.
-                    let phase = (along + len * t0) % period;
-                    offset = if t0 > 0.0 { ((period - phase) % period) as f32 } else { 0.0 };
-                    run.push(from);
-                }
-                run.push(to);
-                if t1 < 1.0 {
-                    flush(&mut run, offset);
-                }
-            }
-            None => flush(&mut run, offset),
+    let mut piece = Piece::default();
+    let mut travelled = 0.0;
+    for (from, to) in pts.iter().zip(pts.iter().skip(1)) {
+        let length = f64::from(from.distance(*to));
+        let part = if length.is_finite() { visible(*from, *to, seen) } else { None };
+        if part.is_none_or(|(start, _)| start > 0.0) {
+            draw(&std::mem::take(&mut piece));
         }
-        if len.is_finite() {
-            along += len;
+        if let Some((start, end)) = part {
+            if piece.points.is_empty() {
+                // Up to the next dash of the whole line.
+                let into = (travelled + length * start).rem_euclid(period);
+                piece.wait = if start > 0.0 { (period - into).rem_euclid(period) as f32 } else { 0.0 };
+                piece.points.push(along(*from, *to, start));
+            }
+            piece.points.push(along(*from, *to, end));
+            if end < 1.0 {
+                draw(&std::mem::take(&mut piece));
+            }
+        }
+        if length.is_finite() {
+            travelled += length;
         }
     }
-    flush(&mut run, offset);
-    out
+    draw(&piece);
+    shapes
 }
 
-/// The part of segment `a`–`b` inside `r`, as parameters `0 ≤ t0 ≤ t1 ≤ 1` along it; `None` when
-/// it misses `r` or a coordinate is not finite (Liang–Barsky, in f64).
-fn clip_segment(a: Pos2, b: Pos2, r: Rect) -> Option<(f64, f64)> {
-    let (x0, y0, dx, dy) = (f64::from(a.x), f64::from(a.y), f64::from(b.x - a.x), f64::from(b.y - a.y));
-    if ![x0, y0, dx, dy].iter().all(|v| v.is_finite()) {
+/// A part of the line in view, and how far along it the first dash starts.
+#[derive(Default)]
+struct Piece {
+    points: Vec<Pos2>,
+    wait: f32,
+}
+
+/// The point this share of the way. In `f64`, since `f32` has no pixels left so far out.
+fn along(from: Pos2, to: Pos2, share: f64) -> Pos2 {
+    let mix = |from: f32, to: f32| (f64::from(from) + (f64::from(to) - f64::from(from)) * share) as f32;
+    pos2(mix(from.x, to.x), mix(from.y, to.y))
+}
+
+/// The part of a segment inside `area`, as shares of its length. Each axis allows a range of
+/// shares, and the segment is inside for the ones both allow.
+fn visible(from: Pos2, to: Pos2, area: Rect) -> Option<(f64, f64)> {
+    let across = allowed(from.x, to.x, area.x_range())?;
+    let down = allowed(from.y, to.y, area.y_range())?;
+    let (start, end) = (across.0.max(down.0), across.1.min(down.1));
+    (start <= end).then_some((start, end))
+}
+
+fn allowed(from: f32, to: f32, range: Rangef) -> Option<(f64, f64)> {
+    if !from.is_finite() || !to.is_finite() {
         return None;
     }
-    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
-    for (p, q) in [(-dx, x0 - f64::from(r.min.x)), (dx, f64::from(r.max.x) - x0), (-dy, y0 - f64::from(r.min.y)), (dy, f64::from(r.max.y) - y0)] {
-        if p == 0.0 {
-            if q < 0.0 {
-                return None;
-            }
-        } else {
-            let t = q / p;
-            if p < 0.0 {
-                t0 = t0.max(t);
-            } else {
-                t1 = t1.min(t);
-            }
-        }
+    if from == to {
+        return range.contains(from).then_some((0.0, 1.0));
     }
-    (t0 <= t1).then_some((t0, t1))
+    let share = |edge: f32| (f64::from(edge) - f64::from(from)) / (f64::from(to) - f64::from(from));
+    let (near, far) = (share(range.min), share(range.max));
+    let (start, end) = (near.min(far).max(0.0), near.max(far).min(1.0));
+    (start <= end).then_some((start, end))
 }
 
 #[cfg(test)]

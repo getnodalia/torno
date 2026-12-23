@@ -1,15 +1,30 @@
-//! Persistent viewport status content. The caller owns items and dispatches returned actions.
-use super::{Button, Container, Surface};
-use crate::BackingTooltipExt as _;
-use crate::type_face::RichTextExt as _;
-use egui::{Id, Rect, Response, RichText, Ui, vec2};
-use torno_theme::Tokens;
+//! What is on over the model, such as an analysis or a section: a pill for each, or one for all of
+//! them when they are many. The owner says what there is and does what is asked.
+mod presentation;
+mod summary;
 
-/// Shape and outline communicate the kind independently of colour.
+pub use presentation::StatusPresentation;
+pub use summary::viewport_status_summary;
+
+use crate::type_face::semibold;
+use crate::{BackingTooltipExt as _, Button, Container, Surface, icons};
+use egui::{
+    Align, Align2, Area, Color32, Context, FontId, Frame, Id, Layout, Margin, Order, Rect, Response, RichText, Role, Sense, StrokeKind, TextWrapMode,
+    Ui, WidgetInfo, pos2, vec2,
+};
+use torno_theme::Tokens;
+use torno_ui_registry::{publish_count, publish_rect, publish_target};
+use torno_ui_text::format as text;
+
+/// What something that is on means. Each has its own icon, so that color is not all that tells
+/// them apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusKind {
+    /// A way of seeing the model.
     Mode,
+    /// Something that was measured.
     Result,
+    /// Something to look into.
     Attention,
 }
 
@@ -21,127 +36,41 @@ impl StatusKind {
             Self::Attention => "warning",
         }
     }
+
+    /// The ground of its icon.
+    fn ground(self) -> Color32 {
+        let t = Tokens::get();
+        match self {
+            Self::Mode => t.accent_soft,
+            Self::Result => t.text_dim.gamma_multiply(0.1),
+            Self::Attention => t.warning.gamma_multiply(0.12),
+        }
+    }
+
+    /// Draws its icon on a disc that fills `rect`.
+    fn paint(self, ui: &Ui, rect: Rect) {
+        ui.painter().circle_filled(rect.center(), rect.width() / 2.0, self.ground());
+        icons::paint_icon(ui.painter(), rect.shrink(Tokens::get().space_3), self.icon(), 1.0);
+    }
 }
 
-/// Presentation data, already translated and formatted in the design's units.
-/// A later engine adapter supplies this without storing session state in the widget.
+/// One thing that is on, in the words to show.
 pub struct StatusItem {
     pub id: String,
     pub kind: StatusKind,
     pub name: String,
+    /// Its value, with the units of the design.
     pub setting: String,
+    /// Whether it has a card that explains it.
     pub has_key: bool,
+    /// Whether its value can be changed.
     pub editable: bool,
 }
 
-#[derive(Default)]
-pub struct StatusPresentation {
-    pub open_key: Option<String>,
-    pub focus_field: Option<String>,
-    pub selected_record: Option<String>,
-    pub live_details: bool,
-    return_focus: Option<Id>,
-    return_pending: bool,
-    pub card_owner: Option<String>,
-    pub opened_frame: Option<u64>,
-    pub session_uid: Option<u64>,
-    focus_ids: Vec<Id>,
-    pub summary_popup: Option<Id>,
-    pub summary_members: Vec<String>,
-    pub summary_suspended: bool,
-}
-
-impl StatusPresentation {
-    /// A card and its focus/popup identities never follow a different document's equal slot ID.
-    pub fn reconcile_session(&mut self, ctx: &egui::Context, uid: u64) {
-        if self.session_uid.is_some_and(|previous| previous != uid) {
-            super::dismiss_details_popups(ctx);
-            if let Some(popup) = self.summary_popup {
-                egui::Popup::close_id(ctx, popup);
-            }
-            if self.owns_focus(ctx) || super::details_field_owns_focus(ctx) {
-                ctx.memory_mut(|memory| {
-                    if let Some(id) = memory.focused() {
-                        memory.surrender_focus(id);
-                    }
-                });
-            }
-            *self = Self::default();
-        }
-        self.session_uid = Some(uid);
-    }
-    /// Only popup/focus identities are retained; every displayed value comes from this frame.
-    pub fn reconcile_summary(&mut self, ctx: &egui::Context, members: Vec<String>) {
-        if self.summary_members != members {
-            super::dismiss_details_popups(ctx);
-            if self.open_key.is_some() && (super::details_field_owns_focus(ctx) || super::details_control_owns_focus(ctx)) {
-                ctx.memory_mut(|memory| {
-                    if let Some(id) = memory.focused() {
-                        memory.surrender_focus(id);
-                    }
-                });
-            }
-            self.return_pending = false;
-            self.card_owner = None;
-            if let Some(id) = self.summary_popup.take() {
-                egui::Popup::close_id(ctx, id);
-            }
-            if self.owns_focus(ctx) {
-                ctx.memory_mut(|memory| {
-                    if let Some(id) = memory.focused() {
-                        memory.surrender_focus(id);
-                    }
-                });
-            }
-            self.focus_ids.clear();
-            self.open_key = None;
-            self.focus_field = None;
-            self.summary_members = members;
-        }
-    }
-
-    /// A higher owner dismisses only this popup, without returning focus to its badge.
-    pub fn suspend_summary(&mut self, ctx: &egui::Context, suspended: bool) {
-        if suspended {
-            if self.live_details {
-                super::dismiss_details_popups(ctx);
-            }
-            if self.open_key.is_some() && (super::details_field_owns_focus(ctx) || super::details_control_owns_focus(ctx)) {
-                ctx.memory_mut(|memory| {
-                    if let Some(id) = memory.focused() {
-                        memory.surrender_focus(id);
-                    }
-                });
-            }
-            self.focus_field = None;
-            self.return_pending = false;
-        }
-        self.summary_suspended = suspended;
-        if suspended && !self.summary_members.is_empty() {
-            if let Some(id) = self.summary_popup.take() {
-                egui::Popup::close_id(ctx, id);
-            }
-            if self.owns_focus(ctx) {
-                ctx.memory_mut(|memory| {
-                    if let Some(id) = memory.focused() {
-                        memory.surrender_focus(id);
-                    }
-                });
-            }
-            self.focus_ids.clear();
-        }
-    }
-
-    pub fn owns_focus(&self, ctx: &egui::Context) -> bool {
-        ctx.memory(|memory| memory.focused().is_some_and(|id| self.focus_ids.contains(&id)))
-            || (self.open_key.is_some() && super::details_control_owns_focus(ctx))
-    }
-
-    pub fn close_details(&mut self) {
-        self.open_key = None;
-        self.focus_field = None;
-        self.return_pending = true;
-        self.card_owner = None;
+impl StatusItem {
+    /// The name of one of its parts for the tests and for the guides.
+    fn target(&self, part: &str) -> String {
+        format!("viewport_status:{}:{part}", self.id)
     }
 }
 
@@ -152,353 +81,179 @@ pub enum StatusAction {
     Edit(String),
 }
 
-fn target(item: &StatusItem, part: &str) -> String {
-    format!("viewport_status:{}:{part}", item.id)
+/// How tall a line with a control is.
+fn line_height(ui: &Ui) -> f32 {
+    ui.spacing().interact_size.y.max(Tokens::get().control_height)
 }
 
-fn icon_action(ui: &mut Ui, item: &StatusItem, part: &str, icon: &str, label: &str, hint: &str, flipped: bool) -> Response {
+/// The ground of a pill: an island, with nothing around it.
+fn pill(container: &Container, ctx: &Context, margin: impl Into<Margin>) -> Frame {
+    let frame = container.frame(ctx, Tokens::get().overlay, crate::frame::Side::Left);
+    frame.stroke(egui::Stroke::NONE).inner_margin(margin)
+}
+
+/// Where the pills go: at the top of `free`, in its middle.
+fn place(id: &str, free: Rect) -> impl FnOnce(&Container) -> Area + '_ {
+    let at = pos2(free.center().x, free.top() + Tokens::get().space_8);
+    move |container| container.area(Id::unique(id)).movable(false).pivot(Align2::CENTER_TOP).fixed_pos(at)
+}
+
+/// A button of an item with only an icon.
+fn icon_button(ui: &mut Ui, item: &StatusItem, part: &str, icon: &str, words: [&str; 2], flipped: bool) -> Response {
     let t = Tokens::get();
-    let height = ui.spacing().interact_size.y.max(t.control_height);
-    let (rect, _) = ui.allocate_exact_size(vec2(t.space_24, height), egui::Sense::hover());
-    let response = super::button_at(ui, &target(item, part), rect, "", Button::Ghost);
+    let target = item.target(part);
+    let (rect, _) = ui.allocate_exact_size(vec2(t.space_24, line_height(ui)), Sense::hover());
+    let response = crate::button_at(ui, &target, rect, "", Button::Ghost);
     if response.clicked() {
         response.request_focus();
     }
-    // Ghost keeps native button interaction but intentionally omits egui's frame.
-    // Status actions still need the local hover target required by this element.
     if response.hovered() {
         ui.painter().rect_filled(response.rect, t.control_radius, t.hover);
     }
-    let glyph = Rect::from_center_size(response.rect.center(), vec2(t.space_24, t.space_24) - vec2(t.space_4, t.space_4) * 2.0);
+    let glyph = Rect::from_center_size(response.rect.center(), vec2(t.space_16, t.space_16));
     if flipped {
-        crate::icons::paint_ink_flipped(ui.painter(), glyph, icon, t.text_dim);
+        icons::paint_ink_flipped(ui.painter(), glyph, icon, t.text_dim);
     } else {
-        crate::icons::paint_icon(ui.painter(), glyph, icon, 1.0);
+        icons::paint_icon(ui.painter(), glyph, icon, 1.0);
     }
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
-    torno_ui_registry::publish_target(&target(item, part), response.rect);
-    torno_ui_registry::publish_target(&target(item, &format!("{part}_glyph")), glyph);
+    let [name, hint] = words;
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), name));
+    publish_target(&target, response.rect);
+    publish_target(&item.target(&format!("{part}_glyph")), glyph);
     response.backing_on_hover_text(hint)
 }
 
-/// One pill, with native keyboard controls and no engine or camera input.
+/// What was used of an item.
+#[derive(Default)]
+struct Used {
+    action: Option<StatusAction>,
+    /// Its button for the card, and whether it was pressed.
+    key: Option<(Id, bool)>,
+}
+
+/// All that an item shows, in a line: its icon, its name, its value and its buttons.
+fn parts(ui: &mut Ui, item: &StatusItem, state: &mut StatusPresentation) -> Used {
+    let t = Tokens::get();
+    let mut used = Used::default();
+    let disc = t.space_24 - t.space_4;
+    let (icon, _) = ui.allocate_exact_size(vec2(disc, disc), Sense::hover());
+    item.kind.paint(ui, icon);
+    publish_target(&item.target("icon"), icon);
+
+    let name = ui.label(RichText::new(&item.name).font(semibold(t.font_label)).color(t.text));
+    publish_target(&item.target("name"), name.rect);
+    if !item.setting.is_empty() {
+        let words = RichText::new(&item.setting).font(FontId::monospace(t.font_small)).color(t.text_dim);
+        let setting = if item.editable { crate::button(ui, words, Button::Ghost) } else { ui.label(words) };
+        publish_target(&item.target("setting"), setting.rect);
+        if item.editable {
+            state.owns(setting.id);
+            used.action = setting.clicked().then(|| StatusAction::Edit(item.id.clone()));
+        }
+    }
+    let name = [("name", item.name.as_str())];
+    if item.has_key {
+        let words = text("ui.viewport_status_key", &name);
+        let key = icon_button(ui, item, "key", "chevron", [&words, &words], state.shows(item));
+        state.owns(key.id);
+        used.key = Some((key.id, key.clicked()));
+    }
+    let words = [text("ui.viewport_status_clear", &name), text("ui.viewport_status_clear_hint", &name)];
+    let close = icon_button(ui, item, "close", "close", [&words[0], &words[1]], false);
+    state.owns(close.id);
+    if close.clicked() {
+        used.action = Some(StatusAction::Clear(item.id.clone()));
+    }
+    used
+}
+
+/// The pill of an item. Tells where it is and what was asked with it.
 pub fn viewport_status_item(ui: &mut Ui, item: &StatusItem, state: &mut StatusPresentation) -> (Rect, Option<StatusAction>) {
     let t = Tokens::get();
-    let (outline, disc) = match item.kind {
-        StatusKind::Mode => (t.accent, t.accent_soft),
-        StatusKind::Result => (t.border, t.text_dim.gamma_multiply(0.1)),
-        StatusKind::Attention => (t.warning, t.warning.gamma_multiply(0.12)),
-    };
     let container = Container::new(ui.ctx(), Surface::ViewportStatus);
-    let frame = container
-        .frame(ui.ctx(), t.overlay, crate::frame::Side::Left)
-        .stroke(t.primary_border(outline))
-        .inner_margin(egui::Margin::symmetric(t.space_8 as i8, t.space_4 as i8));
-    let mut action = None;
-    let response = container
-        .show_frame(ui, frame, ui.max_rect(), |ui| {
-            // Bound the cross-axis before laying out any part. Otherwise a later native
-            // button can grow the row after its earlier, shorter contents were positioned.
-            let name_height = ui.painter().layout_no_wrap(item.name.clone(), crate::type_face::semibold(t.font_label), t.text).size().y;
-            let setting_height = ui.painter().layout_no_wrap(item.setting.clone(), egui::FontId::monospace(t.font_small), t.text_dim).size().y;
-            let height = t.control_height.max(ui.spacing().interact_size.y).max(name_height).max(setting_height);
-            let size = vec2(ui.available_width(), height);
-            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                ui.spacing_mut().item_spacing.x = t.space_6;
-                ui.spacing_mut().interact_size.y = height;
-                let disc_size = t.space_24 - t.space_4;
-                let (disc_rect, _) = ui.allocate_exact_size(vec2(disc_size, disc_size), egui::Sense::hover());
-                ui.painter().circle_filled(disc_rect.center(), disc_rect.width() / 2.0, disc);
-                crate::icons::paint_icon(ui.painter(), disc_rect.shrink(t.space_3), item.kind.icon(), 1.0);
-                torno_ui_registry::publish_target(&target(item, "icon"), disc_rect);
-                let name = ui.label(RichText::new(&item.name).size(t.font_label).semibold().color(t.text));
-                torno_ui_registry::publish_target(&target(item, "name"), name.rect);
-                if !item.setting.is_empty() {
-                    let text = RichText::new(&item.setting).monospace().size(t.font_small).color(t.text_dim);
-                    let response = if item.editable { super::button(ui, text, Button::Ghost) } else { ui.label(text) };
-                    torno_ui_registry::publish_target(&target(item, "setting"), response.rect);
-                    if item.editable {
-                        state.focus_ids.push(response.id);
-                    }
-                    if item.editable && response.clicked() {
-                        action = Some(StatusAction::Edit(item.id.clone()));
-                    }
-                }
-                if item.has_key {
-                    let open = state.open_key.as_deref() == Some(&item.id);
-                    let label = torno_ui_text::format("ui.viewport_status_key", &[("name", &item.name)]);
-                    let response = icon_action(ui, item, "key", "chevron", &label, &label, open);
-                    state.focus_ids.push(response.id);
-                    if open || response.clicked() || matches!(&action, Some(StatusAction::Edit(id)) if id == &item.id) {
-                        state.return_focus = Some(response.id);
-                    }
-                    if state.return_pending && state.return_focus == Some(response.id) && !egui::Popup::is_any_open(ui.ctx()) {
-                        response.request_focus();
-                        state.return_pending = false;
-                    }
-                    if response.clicked() {
-                        state.open_key = if open { None } else { Some(item.id.clone()) };
-                    }
-                }
-                let label = torno_ui_text::format("ui.viewport_status_clear", &[("name", &item.name)]);
-                let hint = torno_ui_text::format("ui.viewport_status_clear_hint", &[("name", &item.name)]);
-                let response = icon_action(ui, item, "close", "close", &label, &hint, false);
-                state.focus_ids.push(response.id);
-                if response.clicked() {
-                    action = Some(StatusAction::Clear(item.id.clone()));
-                }
-            });
+    let frame = pill(&container, ui.ctx(), Margin::symmetric(t.space_8 as i8, t.space_4 as i8));
+    let bounds = ui.max_rect();
+    let shown = container.show_frame(ui, frame, bounds, |ui| {
+        // The height is set before anything is in the line: a taller part that came later would
+        // leave the ones before it off the middle.
+        let height = |font: FontId| ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let height = line_height(ui).max(height(semibold(t.font_label))).max(height(FontId::monospace(t.font_small)));
+        let line = vec2(ui.available_width(), height);
+        ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
+            ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+            ui.spacing_mut().item_spacing.x = t.space_6;
+            ui.spacing_mut().interact_size.y = height;
+            parts(ui, item, state)
         })
-        .response;
-    let focus = ui.interact(response.rect, Id::unique(target(item, "item")), egui::Sense::focusable_noninteractive());
-    state.focus_ids.push(focus.id);
-    focus.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), format!("{} {}", item.name, item.setting)));
-    if focus.has_focus() {
-        ui.painter().rect_stroke(response.rect.expand(t.space_3), frame.corner_radius, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
+        .inner
+    });
+    let (rect, used) = (shown.response.rect, shown.inner);
+    if let Some((id, pressed)) = used.key {
+        let edits = matches!(used.action, Some(StatusAction::Edit(_)));
+        if pressed || edits || state.shows(item) {
+            state.return_to(id);
+        }
+        state.give_back(ui.ctx(), id);
+        if pressed {
+            state.open_key = if state.shows(item) { None } else { Some(item.id.clone()) };
+        }
     }
-    torno_ui_registry::publish_target(&target(item, "item"), response.rect);
-    (response.rect, action)
+    let whole = ui.interact(rect, Id::unique(item.target("item")), Sense::focusable_noninteractive());
+    state.owns(whole.id);
+    whole.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), format!("{} {}", item.name, item.setting)));
+    if whole.has_focus() {
+        ui.painter().rect_stroke(rect.expand(t.space_3), frame.corner_radius, ui.visuals().selection.stroke, StrokeKind::Outside);
+    }
+    publish_target(&item.target("item"), rect);
+    (rect, used.action)
 }
 
-/// One oldest-first row. Only actual pills claim input; empty viewport space stays free.
+/// A row of pills, the oldest first. Between them the view keeps the pointer.
 pub fn viewport_status_row(
-    ctx: &egui::Context,
+    ctx: &Context,
     free: Rect,
     items: &[StatusItem],
     state: &mut StatusPresentation,
     mut key_contents: impl FnMut(&mut Ui, &str),
 ) -> Vec<StatusAction> {
-    state.focus_ids.clear();
+    state.begin(items);
     if items.is_empty() {
-        state.open_key = None;
         return Vec::new();
     }
-    if !items.iter().any(|item| item.has_key && state.open_key.as_deref() == Some(&item.id)) {
-        state.open_key = None;
-    }
-    let t = Tokens::get();
-    let container = Container::new(ctx, Surface::ViewportStatus);
     let mut actions = Vec::new();
-    let mut key_anchor = None;
-    let row = container
-        .area(Id::unique("viewport_status_row"))
-        .movable(false)
-        .pivot(egui::Align2::CENTER_TOP)
-        .fixed_pos(egui::pos2(free.center().x, free.top() + t.space_8))
-        .show(ctx, |ui| {
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.x = t.space_8;
-                for item in items {
-                    let (rect, action) = viewport_status_item(ui, item, state);
-                    if state.open_key.as_deref() == Some(&item.id) {
-                        key_anchor = Some((rect.left_bottom(), item.id.as_str()));
-                    }
-                    if let Some(action) = action {
-                        actions.push(action);
-                    }
+    let mut card = None;
+    let container = Container::new(ctx, Surface::ViewportStatus);
+    let row = place("viewport_status_row", free)(&container).show(ctx, |ui| {
+        ui.with_layout(Layout::left_to_right(Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = Tokens::get().space_8;
+            for item in items {
+                let (rect, action) = viewport_status_item(ui, item, state);
+                actions.extend(action);
+                if state.shows(item) {
+                    card = Some((rect.left_bottom(), item.id.as_str()));
                 }
-            });
+            }
         });
-    torno_ui_registry::publish_rect("viewport_status:row", row.response.rect);
-    torno_ui_registry::publish_count("viewport_status:count", items.len() as f64);
-    if state.return_pending && state.return_focus.is_none_or(|id| !state.focus_ids.contains(&id)) {
-        state.return_pending = false;
-        state.return_focus = None;
-    }
-    if let Some((anchor, id)) = key_anchor {
-        show_card(ctx, free, anchor, row.response.rect, id, state, &mut key_contents);
-    } else {
-        state.card_owner = None;
-        state.focus_field = None;
+    });
+    let row = row.response.rect;
+    publish_row(row, items);
+    state.forget_lost_return();
+    match card {
+        Some((at, id)) => show_card(ctx, free, at, row, id, state, &mut key_contents),
+        None => state.card_closed(),
     }
     actions
 }
 
-/// Count folding is independent of viewport geometry. Newest is supplied by Session chronology.
-pub fn viewport_status_summary(
-    ctx: &egui::Context,
-    free: Rect,
-    items: &[StatusItem],
-    newest: &str,
-    state: &mut StatusPresentation,
-    mut key_contents: impl FnMut(&mut Ui, &str),
-) -> Vec<StatusAction> {
-    let Some(latest) = items.iter().find(|item| item.id == newest) else { return Vec::new() };
-    state.focus_ids.clear();
-    if !items.iter().any(|item| item.has_key && state.open_key.as_deref() == Some(&item.id)) {
-        state.open_key = None;
-    }
-    let t = Tokens::get();
-    let mut actions = Vec::new();
-    let container = Container::new(ctx, Surface::ViewportStatus);
-    let was_open = state.summary_popup.is_some_and(|id| egui::Popup::is_id_open(ctx, id));
-    let row = container
-        .area(Id::unique("viewport_status_summary"))
-        .movable(false)
-        .pivot(egui::Align2::CENTER_TOP)
-        .fixed_pos(egui::pos2(free.center().x, free.top() + t.space_8))
-        .show(ctx, |ui| {
-            let (outline, disc) = match latest.kind {
-                StatusKind::Mode => (t.accent, t.accent_soft),
-                StatusKind::Result => (t.border, t.text_dim.gamma_multiply(0.1)),
-                StatusKind::Attention => (t.warning, t.warning.gamma_multiply(0.12)),
-            };
-            let frame = container.frame(ctx, t.overlay, crate::frame::Side::Left).stroke(t.primary_border(outline)).inner_margin(t.space_4);
-            container.show_frame(ui, frame, free, |ui| {
-                // The background badge cannot open a foreground popup above a higher owner.
-                if state.summary_suspended {
-                    ui.disable();
-                }
-                let mut button_id = None;
-                let mut summary_popup = None;
-                let menu = super::Menu::button_with(
-                    ui,
-                    |ui, _| {
-                        let extra =
-                            torno_ui_text::format("ui.viewport_status_summary_more", &[("count", &items.len().saturating_sub(1).to_string())]);
-                        let name = ui.painter().layout_no_wrap(latest.name.clone(), crate::type_face::semibold(t.font_label), t.text);
-                        let count = ui.painter().layout_no_wrap(extra, egui::FontId::monospace(t.font_small), t.text_dim);
-                        let attention = items.iter().any(|item| item.kind == StatusKind::Attention);
-                        let width = name.size().x + count.size().x + t.space_24 * 2.0 + t.space_8 * 4.0 + if attention { t.space_12 } else { 0.0 };
-                        let (rect, _) = ui.allocate_exact_size(vec2(width, t.control_height.max(ui.spacing().interact_size.y)), egui::Sense::hover());
-                        let response = super::button_at(ui, "viewport_status_summary_button", rect, "", Button::Ghost);
-                        if response.clicked() {
-                            response.request_focus();
-                        }
-                        let popup_id = egui::Popup::default_response_id(&response);
-                        summary_popup = Some(popup_id);
-                        button_id = Some(response.id);
-                        if response.has_focus() {
-                            ui.painter().rect_stroke(rect, t.control_radius, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
-                        }
-                        let mut x = rect.left() + t.space_8;
-                        let icon =
-                            Rect::from_center_size(egui::pos2(x + t.space_12, rect.center().y), vec2(t.space_24 - t.space_4, t.space_24 - t.space_4));
-                        ui.painter().circle_filled(icon.center(), icon.width() / 2.0, disc);
-                        crate::icons::paint_icon(ui.painter(), icon.shrink(t.space_3), latest.kind.icon(), 1.0);
-                        x += t.space_24 + t.space_8;
-                        ui.painter().galley(egui::pos2(x, rect.center().y - name.size().y / 2.0), name.clone(), t.text);
-                        x += name.size().x + t.space_8;
-                        ui.painter().galley(egui::pos2(x, rect.center().y - count.size().y / 2.0), count.clone(), t.text_dim);
-                        x += count.size().x + t.space_8;
-                        if attention {
-                            let dot = egui::pos2(x + t.space_3, rect.center().y);
-                            ui.painter().circle_filled(dot, t.space_3, t.warning);
-                            torno_ui_registry::publish_target(
-                                "viewport_status:summary:attention",
-                                Rect::from_center_size(dot, vec2(t.space_6, t.space_6)),
-                            );
-                            x += t.space_12;
-                        }
-                        let chevron = Rect::from_center_size(egui::pos2(x + t.space_12, rect.center().y), vec2(t.space_16, t.space_16));
-                        if egui::Popup::is_id_open(ctx, popup_id) {
-                            crate::icons::paint_ink_flipped(ui.painter(), chevron, "chevron", t.text_dim);
-                        } else {
-                            crate::icons::paint_icon(ui.painter(), chevron, "chevron", 1.0);
-                        }
-                        let label = torno_ui_text::format(
-                            "ui.viewport_status_summary_label",
-                            &[("name", &latest.name), ("count", &items.len().saturating_sub(1).to_string())],
-                        );
-                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label.as_str()));
-                        torno_ui_registry::publish_target("viewport_status:summary", rect);
-                        torno_ui_registry::publish_target(&target(latest, "summary"), rect);
-                        response
-                    },
-                    |ui| {
-                        super::Menu::heading(ui, torno_ui_text::tr("ui.viewport_status_summary_heading"));
-                        for item in items {
-                            ui.push_id(&item.id, |ui| {
-                                ui.horizontal(|ui| {
-                                    let (icon, _) = ui.allocate_exact_size(vec2(t.space_24, t.space_24), egui::Sense::hover());
-                                    let disc = match item.kind {
-                                        StatusKind::Mode => t.accent_soft,
-                                        StatusKind::Result => t.text_dim.gamma_multiply(0.1),
-                                        StatusKind::Attention => t.warning.gamma_multiply(0.12),
-                                    };
-                                    ui.painter().circle_filled(icon.center(), (icon.width() - t.space_4) / 2.0, disc);
-                                    crate::icons::paint_icon(ui.painter(), icon.shrink(t.space_4), item.kind.icon(), 1.0);
-                                    torno_ui_registry::publish_target(&target(item, "icon"), icon);
-                                    let name = ui.label(RichText::new(&item.name).semibold().size(t.font_label));
-                                    torno_ui_registry::publish_target(&target(item, "name"), name.rect);
-                                    let setting = RichText::new(&item.setting).monospace().size(t.font_small).color(t.text_dim);
-                                    if item.editable {
-                                        let response = super::button(ui, setting, Button::Ghost);
-                                        torno_ui_registry::publish_target(&target(item, "setting"), response.rect);
-                                        state.focus_ids.push(response.id);
-                                        if response.clicked() {
-                                            actions.push(StatusAction::Edit(item.id.clone()));
-                                            ui.close();
-                                        }
-                                    } else {
-                                        let response = ui.label(setting);
-                                        torno_ui_registry::publish_target(&target(item, "setting"), response.rect);
-                                    }
-                                    if item.has_key {
-                                        let label = torno_ui_text::format("ui.viewport_status_key", &[("name", &item.name)]);
-                                        let response =
-                                            icon_action(ui, item, "key", "chevron", &label, &label, state.open_key.as_deref() == Some(&item.id));
-                                        state.focus_ids.push(response.id);
-                                        if response.clicked() {
-                                            state.open_key = Some(item.id.clone());
-                                            ui.close();
-                                        }
-                                    }
-                                    let label = torno_ui_text::format("ui.viewport_status_clear", &[("name", &item.name)]);
-                                    let hint = torno_ui_text::format("ui.viewport_status_clear_hint", &[("name", &item.name)]);
-                                    let response = icon_action(ui, item, "close", "close", &label, &hint, false);
-                                    state.focus_ids.push(response.id);
-                                    if response.clicked() {
-                                        actions.push(StatusAction::Clear(item.id.clone()));
-                                        ui.close();
-                                    }
-                                });
-                            });
-                        }
-                        super::Menu::separator(ui);
-                        let label = torno_ui_text::tr("ui.viewport_status_summary_clear");
-                        let mut footer = super::MenuItem::new("viewport_status_clear_all", label, "");
-                        // Display hint only. Native popup Escape closes the list without dispatch.
-                        footer.shortcut = "Esc";
-                        let response = footer.show(ui);
-                        state.focus_ids.push(response.id);
-                        if response.clicked() {
-                            actions.push(StatusAction::ClearAll);
-                            ui.close();
-                        }
-                    },
-                );
-                state.summary_popup = summary_popup;
-                state.focus_ids.extend(button_id);
-                if state.open_key.is_some() {
-                    state.return_focus = button_id;
-                }
-                if state.return_pending && state.return_focus == button_id && !egui::Popup::is_any_open(ctx) {
-                    menu.response.request_focus();
-                    state.return_pending = false;
-                }
-                if was_open && !summary_popup.is_some_and(|id| egui::Popup::is_id_open(ctx, id)) && actions.is_empty() {
-                    menu.response.request_focus();
-                }
-                if menu.response.clicked() {
-                    state.open_key = None;
-                }
-            });
-        });
-    torno_ui_registry::publish_rect("viewport_status:row", row.response.rect);
-    torno_ui_registry::publish_count("viewport_status:count", items.len() as f64);
-    if let Some(id) = state.open_key.clone() {
-        show_card(ctx, free, row.response.rect.left_bottom(), row.response.rect, &id, state, &mut key_contents);
-    } else {
-        state.card_owner = None;
-        state.focus_field = None;
-    }
-    actions
+fn publish_row(rect: Rect, items: &[StatusItem]) {
+    publish_rect("viewport_status:row", rect);
+    publish_count("viewport_status:count", items.len() as f64);
 }
 
+/// The card that explains the item `id`, under `anchor`. A press out of it and of `owner`, the
+/// pills, closes it.
 pub fn show_card(
-    ctx: &egui::Context,
+    ctx: &Context,
     free: Rect,
     anchor: egui::Pos2,
     owner: Rect,
@@ -506,33 +261,26 @@ pub fn show_card(
     state: &mut StatusPresentation,
     contents: &mut impl FnMut(&mut Ui, &str),
 ) {
-    if state.live_details && state.summary_suspended {
+    if state.live_details && state.suspended() {
         return;
     }
-    if state.card_owner.as_deref() != Some(id) {
-        state.card_owner = Some(id.to_owned());
-        state.opened_frame = Some(ctx.cumulative_frame_nr());
-    }
-    let popup_was_open = egui::Popup::is_any_open(ctx);
+    let just_opened = state.card_opened(ctx, id);
+    // A press that closes a menu of the card is not for the card.
+    let menu_open = egui::Popup::is_any_open(ctx);
     let t = Tokens::get();
-    let card = Container::new(ctx, Surface::Popup);
-    let result =
-        card.area(Id::unique("viewport_status_key")).order(egui::Order::Background).movable(false).fixed_pos(anchor + vec2(0.0, t.space_6)).show(
-            ctx,
-            |ui| {
-                let frame = card.frame(ctx, t.overlay, crate::frame::Side::Left).inner_margin(t.space_12);
-                card.show_frame(ui, frame, free, |ui| contents(ui, id));
-            },
-        );
-    torno_ui_registry::publish_target("viewport_status:card", result.response.rect);
-    if state.opened_frame != Some(ctx.cumulative_frame_nr())
-        && !popup_was_open
-        && !egui::Popup::is_any_open(ctx)
-        && ctx.input(|input| {
-            input.pointer.any_pressed()
-                && input.pointer.interact_pos().is_some_and(|point| !result.response.rect.contains(point) && !owner.contains(point))
-        })
-    {
+    let container = Container::new(ctx, Surface::Popup);
+    let area = container.area(Id::unique("viewport_status_key")).order(Order::Background).movable(false);
+    let shown = area.fixed_pos(anchor + vec2(0.0, t.space_6)).show(ctx, |ui| {
+        let frame = container.frame(ctx, t.overlay, crate::frame::Side::Left).inner_margin(t.space_12);
+        container.show_frame(ui, frame, free, |ui| contents(ui, id));
+    });
+    let card = shown.response.rect;
+    publish_target("viewport_status:card", card);
+    if just_opened || menu_open || egui::Popup::is_any_open(ctx) {
+        return;
+    }
+    let pressed = ctx.input(|input| input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten());
+    if pressed.is_some_and(|at| !card.contains(at) && !owner.contains(at)) {
         state.close_details();
     }
 }

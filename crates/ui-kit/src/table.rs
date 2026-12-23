@@ -327,7 +327,7 @@ impl TableRow<'_> {
             Rect::from_min_size(end, vec2(0.0, table_row_height()))
         });
         registry::publish_rect(&format!("{}:cell:{label}", self.name), rect);
-        let tags = egui::UiStackInfo::default().with_tag(CELL).with_tag_value(super::layout::LABEL, label.to_owned());
+        let tags = egui::UiStackInfo::default().with_tag(CELL).with_tag_value(super::form::LABEL, label.to_owned());
         let place = UiBuilder::new().id_salt(("cell", index)).max_rect(rect).layout(Layout::left_to_right(Align::Center)).ui_stack_info(tags);
         let shown = self.ui.scope_builder(place, |ui| {
             ui.shrink_clip_rect(rect);
@@ -497,7 +497,7 @@ pub fn bin_button(ui: &mut Ui, tooltip: &str) -> Response {
     let ink = if ui.is_enabled() && ui.rect_contains_pointer(rect) { t.form_error } else { t.form_dim };
     let response = super::actions::icon_button_colored(ui, rect, "delete", tooltip, Some(ink));
     // Scripts name the bin by its row's label or by "Actions", with a word or a ×.
-    for row in ["Actions", super::layout::label(ui)] {
+    for row in ["Actions", super::form::label(ui)] {
         for action in [tr_label("Delete"), "Delete", "×"] {
             let name = format!("dialog:button:{row}:{action}");
             registry::publish_handle(&name, rect.center());

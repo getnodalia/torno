@@ -1,30 +1,30 @@
-//! Reordering chrome shared by the ribbon and editable navigation bar.
+//! Moving the entries of a bar by dragging them.
+use egui::{Color32, Painter, Rangef, Rect};
 use torno_theme::Tokens;
 
+/// What is being dragged.
 #[derive(Clone, Copy, Debug)]
 pub struct ReorderPayload<T> {
     pub id: T,
+    /// It comes from the menu of what is not in the bar.
     pub from_menu: bool,
 }
 
-pub fn insertion_marker(painter: &egui::Painter, x: f32, top: f32, bottom: f32) -> egui::Rect {
+/// The mark of where it would land, at `x`.
+pub fn insertion_marker(painter: &Painter, x: f32, top: f32, bottom: f32) -> Rect {
     insertion_marker_with_ink(painter, x, top, bottom, Tokens::get().accent)
 }
 
-pub fn insertion_marker_with_ink(painter: &egui::Painter, x: f32, top: f32, bottom: f32, ink: egui::Color32) -> egui::Rect {
-    let rect = egui::Rect::from_min_max(egui::pos2(x - 1.0, top), egui::pos2(x + 1.0, bottom));
-    painter.rect_filled(rect, 1, ink);
-    rect
+/// [`insertion_marker`] in a colour of the caller's.
+pub fn insertion_marker_with_ink(painter: &Painter, x: f32, top: f32, bottom: f32, ink: Color32) -> Rect {
+    let mark = Rect::from_x_y_ranges(Rangef::point(x).expand(1.0), top..=bottom);
+    painter.rect_filled(mark, 1.0, ink);
+    mark
 }
 
-/// A gap before the first centre to the right of the pointer; hostile coordinates append.
+/// Where in the bar something dropped at `x` goes: before the first entry whose `centres` is
+/// further right, or at the end.
 pub fn drop_index(x: f32, centres: impl IntoIterator<Item = f32>) -> usize {
-    let mut count = 0;
-    for centre in centres {
-        if x.is_finite() && centre.is_finite() && x < centre {
-            return count;
-        }
-        count += 1;
-    }
-    count
+    // Written so that a NaN on either side is never "before".
+    centres.into_iter().take_while(|centre| !(x.is_finite() && centre.is_finite() && x < *centre)).count()
 }

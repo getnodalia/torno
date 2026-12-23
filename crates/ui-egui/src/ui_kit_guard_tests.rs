@@ -218,9 +218,10 @@ fn removed_legacy_helpers_stay_removed() {
             "ui_kit/actions.rs",
             &["secondary_button", "small_button", "enabled_button", "footer_impl", "footer_with_status", "footer_selected", "icon_button"],
         ),
-        ("ui_kit/choice.rs", &["segments", "segmented_states", "segmented_compact"]),
+        ("ui_kit/segments.rs", &["segments", "segmented_states", "segmented_compact"]),
         ("ui_kit/fields.rs", &["selection_field_state", "value_pair_named", "formatted_slider", "timeline_slider"]),
-        ("ui_kit/layout.rs", &["hint", "note", "text_block", "inline_text", "contains"]),
+        ("ui_kit/form.rs", &["hint", "note", "text_block", "inline_text", "contains"]),
+        ("ui_kit/note.rs", &["hint", "note", "text_block", "inline_text"]),
         ("ui_kit/table.rs", &["cell_text"]),
     ];
     for (file, removed) in files {

@@ -109,10 +109,10 @@ fn tiles_keep_three_columns_cell_sphere_badge_and_selection_in_both_themes() {
             }
         }
         assert_eq!(output.shapes.iter().map(|shape| meshes(&shape.shape)).sum::<usize>(), 3);
-        let accent = torno_theme::TabAccent::current(&ctx);
-        assert!(
-            output.shapes.iter().any(|shape| matches!(&shape.shape,egui::Shape::Rect(r) if r.stroke.color==accent.ink && r.rect.width()==b.width()))
-        );
+        let ground = |at: Rect, color| {
+            output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.rect == at && r.fill == color && r.stroke.is_empty()))
+        };
+        assert!(ground(b, t.selected_bg) && ground(a, t.control_fill) && ground(c, t.control_fill), "the one in use is told by its ground");
         for id in ["a", "b", "c"] {
             let tile = torno_ui_registry::rect_of(id).unwrap();
             let label = torno_ui_registry::rect_of(&format!("{id}:label")).unwrap();
@@ -128,46 +128,43 @@ fn tiles_keep_three_columns_cell_sphere_badge_and_selection_in_both_themes() {
 }
 
 #[test]
-fn cache_bounds_a_thousand_distinct_inputs_and_evicts_oldest() {
-    let t = Tokens::light();
-    let mut cache = SphereCache::default();
-    let first = Sphere { color: t.render_accent, kind: FinishKind::Satin, opacity: None }.key(32.0);
-    let initial = cache.mesh(first, &t);
-    assert!(Arc::ptr_eq(&initial, &cache.mesh(first, &t)), "hits reuse shading");
+fn drawn_balls_are_used_again_and_only_so_many_are_kept() {
+    let mut drawn = Drawn::default();
+    let first = Sphere { color: Color32::GOLD, kind: FinishKind::Satin, opacity: None }.look(32.0);
+    let mesh = drawn.mesh(first);
+    assert!(Arc::ptr_eq(&mesh, &drawn.mesh(first)));
     for index in 0..1000_u16 {
-        let key = Sphere { color: Color32::from_rgb(index as u8, (index / 256) as u8, 100), kind: FinishKind::Gloss, opacity: Some(0.8) }
-            .key(f32::from(index));
-        let mesh = cache.mesh(key, &t);
-        assert!(cache.entries.len() <= CACHE_ENTRIES);
-        assert!(key.side <= MAX_SIDE);
-        assert!(mesh.vertices.len() <= 13 * 49);
-        assert!(mesh.vertices.iter().all(|v| v.pos.is_finite() && v.pos.x <= f32::from(MAX_SIDE) && v.pos.y <= f32::from(MAX_SIDE)));
+        let [high, low] = index.to_be_bytes();
+        let look = Sphere { color: Color32::from_rgb(low, high, 100), kind: FinishKind::Gloss, opacity: Some(0.8) }.look(f32::from(index));
+        let ball = Rect::from_min_size(Pos2::ZERO, Vec2::splat(f32::from(look.width))).expand(0.01);
+        let mesh = drawn.mesh(look);
+        assert!(drawn.0.len() <= KEPT && look.width <= WIDEST);
+        assert!(mesh.vertices.len() <= 22 * 48 && mesh.is_valid());
+        assert!(mesh.vertices.iter().all(|vertex| ball.contains(vertex.pos)), "{index}");
     }
-    assert_eq!(cache.entries.len(), CACHE_ENTRIES);
-    assert!(!cache.entries.iter().any(|(key, _)| *key == first));
-    assert!(!Arc::ptr_eq(&initial, &cache.mesh(first, &t)));
-    let mut changed_palette = Tokens::dark();
-    changed_palette.on_accent = t.render_accent;
-    cache.mesh(first, &changed_palette);
-    assert_eq!(cache.entries.len(), 1, "theme changes discard shaded colours");
+    assert_eq!(drawn.0.len(), KEPT);
+    assert!(!Arc::ptr_eq(&mesh, &drawn.mesh(first)), "the oldest one is gone");
 }
 
 #[test]
-fn sphere_inputs_are_finite_bounded_and_finishes_differ() {
-    let t = Tokens::light();
-    let sphere = Sphere { color: t.render_accent, kind: FinishKind::Glass, opacity: Some(f32::NAN) };
+fn a_ball_has_a_size_and_an_opacity_whatever_is_asked_for() {
+    let glass = Sphere { color: Color32::GOLD, kind: FinishKind::Glass, opacity: Some(f32::NAN) };
     for size in [f32::NAN, f32::INFINITY, -2.0, 0.0, f32::MAX] {
-        let key = sphere.key(size);
-        assert!((1..=MAX_SIDE).contains(&key.side));
-        assert_eq!(key.opacity, 89);
+        let look = glass.look(size);
+        assert!((1..=WIDEST).contains(&look.width));
+        assert_eq!(look.opacity, 89, "what is usual for glass");
     }
-    let mut previous = None;
+}
+
+#[test]
+fn each_finish_looks_different_and_is_lit_from_above() {
+    let mut seen: Vec<Vec<Color32>> = Vec::new();
     for kind in [FinishKind::Matte, FinishKind::Satin, FinishKind::Gloss, FinishKind::Metal, FinishKind::Glass] {
-        let mesh = shade(Sphere { kind, opacity: Some(1.0), ..sphere }.key(32.0), &t);
-        let colors: Vec<_> = mesh.vertices.iter().map(|v| v.color).collect();
-        if let Some(previous) = previous {
-            assert_ne!(colors, previous);
-        }
-        previous = Some(colors);
+        let look = Sphere { color: Color32::from_rgb(90, 140, 200), kind, opacity: Some(1.0) }.look(32.0);
+        let bright = |x, y, z| look.shade(x, y, z).intensity();
+        assert!(bright(-0.46, -0.6, 0.65) > bright(0.46, 0.6, 0.65), "{kind:?}");
+        let colors: Vec<_> = look.mesh().vertices.iter().map(|vertex| vertex.color).collect();
+        assert!(!seen.contains(&colors), "{kind:?}");
+        seen.push(colors);
     }
 }

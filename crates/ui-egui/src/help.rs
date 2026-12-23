@@ -176,7 +176,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context, anchor: egui::Pos2) {
                         .chain(rest.into_iter().filter(|(id, ..)| !(main_menu && lead.iter().any(|(lead, ..)| lead == id))))
                         .filter(|(id, ..)| *id != "install_cli" || cfg!(target_os = "macos"))
                     {
-                        let item = crate::ui_kit::Item::action(id, label, icon).on_if(available(app, id));
+                        let item = crate::ui_kit::Item::action(id, label, icon).on(available(app, id));
                         if crate::ui_kit::menu::list_row(ui, &item).is_some() {
                             pick = Some(id);
                         }

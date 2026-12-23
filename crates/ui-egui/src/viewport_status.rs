@@ -146,30 +146,12 @@ pub(crate) fn reconcile(app: &mut SolveApp, ctx: &egui::Context) {
         app.viewport_status.focus_field = None;
     }
     if app.viewport_status.live_details != app.preferences.viewport_status_details && app.viewport_status.open_key.is_some() {
-        ui_kit::dismiss_details_popups(ctx);
-        if ui_kit::details_field_owns_focus(ctx) || ui_kit::details_control_owns_focus(ctx) {
-            ctx.memory_mut(|memory| {
-                if let Some(id) = memory.focused() {
-                    memory.surrender_focus(id);
-                }
-            });
-        }
-        app.viewport_status.open_key = None;
-        app.viewport_status.focus_field = None;
+        app.viewport_status.drop_details(ctx);
     }
     app.viewport_status.live_details = app.preferences.viewport_status_details;
     let items: Vec<_> = app.session.status_items().iter().filter_map(|effect| presentation(app, effect)).collect();
     if app.viewport_status.open_key.as_ref().is_some_and(|open| !items.iter().any(|item| item.has_key && &item.id == open)) {
-        ui_kit::dismiss_details_popups(ctx);
-        if ui_kit::details_field_owns_focus(ctx) || ui_kit::details_control_owns_focus(ctx) {
-            ctx.memory_mut(|memory| {
-                if let Some(id) = memory.focused() {
-                    memory.surrender_focus(id);
-                }
-            });
-        }
-        app.viewport_status.open_key = None;
-        app.viewport_status.focus_field = None;
+        app.viewport_status.drop_details(ctx);
     }
     let members =
         if app.preferences.viewport_status_summary && items.len() >= 3 { items.into_iter().map(|item| item.id).collect() } else { Vec::new() };

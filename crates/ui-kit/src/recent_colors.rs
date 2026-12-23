@@ -1,53 +1,48 @@
-//! The colours picked last in any colour field, newest first (#9234). The host keeps the list in
-//! its saved settings and hands it to the colour pickers every frame through egui memory with
-//! [`share`]; the kit's colour popover shows it and adds finished picks.
+//! The last colours picked, which every colour picker of the app offers.
+use egui::{Context, Id};
 
-/// How many colours the recent list keeps.
+/// How many are kept.
 pub const MAX_RECENT_COLORS: usize = 12;
 
-/// The colours picked last, newest first, shared by every colour picker of the window.
+type Rgb = [u8; 3];
+
+/// The list the pickers share, newest first.
 #[derive(Clone, Default)]
-struct RecentColors {
-    colors: Vec<[u8; 3]>,
-    /// Picked since the app last took the list for its settings.
-    changed: bool,
+struct Recent {
+    colors: Vec<Rgb>,
+    /// It has picks the settings don't.
+    unsaved: bool,
 }
 
-fn recent_id() -> egui::Id {
-    egui::Id::unique("color_recent_colors")
+fn key() -> Id {
+    Id::unique("torno_recent_colors")
 }
 
-/// The recently picked colours, newest first.
-pub fn recent_colors(ctx: &egui::Context) -> Vec<[u8; 3]> {
-    ctx.data(|d| d.get_temp::<RecentColors>(recent_id())).map(|r| r.colors).unwrap_or_default()
+/// The list, newest first.
+pub fn recent_colors(ctx: &Context) -> Vec<Rgb> {
+    ctx.data(|data| data.get_temp::<Recent>(key())).unwrap_or_default().colors
 }
 
-/// Put a finished pick at the front of the recent list (once, capped).
-/// `replacing` is the colour the same popover added earlier while it stayed open: it goes if it
-/// is still the newest entry.
-pub fn remember_color(ctx: &egui::Context, rgb: [u8; 3], replacing: Option<[u8; 3]>) {
-    ctx.data_mut(|d| {
-        let recent = d.get_temp_mut_or_default::<RecentColors>(recent_id());
-        if replacing.is_some() && recent.colors.first().copied() == replacing {
-            recent.colors.remove(0);
-        }
-        recent.colors.retain(|c| *c != rgb);
-        recent.colors.insert(0, rgb);
-        recent.colors.truncate(MAX_RECENT_COLORS);
-        recent.changed = true;
+/// Adds a pick. `replacing` is the pick before it in the same popover, which it takes the place
+/// of, so that trying colours leaves one and not all of them.
+pub fn remember_color(ctx: &Context, rgb: Rgb, replacing: Option<Rgb>) {
+    ctx.data_mut(|data| {
+        let recent = data.get_temp_mut_or_default::<Recent>(key());
+        let tried = replacing.is_some() && recent.colors.first().copied() == replacing;
+        let older = recent.colors.iter().copied().skip(usize::from(tried)).filter(|color| *color != rgb);
+        recent.colors = std::iter::once(rgb).chain(older).take(MAX_RECENT_COLORS).collect();
+        recent.unsaved = true;
     });
 }
 
-/// Keep the saved list and the pickers' list the same; the app calls this every frame. Picks made
-/// since the last call are written to `saved`; otherwise `saved` (loaded, reset) is what the
-/// pickers show.
-pub fn share(ctx: &egui::Context, saved: &mut Vec<[u8; 3]>) {
+/// Keeps the list and the one in the settings the same, once a frame. New picks go to the
+/// settings; otherwise the settings rule, as when they are loaded or reset.
+pub fn share(ctx: &Context, saved: &mut Vec<Rgb>) {
     saved.truncate(MAX_RECENT_COLORS);
-    ctx.data_mut(|d| {
-        let recent = d.get_temp_mut_or_default::<RecentColors>(recent_id());
-        if recent.changed {
+    ctx.data_mut(|data| {
+        let recent = data.get_temp_mut_or_default::<Recent>(key());
+        if std::mem::take(&mut recent.unsaved) {
             saved.clone_from(&recent.colors);
-            recent.changed = false;
         } else if recent.colors != *saved {
             recent.colors.clone_from(saved);
         }

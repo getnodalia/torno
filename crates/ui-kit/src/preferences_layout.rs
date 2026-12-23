@@ -1,65 +1,71 @@
-//! Pure ordered option packing. Composite descendants belong to their parent's single cell.
+//! How a theme's options are laid out: which ones share a row and which wait behind "More".
+//! Only the order and the sizes; an option with its children is a single entry.
+
+/// The most options shown before the rest go behind "More".
+const SHOWN: usize = 10;
+/// The most options that need no titles between them.
+const UNTITLED: usize = 6;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Width {
+    /// Half a row.
     Narrow,
+    /// Several controls in one entry, half a row when they fit.
     Composite,
+    /// A row of its own.
     Wide,
 }
 
 pub struct Entry {
     pub width: Width,
     pub advanced: bool,
-    /// Measured minimum row width, including translated labels and controls.
+    /// The least width it can be drawn in, its translated label included.
     pub minimum: f32,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Plan {
+    /// The rows in sight, each with the indexes of its one or two entries.
     pub rows: Vec<Vec<usize>>,
+    /// The rows behind "More".
     pub more: Vec<Vec<usize>>,
     pub more_count: usize,
     pub section_labels: bool,
 }
 
+/// Four or five choices are drawn side by side and take a row; fewer fit half, more are a menu.
 pub fn choice_width(values: usize) -> Width {
-    if (4..=5).contains(&values) { Width::Wide } else { Width::Narrow }
+    match values {
+        4 | 5 => Width::Wide,
+        _ => Width::Narrow,
+    }
 }
 
-/// `width` is the usable width after the caller subtracts the inter-column gutter.
+/// Lays `entries` out in rows of `width`, the gutter between the halves already taken off.
 pub fn layout(entries: &[Entry], width: f32) -> Plan {
-    let mut main = Vec::new();
-    let mut more = Vec::new();
-    for (i, entry) in entries.iter().enumerate() {
-        if entry.advanced || main.len() >= 10 {
-            more.push(i);
+    let half = if width.is_finite() { width.max(0.0) / 2.0 } else { f32::NEG_INFINITY };
+    let mut plan = Plan { rows: Vec::new(), more: Vec::new(), more_count: 0, section_labels: entries.len() > UNTITLED };
+    let mut shown = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        let alone = entry.width == Width::Wide || entry.minimum > half;
+        let rows = if entry.advanced || shown == SHOWN {
+            plan.more_count += 1;
+            &mut plan.more
         } else {
-            main.push(i);
+            shown += 1;
+            &mut plan.rows
+        };
+        // A half row takes the next half, unless what came last has the row to itself.
+        let open = rows.last_mut().filter(|row| match row.as_slice() {
+            [other] => entries.get(*other).is_some_and(|other| other.width != Width::Wide && other.minimum <= half),
+            _ => false,
+        });
+        match open {
+            Some(row) if !alone => row.push(index),
+            _ => rows.push(vec![index]),
         }
     }
-    let pack = |indices: &[usize]| {
-        let mut rows: Vec<Vec<usize>> = Vec::new();
-        let mut pending = Vec::new();
-        for &i in indices {
-            let Some(entry) = entries.get(i) else { continue };
-            let wide = entry.width == Width::Wide || !width.is_finite() || entry.minimum > width.max(0.0) / 2.0;
-            if wide {
-                if !pending.is_empty() {
-                    rows.push(std::mem::take(&mut pending));
-                }
-                rows.push(vec![i]);
-            } else {
-                pending.push(i);
-                if pending.len() == 2 {
-                    rows.push(std::mem::take(&mut pending));
-                }
-            }
-        }
-        if !pending.is_empty() {
-            rows.push(pending);
-        }
-        rows
-    };
-    Plan { rows: pack(&main), more: pack(&more), more_count: more.len(), section_labels: entries.len() > 6 }
+    plan
 }
 
 #[cfg(test)]

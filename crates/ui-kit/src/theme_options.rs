@@ -1,147 +1,150 @@
-//! Standard behaviours are registered here; file declarations alone do not offer a control.
-use crate::theme_files::{OptionDef, OptionValue, ThemeFile};
+//! What the options of a theme file do. A file can ask for any of them; those that every app
+//! knows by name are the [`PROVIDERS`], and the rest only group others.
+use crate::theme_files::{MAX_OPTIONS, OptionDef, OptionValue, ThemeFile, ordered_options};
 use std::collections::BTreeMap;
 use torno_theme::Tokens;
 
+const BLUR: &str = "blur";
+const OPACITY: &str = "opacity";
+const TAB_COLOURS: &str = "tab_colours";
+const TAB_FADE: &str = "tab_fade_ms";
+
+/// The most a panel is blurred, in points.
+const MOST_BLUR: f32 = 60.0;
+/// The most a tab takes to change its colour, in milliseconds.
+const MOST_FADE: f32 = 600.0;
+
+/// The most options one can be under, with itself and one the file does not define.
+const DEEPEST: usize = MAX_OPTIONS + 1;
+
+/// The values chosen for the options of a file, by their ids.
+type Values = BTreeMap<String, OptionValue>;
+
+/// Whether an option can be used here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Availability {
     Available,
-    /// Message-catalog id, translated at the presentation boundary.
+    /// The computer cannot do it. The key of the text that tells why.
     Unavailable(&'static str),
-    /// A standard option this app provides no behaviour for; the host says why.
+    /// This app does nothing with it.
     Unsupported,
 }
 
-/// A standard option's behaviour. Its name and help are the host's text for its `id`.
+/// An option every app knows by name.
 pub struct Provider {
     pub id: &'static str,
     pub availability: fn() -> Availability,
+    /// Changes the colours of the theme.
     pub apply: fn(&mut Tokens, &OptionValue),
 }
 
-pub const PROVIDERS: &[Provider] = &[
-    Provider { id: "blur", availability: || Availability::Available, apply: apply_runtime_setting },
-    Provider { id: "opacity", availability: || Availability::Available, apply: apply_opacity },
-    Provider { id: "tab_colours", availability: || Availability::Available, apply: apply_runtime_setting },
-    Provider { id: "tab_fade_ms", availability: || Availability::Available, apply: apply_runtime_setting },
-];
-
-/// Hardware/OS state is resolved per app, outside the theme token cache. An unavailable
-/// ancestor disables its descendants in both the API and the UI.
-pub fn availability(file: &ThemeFile, id: &str, providers: &[Provider], blur: Availability) -> Availability {
-    let mut current = Some(id);
-    for _ in 0..=crate::theme_files::MAX_OPTIONS {
-        let Some(id) = current else { return Availability::Available };
-        if let Some(p) = provider(id, providers) {
-            let state = if id == "blur" && (p.availability)() == Availability::Available { blur } else { (p.availability)() };
-            if state != Availability::Available {
-                return state;
-            }
-        } else if standard(id) {
-            return Availability::Unsupported;
-        }
-        current = file.options.iter().find(|o| o.id == id).and_then(|o| o.parent.as_deref());
+impl Provider {
+    /// One that is always there.
+    const fn new(id: &'static str, apply: fn(&mut Tokens, &OptionValue)) -> Self {
+        Self { id, availability: || Availability::Available, apply }
     }
-    Availability::Unsupported
 }
 
-pub fn blur_radius(file: &ThemeFile, values: &BTreeMap<String, OptionValue>, blur: Availability) -> f32 {
-    let definitions = offered(file, PROVIDERS);
-    let Some(def) = definitions.iter().find(|o| o.id == "blur") else { return 0.0 };
-    if availability(file, "blur", PROVIDERS, blur) != Availability::Available {
-        return 0.0;
+/// The options Torno does something with. Those that change no colour are read when they are
+/// used, by [`blur_radius`] and [`tab_settings`].
+pub const PROVIDERS: &[Provider] =
+    &[Provider::new(BLUR, |_, _| ()), Provider::new(OPACITY, set_opacity), Provider::new(TAB_COLOURS, |_, _| ()), Provider::new(TAB_FADE, |_, _| ())];
+
+fn set_opacity(tokens: &mut Tokens, value: &OptionValue) {
+    if let OptionValue::Num(percent) = value {
+        tokens.apply_panel_opacity(*percent);
     }
-    let mut parent = def.parent.as_deref();
-    for _ in 0..crate::theme_files::MAX_OPTIONS {
-        let Some(id) = parent else { break };
-        if values.get(id) != Some(&OptionValue::Bool(true)) {
-            return 0.0;
-        }
-        parent = definitions.iter().find(|o| o.id == id).and_then(|o| o.parent.as_deref());
+}
+
+/// Whether `id` means the same in every app.
+pub fn standard(id: &str) -> bool {
+    [BLUR, OPACITY, TAB_COLOURS, TAB_FADE].contains(&id)
+}
+
+pub fn provider<'a>(id: &str, providers: &'a [Provider]) -> Option<&'a Provider> {
+    providers.iter().find(|provider| provider.id == id)
+}
+
+/// The option `id` and those it is under, from the inside out. One not in the file is an id with
+/// no definition, and ends it. A file with a circle in it is followed for as many steps as it can
+/// have options.
+fn line<'a>(options: &'a [OptionDef], id: &'a str) -> impl Iterator<Item = (&'a str, Option<&'a OptionDef>)> {
+    let find = move |id: &'a str| (id, options.iter().find(|option| option.id == id));
+    std::iter::successors(Some(find(id)), move |(_, option)| option.and_then(|option| option.parent.as_deref()).map(find)).take(DEEPEST + 1)
+}
+
+/// Whether the options `id` is under go round in a circle, so that none of them can be on.
+fn circular(options: &[OptionDef], id: &str) -> bool {
+    line(options, id).count() > DEEPEST
+}
+
+/// Whether an option can be used, and if not, the first reason up its line. That of the blur is
+/// known by the window it is drawn in.
+pub fn availability(file: &ThemeFile, id: &str, providers: &[Provider], blur: Availability) -> Availability {
+    let of = |id: &str| match provider(id, providers) {
+        Some(provider) => match (provider.availability)() {
+            Availability::Available if id == BLUR => blur,
+            state => state,
+        },
+        None if standard(id) => Availability::Unsupported,
+        None => Availability::Available,
+    };
+    if circular(&file.options, id) {
+        return Availability::Unsupported;
     }
-    match values.get("blur") {
-        Some(OptionValue::Num(n)) if n.is_finite() && (0.0..=60.0).contains(n) => *n,
+    line(&file.options, id).map(|(id, _)| of(id)).find(|state| *state != Availability::Available).unwrap_or(Availability::Available)
+}
+
+/// The options to show, in order. One under another that does nothing is left out with it.
+pub fn offered<'a>(file: &'a ThemeFile, providers: &[Provider]) -> Vec<&'a OptionDef> {
+    let works = |id: &str| !standard(id) || provider(id, providers).is_some();
+    let mut options = ordered_options(file);
+    options.retain(|option| !circular(&file.options, &option.id) && line(&file.options, &option.id).all(|(id, _)| works(id)));
+    options
+}
+
+/// Whether every option `option` is under is on.
+fn active(file: &ThemeFile, option: &OptionDef, values: &Values) -> bool {
+    line(&file.options, &option.id).skip(1).all(|(id, _)| values.get(id) == Some(&OptionValue::Bool(true)))
+}
+
+/// The value of the option `id`, if the file offers it.
+fn value<'a>(file: &ThemeFile, id: &str, values: &'a Values) -> Option<&'a OptionValue> {
+    values.get(id).filter(|_| offered(file, PROVIDERS).iter().any(|option| option.id == id))
+}
+
+/// Whether the file has the option of the blur, on or off.
+pub fn declares_blur(file: &ThemeFile) -> bool {
+    !file.needs_newer() && file.options.iter().any(|option| option.id == BLUR)
+}
+
+/// How much to blur what is behind the panels, in points. None if it is off or cannot be done.
+pub fn blur_radius(file: &ThemeFile, values: &Values, blur: Availability) -> f32 {
+    let on = offered(file, PROVIDERS).into_iter().find(|option| option.id == BLUR).is_some_and(|option| active(file, option, values))
+        && availability(file, BLUR, PROVIDERS, blur) == Availability::Available;
+    match values.get(BLUR) {
+        Some(OptionValue::Num(radius)) if on && (0.0..=MOST_BLUR).contains(radius) => *radius,
         _ => 0.0,
     }
 }
 
-/// All standard providers are registered; normalized declarations have validated ancestry.
-/// This query is also used by cold UI/API compositions and does not order/allocate a table.
-pub fn declares_blur(file: &ThemeFile) -> bool {
-    !file.needs_newer() && file.options.iter().any(|o| o.id == "blur")
-}
-
-/// Tab providers affect resolution/animation rather than the base palette. Undeclared values
-/// and inactive parents cannot enable them, even for a directly supplied theme.
-pub fn tab_settings(file: &ThemeFile, values: &BTreeMap<String, OptionValue>) -> (bool, f32) {
-    let offered = offered(file, PROVIDERS);
-    let enabled = offered.iter().any(|o| o.id == "tab_colours") && values.get("tab_colours") == Some(&OptionValue::Bool(true));
-    let duration = if enabled && offered.iter().any(|o| o.id == "tab_fade_ms") {
-        match values.get("tab_fade_ms") {
-            Some(OptionValue::Num(n)) if n.is_finite() => n.clamp(0.0, 600.0),
-            _ => 0.0,
-        }
-    } else {
-        0.0
+/// Whether the tabs have the colour of their workspace, and the milliseconds they take to change it.
+pub fn tab_settings(file: &ThemeFile, values: &Values) -> (bool, f32) {
+    let on = value(file, TAB_COLOURS, values) == Some(&OptionValue::Bool(true));
+    let fade = match value(file, TAB_FADE, values) {
+        Some(OptionValue::Num(time)) if on && time.is_finite() => time.clamp(0.0, MOST_FADE),
+        _ => 0.0,
     };
-    (enabled, duration)
+    (on, fade)
 }
 
-// Consumed by tab_settings or the blur-intent boundary; never store runtime state in tokens.
-fn apply_runtime_setting(_: &mut Tokens, _: &OptionValue) {}
-
-pub fn standard(id: &str) -> bool {
-    matches!(id, "opacity" | "blur" | "tab_colours" | "tab_fade_ms")
-}
-
-pub fn provider<'a>(id: &str, providers: &'a [Provider]) -> Option<&'a Provider> {
-    providers.iter().find(|p| p.id == id)
-}
-
-/// A child of an absent provider is absent too, even if it has a custom id.
-pub fn offered<'a>(file: &'a ThemeFile, providers: &[Provider]) -> Vec<&'a OptionDef> {
-    let ordered = crate::theme_files::ordered_options(file);
-    ordered
-        .iter()
-        .copied()
-        .filter(|option| {
-            let mut current = Some(*option);
-            for _ in 0..=crate::theme_files::MAX_OPTIONS {
-                let Some(def) = current else { return true };
-                if standard(&def.id) && provider(&def.id, providers).is_none() {
-                    return false;
-                }
-                current = def.parent.as_ref().and_then(|id| ordered.iter().find(|o| &o.id == id).copied());
-            }
-            false
-        })
-        .collect()
-}
-
-pub fn apply(file: &ThemeFile, values: &BTreeMap<String, OptionValue>, tokens: &mut Tokens) {
-    let offered = offered(file, PROVIDERS);
-    for def in &offered {
-        let mut parent = def.parent.as_deref();
-        let mut active = true;
-        for _ in 0..crate::theme_files::MAX_OPTIONS {
-            let Some(id) = parent else { break };
-            active &= values.get(id) == Some(&OptionValue::Bool(true));
-            active &= provider(id, PROVIDERS).is_none_or(|p| (p.availability)() == Availability::Available);
-            parent = offered.iter().find(|o| o.id == id).and_then(|o| o.parent.as_deref());
-        }
-        if let Some(provider) = provider(&def.id, PROVIDERS)
-            && active
-            && (provider.availability)() == Availability::Available
-            && let Some(value) = values.get(&def.id)
-        {
+/// Changes the colours of the theme as its options say.
+pub fn apply(file: &ThemeFile, values: &Values, tokens: &mut Tokens) {
+    let usable = |id: &str| provider(id, PROVIDERS).is_none_or(|provider| (provider.availability)() == Availability::Available);
+    for option in offered(file, PROVIDERS) {
+        let on = active(file, option, values) && line(&file.options, &option.id).all(|(id, _)| usable(id));
+        if let (true, Some(provider), Some(value)) = (on, provider(&option.id, PROVIDERS), values.get(&option.id)) {
             (provider.apply)(tokens, value);
         }
-    }
-}
-
-/// Adapt the option value; all colour math belongs to the theme boundary.
-fn apply_opacity(t: &mut Tokens, value: &OptionValue) {
-    if let OptionValue::Num(percent) = value {
-        t.apply_panel_opacity(*percent);
     }
 }

@@ -16,7 +16,7 @@ fn backing_hover_text_describes_the_widget_for_accessibility() {
     let mut open = false;
     let mut draw = |ui: &mut Ui| {
         crate::checkbox(ui, "Keep", &mut keep).backing_on_hover_text("Keeps the file");
-        crate::checkbox(ui, "Open", &mut open).backing_on_hover_text_at_pointer("Opens it");
+        crate::checkbox(ui, "Open", &mut open).backing_on_hover_text("Opens it");
         ui.label("Note").backing_on_hover_text("A note");
     };
     crate::test_support::raw_frame(&ctx, raw_input(), &mut draw);

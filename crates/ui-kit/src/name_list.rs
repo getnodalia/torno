@@ -1,117 +1,109 @@
-//! A list of named rows, such as the web app's stored files: the name takes the width the other
-//! cells leave. Built on the kit's table grid; see `docs/ui-kit.md` for tokens and usage.
-use super::metrics::dimension;
-use super::table::{Column, Table, TableRow, table_custom};
-use crate::BackingTooltipExt as _;
-use egui::{Response, Ui, vec2};
+//! Lists of things known by a name, such as stored files: the name takes the room that the
+//! other cells of its row leave.
+use crate::metrics::dimension;
+use crate::table::{Column, Table, TableRow, table_custom};
+use crate::{BackingTooltipExt as _, paint_text};
+use egui::{Align, FontId, Layout, Rect, Response, Role, Sense, TextWrapMode, Ui, UiBuilder, WidgetInfo, vec2};
 use torno_theme::Tokens;
+use torno_ui_registry::{publish_count, publish_rect};
 
-/// Columns past this are ignored: a list of named rows has a handful of cells.
-const MAX_COLUMNS: usize = 16;
+/// More cells than this in a row are ignored.
+const MAX_CELLS: usize = 16;
+/// The room a cell is laid out in to know its width.
+const UNLIMITED: f32 = 4096.0;
 
-/// Widest a cell past the name is laid out and measured, in points.
-const MEASURE_WIDTH: f32 = 4096.0;
-
-/// Draw a list whose first column, the name, takes every point the other columns leave. A name
-/// is only cut, with an ellipsis and the full name on hover, when even that width is too narrow.
-/// The other columns are as wide as their widest cell, measured as the rows are drawn: a frame
-/// whose measurement changed is discarded and drawn again, so a new row never overlaps.
-/// `columns` names the columns for automation (`dialog:table:{id}:{key}:cell:{column}`); no
-/// header is drawn. Tokens: form_label_width, font_label, form_ink, space_8, table_row_height.
+/// Shows the rows that `add` gives. The first of `columns` is the name; the others are as wide
+/// as their widest cell. That is known once the rows are drawn, so a pass where it changes is
+/// thrown away and drawn again.
 pub fn name_list(ui: &mut Ui, id: &str, columns: &[&str], empty: &str, add: impl FnOnce(&mut NameList<'_, '_>)) {
-    let t = Tokens::get();
-    let columns = columns.get(..columns.len().min(MAX_COLUMNS)).unwrap_or_default();
     let key = ui.scope_id().with(("name_list", id));
-    let measured: Vec<f32> = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+    let known: Vec<f32> = ui.data(|data| data.get_temp(key)).unwrap_or_default();
     let grid: Vec<Column<'_>> = columns
         .iter()
+        .take(MAX_CELLS)
         .enumerate()
-        .map(|(i, label)| {
-            if i == 0 {
-                Column::new(label, 1.0).flex().min_content_width(t.form_label_width)
-            } else {
-                Column::new(label, 0.0).min_content_width(measured.get(i).copied().unwrap_or(0.0))
-            }
+        .map(|(index, title)| match index {
+            0 => Column::new(title, 1.0).flex().min_content_width(Tokens::get().form_label_width),
+            _ => Column::new(title, 0.0).min_content_width(known.get(index).copied().unwrap_or_default()),
         })
         .collect();
-    let mut widest = vec![0.0; columns.len()];
-    table_custom(ui, id, &grid, empty, |ui, table| add(&mut NameList { ui, table, widest: &mut widest }));
-    let settled = widest.len() == measured.len() && widest.iter().zip(&measured).all(|(a, b)| (a - b).abs() <= 0.5);
-    if !settled {
-        ui.data_mut(|d| d.insert_temp(key, widest));
-        ui.ctx().request_discard("name list measured its cells");
+    let mut needed = vec![0.0; grid.len()];
+    table_custom(ui, id, &grid, empty, |ui, table| add(&mut NameList { ui, table, needed: &mut needed }));
+    let same = |(now, before): (&f32, &f32)| (now - before).abs() <= 0.5;
+    if needed.len() != known.len() || !needed.iter().zip(&known).all(same) {
+        ui.data_mut(|data| data.insert_temp(key, needed));
+        ui.ctx().request_discard("the cells of a name list changed their width");
     }
 }
 
-/// The rows of a [`name_list`].
+/// Where [`name_list`] takes its rows.
 pub struct NameList<'a, 'b> {
     ui: &'a mut Ui,
     table: &'a mut Table<'b>,
-    widest: &'a mut Vec<f32>,
+    needed: &'a mut [f32],
 }
 
 impl NameList<'_, '_> {
-    /// One row; `key` (the name, say) identifies it for automation. Cells go left to right.
+    /// A row, known to tools by `key`. `add` fills its cells from left to right.
     pub fn row(&mut self, key: &str, add: impl FnOnce(&mut NameRow<'_, '_>)) -> Response {
-        let widest = &mut *self.widest;
-        self.table.row(self.ui, key, false, |row| add(&mut NameRow { row, widest, column: 0 }))
+        let needed = &mut *self.needed;
+        self.table.row(self.ui, key, false, |row| add(&mut NameRow { row, needed, next: 0 }))
     }
 }
 
-/// The cells of one [`NameList`] row.
+/// A row of a [`NameList`].
 pub struct NameRow<'a, 'b> {
     row: &'a mut TableRow<'b>,
-    widest: &'a mut Vec<f32>,
-    column: usize,
+    needed: &'a mut [f32],
+    next: usize,
 }
 
 impl NameRow<'_, '_> {
-    /// The name, in the next cell (the first, normally).
+    /// The next cell is this name.
     pub fn name(&mut self, name: &str) -> Response {
         self.cell(|ui| name_text(ui, name))
     }
 
-    /// Any content in the next cell, such as a name editor, a size or row actions. Past the name,
-    /// the content's own width sets the column's width.
+    /// The next cell is what `add` draws.
     pub fn cell<R>(&mut self, add: impl FnOnce(&mut Ui) -> R) -> R {
-        let column = self.column;
-        self.column += 1;
-        let widest = &mut *self.widest;
-        self.row.cell(|ui| {
-            if column == 0 {
-                return add(ui);
-            }
-            // Lay the content out at its own width (no eliding, wrapping or shrinking to the
-            // current column), so the measurement can grow the column; the cell still clips.
-            let rect = egui::Rect::from_min_size(ui.max_rect().min, vec2(MEASURE_WIDTH, ui.max_rect().height()));
-            let inner = ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                let result = add(ui);
-                (result, ui.min_rect().width())
-            });
-            let (result, used) = inner.inner;
-            if let Some(width) = widest.get_mut(column) {
-                *width = width.max(dimension(used).min(MEASURE_WIDTH).ceil());
-            }
-            result
-        })
+        let index = self.next;
+        self.next += 1;
+        if index == 0 {
+            return self.row.cell(add);
+        }
+        let mut width = 0.0;
+        let inner = self.row.cell(|ui| {
+            // Free of the column's present width, which could only cut it and never let it grow.
+            // The cell clips what does not fit until the column has its width.
+            let place = ui.max_rect();
+            let free = Rect::from_min_size(place.min, vec2(UNLIMITED, place.height()));
+            let whole = |ui: &mut Ui| {
+                ui.style_mut().wrap_mode = Some(TextWrapMode::Extend);
+                let inner = add(ui);
+                width = dimension(ui.min_rect().width()).min(UNLIMITED).ceil();
+                inner
+            };
+            ui.scope_builder(UiBuilder::new().max_rect(free).layout(Layout::left_to_right(Align::Center)), whole).inner
+        });
+        if let Some(needed) = self.needed.get_mut(index) {
+            *needed = needed.max(width);
+        }
+        inner
     }
 }
 
-/// One line of name text across the cell. Only a name that does not fit is cut with an ellipsis
-/// and given its full text on hover. Tokens: font_label, form_ink, control_height.
+/// A name in one line, with the whole of it as its tooltip when it is cut.
 fn name_text(ui: &mut Ui, name: &str) -> Response {
     let t = Tokens::get();
-    let font = egui::FontId::proportional(t.font_label);
-    let (rect, response) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), super::row_height()), egui::Sense::hover());
-    let mut job = egui::text::LayoutJob::single_section(name.to_owned(), egui::TextFormat::simple(font.clone(), t.form_ink));
-    job.wrap.max_width = rect.width();
-    job.wrap.max_rows = 1;
-    let cut = ui.fonts_mut(|fonts| fonts.layout_job(job)).elided;
-    super::text::paint_text(ui, rect, name, font, t.form_ink, false);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), name));
-    let id = format!("dialog:name:{name}");
-    torno_ui_registry::publish_rect(&id, rect);
-    torno_ui_registry::publish_count(&format!("{id}:cut"), f64::from(u8::from(cut)));
+    let font = FontId::proportional(t.font_label);
+    let size = vec2(dimension(ui.available_width()), crate::row_height());
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let whole = ui.painter().layout_no_wrap(name.to_owned(), font.clone(), t.form_ink);
+    let cut = whole.size().x > rect.width() || whole.rows.len() > 1;
+    paint_text(ui, rect, name, font, t.form_ink, false);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), name));
+    let handle = format!("dialog:name:{name}");
+    publish_rect(&handle, rect);
+    publish_count(&format!("{handle}:cut"), f64::from(u8::from(cut)));
     if cut { response.backing_on_hover_text(name) } else { response }
 }

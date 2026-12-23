@@ -473,7 +473,7 @@ fn viewport_status_specimens_clear_and_open_keys_without_engine_changes() {
 }
 
 #[test]
-fn viewport_status_kinds_keep_shape_outline_and_typography_across_themes() {
+fn viewport_status_kinds_keep_shape_ground_and_typography_across_themes() {
     use crate::ui_kit::{StatusItem, StatusKind, StatusPresentation, viewport_status_item};
     let previous = (torno_theme::is_dark(), torno_theme::vision());
     assert_ne!(StatusKind::Mode.icon(), StatusKind::Result.icon());
@@ -483,16 +483,19 @@ fn viewport_status_kinds_keep_shape_outline_and_typography_across_themes() {
             torno_theme::set_dark(dark);
             torno_theme::set_vision(vision);
             let t = Tokens::get();
-            for (kind, outline) in [(StatusKind::Mode, t.accent), (StatusKind::Result, t.border), (StatusKind::Attention, t.warning)] {
+            let result = t.text_dim.gamma_multiply(0.1);
+            let attention = t.warning.gamma_multiply(0.12);
+            for (kind, ground) in [(StatusKind::Mode, t.accent_soft), (StatusKind::Result, result), (StatusKind::Attention, attention)] {
                 let ctx = crate::fonts::test_context();
                 let item = StatusItem { id: "test".into(), kind, name: "Draft".into(), setting: "Z · 1°".into(), has_key: true, editable: false };
                 let output = crate::test_support::frame(&ctx, egui::RawInput::default(), |ui| {
                     viewport_status_item(ui, &item, &mut StatusPresentation::default());
                 });
-                let (mut border, mut mono, mut name) = (false, false, false);
+                let (mut pill, mut disc, mut mono, mut name) = (false, false, false, false);
                 for shape in &output.shapes {
                     crate::test_support::each_shape(&shape.shape, &mut |shape| match shape {
-                        Shape::Rect(rect) if rect.fill == t.overlay && rect.stroke.color == outline => border = true,
+                        Shape::Rect(rect) if rect.fill == t.overlay && rect.stroke.is_empty() => pill = true,
+                        Shape::Circle(circle) if circle.fill == ground => disc = true,
                         Shape::Text(text) if text.galley.job.text == item.setting => {
                             mono = text.galley.job.sections.first().is_some_and(|s| s.format.font_id.family == egui::FontFamily::Monospace);
                         }
@@ -507,7 +510,7 @@ fn viewport_status_kinds_keep_shape_outline_and_typography_across_themes() {
                         _ => {}
                     });
                 }
-                assert!(border && mono && name, "{dark:?} {vision:?} {kind:?}: outline {border}, mono {mono}, name {name}");
+                assert!(pill && disc && mono && name, "{dark:?} {vision:?} {kind:?}: pill {pill}, disc {disc}, mono {mono}, name {name}");
             }
         }
     }
@@ -2744,7 +2747,7 @@ fn summary_menu_yields_to_preferences_and_command_dialog_without_resuming_or_ste
         h.frames(frames);
         assert!(!egui::Popup::is_any_open(&h.ctx), "{owner} dismisses the lower Summary popup");
         assert!(crate::scenario::rect_of("menu:viewport_status_clear_all").is_none());
-        let heading = torno_ui_text::tr("ui.viewport_status_summary_heading").to_uppercase();
+        let heading = torno_ui_text::tr("ui.viewport_status_summary_heading").to_owned();
         assert!(!h.shapes.iter().any(|shape| contains_text(&shape.shape, &heading)), "no Summary list paints over {owner}");
         if owner != "command" {
             h.step(&json!({"click":{"handle":"prefs:search"}})).unwrap();

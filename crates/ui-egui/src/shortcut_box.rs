@@ -404,7 +404,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let ribbon = ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("sc_ribbon_search")));
     if !open {
         app.sbox.focus = false;
-        ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique("sc_sbox_text")));
+        ctx.memory_mut(|m| m.surrender_focus(egui::Id::unique(ui_kit::SEARCH_TEXT_ID)));
         if progress == 0.0 {
             app.sbox.at = None;
         }
@@ -474,20 +474,17 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let invalid = typed(&query).is_some_and(|(_, result)| result.is_err());
                     let key = crate::keymap::display_for(app, "ui.palette");
-                    let field = ui_kit::CommandSearch::field(
-                        ui,
-                        &mut query,
-                        invalid,
-                        std::mem::take(&mut app.sbox.focus),
+                    let field = ui_kit::SearchField {
+                        height: field_size.y,
+                        progress,
                         open,
-                        ui_kit::SearchFieldGeometry {
-                            height: field_size.y,
-                            progress,
-                            radius: ui_kit::CommandSearch::field_radius(progress, ui_kit::Container::new(ctx, ui_kit::Surface::Chrome).floating()),
-                        },
-                        key.as_deref(),
-                        MAX_QUERY,
-                    );
+                        focus: std::mem::take(&mut app.sbox.focus),
+                        invalid,
+                        floating: Container::new(ctx, Surface::Chrome).floating(),
+                        key: key.as_deref(),
+                        limit: MAX_QUERY,
+                    }
+                    .show(ui, &mut query);
                     if !open && progress == 0.0 {
                         if field.clicked()
                             || ui.interact(Rect::from_min_size(pos, field_size), ui.scope_id().with("search_open"), egui::Sense::click()).clicked()
@@ -752,7 +749,7 @@ mod tests {
     fn the_search_field_asks_for_focus_once_per_opening() {
         let mut app = SolveApp::new(torno_engine::Session::default(), Default::default());
         let ctx = crate::fonts::test_context();
-        let field = egui::Id::unique("sc_sbox_text");
+        let field = egui::Id::unique(ui_kit::SEARCH_TEXT_ID);
         open(&mut app, None);
         frame(&mut app, &ctx);
         frame(&mut app, &ctx);
@@ -1036,7 +1033,7 @@ mod tests {
         assert_eq!(h.app.session.doc.features.len(), 1, "{:?}", h.app.status);
         assert!(h.app.ui.palette_open);
         assert_eq!(h.app.sbox.text, query);
-        assert!(h.ctx.memory(|m| m.has_focus(egui::Id::unique("sc_sbox_text"))));
+        assert!(h.ctx.memory(|m| m.has_focus(egui::Id::unique(ui_kit::SEARCH_TEXT_ID))));
         h.step(&json!({"key":"Enter"})).unwrap();
         h.frames(2);
         assert_eq!(h.app.session.doc.features.len(), 2);
@@ -1158,7 +1155,7 @@ mod tests {
         assert_eq!(footer, Rect::from_min_max(pos2(sheet.left(), footer.top()), sheet.right_bottom()));
         // Inspect native accessibility widgets, not just aliases or painted labels.
         let nodes = &h.output.accesskit_update.as_ref().unwrap().nodes;
-        let search_edit = h.ctx.read_response(egui::Id::unique("sc_sbox_text")).unwrap().rect;
+        let search_edit = h.ctx.read_response(egui::Id::unique(ui_kit::SEARCH_TEXT_ID)).unwrap().rect;
         let fields: Vec<_> = nodes
             .iter()
             .filter(|(_, n)| n.role() == egui::accesskit::Role::TextInput)

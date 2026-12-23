@@ -17,6 +17,8 @@ fn blocks() -> Harness {
     h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
     h.app.run("solid.box", json!({"length": 20, "width": 30, "height": 20, "corner": [50, 0, 0], "body_name": "Other"})).unwrap();
     h.step(&json!({"call": "ui.view", "params": {"view": "top"}})).unwrap();
+    // Further away than the view fits them, clear of the dialog and of the 3D controls beside it.
+    h.app.cam.distance *= 1.25;
     h.settle();
     h
 }

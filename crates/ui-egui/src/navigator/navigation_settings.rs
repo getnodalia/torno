@@ -126,7 +126,7 @@ pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: 
 pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &[&str; NAV_ANCHORS]) -> Option<usize> {
     let t = Ink::get();
     torno_ui_kit::settings_form(ui, 0.0, |ui| {
-        torno_ui_kit::layout::sized_row(ui, label, navigation_anchor_size().y + t.space_16 + t.space_4, |ui| {
+        torno_ui_kit::sized_row(ui, label, navigation_anchor_size().y + t.space_16 + t.space_4, |ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = t.space_4;
                 torno_ui_kit::settings_inline_note(ui, label);

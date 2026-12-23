@@ -12,6 +12,7 @@ pub mod frame;
 pub mod prefs_window;
 pub mod ribbon_paint;
 
+mod picture;
 pub mod start_page;
 pub mod theme_files;
 pub mod theme_options;
@@ -20,10 +21,12 @@ pub mod view_compass;
 mod actions;
 mod assistant;
 mod assistant_entry;
-mod attention;
+mod cards;
+mod catalog;
 pub mod checks;
 mod choice;
 mod color;
+mod command_search;
 mod compare;
 pub mod container;
 mod dash;
@@ -31,40 +34,44 @@ mod details;
 mod disclosure;
 mod drag;
 mod fields;
-pub mod file_view;
+mod form;
 mod framing;
 mod grid;
 mod grid_tsv;
+mod help_icon;
 pub mod icons;
 mod keyboard_focus;
-pub mod layout;
 mod look_chain;
 pub mod menu;
 mod metrics;
 mod name_list;
+mod note;
 pub mod panel;
 mod panel_host;
 pub mod preferences;
 mod preferences_assistant;
-#[allow(dead_code, reason = "composed by the Preferences pages of #9875 to #9883")]
-pub mod preferences_cards;
 mod preferences_layout;
 mod preferences_navigation;
-mod preferences_small;
 mod radial;
 pub mod recent_colors;
 mod reports;
-mod search;
+mod section;
+mod segments;
+mod settings_block;
+mod settings_marks;
 pub mod settings_search;
 mod shortcuts;
 mod sphere;
 mod stages;
 mod status;
+mod suggestions;
+mod swatch;
 mod table;
 pub mod text;
 mod text_menu;
 mod theme_picker;
 mod theme_sample;
+mod thumbnail;
 pub mod type_face;
 mod value_focus;
 mod viewport_status;
@@ -74,10 +81,12 @@ pub use actions::*;
 pub use actions::{Button, button};
 pub use assistant::*;
 pub use assistant_entry::*;
-pub use attention::*;
+pub use cards::*;
+pub use catalog::*;
 pub use checks::*;
 pub use choice::*;
 pub use color::*;
+pub use command_search::{CommandSearch, SEARCH_TEXT_ID, SearchBadge, SearchField};
 pub use compare::*;
 pub use container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, Surface};
 pub use container::{SHELL_GAP, input_blocked, set_input_blocked};
@@ -87,35 +96,34 @@ pub use disclosure::*;
 pub use drag::*;
 pub use fields::*;
 pub use fields::{Expressions, cell_editor, install_expressions, wide_cell_editor};
-pub use file_view::Icon;
-pub use file_view::{FileView, RecentRow, RecoveryMessage, SampleCard};
+pub use form::label as row_label;
+pub use form::*;
 pub use framing::*;
 pub use grid::{CellEditor, CellKind, Edit, Gesture, Grid, GridColumn, GridOutput, GridSource, RowRef};
 pub use grid_tsv::{read_tsv, write_tsv};
+pub use help_icon::*;
 pub use keyboard_focus::*;
-pub use layout::*;
 pub use look_chain::{LookStep, look_chain};
 pub use menu::{Item, ItemIcon, LIST_W};
 pub use menu::{Menu, MenuItem, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
 pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
 pub use name_list::{NameList, NameRow, name_list};
-pub use panel::{
-    ComputeStatus, FeatureOptions, InspectorAction, InspectorNames, Panel, Part, StackCard, StackSlot, WindowPage, WorkspaceOptions,
-    inspector_header, panel_header_hover, within,
-};
+pub use note::*;
+pub use panel::{ComputeStatus, FeatureOptions, Panel, Part, WindowPage, panel_header_hover, within};
 pub use panel::{DialogButtons, Window};
 #[cfg(any(test, feature = "test-support"))]
 pub use panel::{collapsible_header, header};
 pub use panel_host::*;
+pub use picture::Icon;
 pub use preferences::*;
 pub use preferences_assistant::*;
-#[allow(unused_imports, reason = "composed by the Preferences pages of #9875 to #9883")]
-pub use preferences_cards::*;
 pub use preferences_navigation::*;
-pub use preferences_small::*;
 pub use radial::{RADIAL_RADIUS, radial_menu};
 pub use reports::*;
-pub use search::{CommandSearch, SearchBadge, SearchFieldGeometry};
+pub use section::*;
+pub use segments::*;
+pub use settings_block::*;
+pub use settings_marks::*;
 pub use shortcuts::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use sphere::sphere_preview;
@@ -123,6 +131,8 @@ pub use sphere::{FinishKind, Sphere, sphere_thumbnail};
 pub use sphere::{SphereTile, sphere_cursor, sphere_grid, sphere_grid_drag, sphere_preview_with_source};
 pub use stages::{Cards, StageAction, StageBar};
 pub use status::*;
+pub use suggestions::*;
+pub use swatch::*;
 pub use table::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use test_support::{checkbox_shapes as test_checkbox_shapes, raster as test_raster, textures_update as test_textures_update};
@@ -134,6 +144,7 @@ pub use text::paint_text;
 pub use text_menu::menu_open as text_menu_open;
 pub use theme_picker::*;
 pub use theme_sample::{ThemeSample, paint_theme_sample};
+pub use thumbnail::*;
 pub use value_focus::*;
 pub use viewport_status::*;
 
@@ -145,8 +156,6 @@ mod slider_tests;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "test_support_tests.rs"]
 pub mod test_support;
-
-pub use layout::label as row_label;
 
 /// Whether `need` points fit in `have`, answered so that a scrollbar coming and going (it takes
 /// `ui.spacing().scroll.allocated_width()` of the width) does not flip it: what has fitted keeps

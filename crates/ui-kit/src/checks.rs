@@ -1,138 +1,145 @@
-//! The only checkbox box and check glyph, shared by inline, palette, grid and menu rows.
-use crate::BackingTooltipExt as _;
-use egui::{Rect, Response, Ui, pos2, vec2};
+//! Checkboxes, and the tick that menus, grids and reports share with them.
+use crate::settings_search as search;
+use crate::text::{on_pixel, paint_text};
+use crate::{BackingTooltipExt as _, dimension};
+use egui::{Color32, FontId, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, TextWrapMode, Ui, Vec2, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
+use torno_ui_text::tr_label;
 
-/// Fixed logical size and pixel-aligned origin, independent of a caller's fonts or spacing.
-pub(super) fn box_at(ui: &Ui, center: egui::Pos2) -> Rect {
-    let t = Tokens::get();
-    let ppp = ui.ctx().pixels_per_point();
-    let min = center - vec2(t.space_14, t.space_14) / 2.0;
-    Rect::from_min_size(pos2((min.x * ppp).round() / ppp, (min.y * ppp).round() / ppp), vec2(t.space_14, t.space_14))
+/// The box of a checkbox with its middle at `center`, on whole pixels.
+pub(super) fn box_at(ui: &Ui, center: Pos2) -> Rect {
+    let side = Tokens::get().space_14;
+    let corner = center - Vec2::splat(side / 2.0);
+    Rect::from_min_size(pos2(on_pixel(ui, corner.x), on_pixel(ui, corner.y)), Vec2::splat(side))
 }
 
-/// One path for every tick, including menu rows. Mixed state uses a horizontal bar.
-pub fn paint_check_glyph(painter: &egui::Painter, square: Rect, mixed: bool, ink: egui::Color32) {
+/// The tick, or the bar of what is only on in part, inside `square`.
+pub fn paint_check_glyph(painter: &Painter, square: Rect, mixed: bool, ink: Color32) {
     let t = Tokens::get();
     let mark = square.shrink(t.space_3);
-    let points = if mixed { vec![mark.left_center(), mark.right_center()] } else { vec![mark.left_center(), mark.center_bottom(), mark.right_top()] };
-    painter.add(egui::Shape::line(points, egui::Stroke::new(t.space_2, ink)));
+    let mut line = vec![mark.left_center()];
+    if mixed {
+        line.push(mark.right_center());
+    } else {
+        line.extend([mark.center_bottom(), mark.right_top()]);
+    }
+    painter.add(Shape::line(line, Stroke::new(t.space_2, ink)));
 }
 
-/// All states use the same geometry. Disabled opacity is inherited from egui's disabled UI.
+/// Draws the box as it stands.
 pub(super) fn paint_box(ui: &Ui, square: Rect, response: &Response, on: bool, mixed: bool) {
     let t = Tokens::get();
-    let selected = on || mixed;
-    let border = if selected || response.hovered() || response.has_focus() { t.form_primary } else { t.control_border };
-    let fill = if t.borders.bevel.is_some() {
-        t.input_fill()
-    } else if selected {
-        t.form_primary_fill
-    } else if response.hovered() {
-        t.hover
-    } else {
-        t.control_fill
+    let marked = on || mixed;
+    let sunken = t.borders.bevel;
+    let fill = match (sunken, marked, response.hovered()) {
+        (Some(_), ..) => t.input_fill(),
+        (None, true, _) => t.form_primary_fill,
+        (None, false, true) => t.hover,
+        (None, false, false) => t.control_fill,
     };
-    ui.painter().rect(
-        square,
-        t.radius_sm,
-        fill,
-        // The one control with an outline at rest: an empty box is nothing but its edge.
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
-    if let Some(bevel) = t.borders.bevel {
+    // The only control with an edge at rest: without it an empty box would be nothing at all.
+    let edge = if marked || response.hovered() || response.has_focus() { t.form_primary } else { t.control_border };
+    ui.painter().rect(square, t.radius_sm, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+    if let Some(bevel) = sunken {
         bevel.paint(ui.painter(), square, t.radius_sm, true, response.enabled());
     }
-    if selected {
-        paint_check_glyph(ui.painter(), square, mixed, if t.borders.bevel.is_some() { t.form_ink } else { t.on_accent });
+    if marked {
+        let ink = if sunken.is_some() { t.form_ink } else { t.on_accent };
+        paint_check_glyph(ui.painter(), square, mixed, ink);
     }
     if response.has_focus() {
-        ui.painter().rect_stroke(square.expand(t.space_2), t.radius_sm, egui::Stroke::new(1.0, t.form_primary), egui::StrokeKind::Outside);
+        let around = square.expand(t.space_2);
+        ui.painter().rect_stroke(around, t.radius_sm, Stroke::new(1.0, t.form_primary), StrokeKind::Outside);
     }
 }
 
-/// Checkboxes only via crate::checkbox. Labels, accessibility, keyboard and response stay native.
+/// A box and its label.
 pub fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
-    checkbox_indeterminate(ui, label, value, false)
+    Check { label, icon: "", mixed: false }.show(ui, value)
 }
 
-/// A checkbox with a command's icon between the box and the label (Customize Toolbar, #11471).
-/// The icon is part of the target. Tokens: as [`checkbox`], plus space_16 for the icon.
+/// A box, an icon and a label.
 pub fn checkbox_icon(ui: &mut Ui, label: &str, icon: &str, value: &mut bool) -> Response {
-    check_row(ui, label, icon, value, false)
+    Check { label, icon, mixed: false }.show(ui, value)
 }
 
-/// Mixed values become checked when activated; the caller owns whether selection is mixed.
-/// Tokens: space_14/3/2/6, radius_sm, control_fill/border, form_primary/ink, hover, on_accent.
+/// A box for several things at once, `mixed` when only some are on. A click turns all on.
 pub fn checkbox_indeterminate(ui: &mut Ui, label: &str, value: &mut bool, mixed: bool) -> Response {
-    check_row(ui, label, "", value, mixed)
+    Check { label, icon: "", mixed }.show(ui, value)
 }
 
-/// The box, then `icon` when it is not empty, then the label.
-fn check_row(ui: &mut Ui, label: &str, icon: &str, value: &mut bool, mixed: bool) -> Response {
-    super::settings_search::note_unlabelled(ui, &[label]);
-    if super::settings_search::querying(ui) && !super::settings_search::visible(ui, &[label]) {
-        return super::settings_search::hidden_response(ui);
-    }
-    let t = Tokens::get();
-    let font = egui::FontId::proportional(t.font_label);
-    let gap = if label.is_empty() { 0.0 } else { t.space_6 };
-    let icon_width = if icon.is_empty() { 0.0 } else { t.space_6 + t.space_16 };
-    let wrap = ui.style().wrap_mode == Some(egui::TextWrapMode::Wrap);
-    let galley = if wrap {
-        ui.painter().layout(label.to_owned(), font.clone(), t.form_ink, (ui.available_width() - t.space_14 - icon_width - gap).max(0.0))
-    } else {
-        ui.painter().layout_no_wrap(label.to_owned(), font.clone(), t.form_ink)
-    };
-    let width =
-        (t.space_14 + icon_width + gap + galley.size().x).max(ui.spacing().interact_size.y).min(super::metrics::dimension(ui.available_width()));
-    let height = ui.spacing().interact_size.y.max(t.space_14).max(galley.size().y).max(if icon.is_empty() { 0.0 } else { t.space_16 });
-    let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), egui::Sense::click());
-    super::settings_search::remember(ui, label, rect);
-    super::settings_search::follow(ui, label, rect);
-    if response.clicked() {
-        *value = mixed || !*value;
-        response.mark_changed();
-    }
-    let square = box_at(ui, pos2(rect.left() + t.space_14 / 2.0, rect.center().y));
-    paint_box(ui, square, &response, *value, mixed && !response.changed());
-    if !icon.is_empty() {
-        let at = Rect::from_center_size(pos2(square.right() + t.space_6 + t.space_16 / 2.0, rect.center().y), vec2(t.space_16, t.space_16));
-        super::icons::paint_icon(&ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), at, icon, 1.0);
-    }
-    let text_rect = Rect::from_min_max(pos2((square.right() + icon_width + gap).min(rect.right()), rect.top()), rect.max);
-    if wrap {
-        let ppp = ui.ctx().pixels_per_point().max(0.5);
-        let at = pos2((text_rect.left() * ppp).round() / ppp, ((text_rect.center().y - galley.size().y / 2.0) * ppp).round() / ppp);
-        ui.painter().with_clip_rect(ui.clip_rect().intersect(text_rect)).galley(at, galley, t.form_ink);
-    } else {
-        super::text::paint_text(ui, text_rect, label, font, t.form_ink, false);
-    }
-    response.widget_info(|| {
-        let accessible = if label.is_empty() { torno_ui_text::tr_label(super::row_label(ui)) } else { label };
-        let mut info = egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, accessible);
-        if mixed && !response.changed() {
-            info.selected = None;
+struct Check<'a> {
+    label: &'a str,
+    icon: &'a str,
+    mixed: bool,
+}
+
+impl Check<'_> {
+    fn show(self, ui: &mut Ui, value: &mut bool) -> Response {
+        search::note_unlabelled(ui, &[self.label]);
+        if search::querying(ui) && !search::visible(ui, &[self.label]) {
+            return search::hidden_response(ui);
         }
-        info
-    });
-    super::layout::publish_geometry(ui, &response);
-    response
+        let t = Tokens::get();
+        let font = FontId::proportional(t.font_label);
+        // Where the words start: after the box and the icon, each with its gap.
+        let icon = if self.icon.is_empty() { 0.0 } else { t.space_6 + t.space_16 };
+        let lead = t.space_14 + icon + if self.label.is_empty() { 0.0 } else { t.space_6 };
+        let wraps = ui.style().wrap_mode == Some(TextWrapMode::Wrap);
+        let room = if wraps { dimension(ui.available_width() - lead) } else { f32::INFINITY };
+        let words = ui.painter().layout(self.label.to_owned(), font.clone(), t.form_ink, room);
+
+        let least = ui.spacing().interact_size.y;
+        let width = (lead + words.size().x).max(least).min(dimension(ui.available_width()));
+        let tallest = if self.icon.is_empty() { t.space_14 } else { t.space_16 };
+        let height = least.max(words.size().y).max(tallest);
+        let (rect, mut response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        search::remember(ui, self.label, rect);
+        search::follow(ui, self.label, rect);
+        if response.clicked() {
+            *value = self.mixed || !*value;
+            response.mark_changed();
+        }
+        let mixed = self.mixed && !response.changed();
+
+        let middle = rect.center().y;
+        let square = box_at(ui, pos2(rect.left() + t.space_14 / 2.0, middle));
+        paint_box(ui, square, &response, *value, mixed);
+        if !self.icon.is_empty() {
+            let place = Rect::from_center_size(pos2(square.right() + icon - t.space_16 / 2.0, middle), Vec2::splat(t.space_16));
+            let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+            crate::icons::paint_icon(&painter, place, self.icon, 1.0);
+        }
+        let place = rect.with_min_x((square.left() + lead).min(rect.right()));
+        if wraps {
+            let at = pos2(on_pixel(ui, place.left()), on_pixel(ui, middle - words.size().y / 2.0));
+            ui.painter().with_clip_rect(ui.clip_rect().intersect(place)).galley(at, words, t.form_ink);
+        } else {
+            paint_text(ui, place, self.label, font, t.form_ink, false);
+        }
+        response.widget_info(|| {
+            // A box without words of its own is named by its row.
+            let name = if self.label.is_empty() { tr_label(crate::row_label(ui)) } else { self.label };
+            let info = WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), *value, name);
+            if mixed { WidgetInfo { selected: None, ..info } } else { info }
+        });
+        crate::form::publish_geometry(ui, &response);
+        response
+    }
 }
 
-#[cfg(test)]
-#[path = "checks_tests.rs"]
-pub(super) mod tests;
-
-/// A checkbox at an explicit square, for vertically centred settings-card actions.
+/// A box alone at `rect`, with `label` as its name and tooltip.
 pub fn checkbox_at(ui: &mut Ui, rect: Rect, label: &str, value: &mut bool) -> Response {
-    let mut response = ui.interact(rect, ui.make_persistent_id(("checkbox", label)), egui::Sense::click());
+    let mut response = ui.interact(rect, ui.make_persistent_id(("checkbox", label)), Sense::click());
     if response.clicked() {
         *value = !*value;
         response.mark_changed();
     }
     paint_box(ui, rect, &response, *value, false);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *value, label));
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), *value, label));
     response.backing_on_hover_text(label)
 }
+
+#[cfg(test)]
+#[path = "checks_tests.rs"]
+pub(super) mod tests;

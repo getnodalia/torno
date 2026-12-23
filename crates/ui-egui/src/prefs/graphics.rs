@@ -65,8 +65,6 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                             sub: Some(app.tr(note)),
                             selected: current == q,
                             enabled: true,
-                            options: None,
-                            check: current == q,
                             aspect: 120.0 / 64.0,
                             figure: &figure,
                         },
@@ -105,8 +103,6 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                             sub: Some(if enabled { "" } else { app.tr("prefs.not_on_gpu") }),
                             selected: app.preferences.msaa == m,
                             enabled,
-                            options: None,
-                            check: app.preferences.msaa == m,
                             aspect: 120.0 / 64.0,
                             figure: &figure,
                         },
@@ -174,16 +170,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 for (id, label, selected, figure) in tiles {
                     let response = ui_kit::toggle_tile(
                         ui,
-                        &ui_kit::Card {
-                            label: app.tr(label),
-                            sub: None,
-                            selected,
-                            enabled: true,
-                            options: None,
-                            check: false,
-                            aspect: 120.0 / 64.0,
-                            figure: &figure,
-                        },
+                        &ui_kit::Card { label: app.tr(label), sub: None, selected, enabled: true, aspect: 120.0 / 64.0, figure: &figure },
                         width,
                     );
                     crate::scenario::publish_target(&format!("prefs:{id}"), response.rect);
@@ -255,16 +242,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     let help = if id == "vertex_markers" { app.tr_label(help) } else { app.tr(help) };
                     let response = ui_kit::toggle_tile(
                         ui,
-                        &ui_kit::Card {
-                            label,
-                            sub: None,
-                            selected,
-                            enabled: true,
-                            options: None,
-                            check: false,
-                            aspect: 120.0 / 64.0,
-                            figure: &figure,
-                        },
+                        &ui_kit::Card { label, sub: None, selected, enabled: true, aspect: 120.0 / 64.0, figure: &figure },
                         width,
                     )
                     .backing_on_hover_text(help);

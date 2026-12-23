@@ -1,1073 +1,563 @@
-//! Search across a settings page the kit draws; the Preferences window is Torno's use of it.
-//! The field is the Keyboard Shortcuts magnifier. A match is the control's own label, its
-//! section, its page, or the value a dropdown is showing, scored the same way as command search.
-//! English counts too, from the message catalog, so a new setting is found by being drawn —
-//! nothing is registered for search.
-
-use std::collections::{HashMap, HashSet};
-
-use egui::{Context, Id, Pos2, Rect, Response, RichText, Sense, Ui, UiBuilder, Vec2, vec2};
-
+//! The search of a settings window, as that of the Preferences.
+//!
+//! Nothing is listed for it: a page is drawn as always, and each control asks here whether it is
+//! [`visible`]. One found by its words, by those of its section or by the value it has is drawn
+//! under the names of its page and section, and the rest are not. What a control can be set to is
+//! only known by drawing it, so those not found are drawn out of sight, and the page is drawn
+//! again in the same frame when one of them turns out to match.
+use egui::{Align, Context, Id, Layout, Pos2, Rect, Response, RichText, Sense, Ui, UiBuilder, Vec2, vec2};
+use std::collections::HashMap;
+use std::hash::Hash;
 use torno_theme::Tokens;
 
-const STATE: &str = "prefs_search_state";
-const SCROLL: &str = "prefs_search_force_scroll";
-const NAV: &str = "prefs_search_nav";
-const SINK_NOW: &str = "prefs_search_key_sink";
-const SINK_PREV: &str = "prefs_search_key_sink_prev";
-const REVEAL_ID: &str = "prefs_search_reveal";
+mod keys;
+mod words;
 
-/// How long an opened result stays outlined, in milliseconds.
-const REVEAL_MS: f64 = 900.0;
+pub use keys::{
+    NavHit, Reveal, follow, force_scroll, key_sink, nav, note_key_sink, remember, remember_matched, reveal_for, set_cursor, set_force_scroll,
+    set_key_sink_prev, set_reveal, shift_key_sink, store_nav,
+};
+pub use words::matches_text;
 
-/// One keyboard-reachable match from the last finished pass.
-#[derive(Clone)]
-pub struct NavHit {
-    pub page: usize,
-    pub label: String,
+/// The most letters read of what is typed or of the value of a control.
+const LONGEST: usize = 256;
+
+/// The name over a group of results. It is drawn with the first of them.
+#[derive(Clone, Default)]
+struct Heading {
+    name: String,
+    drawn: bool,
 }
 
+impl Heading {
+    fn new(name: &str) -> Self {
+        Self { name: name.to_owned(), drawn: false }
+    }
+
+    /// The name, the first time it has to be drawn.
+    fn take(&mut self) -> Option<String> {
+        let first = !self.drawn && !self.name.is_empty();
+        self.drawn |= first;
+        first.then(|| self.name.clone())
+    }
+}
+
+/// The setting being drawn.
 #[derive(Clone)]
-struct PaintedHit {
-    page: usize,
+struct Setting {
+    key: Id,
     label: String,
 }
 
+/// Why everything is drawn for now, found or not.
 #[derive(Clone, Default)]
-struct NavStore {
-    query: String,
-    cursor: usize,
-    hits: Vec<NavHit>,
-    /// The cursor moved this frame, so this frame's passes scroll the selected row into view.
-    scroll: bool,
+struct Whole {
+    section: bool,
+    block: bool,
+    heading: bool,
+    /// How many callers ask for it, one inside another.
+    forced: u32,
+    /// How many rows that were found are being drawn.
+    rows: u32,
 }
 
-/// The row to scroll to and outline after a result is chosen.
-#[derive(Clone)]
-pub struct Reveal {
-    pub page: usize,
-    pub label: String,
-    pub until: f64,
-    /// What the outlined row's name starts with: `{prefix}:revealed`.
-    pub prefix: String,
+impl Whole {
+    fn any(&self) -> bool {
+        self.section || self.block || self.heading || self.forced > 0 || self.rows > 0
+    }
 }
 
+/// What one drawing of the page has found.
 #[derive(Clone, Default)]
-struct State {
-    live: bool,
-    query: String,
-    /// What the names this pass publishes start with: `{prefix}:search:current`, `{prefix}:revealed`.
+struct Found {
+    results: u32,
+    /// The results the arrow keys stop at, in the order they are drawn.
+    stops: Vec<NavHit>,
+    /// Something drawn out of sight matched.
+    inside: bool,
+    /// The page has to be drawn again to show it.
+    again: bool,
+}
+
+/// One drawing of a page.
+#[derive(Clone, Default)]
+struct Pass {
+    /// What the names published start with.
     prefix: String,
-    page: String,
-    page_shown: bool,
-    section: String,
-    section_matches: bool,
-    section_shown: String,
-    block_matches: bool,
-    force: u32,
-    /// Set while a matching row draws, so its own slider or buttons stay visible.
-    passthrough: u32,
-    /// A heading matched, so the controls under it stay visible until the next heading.
-    heading_open: bool,
-    hiding: u32,
-    /// Set while a row with no label of its own runs hidden: what its controls say stands in for it.
-    unlabelled: u32,
-    /// Rows drawn this page with no label, so each gets a key of its own.
-    unlabelled_rows: u32,
-    key: String,
-    hits: u32,
-    page_index: usize,
-    /// Rows whose own text matched, in the order they were drawn this pass.
-    nav: Vec<PaintedHit>,
-    dirty: bool,
-    child_matched: bool,
-    memory_query: String,
-    extras: HashMap<String, String>,
-    open_blocks: HashSet<String>,
-    seen_blocks: HashSet<String>,
-    /// The uis a control lives in, innermost first, when the last control this pass gated was
-    /// hidden. A control drawn since clears it.
-    hidden_in: Option<Vec<Id>>,
+    page_at: usize,
+    page: Heading,
+    section: Heading,
+    setting: Option<Setting>,
+    /// How many settings with no label the section has so far.
+    unnamed: u32,
+    whole: Whole,
+    /// How many of the callers are drawing out of sight.
+    hidden: u32,
+    /// How many of the callers are drawing a row with no label.
+    in_unnamed: u32,
+    found: Found,
+    /// The uis around the last control, from the inside out, when it was not drawn.
+    left_out: Option<Vec<Id>>,
 }
 
-/// Held until the preferences body finishes. A dropdown value learned while a row was hidden
-/// asks egui to draw the body again in this frame, so the match appears at once.
+/// What is kept from a drawing to the next.
+#[derive(Clone, Default)]
+struct Search {
+    query: String,
+    /// The page is being drawn. Outside of it the search says nothing.
+    pass: Option<Pass>,
+    /// What each setting said of itself while it was drawn out of sight.
+    learned: HashMap<Id, String>,
+    /// The blocks drawn with this query, and whether something in each matched.
+    blocks: HashMap<Id, bool>,
+}
+
+impl Search {
+    fn id() -> Id {
+        Id::unique("settings_search")
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        words::matches(&self.query, text)
+    }
+
+    fn learned_matches(&self, key: Id) -> bool {
+        self.learned.get(&key).is_some_and(|text| words::says(&self.query, text))
+    }
+}
+
+impl Pass {
+    /// Tells a setting from those of the same name in other places.
+    fn key(&self, label: &str) -> Id {
+        Id::unique((&self.page.name, &self.section.name, label))
+    }
+
+    fn enter(&mut self, label: String) {
+        self.setting = Some(Setting { key: self.key(&label), label });
+    }
+
+    fn key_now(&self) -> Option<Id> {
+        self.setting.as_ref().map(|setting| setting.key)
+    }
+
+    /// Asks for the page to be drawn again, as something out of sight has to be seen.
+    fn found_inside(&mut self) {
+        self.found.inside = true;
+        self.found.again = true;
+    }
+}
+
+/// Runs `f` while a page is being drawn. It must not touch the context: its data is locked.
+fn during<R>(ui: &Ui, f: impl FnOnce(&mut Search, &mut Pass) -> R) -> Option<R> {
+    ui.ctx().data_mut(|data| {
+        let search = data.get_temp_mut_or_default::<Search>(Search::id());
+        // Taken out so that both can be written at once.
+        let mut pass = search.pass.take()?;
+        let result = f(search, &mut pass);
+        search.pass = Some(pass);
+        Some(result)
+    })
+}
+
+/// [`during`], for what only looks at the drawing.
+fn ask<R: Default>(ui: &Ui, f: impl FnOnce(&Search, &Pass) -> R) -> R {
+    ui.ctx()
+        .data(|data| {
+            let search = data.get_temp::<Search>(Search::id())?;
+            let pass = search.pass.as_ref()?;
+            Some(f(&search, pass))
+        })
+        .unwrap_or_default()
+}
+
+/// The drawing of a page, until it is dropped.
 pub struct SearchFrame {
     ctx: Context,
 }
 
 impl Drop for SearchFrame {
     fn drop(&mut self) {
-        if finish(&self.ctx) {
-            self.ctx.request_discard("preferences search");
+        let pass = self.ctx.data_mut(|data| data.get_temp_mut_or_default::<Search>(Search::id()).pass.take());
+        if pass.is_some_and(|pass| pass.found.again) {
+            self.ctx.request_discard("a setting out of sight matches the search");
         }
     }
 }
 
-/// Start a pass over the preferences body. An empty filter leaves every control drawn. The names
-/// the pass publishes start with `prefix`.
+/// Starts the drawing of the pages with what is typed in the search, which is nothing when they
+/// are drawn whole. The names published start with `prefix`.
 pub fn begin(ui: &Ui, filter: &str, prefix: &str) -> SearchFrame {
-    let query: String = filter.trim().chars().take(256).collect::<String>().to_lowercase();
+    let query = filter.trim().chars().take(LONGEST).collect::<String>().to_lowercase();
     ui.ctx().data_mut(|data| {
-        let state = data.get_temp_mut_or_insert_with(Id::unique(STATE), State::default);
-        let changed = state.memory_query != query;
-        if changed {
-            state.memory_query = query.clone();
-            state.open_blocks.clear();
-            state.seen_blocks.clear();
+        let search = data.get_temp_mut_or_default::<Search>(Search::id());
+        if search.query != query {
+            search.query = query;
+            search.blocks.clear();
         }
-        state.live = true;
-        state.query = query;
-        state.prefix.clear();
-        state.prefix.push_str(prefix);
-        state.page.clear();
-        state.page_shown = false;
-        state.section.clear();
-        state.section_matches = false;
-        state.section_shown.clear();
-        state.block_matches = false;
-        state.force = 0;
-        state.passthrough = 0;
-        state.heading_open = false;
-        state.hiding = 0;
-        state.key.clear();
-        state.hits = 0;
-        state.nav.clear();
-        state.dirty = false;
-        state.child_matched = false;
-        state.hidden_in = None;
+        search.pass = Some(Pass { prefix: prefix.to_owned(), ..Pass::default() });
     });
     SearchFrame { ctx: ui.ctx().clone() }
 }
 
-fn finish(ctx: &Context) -> bool {
-    let mut dirty = false;
-    ctx.data_mut(|data| {
-        let state = data.get_temp_mut_or_default::<State>(Id::unique(STATE));
-        dirty = state.live && state.dirty;
-        state.live = false;
-    });
-    dirty
-}
-
-fn with<R>(ui: &Ui, f: impl FnOnce(&mut State) -> R) -> Option<R> {
-    let mut out = None;
-    ui.ctx().data_mut(|data| {
-        let state = data.get_temp_mut_or_default::<State>(Id::unique(STATE));
-        if state.live {
-            out = Some(f(state));
-        }
-    });
-    out
-}
-
+/// Whether something is being searched for.
 pub fn querying(ui: &Ui) -> bool {
-    with(ui, |state| !state.query.is_empty()).unwrap_or(false)
+    ask(ui, |search, _| !search.query.is_empty())
 }
 
+/// How many results have been drawn.
 pub fn hits(ui: &Ui) -> u32 {
-    with(ui, |state| state.hits).unwrap_or(0)
+    ask(ui, |_, pass| pass.found.results)
 }
 
+/// What is being searched for, in lower case.
 pub fn query(ui: &Ui) -> String {
-    with(ui, |state| state.query.clone()).unwrap_or_default()
+    ask(ui, |search, _| search.query.clone())
 }
 
-/// A child that does not move the parent until [`commit_search_child`] says this group matched.
-/// An invisible child only counts hits, so a miss cannot paint over the setting that matched.
-pub fn detached_child(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, invisible: bool) -> Ui {
-    let mut builder = UiBuilder::new().id_salt(salt).max_rect(ui.available_rect_before_wrap()).layout(egui::Layout::top_down(egui::Align::Min));
-    if invisible {
-        builder = builder.invisible();
-    }
-    ui.new_child(builder)
+/// How many results the arrow keys stop at so far.
+pub fn nav_len(ui: &Ui) -> usize {
+    ask(ui, |_, pass| pass.found.stops.len())
 }
 
-/// Keep the child's layout only when it found something. An empty page or section leaves no gap.
+/// Whether everything is drawn for now, found or not.
+pub fn shows_all(ui: &Ui) -> bool {
+    ask(ui, |_, pass| pass.whole.any())
+}
+
+/// Whether to leave out what is no setting, as notes and figures.
+pub fn suppress_chrome(ui: &Ui) -> bool {
+    querying(ui) && !shows_all(ui)
+}
+
+/// Whether any of `texts` matches.
+pub fn texts_hit(ui: &Ui, texts: &[&str]) -> bool {
+    ask(ui, |search, _| texts.iter().any(|text| search.matches(text)))
+}
+
+/// A ui over the room left in `ui` that takes none of it until [`commit_search_child`]. One that
+/// is `invisible` only counts what it has.
+pub fn detached_child(ui: &mut Ui, salt: impl Hash + std::fmt::Debug, invisible: bool) -> Ui {
+    let room = UiBuilder::new().id_salt(salt).max_rect(ui.available_rect_before_wrap()).layout(Layout::top_down(Align::Min));
+    ui.new_child(if invisible { room.invisible() } else { room })
+}
+
+/// Gives `child` its room if it drew more results than the `before` there were.
 pub fn commit_search_child(ui: &mut Ui, child: &Ui, before: u32) {
     if hits(ui) > before {
         place_search_child(ui, child);
     }
 }
 
-/// The group is already known to match. Keep whatever it drew.
+/// Gives `child` the room of what it drew.
 pub fn place_search_child(ui: &mut Ui, child: &Ui) {
-    let rect = child.min_rect();
-    if rect.height().is_finite() && rect.height() > 0.0 && rect.width().is_finite() {
-        ui.advance_cursor_after_rect(rect);
+    let drawn = child.min_rect();
+    if drawn.is_finite() && drawn.height() > 0.0 {
+        ui.advance_cursor_after_rect(drawn);
     }
 }
 
+/// The names drawn and the results counted at a point of the page, to go back to it.
+#[derive(Default)]
 pub struct SearchLayoutMark {
-    page_shown: bool,
-    section_shown: String,
-    hits: u32,
-    heading_open: bool,
-    child_matched: bool,
+    page: bool,
+    section: Heading,
+    heading: bool,
+    results: u32,
+    inside: bool,
 }
 
 pub fn search_layout_mark(ui: &Ui) -> SearchLayoutMark {
-    with(ui, |state| SearchLayoutMark {
-        page_shown: state.page_shown,
-        section_shown: state.section_shown.clone(),
-        hits: state.hits,
-        heading_open: state.heading_open,
-        child_matched: state.child_matched,
+    ask(ui, |_, pass| SearchLayoutMark {
+        page: pass.page.drawn,
+        section: pass.section.clone(),
+        heading: pass.whole.heading,
+        results: pass.found.results,
+        inside: pass.found.inside,
     })
-    .unwrap_or(SearchLayoutMark { page_shown: false, section_shown: String::new(), hits: 0, heading_open: false, child_matched: false })
 }
 
+/// Forgets what has been drawn since `mark`, but not what was learned.
 pub fn restore_search_layout(ui: &Ui, mark: SearchLayoutMark) {
-    with(ui, |state| {
-        state.page_shown = mark.page_shown;
-        state.section_shown = mark.section_shown;
-        state.hits = mark.hits;
-        state.heading_open = mark.heading_open;
-        state.child_matched = mark.child_matched;
+    during(ui, |_, pass| {
+        pass.page.drawn = mark.page;
+        pass.section.drawn = mark.section.drawn && mark.section.name == pass.section.name;
+        pass.whole.heading = mark.heading;
+        pass.found.results = mark.results;
+        pass.found.inside = mark.inside;
     });
 }
 
-/// Forget the headings counted while every page was probed, and count the visible pass again.
-/// Dropdown values learned on the probe stay, so the next pass can show them.
+/// Starts to count again, after the pages were drawn out of sight to learn what they have.
 pub fn rewind_search_layout(ui: &Ui) {
-    with(ui, |state| {
-        state.page_shown = false;
-        state.section_shown.clear();
-        state.section_matches = false;
-        state.block_matches = false;
-        state.heading_open = false;
-        state.hits = 0;
-        state.child_matched = false;
+    during(ui, |_, pass| {
+        pass.page.drawn = false;
+        pass.section.drawn = false;
+        pass.whole.section = false;
+        pass.whole.block = false;
+        pass.whole.heading = false;
+        pass.found.results = 0;
+        pass.found.inside = false;
     });
 }
 
-pub fn shows_all(ui: &Ui) -> bool {
-    with(ui, |state| state.section_matches || state.block_matches || state.force > 0 || state.heading_open || state.passthrough > 0).unwrap_or(false)
+/// What follows is of the page `index`, called `label`.
+pub fn begin_page(ui: &Ui, index: usize, label: &str) {
+    during(ui, |_, pass| {
+        pass.page_at = index;
+        pass.page = Heading::new(label);
+        enter_section(pass, "", false);
+    });
 }
 
-/// Stray notes, figures and buttons. A matching row opts out with [`push_passthrough`].
-pub fn suppress_chrome(ui: &Ui) -> bool {
-    querying(ui) && !shows_all(ui)
+/// What follows is of the section `title`. All of it is drawn if its name matches.
+pub fn begin_section(ui: &Ui, title: &str) {
+    during(ui, |search, pass| {
+        let whole = pass.whole.forced > 0 || search.matches(title);
+        enter_section(pass, title, whole);
+    });
 }
 
+fn enter_section(pass: &mut Pass, title: &str, whole: bool) {
+    pass.section = Heading::new(title);
+    pass.unnamed = 0;
+    // The value of a control with no row of its own is not that of the last one.
+    pass.setting = None;
+    pass.whole.section = whole;
+    pass.whole.heading = false;
+    pass.left_out = None;
+}
+
+/// Whether what is under a heading is drawn whole, until the next one.
 pub fn set_heading_open(ui: &Ui, open: bool) {
-    with(ui, |state| state.heading_open = open);
+    during(ui, |_, pass| pass.whole.heading = open);
 }
 
+/// Everything in a row that was found is drawn, until [`pop_passthrough`].
 pub fn push_passthrough(ui: &Ui) {
-    with(ui, |state| state.passthrough = state.passthrough.saturating_add(1));
+    during(ui, |_, pass| pass.whole.rows += 1);
 }
 
 pub fn pop_passthrough(ui: &Ui) {
-    with(ui, |state| state.passthrough = state.passthrough.saturating_sub(1));
+    during(ui, |_, pass| pass.whole.rows = pass.whole.rows.saturating_sub(1));
 }
 
-pub fn set_force_scroll(ctx: &Context, on: bool) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique(SCROLL), on));
+/// Everything is drawn, until [`pop_force`].
+pub fn push_force(ui: &Ui) {
+    during(ui, |_, pass| pass.whole.forced += 1);
 }
 
-pub fn force_scroll(ctx: &Context) -> bool {
-    ctx.data(|data| data.get_temp(Id::unique(SCROLL))).unwrap_or(false)
+pub fn pop_force(ui: &Ui) {
+    during(ui, |_, pass| pass.whole.forced = pass.whole.forced.saturating_sub(1));
 }
 
-pub fn begin_page(ui: &Ui, index: usize, label: &str) {
-    with(ui, |state| {
-        state.page_index = index;
-        state.page = label.to_string();
-        state.page_shown = false;
-        state.unlabelled_rows = 0;
-        state.section.clear();
-        state.key.clear();
-        state.section_matches = false;
-        state.section_shown.clear();
-        state.heading_open = false;
-        state.hidden_in = None;
-    });
-}
-
-pub fn begin_section(ui: &Ui, title: &str) {
-    let matches = text_hit(ui, title);
-    with(ui, |state| {
-        state.section = title.to_string();
-        state.unlabelled_rows = 0;
-        state.section_matches = matches || state.force > 0;
-        state.section_shown.clear();
-        // A dropdown with no row of its own must not store its value under the last row's key.
-        state.key.clear();
-        state.heading_open = false;
-        state.hidden_in = None;
-    });
-}
-
+/// How a setting with controls of its own is drawn in a search.
 pub struct BlockGate {
-    key: String,
-    discover: bool,
+    key: Id,
+    /// It has not been drawn with this query.
+    new: bool,
+    /// It is drawn. Otherwise it has to be drawn out of sight, to learn what it has.
     pub show: bool,
-    /// The block is a result in its own right: its label or hint, its section or a forced pass
-    /// matches. Such a block counts as a hit even when the control inside it (a plain number
-    /// field) does not report one.
+    /// It is a result for its own words, or everything is drawn.
     pub matched: bool,
 }
 
-/// `Some` while a search is active. `show` draws the block; otherwise the caller runs it hidden
-/// so a dropdown value inside can still be learned.
+/// How to draw the setting `label`, if something is searched for.
 pub fn block_gate(ui: &Ui, label: &str, hint: Option<&str>) -> Option<BlockGate> {
     if !querying(ui) {
         return None;
     }
-    let label_hit = text_hit(ui, label) || hint.is_some_and(|hint| text_hit(ui, hint));
-    with(ui, |state| {
-        let key = format!("{}\n{}\n{}", state.page, state.section, label);
-        state.child_matched = false;
-        state.key = key.clone();
-        let discover = !state.seen_blocks.contains(&key);
-        let show = state.section_matches || state.force > 0 || label_hit || state.open_blocks.contains(&key);
-        state.block_matches = state.section_matches || state.force > 0 || label_hit;
-        BlockGate { key, discover, show, matched: state.block_matches }
+    during(ui, |search, pass| {
+        pass.enter(label.to_owned());
+        pass.found.inside = false;
+        let key = pass.key(label);
+        let known = search.blocks.get(&key).copied();
+        let words = search.matches(label) || hint.is_some_and(|hint| search.matches(hint));
+        let matched = pass.whole.section || pass.whole.forced > 0 || words;
+        pass.whole.block = matched;
+        BlockGate { key, new: known.is_none(), show: matched || known == Some(true), matched }
     })
 }
 
-/// How many keyboard stops this pass has painted so far, to tell whether a block's controls
-/// registered one of their own.
-pub fn nav_len(ui: &Ui) -> usize {
-    with(ui, |state| state.nav.len()).unwrap_or(0)
-}
-
+/// Ends a setting that was drawn, in sight if `showed`, when there were `hits_before` results.
 pub fn block_finish(ui: &Ui, gate: &BlockGate, showed: bool, hits_before: u32) {
-    with(ui, |state| {
-        let gained = state.hits > hits_before || state.child_matched;
-        state.seen_blocks.insert(gate.key.clone());
+    during(ui, |search, pass| {
+        let has_results = pass.found.results > hits_before || pass.found.inside;
         if showed {
-            if gained || state.block_matches {
-                state.open_blocks.insert(gate.key.clone());
-            } else if gate.discover {
-                state.open_blocks.remove(&gate.key);
-                state.dirty = true;
+            let kept = has_results || pass.whole.block;
+            if kept || gate.new {
+                search.blocks.insert(gate.key, kept);
             }
-        } else if gained {
-            state.open_blocks.insert(gate.key.clone());
-            state.dirty = true;
+            pass.found.again |= !kept && gate.new;
+        } else {
+            let known = search.blocks.entry(gate.key).or_default();
+            *known |= has_results;
+            pass.found.again |= has_results;
         }
-        state.child_matched = false;
-        state.block_matches = false;
+        pass.found.inside = false;
+        pass.whole.block = false;
     });
 }
 
-pub fn push_force(ui: &Ui) {
-    with(ui, |state| state.force = state.force.saturating_add(1));
-}
-
-pub fn pop_force(ui: &Ui) {
-    with(ui, |state| state.force = state.force.saturating_sub(1));
-}
-
+/// What follows is the control of the setting `label`.
 pub fn set_control(ui: &Ui, label: &str) {
-    with(ui, |state| state.key = format!("{}\n{}\n{}", state.page, state.section, label));
+    during(ui, |_, pass| pass.enter(label.to_owned()));
 }
 
-/// Key a row that has no label of its own by its place in the section, so two of them do not share
-/// one stored text. Returns the text to match the row on (still empty).
+/// What follows is the control of a setting with no label, known by its place in the section.
 pub fn set_unlabelled_control(ui: &Ui) {
-    with(ui, |state| {
-        state.unlabelled_rows += 1;
-        state.key = format!("{}\n{}\n#{}", state.page, state.section, state.unlabelled_rows);
+    during(ui, |_, pass| {
+        pass.unnamed += 1;
+        pass.enter(format!("#{}", pass.unnamed));
     });
 }
 
+/// The controls of a row with no label speak for it, until [`pop_unlabelled`].
 pub fn push_unlabelled(ui: &Ui) {
-    with(ui, |state| state.unlabelled = state.unlabelled.saturating_add(1));
+    during(ui, |_, pass| pass.in_unnamed += 1);
 }
 
 pub fn pop_unlabelled(ui: &Ui) {
-    with(ui, |state| state.unlabelled = state.unlabelled.saturating_sub(1));
+    during(ui, |_, pass| pass.in_unnamed = pass.in_unnamed.saturating_sub(1));
 }
 
-/// A control inside a row with no label says what it is. Stored for the row, so the next pass can
-/// match the row on those words and draw it, as it does for a dropdown's current value.
+/// Keeps what a setting says of itself. The page is drawn again if that changes whether it matches.
+fn learn(search: &mut Search, pass: &mut Pass, key: Id, text: String) {
+    let before = search.learned_matches(key);
+    search.learned.insert(key, text);
+    if search.learned_matches(key) != before {
+        pass.found_inside();
+    }
+}
+
+/// A control in a row with no label says what it is.
 pub fn note_unlabelled(ui: &Ui, texts: &[&str]) {
     if !querying(ui) {
         return;
     }
-    with(ui, |state| {
-        if state.hiding == 0 || state.unlabelled == 0 || state.key.is_empty() {
-            return;
-        }
-        let mut stored = state.extras.get(&state.key).cloned().unwrap_or_default();
-        let was = extra_hit_text(state, Some(stored.as_str()));
-        for text in texts.iter().filter(|text| !text.is_empty()) {
-            if !stored.contains(text) {
-                if !stored.is_empty() {
-                    stored.push(' ');
-                }
-                stored.push_str(text);
+    during(ui, |search, pass| {
+        let Some(key) = pass.key_now().filter(|_| pass.hidden > 0 && pass.in_unnamed > 0) else { return };
+        let mut said = search.learned.get(&key).cloned().unwrap_or_default();
+        for text in texts {
+            if !said.contains(text) {
+                said.push(' ');
+                said.push_str(text);
             }
         }
-        let now = extra_hit_text(state, Some(stored.as_str()));
-        let key = state.key.clone();
-        state.extras.insert(key, stored);
-        if was != now {
-            state.child_matched = true;
-            state.dirty = true;
+        learn(search, pass, key, said);
+    });
+}
+
+/// The value the setting has.
+pub fn note_current(ui: &Ui, text: &str) {
+    if text.is_empty() || !querying(ui) {
+        return;
+    }
+    let value: String = text.chars().take(LONGEST).collect();
+    during(ui, |search, pass| {
+        if let Some(key) = pass.key_now()
+            && search.learned.get(&key) != Some(&value)
+        {
+            learn(search, pass, key, value);
         }
     });
 }
 
-/// Draw this control. A miss returns false and draws nothing; the caller still runs the control
-/// off-screen when it needs the widget's current value.
+/// The values the setting can have. Each is found by its other names too.
+pub fn note_choices(ui: &Ui, choices: &[&str]) {
+    let mut said = choices.join(" ");
+    if texts_hit(ui, choices) {
+        said = format!("{said} {}", query(ui));
+    }
+    note_current(ui, &said);
+}
+
+/// Whether a control with these words is found.
+fn wanted(ui: &Ui, texts: &[&str]) -> bool {
+    !querying(ui)
+        || ask(ui, |search, pass| {
+            pass.whole.any() || texts.iter().any(|text| search.matches(text)) || pass.key_now().is_some_and(|key| search.learned_matches(key))
+        })
+}
+
+/// Whether to draw a control with these words. It is drawn out of sight otherwise, if its value
+/// is needed. The names of its page and section are drawn before the first one.
 pub fn visible(ui: &mut Ui, texts: &[&str]) -> bool {
+    if !querying(ui) {
+        return true;
+    }
     let show = wanted(ui, texts);
-    let hiding = with(ui, |state| state.hiding > 0).unwrap_or(false);
-    if show && querying(ui) {
-        if hiding {
-            with(ui, |state| state.child_matched = true);
-        } else {
-            reveal(ui);
-            with(ui, |state| state.hidden_in = None);
+    let around: Vec<Id> = if show { Vec::new() } else { ui.stack().iter().map(|level| level.unique_id).collect() };
+    let in_sight = during(ui, |_, pass| {
+        if pass.hidden > 0 {
+            pass.found.inside |= show;
+            return false;
         }
-    } else if !show && !hiding {
-        let chain: Vec<Id> = ui.stack().iter().map(|node| node.unique_id).collect();
-        with(ui, |state| state.hidden_in = Some(chain));
+        pass.left_out = (!show).then_some(around);
+        true
+    });
+    if show && in_sight == Some(true) {
+        reveal(ui);
     }
     show
 }
 
-/// Whether the last control the search gated was hidden and lives in `ui` or a ui inside it, so
-/// a help icon drawn in `ui` after it is hidden too. A control shown since clears this, so an
-/// icon after a shown control stays. The control may sit in a child layout of the row the icon
-/// is drawn in.
+/// Whether the last control was left out of `ui`, or of a ui in it, and with it the help beside it.
 pub fn follows_hidden(ui: &Ui) -> bool {
-    let me = ui.unique_id();
-    with(ui, |state| state.hidden_in.as_ref().is_some_and(|chain| chain.contains(&me))).unwrap_or(false)
+    let id = ui.unique_id();
+    ask(ui, |_, pass| pass.left_out.as_ref().is_some_and(|around| around.contains(&id)))
 }
 
-/// The rectangle a search outline draws around a setting: the setting's own, with room on every
-/// side so the outline does not touch the checkbox or the end of the label (#16115).
-fn outline(rect: Rect) -> Rect {
-    let t = Tokens::get();
-    rect.expand2(vec2(t.space_4, t.space_2))
-}
-
-fn wanted(ui: &Ui, texts: &[&str]) -> bool {
-    if !querying(ui) {
-        return true;
-    }
-    if shows_all(ui) || texts.iter().any(|text| text_hit(ui, text)) {
-        return true;
-    }
-    with(ui, |state| {
-        let key = state.key.clone();
-        extra_hit(state, &key)
-    })
-    .unwrap_or(false)
-}
-
-/// The value a dropdown is showing. Stored for this control so the next pass can match it.
-pub fn note_current(ui: &Ui, text: &str) {
-    if !querying(ui) || text.is_empty() {
-        return;
-    }
-    let clipped: String = text.chars().take(256).collect();
-    with(ui, |state| {
-        if state.key.is_empty() {
-            return;
-        }
-        let key = state.key.clone();
-        let old = state.extras.get(&key).cloned();
-        if old.as_deref() == Some(clipped.as_str()) {
-            return;
-        }
-        let was = extra_hit_text(state, old.as_deref());
-        state.extras.insert(key, clipped.clone());
-        let now = extra_hit_text(state, Some(clipped.as_str()));
-        if was != now {
-            state.child_matched = true;
-            state.dirty = true;
-        }
-    });
-}
-
-/// Keep per-option aliases searchable when a compound row learns its choices.
-pub fn note_choices(ui: &Ui, choices: &[&str]) {
-    let mut text = choices.join(" ");
-    if texts_hit(ui, choices) {
-        text.push(' ');
-        text.push_str(&query(ui));
-    }
-    note_current(ui, &text);
-}
-
-/// After a hidden run, show the control on the next pass if its value now matches.
+/// Has the page drawn again if a control drawn out of sight matches now.
 pub fn recheck(ui: &Ui, texts: &[&str]) {
     if wanted(ui, texts) {
-        with(ui, |state| {
-            state.child_matched = true;
-            state.dirty = true;
-        });
+        during(ui, |_, pass| pass.found_inside());
     }
 }
 
+/// Counts a result, and draws the names of its page and section when it is the first in them.
 pub fn reveal(ui: &mut Ui) {
-    let Some((page, section, draw_page, draw_section)) = with(ui, |state| {
-        if state.hiding > 0 {
+    let names = during(ui, |_, pass| {
+        if pass.hidden > 0 {
             return None;
         }
-        let draw_page = !state.page_shown && !state.page.is_empty();
-        let draw_section = !state.section.is_empty() && state.section_shown != state.section;
-        if draw_page {
-            state.page_shown = true;
-            state.section_shown.clear();
-        }
-        if draw_section {
-            state.section_shown = state.section.clone();
-        }
-        state.hits = state.hits.saturating_add(1);
-        Some((state.page.clone(), state.section.clone(), draw_page, draw_section))
-    })
-    .flatten() else {
-        return;
-    };
+        pass.found.results += 1;
+        let page = pass.page.take();
+        // The setting of the same name as its section is the one the arrow keys stop at.
+        let own_stop = pass.setting.as_ref().is_none_or(|setting| setting.label != pass.section.name);
+        Some((page, pass.section.take(), own_stop))
+    });
+    let Some((page, section, own_stop)) = names.flatten() else { return };
     let t = Tokens::get();
-    if draw_page {
+    if let Some(page) = page {
         ui.add_space(t.space_8);
         ui.label(RichText::new(page).strong().size(t.font_label).color(t.form_ink));
     }
-    if draw_section {
-        let response = ui.label(RichText::new(section.to_uppercase()).size(t.font_small).color(t.text_dim));
-        // A setting with the section's name owns its search stop and reveal target.
-        let setting_owns_label = with(ui, |state| state.key.rsplit('\n').next() == Some(section.as_str())).unwrap_or(false);
-        if !setting_owns_label {
-            remember(ui, &section, response.rect);
+    if let Some(section) = section {
+        let drawn = ui.label(RichText::new(&section).size(t.font_small).color(t.text_dim)).rect;
+        if own_stop {
+            remember(ui, &section, drawn);
         }
     }
 }
 
+/// The answer of a control that is not drawn.
 pub fn hidden_response(ui: &mut Ui) -> Response {
-    let mut child = ui.new_child(UiBuilder::new().invisible().max_rect(Rect::from_min_size(Pos2::ZERO, vec2(1.0, 1.0))));
-    child.allocate_response(Vec2::ZERO, Sense::hover())
+    let nowhere = Rect::from_min_size(Pos2::ZERO, Vec2::splat(1.0));
+    ui.new_child(UiBuilder::new().invisible().max_rect(nowhere)).allocate_response(Vec2::ZERO, Sense::hover())
 }
 
+/// Draws `add` out of sight and out of the page, to learn what it has.
 pub fn run_hidden<R>(ui: &mut Ui, salt: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    with(ui, |state| state.hiding = state.hiding.saturating_add(1));
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .invisible()
-            .id_salt(("prefs-search-hidden", salt))
-            .max_rect(Rect::from_min_size(egui::pos2(0.0, -10_000.0), vec2(480.0, 800.0))),
-    );
+    /// Farther than any window reaches.
+    const AWAY: Pos2 = Pos2::new(0.0, -10_000.0);
+    during(ui, |_, pass| pass.hidden += 1);
+    let room = Rect::from_min_size(AWAY, vec2(480.0, 800.0));
+    let mut child = ui.new_child(UiBuilder::new().invisible().id_salt(("settings_out_of_sight", salt)).max_rect(room));
     let result = add(&mut child);
-    with(ui, |state| state.hiding = state.hiding.saturating_sub(1));
+    during(ui, |_, pass| pass.hidden = pass.hidden.saturating_sub(1));
     result
 }
 
-fn extra_hit(state: &State, key: &str) -> bool {
-    extra_hit_text(state, state.extras.get(key).map(String::as_str))
-}
-
-fn extra_hit_text(state: &State, text: Option<&str>) -> bool {
-    text.is_some_and(|text| setting_score(&state.query, text) > 0 || english_hit(&state.query, text))
-}
-
-/// Whether any of `texts` matches the current query. Does not draw a heading.
-pub fn texts_hit(ui: &Ui, texts: &[&str]) -> bool {
-    texts.iter().any(|text| text_hit(ui, text))
-}
-
-fn text_hit(ui: &Ui, text: &str) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    with(ui, |state| text_matches(&state.query, text)).unwrap_or(false)
-}
-
-fn text_matches(query: &str, text: &str) -> bool {
-    // A right-to-left label reaches here in display order (see `Catalog::shown`), while the query
-    // is typed in reading order: compare the query in display order too, so a multi-word Hebrew
-    // or Arabic label is found as it is typed (#10471; #7532 fixed only the test's half).
-    setting_score(query, text) > 0
-        || setting_score(&torno_ui_text::bidi::visual(query), text) > 0
-        || english_hit(query, text)
-        || keywords(text).iter().any(|word| setting_score(query, word) > 0)
-}
-
-/// Prefix, the start of a word, or a run of at least three characters. Scattered letters are not
-/// a match: "zoom" finds "Reverse zoom direction", and "rzd" does not. Marks are ignored, so
-/// "preferences" finds "préférences".
-fn setting_score(query: &str, text: &str) -> u32 {
-    if query.chars().count() < 2 || text.is_empty() {
-        return 0;
-    }
-    let query = fold(query);
-    let text = fold(text);
-    if text.starts_with(&query) {
-        return 1000;
-    }
-    if text.split(|c: char| !c.is_alphanumeric()).any(|word| !word.is_empty() && word.starts_with(&query)) {
-        return 800;
-    }
-    if query.chars().count() >= 3 && text.contains(&query) {
-        return 600;
-    }
-    0
-}
-
-/// Whether `query` matches any of `texts`, including the English source of a translation.
-pub fn matches_text(query: &str, texts: &[&str]) -> bool {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return true;
-    }
-    texts.iter().any(|text| text_matches(&query, text))
-}
-
-/// Words that find a setting even though they are not written on it.
-fn keywords(text: &str) -> &'static [&'static str] {
-    let sketch: &'static [&'static str] = match fold(text).as_str() {
-        "center and midpoint guides" | "centre and midpoint guides" => {
-            &["center and midpoint alignment guides", "centre and midpoint alignment guides"]
-        }
-        "guides from sketch points too" => &["alignment guides from end points and corners while drawing"],
-        "snap to where two guides cross" => &["auto snap to recent centers and midpoints", "auto snap to recent centres and midpoints"],
-        "line up with other sketch points" => &["line up with other sketch points while drawing"],
-        "center-point arc follows the cursor" | "centre-point arc follows the cursor" => {
-            &["center point arc follows the cursor's direction", "centre point arc follows the cursor's direction"]
-        }
-        "dimension new shapes fully" => &["dimension new shapes"],
-        "place from the sketch origin" => &["also place them from the origin (fully constrained)"],
-        "shortcut again switches mode" => &["pressing a tool's shortcut again switches its mode"],
-        "ask for project options first" => &["project options dialog"],
-        "return to the view before" => &["return to the previous view"],
-        "keep" => &["keep the current view"],
-        "unless turned" => &["return unless rotated"],
-        "state icons" => &["sketch icons in the color of their state", "sketch icons in the colour of their state"],
-        "conflict color" | "conflict colour" => &["conflicting geometry in the conflict color", "conflicting geometry in the conflict colour"],
-        "hide glyphs zoomed out" => &["hide constraint glyphs when zoomed out"],
-        "prefer movable points where they overlap" => &["prefer movable sketch points when points overlap"],
-        "select other reaches hidden geometry" => &["select hidden geometry with select other"],
-        "whole bodies" => &["click selects whole bodies"],
-        _ => &[],
-    };
-    if !sketch.is_empty() {
-        return sketch;
-    }
-    match fold(text).as_str() {
-        "design" => &["design defaults"],
-        "step values with arrows and wheel" => &["step values with the arrow keys and the wheel"],
-        "show values beside their handles" => &["show values beside their handles in the view"],
-        "files from unknown programs" => &["for files from unknown programs"],
-        "hide the origin folder in new designs" => &["hide origin by default"],
-        "update changed links when a tab comes back" => &["update changed linked designs when a tab comes back"],
-        "double-click a component to activate it" => &["double-click a component to activate it, or to edit a linked one in place"],
-        "insert design lists open designs first" => &["insert design lists the designs open in other tabs first"],
-        "snap to centers" | "snap to centres" => &["snap to face and edge centers", "snap to face and edge centres", "hole snapping"],
-        "move by click or drag" => &["move holes by clicking or dragging"],
-        "use joint motion handles for move" => &["use joint motion handles for assembly move"],
-        "near-axis step" => &["near-axis rotation step (°)", "coarse rotation"],
-        "far-axis step" => &["far-axis rotation step (°)", "fine rotation"],
-        "axis distances in measure" => &["show x/y/z distances"],
-        "tool at the cursor" => &["show tool at cursor"],
-        "theme" => &["dark", "light", "appearance"],
-        "availability" => &["assistant controls"],
-        "let ai agents connect" => &["let ai agents connect (control channel / mcp)"],
-        "add torno to ai apps" => &["make torno available to ai apps on this computer"],
-        "run slow commands in the background" => &["run agent commands in the background"],
-        "connect the last agent at start" => &["connect the last-used agent when torno starts"],
-        "open the chat at start" => &["open the assistant panel when torno starts"],
-        "ask first" => &["ask before changes", "ask every time"],
-        "make edits" => &["allow model edits", "auto-allow model edits"],
-        "do everything" => &["allow everything"],
-        "dock the chat" => &["agent chat side"],
-        "show the agent's pointer" => &["show agent pointer"],
-        "follow the camera" => &["turn the camera to sketches"],
-        "speed" => &["motion speed"],
-        "agent pointer" => &["agent cursor"],
-        "assistant button in the application bar" => &["show assistant button in application bar"],
-        "same as above" => &["as set above"],
-        "anti-aliasing" | "antialiasing" => &["antialiasing", "msaa"],
-        "curved surfaces" => &["display quality"],
-        "perspective" => &["perspective view"],
-        "quick measurement" => &["quick measurement in the view's corner"],
-        "analysis" => &["show viewport analysis status"],
-        "section" => &["show viewport section status"],
-        "live details" => &["live viewport details"],
-        "fold items" => &["fold viewport status items"],
-        "reference geometry through bodies" => &["show reference geometry through bodies"],
-        "single surface analysis" => &["use a single surface analysis"],
-        "only while the view is still" => &["only when the view is still"],
-        "supersampling" => &["supersampling (ssaa)"],
-        "free" => &["free orbit"],
-        "turn about the world's up axis" => &["turn around the vertical axis"],
-        "reverse horizontal pan" => &["reverse horizontal pan direction"],
-        "reverse vertical pan" => &["reverse vertical pan direction"],
-        "reverse trackpad orbit" => &["reverse trackpad orbit direction"],
-        "two-finger zoom while holding" => &["zoom with two-finger scroll while holding"],
-        "show it in the 3d view" => &["show the 3d mouse in the 3d view"],
-        "picture position" => &["position"],
-        "turn the view while a sketch is edited" => &["turn sketches with the 3d mouse"],
-        "model" => &["traced"],
-        "view center" | "view centre" => &["classic"],
-        "axes" | "axes (signed)" => &["axes", "signed axes", "axes (signed)"],
-        "under cursor" => &["under the cursor"],
-        _ => &[],
-    }
-}
-
-/// Lower case, without the marks that distinguish "é" from "e".
-fn fold(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            'œ' | 'Œ' => out.push_str("oe"),
-            'æ' | 'Æ' => out.push_str("ae"),
-            'ß' => out.push_str("ss"),
-            c => out.extend(strip_mark(c).to_lowercase()),
-        }
-    }
-    out
-}
-
-fn strip_mark(c: char) -> char {
-    match c {
-        'À'..='Å' | 'à'..='å' | 'Ā' | 'ā' | 'Ă' | 'ă' | 'Ą' | 'ą' => 'a',
-        'Ç' | 'ç' | 'Ć' | 'ć' | 'Č' | 'č' => 'c',
-        'È'..='Ë' | 'è'..='ë' | 'Ē' | 'ē' | 'Ĕ' | 'ĕ' | 'Ė' | 'ė' | 'Ę' | 'ę' | 'Ě' | 'ě' => 'e',
-        'Ì'..='Ï' | 'ì'..='ï' | 'Ī' | 'ī' | 'Į' | 'į' => 'i',
-        'Ñ' | 'ñ' | 'Ń' | 'ń' | 'Ň' | 'ň' => 'n',
-        'Ò'..='Ö' | 'ò'..='ö' | 'Ō' | 'ō' | 'Ő' | 'ő' => 'o',
-        'Ù'..='Ü' | 'ù'..='ü' | 'Ū' | 'ū' | 'Ů' | 'ů' | 'Ű' | 'ű' | 'Ų' | 'ų' => 'u',
-        'Ý' | 'ý' | 'Ÿ' | 'ÿ' => 'y',
-        'Ž' | 'ž' => 'z',
-        c => c,
-    }
-}
-
-fn english_hit(query: &str, shown: &str) -> bool {
-    use std::cell::RefCell;
-    type Map = HashMap<String, Vec<String>>;
-    thread_local! {
-        // (language, shown text -> English sources, English text -> shown text in the language)
-        static MAP: RefCell<(String, Map, Map)> = RefCell::new((String::new(), Map::new(), Map::new()));
-    }
-    MAP.with(|slot| {
-        let lang = torno_ui_text::language().to_string();
-        let mut slot = slot.borrow_mut();
-        if slot.0 != lang {
-            let mut map = Map::new();
-            let mut translated = Map::new();
-            let locale = torno_ui_text::Locale::for_language(&lang);
-            torno_ui_text::each_english_message(|id, english| {
-                if english.contains('{') {
-                    return;
-                }
-                let shown = locale.text(id);
-                if shown != english {
-                    map.entry(shown.to_string()).or_default().push(english.to_string());
-                    translated.entry(english.to_lowercase()).or_default().push(shown.to_string());
-                }
-            });
-            *slot = (lang, map, translated);
-        }
-        let translated = &slot.2;
-        slot.1.get(shown).is_some_and(|lines| {
-            lines.iter().any(|english| {
-                setting_score(query, english) > 0
-                    || keywords(english).iter().any(|word| {
-                        setting_score(query, word) > 0
-                            // The old label of a renamed setting, as the language wrote it.
-                            || translated.get(&word.to_lowercase()).is_some_and(|legacy| legacy.iter().any(|text| setting_score(query, text) > 0))
-                    })
-            })
-        })
-    })
-}
-
-/// A text field or drag value had the keyboard on the previous frame.
-pub fn shift_key_sink(ctx: &Context) -> bool {
-    let held = ctx.data(|data| data.get_temp::<bool>(Id::unique(SINK_NOW))).unwrap_or(false);
-    ctx.data_mut(|data| data.insert_temp(Id::unique(SINK_NOW), false));
-    held
-}
-
-pub fn key_sink(ctx: &Context) -> bool {
-    ctx.data(|data| data.get_temp::<bool>(Id::unique(SINK_PREV))).unwrap_or(false)
-}
-
-pub fn note_key_sink(ctx: &Context) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique(SINK_NOW), true));
-}
-
-pub fn set_key_sink_prev(ctx: &Context, held: bool) {
-    ctx.data_mut(|data| data.insert_temp(Id::unique(SINK_PREV), held));
-}
-
-/// The matches drawn last frame, for Up/Down and Enter before this pass rebuilds them.
-pub fn nav(ctx: &Context) -> (String, usize, Vec<NavHit>) {
-    ctx.data(|data| {
-        let store = data.get_temp::<NavStore>(Id::unique(NAV)).unwrap_or_default();
-        (store.query, store.cursor, store.hits)
-    })
-}
-
-pub fn set_cursor(ctx: &Context, cursor: usize) {
-    ctx.data_mut(|data| {
-        let store = data.get_temp_mut_or_default::<NavStore>(Id::unique(NAV));
-        store.scroll = store.cursor != cursor;
-        store.cursor = cursor;
-    });
-}
-
-/// Keep this pass's matches for the next frame's keys.
-pub fn store_nav(ui: &Ui) {
-    let (query, hits) =
-        with(ui, |state| (state.query.clone(), state.nav.iter().map(|hit| NavHit { page: hit.page, label: hit.label.clone() }).collect::<Vec<_>>()))
-            .unwrap_or_default();
-    ui.ctx().data_mut(|data| {
-        let store = data.get_temp_mut_or_default::<NavStore>(Id::unique(NAV));
-        store.query = query;
-        store.hits = hits;
-        if store.cursor >= store.hits.len() {
-            store.cursor = 0;
-        }
-    });
-}
-
-/// A row whose own words matched. Section titles and controls both call this once they have a rect.
-pub fn remember(ui: &mut Ui, label: &str, rect: Rect) {
-    remember_matched(ui, label, None, rect);
-}
-
-/// [`remember`] for a row whose hint can match too: a row found only by its hint is still a
-/// stop for the arrow keys, and its label stays the target Enter opens.
-pub fn remember_matched(ui: &mut Ui, label: &str, hint: Option<&str>, rect: Rect) {
-    if !ui.is_visible() || !querying(ui) || label.is_empty() || !(text_hit(ui, label) || hint.is_some_and(|hint| text_hit(ui, hint))) {
-        return;
-    }
-    if with(ui, |state| state.hiding > 0).unwrap_or(true) {
-        return;
-    }
-    let (cursor, scroll) = ui.ctx().data(|data| {
-        let store = data.get_temp::<NavStore>(Id::unique(NAV)).unwrap_or_default();
-        (store.cursor, store.scroll)
-    });
-    let selected = with(ui, |state| {
-        let selected = state.nav.len() == cursor;
-        state.nav.push(PaintedHit { page: state.page_index, label: label.to_string() });
-        selected.then(|| state.prefix.clone())
-    })
-    .flatten();
-    let Some(prefix) = selected else { return };
-    let t = Tokens::get();
-    ui.painter().rect_stroke(outline(rect), t.radius_sm, egui::Stroke::new(t.space_2, t.form_primary), egui::StrokeKind::Outside);
-    // Only when Up/Down moved the cursor: following it every frame pins the list to the match.
-    if scroll {
-        ui.scroll_to_rect(rect, Some(egui::Align::Center));
-    }
-    torno_ui_registry::publish_handle(&format!("{prefix}:search:current"), rect.center());
-}
-
-pub fn set_reveal(ctx: &Context, reveal: Option<Reveal>) {
-    ctx.data_mut(|data| {
-        if let Some(reveal) = reveal {
-            data.insert_temp(Id::unique(REVEAL_ID), reveal);
-        } else {
-            data.remove::<Reveal>(Id::unique(REVEAL_ID));
-        }
-    });
-}
-
-pub fn reveal_for(page: usize, label: &str, prefix: &str) -> Reveal {
-    Reveal { page, label: label.to_string(), until: now_ms() + REVEAL_MS, prefix: prefix.to_string() }
-}
-
-impl Reveal {
-    /// Whether the outline's time is up, on the same clock that set [`Reveal::until`].
-    pub fn expired(&self) -> bool {
-        now_ms() > self.until
-    }
-}
-
-/// Scroll the opened setting into view and outline it until [`Reveal::until`].
-pub fn follow(ui: &Ui, label: &str, rect: Rect) {
-    let Some(reveal) = ui.data(|data| data.get_temp::<Reveal>(Id::unique(REVEAL_ID))) else { return };
-    if reveal.expired() || fold(label) != fold(&reveal.label) {
-        return;
-    }
-    let page = with(ui, |state| state.page_index);
-    if page.is_some_and(|page| page != reveal.page) {
-        return;
-    }
-    ui.scroll_to_rect(rect, Some(egui::Align::Center));
-    let t = Tokens::get();
-    ui.painter().rect_stroke(outline(rect), t.radius_sm, egui::Stroke::new(t.space_2, t.form_primary), egui::StrokeKind::Outside);
-    torno_ui_registry::publish_handle(&format!("{}:revealed", reveal.prefix), rect.center());
-}
-
-/// Wall clock in milliseconds, for how long a reveal stays outlined.
-fn now_ms() -> f64 {
-    use web_time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64() * 1000.0).unwrap_or(0.0)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Two pages of a host's settings window.
-    const PAGE_LAYOUT: usize = 2;
-    const PAGE_GRAPHICS: usize = 3;
-
-    /// A renamed setting is still found by its old label in the user's language, not only in English.
-    #[test]
-    fn search_finds_a_renamed_setting_by_its_old_localized_label() {
-        // The kit's own test catalog holds the setting's current and former labels.
-        crate::test_support::install_catalog();
-        let _language = torno_ui_text::scope("de");
-        let label = torno_ui_text::tr("prefs.sketch.state_icons");
-        assert!(matches_text("Skizzensymbole", &[label]), "{label} is the former Skizzensymbole in der Farbe ihres Zustands");
-        assert!(!matches_text("Qqqq", &[label]));
-    }
-
-    /// The search field and its empty result name the window they search (#8318): "Search
-    /// settings" under a "Preferences" title read as two names for one window.
-    #[test]
-    fn shared_standalone_cards_and_chips_filter_index_and_reveal_their_bounds() {
-        use crate::Card;
-        for kind in 0..4 {
-            let ctx = crate::test_support::context();
-            let mut target = Rect::NOTHING;
-            let mut miss = Rect::NOTHING;
-            let mut draw = |filter: &str| {
-                crate::test_support::raw_frame(&ctx, Default::default(), |ui| {
-                    let _search = begin(ui, filter, "prefs");
-                    begin_page(ui, PAGE_LAYOUT, "Layout");
-                    for label in ["Performance", "Quality"] {
-                        let card =
-                            Card { label, sub: None, selected: false, enabled: false, options: None, check: false, aspect: 1.0, figure: &|_, _| {} };
-                        let response = match kind {
-                            0 => crate::picture_card(ui, &card, 100.0),
-                            1 => crate::toggle_tile(ui, &card, 100.0),
-                            2 => crate::preset_card(ui, label, "", false, false, &|_, _, _| {}, 100.0),
-                            _ => crate::settings_chip(ui, label, Default::default()),
-                        };
-                        assert!(!response.clicked());
-                        if label == "Quality" {
-                            target = response.rect;
-                        } else {
-                            miss = response.rect;
-                        }
-                    }
-                    store_nav(ui);
-                });
-            };
-            draw("Quality");
-            assert!(!miss.is_positive(), "non-matching control {kind} has no layout");
-            assert!(target.is_positive());
-            let (_, _, hits) = nav(&ctx);
-            assert_eq!(hits.len(), 1, "control {kind} owns one real keyboard target");
-            assert_eq!((hits[0].page, hits[0].label.as_str()), (PAGE_LAYOUT, "Quality"));
-            set_reveal(&ctx, Some(Reveal { page: PAGE_LAYOUT, label: "Quality".into(), until: f64::MAX, prefix: "prefs".into() }));
-            torno_ui_registry::clear_handles();
-            // The search is cleared before the selected setting is revealed.
-            crate::test_support::raw_frame(&ctx, Default::default(), |ui| {
-                let _search = begin(ui, "", "prefs");
-                begin_page(ui, PAGE_LAYOUT, "Layout");
-                let card = Card {
-                    label: "Quality",
-                    sub: None,
-                    selected: false,
-                    enabled: false,
-                    options: None,
-                    check: false,
-                    aspect: 1.0,
-                    figure: &|_, _| {},
-                };
-                let response = match kind {
-                    0 => crate::picture_card(ui, &card, 100.0),
-                    1 => crate::toggle_tile(ui, &card, 100.0),
-                    2 => crate::preset_card(ui, "Quality", "", false, false, &|_, _, _| {}, 100.0),
-                    _ => crate::settings_chip(ui, "Quality", Default::default()),
-                };
-                assert_eq!(torno_ui_registry::handle_at("prefs:revealed"), Some(response.rect.center()));
-            });
-        }
-    }
-
-    /// A help icon belongs to the control before it: when the search hides the setting, its icon
-    /// goes too, and with no search both stay (#16115). The checkbox is drawn straight in the row
-    /// (layout 0) or inside a child layout of the row, as the General page does (layout 1), and
-    /// the matching row comes first or last, so an icon after a shown control stays.
-    #[test]
-    fn a_help_icon_goes_with_the_setting_the_search_hides() {
-        for layout in 0..2 {
-            for order in [["Quality", "Performance"], ["Performance", "Quality"]] {
-                for filter in ["Quality", ""] {
-                    let ctx = crate::test_support::context();
-                    let mut icons = Vec::new();
-                    for _ in 0..3 {
-                        icons.clear();
-                        crate::test_support::raw_frame(&ctx, Default::default(), |ui| {
-                            let _search = begin(ui, filter, "prefs");
-                            begin_page(ui, PAGE_LAYOUT, "Layout");
-                            for label in order {
-                                ui.horizontal(|ui| {
-                                    let mut on = false;
-                                    if layout == 0 {
-                                        crate::checkbox(ui, label, &mut on);
-                                    } else {
-                                        let size = vec2(200.0, 20.0);
-                                        ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                            crate::checkbox(ui, label, &mut on);
-                                        });
-                                    }
-                                    icons.push(crate::help_icon(ui, "Help").rect);
-                                });
-                            }
-                            store_nav(ui);
-                        });
-                    }
-                    let shown: Vec<bool> = order.iter().map(|label| filter.is_empty() || *label == "Quality").collect();
-                    let drawn: Vec<bool> = icons.iter().map(|rect| rect.is_positive()).collect();
-                    assert_eq!(drawn, shown, "layout {layout}, order {order:?}, filter {filter:?}");
-                }
-            }
-        }
-    }
-
-    /// The outline around a result leaves room on every side of the setting (#16115).
-    #[test]
-    fn a_result_outline_leaves_room_around_the_whole_setting() {
-        let rect = Rect::from_min_size(egui::pos2(10.0, 10.0), vec2(100.0, 20.0));
-        let around = outline(rect);
-        assert!(around.left() < rect.left() && around.right() > rect.right(), "{around:?} around {rect:?}");
-        assert!(around.top() < rect.top() && around.bottom() > rect.bottom(), "{around:?} around {rect:?}");
-    }
-
-    #[test]
-    fn shared_picture_choices_index_the_row_or_option_once_and_learn_aliases() {
-        use crate::PictureChoice;
-        let choices =
-            [PictureChoice { key: "on", label: "Anti-aliasing", figure: |_, _| {} }, PictureChoice { key: "off", label: "Off", figure: |_, _| {} }];
-        for (query, expected) in [("Sampling", "Sampling"), ("Anti-aliasing", "Anti-aliasing"), ("msaa", "Anti-aliasing")] {
-            let ctx = crate::test_support::context();
-            for _ in 0..4 {
-                crate::test_support::raw_frame(&ctx, Default::default(), |ui| {
-                    let _search = begin(ui, query, "prefs");
-                    begin_page(ui, PAGE_GRAPHICS, "Graphics");
-                    assert_eq!(crate::settings_picture_choices(ui, "shared", "Sampling", &choices, 0, true), None);
-                    store_nav(ui);
-                });
-            }
-            let (_, _, hits) = nav(&ctx);
-            assert_eq!(hits.len(), 1, "{query} has one target");
-            assert_eq!(hits[0].label, expected);
-            assert_eq!(hits[0].page, PAGE_GRAPHICS);
-            set_reveal(&ctx, Some(Reveal { page: PAGE_GRAPHICS, label: expected.into(), until: f64::MAX, prefix: "prefs".into() }));
-            crate::test_support::raw_frame(&ctx, Default::default(), |ui| {
-                let _search = begin(ui, "", "prefs");
-                begin_page(ui, PAGE_GRAPHICS, "Graphics");
-                crate::settings_picture_choices(ui, "shared", "Sampling", &choices, 0, true);
-                let rect = torno_ui_registry::rect_of(if expected == "Sampling" { "dialog:row:Sampling" } else { "prefs:shared:on" }).unwrap();
-                assert_eq!(torno_ui_registry::handle_at("prefs:revealed"), Some(rect.center()));
-            });
-        }
-    }
-}
+#[path = "settings_search_tests.rs"]
+mod tests;

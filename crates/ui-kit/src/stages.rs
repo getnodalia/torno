@@ -1,11 +1,14 @@
-//! Numbered stage navigation in a two-row workspace card. The caller owns commands and state.
-use super::{Container, LayoutMode, Surface};
-use crate::BackingTooltipExt as _;
-use egui::{Rect, Sense, Ui, pos2, vec2};
+//! The bar of a workspace that goes by stages, Render: their numbers in the first row, the tools
+//! of the one that is open in the second. What each does is the workspace's matter.
+use crate::text::paint_text;
+use crate::type_face::semibold;
+use crate::{Container, LayoutMode, Surface, actions, dropdown_indicator, icon_button_at, icons};
+use egui::scroll_area::ScrollBarVisibility;
+use egui::{Color32, FontId, Id, Rect, Response, Role, ScrollArea, Sense, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use torno_theme::{TabAccent, Tokens};
 
-/// The workspace switcher card, the ribbon card beside it and the bottom of the pair, laid out
-/// in the space above the viewport.
+/// Where the two cards over the view go, the workspace's own and the ribbon, and where the view
+/// can start.
 #[derive(Clone, Copy, Debug)]
 pub struct Cards {
     pub workspace: Rect,
@@ -14,33 +17,40 @@ pub struct Cards {
 }
 
 impl Cards {
-    /// The cards for `mode`, the switcher `workspace_width` wide (or as wide as there is room).
+    /// The cards in the layout `mode`, floating or against the edges.
     pub fn new(available: Rect, mode: LayoutMode, ribbon_height: f32, workspace_width: f32) -> Self {
-        let margin = Container::for_layout(mode, Surface::Chrome).gap();
-        let gap = margin;
-        let left = available.left() + margin;
-        let top = available.top() + margin;
-        let right = (available.right() - margin).max(left);
-        let workspace = Rect::from_min_size(
-            pos2(left, top),
-            vec2(
-                workspace_width.min((right - left).max(0.0)),
-                ribbon_height - if !Container::for_layout(mode, Surface::Chrome).floating() { 1.0 } else { 0.0 },
-            ),
-        );
-        let ribbon = Rect::from_min_max(pos2((workspace.right() + gap).min(right), top), pos2(right, top + ribbon_height));
-        Self { workspace, ribbon, bottom: ribbon.bottom() + margin }
+        let chrome = Container::for_layout(mode, Surface::Chrome);
+        let gap = chrome.gap();
+        // Against the edges the line under the workspace card belongs to the card below.
+        let line = if chrome.floating() { 0.0 } else { 1.0 };
+        let cards = Self::side_by_side(available.min + Vec2::splat(gap), available.right() - gap, gap, workspace_width, ribbon_height);
+        Self { workspace: cards.workspace.with_max_y(cards.workspace.bottom() - line), bottom: cards.bottom + gap, ..cards }
+    }
+
+    fn side_by_side(corner: egui::Pos2, right: f32, gap: f32, first: f32, height: f32) -> Self {
+        let right = right.max(corner.x);
+        let bottom = corner.y + height;
+        let split = (corner.x + first).min(right);
+        Self {
+            workspace: Rect::from_min_max(corner, pos2(split, bottom)),
+            ribbon: Rect::from_min_max(pos2((split + gap).min(right), corner.y), pos2(right, bottom)),
+            bottom,
+        }
     }
 }
 
+/// A button at the end of the stages.
 pub struct StageAction<'a> {
     pub icon: Option<&'a str>,
     pub label: &'a str,
     pub enabled: bool,
     pub primary: bool,
+    /// Why it cannot be pressed now.
     pub reason: Option<&'a str>,
 }
 
+/// What was clicked, and where each thing is as far as it can be seen.
+#[derive(Default)]
 pub struct StageResponse {
     pub stage: Option<usize>,
     pub action: Option<usize>,
@@ -49,219 +59,187 @@ pub struct StageResponse {
 }
 
 pub struct StageBar;
+
 impl StageBar {
     pub const HEIGHT: f32 = 88.0;
     pub const HEADER_HEIGHT: f32 = 36.0;
+    const WORKSPACE_WIDTH: f32 = 104.0;
 
-    /// Shared compact workspace shell; independent of modelling ribbon label preferences.
+    /// The cards of this bar, which has its height whatever the ribbon's is.
     pub fn cards(available: Rect) -> Cards {
         let gap = Tokens::get().space_8;
-        let min = pos2(available.left() + gap, (available.top() + gap).min(available.bottom()));
-        let right = (available.right() - gap).max(min.x);
-        let bottom = (min.y + Self::HEIGHT).min(available.bottom()).max(min.y);
-        let workspace = Rect::from_min_max(min, pos2((min.x + 104.0).min(right), bottom));
-        let ribbon = Rect::from_min_max(pos2((workspace.right() + gap).min(right), min.y), pos2(right, bottom));
-        Cards { workspace, ribbon, bottom: (bottom + gap).min(available.bottom()) }
+        let top = (available.top() + gap).min(available.bottom());
+        let height = Self::HEIGHT.min(available.bottom() - top).max(0.0);
+        let corner = pos2(available.left() + gap, top);
+        let cards = Cards::side_by_side(corner, available.right() - gap, gap, Self::WORKSPACE_WIDTH, height);
+        Cards { bottom: (cards.bottom + gap).min(available.bottom()), ..cards }
     }
 
-    /// Workspace switcher content uses the same accent as the numbered stage chips.
+    /// The workspace's own card: its icon, its name and, under it, what the click opens.
     pub fn workspace(ui: &Ui, rect: Rect, icon: &str, label: &str, caption: &str) {
         let t = Tokens::get();
-        let accent = TabAccent::current(ui.ctx());
-        let center = rect.center();
-        let icon_side = t.control_height + t.space_2;
-        crate::icons::paint_icon(ui.painter(), Rect::from_center_size(center - vec2(0.0, t.space_16), vec2(icon_side, icon_side)), icon, 1.0);
-        super::text::paint_text(
-            ui,
-            Rect::from_center_size(
-                center + vec2(0.0, t.space_8),
-                vec2(ui.painter().layout_no_wrap(label.into(), crate::type_face::semibold(t.font_button), accent.ink).size().x, t.space_16),
-            ),
-            label,
-            crate::type_face::semibold(t.font_button),
-            accent.ink,
-            false,
-        );
-        let width = ui.painter().layout_no_wrap(caption.into(), egui::FontId::proportional(t.font_small), t.text_dim).size().x;
-        let caption_rect = Rect::from_center_size(center + vec2(-t.space_4, t.space_24), vec2(width, t.space_16));
-        super::text::paint_text(ui, caption_rect, caption, egui::FontId::proportional(t.font_small), t.text_dim, false);
-        super::dropdown_indicator(
-            ui.painter(),
-            Rect::from_center_size(pos2(caption_rect.right() + t.space_6, caption_rect.center().y), vec2(t.space_8, t.space_8)),
-            t.text_dim,
-        );
+        let middle = rect.center();
+        let side = Vec2::splat(t.control_height + t.space_2);
+        icons::paint_icon(ui.painter(), Rect::from_center_size(middle - vec2(0.0, t.space_16), side), icon, 1.0);
+        centred(ui, middle + vec2(0.0, t.space_8), label, semibold(t.font_button), TabAccent::current(ui.ctx()).ink);
+        let arrow = Vec2::splat(t.space_8);
+        let words = centred(ui, middle + vec2(-t.space_4, t.space_24), caption, FontId::proportional(t.font_small), t.text_dim);
+        let place = Rect::from_center_size(pos2(words.right() + t.space_6, words.center().y), arrow);
+        dropdown_indicator(ui.painter(), place, t.text_dim);
     }
 
+    /// A line between two groups of tools.
     pub fn separator(ui: &mut Ui) {
         let t = Tokens::get();
         let (rect, _) = ui.allocate_exact_size(vec2(1.0, t.space_16 + t.space_4), Sense::hover());
         ui.painter().vline(rect.center().x, rect.y_range(), t.control_border_stroke(t.dialog_rule));
     }
 
-    pub fn icon_action(ui: &mut Ui, icon: &str, label: &str) -> egui::Response {
-        let side = Tokens::get().control_height - Tokens::get().space_2;
-        let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
-        super::icon_button_at(ui, rect, icon, label)
+    pub fn icon_action(ui: &mut Ui, icon: &str, label: &str) -> Response {
+        let t = Tokens::get();
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(t.control_height - t.space_2), Sense::hover());
+        icon_button_at(ui, rect, icon, label)
     }
 
     pub fn tool_gap(ui: &mut Ui) {
         ui.add_space(Tokens::get().space_4);
     }
 
+    /// The name of the tools after it.
     pub fn caption(ui: &mut Ui, label: &str) {
         let t = Tokens::get();
-        let label = label.to_uppercase();
-        let font = crate::type_face::semibold(t.font_small);
-        let width = ui.painter().layout_no_wrap(label.clone(), font.clone(), t.text_dim).size().x
-            + t.font_small * t.font_section_tracking * label.chars().count() as f32
-            + t.space_8;
-        let (rect, _) = ui.allocate_exact_size(vec2(width, t.control_height), Sense::hover());
-        super::text::paint_text(ui, rect.shrink2(vec2(t.space_4, 0.0)), &label, font, t.text_dim, true);
+        let font = semibold(t.font_small);
+        let words = width(ui, label, &font);
+        let (rect, _) = ui.allocate_exact_size(vec2(words + t.space_8, t.control_height), Sense::hover());
+        paint_text(ui, rect.shrink2(vec2(t.space_4, 0.0)), label, font, t.text_dim, false);
     }
 
-    /// Quiet information chip with a bounded, single-line label and shared surface/ink tokens. The caller supplies
-    /// the full-text tooltip when the surrounding row must keep its actions reachable.
-    pub fn note_bounded(ui: &mut Ui, label: &str, max_width: f32) -> egui::Response {
+    /// Something to know, cut at `max_width`; the caller adds the tooltip with all of it.
+    pub fn note_bounded(ui: &mut Ui, label: &str, max_width: f32) -> Response {
         let t = Tokens::get();
-        let width = ui.painter().layout_no_wrap(label.into(), egui::FontId::proportional(t.font_label), t.text_dim).size().x;
-        let width = width + t.space_14 + t.space_6 + t.space_8 * 2.0;
-        let width = width.min(max_width.max(t.control_height));
-        let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height - t.space_2), Sense::hover());
+        let font = FontId::proportional(t.font_label);
+        let lead = t.space_8 + t.space_14 + t.space_6;
+        let most = max_width.max(t.control_height);
+        let size = vec2((lead + width(ui, label, &font) + t.space_8).min(most), t.control_height - t.space_2);
+        let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
         ui.painter().rect_filled(rect, t.control_radius, t.dialog_footer);
-        let icon = Rect::from_center_size(pos2(rect.left() + t.space_8 + t.space_14 / 2.0, rect.center().y), vec2(t.space_14, t.space_14));
-        crate::icons::paint_ink(ui.painter(), icon, "help", t.text_dim);
-        super::text::paint_text(
-            ui,
-            Rect::from_min_max(pos2(icon.right() + t.space_6, rect.top()), rect.max),
-            label,
-            egui::FontId::proportional(t.font_label),
-            t.text_dim,
-            false,
-        );
+        let icon = Rect::from_center_size(pos2(rect.left() + t.space_8 + t.space_14 / 2.0, rect.center().y), Vec2::splat(t.space_14));
+        icons::paint_ink(ui.painter(), icon, "help", t.text_dim);
+        paint_text(ui, rect.with_min_x((rect.left() + lead).min(rect.right())), label, font, t.text_dim, false);
         response
     }
 
-    /// Fixed 36 pt header; the remaining height is the stage's tool row. Both rows scroll
-    /// horizontally on small windows and clip to the enclosing workspace card.
+    /// One of the two rows of `card`, the stages or the tools, which scrolls sideways when it does
+    /// not fit. Nothing when there is no room for it.
     pub fn row<R>(ui: &mut Ui, card: Rect, tools: bool, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
         let t = Tokens::get();
         let split = (card.top() + Self::HEADER_HEIGHT).min(card.bottom());
-        let rect =
-            if tools { Rect::from_min_max(pos2(card.left(), split), card.max) } else { Rect::from_min_max(card.min, pos2(card.right(), split)) };
-        if !rect.is_finite() || rect.height() < t.control_height || rect.width() < t.control_height {
+        let area = if tools { card.with_min_y(split) } else { card.with_max_y(split) };
+        if !area.is_finite() || area.size().min_elem() < t.control_height {
             return None;
         }
         if tools {
-            t.secondary_hline(ui.painter(), rect.x_range(), rect.top() + 0.5, t.dialog_rule);
+            t.secondary_hline(ui.painter(), area.x_range(), area.top() + 0.5, t.dialog_rule);
         }
-        let inner = rect.shrink2(vec2(if tools { t.space_8 } else { t.space_6 }, 0.0));
-        Some(
-            ui.scope_builder(egui::UiBuilder::new().max_rect(inner).id_salt(("stage_row", tools)), |ui| {
-                ui.set_clip_rect(ui.clip_rect().intersect(rect));
-                ui.spacing_mut().item_spacing = vec2(if tools { t.space_8 } else { t.space_4 }, 0.0);
-                egui::ScrollArea::horizontal()
-                    .id_salt("stage_scroll")
-                    .animated(false)
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_width(inner.width());
-                        ui.set_height(inner.height());
-                        super::scope(ui, |ui| {
-                            ui.spacing_mut().item_spacing = vec2(if tools { t.space_8 } else { t.space_4 }, 0.0);
-                            ui.horizontal_centered(add).inner
-                        })
-                    })
-                    .inner
-            })
-            .inner,
-        )
+        let (margin, gap) = if tools { (t.space_8, t.space_8) } else { (t.space_6, t.space_4) };
+        let inner = area.shrink2(vec2(margin, 0.0));
+        let builder = UiBuilder::new().id_salt(("torno_stages", tools)).max_rect(inner);
+        let shown = ui.scope_builder(builder, |ui| {
+            ui.shrink_clip_rect(area);
+            let scroll = ScrollArea::horizontal().id_salt("row").auto_shrink([false; 2]).animated(false);
+            let row = scroll.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden).show(ui, |ui| {
+                ui.set_width(inner.width());
+                ui.set_height(inner.height());
+                crate::scope(ui, |ui| {
+                    ui.spacing_mut().item_spacing = vec2(gap, 0.0);
+                    ui.horizontal_centered(add).inner
+                })
+            });
+            row.inner
+        });
+        Some(shown.inner)
     }
 
-    /// Stage chips, primary/cancel actions, then the existing command-search editor. No done
-    /// badges are drawn: a selected stage is navigation, not evidence that work is complete.
+    /// The stages by number, the actions and, at the end, the place of the command search. A
+    /// stage is somewhere to go: being in the third does not say that the first two are done.
     pub fn header(ui: &mut Ui, selected: usize, labels: &[&str], actions: &[StageAction<'_>]) -> StageResponse {
         let t = Tokens::get();
-        let accent = TabAccent::current(ui.ctx());
-        let mut result = StageResponse { stage: None, action: None, chips: Vec::new(), actions: Vec::new() };
+        let mut out = StageResponse::default();
         for (index, label) in labels.iter().enumerate() {
             if index > 0 {
-                let (line, _) = ui.allocate_exact_size(vec2(t.space_16 + t.space_2, t.control_height), Sense::hover());
-                t.secondary_hline(ui.painter(), line.x_range(), line.center().y, t.control_border);
+                let (line, _) = ui.allocate_exact_size(vec2(t.space_16, t.control_height), Sense::hover());
+                t.secondary_hline(ui.painter(), line.x_range(), line.center().y, t.dialog_rule);
             }
-            let font = egui::FontId::proportional(t.font_button);
-            let width = ui.painter().layout_no_wrap((*label).into(), crate::type_face::semibold(t.font_button), t.text).size().x.ceil()
-                + t.space_8
-                + t.space_14
-                + t.space_6
-                + 1.0
-                + t.space_16
-                + t.space_2;
-            let (chip, response) = ui.allocate_exact_size(vec2(width, t.control_height + t.space_2), Sense::click());
-            let on = index == selected;
-            if on || response.hovered() {
-                ui.painter().rect_filled(chip, chip.height() / 2.0, if on { accent.soft } else { t.hover });
-            }
-            let badge = Rect::from_center_size(
-                pos2(chip.left() + t.space_8 + (t.space_16 + t.space_2) / 2.0, chip.center().y),
-                vec2(t.space_16 + t.space_2, t.space_16 + t.space_2),
-            );
-            ui.painter().circle_filled(badge.center(), badge.width() / 2.0, if on { accent.color } else { t.control_fill });
-            if !on {
-                ui.painter().circle_stroke(badge.center(), badge.width() / 2.0, t.control_border_stroke(t.control_border));
-            }
-            super::text::paint_text(
-                ui,
-                {
-                    let number = (index + 1).to_string();
-                    let width = ui.painter().layout_no_wrap(number, crate::type_face::semibold(t.font_small), t.text).size().x;
-                    Rect::from_center_size(badge.center(), vec2(width, badge.height()))
-                },
-                &(index + 1).to_string(),
-                crate::type_face::semibold(t.font_small),
-                if on { t.on_accent } else { t.text_dim },
-                false,
-            );
-            let text = Rect::from_min_max(pos2(badge.right() + t.space_6 + 1.0, chip.top()), chip.right_bottom() - vec2(t.space_14, 0.0));
-            super::text::paint_text(
-                ui,
-                text,
-                label,
-                if on { crate::type_face::semibold(t.font_button) } else { font },
-                if on { accent.ink } else { t.text },
-                false,
-            );
-            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, *label));
-            result.chips.push(chip.intersect(ui.clip_rect()));
-            if response.clicked() {
-                result.stage = Some(index);
+            let chip = stage(ui, index, label, index == selected);
+            out.chips.push(chip.rect.intersect(ui.clip_rect()));
+            if chip.clicked() {
+                out.stage = Some(index);
             }
         }
-        let search_width = super::CommandSearch::closed_width(ui.ctx(), Some("S")).max(188.0);
-        let action_width = actions.iter().map(|a| super::actions::icon_label_width(ui, a.label, a.icon, a.primary)).sum::<f32>();
-        ui.add_space((ui.available_width() - search_width - action_width - t.space_4 * (actions.len() + 2) as f32).max(t.space_8));
-        for (index, item) in actions.iter().enumerate() {
-            let response = super::actions::icon_label_action(ui, item.label, item.icon, item.enabled, item.primary);
-            result.actions.push(response.rect.intersect(ui.clip_rect()));
-            if response.clicked() {
-                result.action = Some(index);
+
+        let search = crate::CommandSearch::closed_width(ui.ctx(), Some("S")).max(188.0);
+        let buttons: f32 = actions.iter().map(|action| actions::icon_label_width(ui, action.label, action.icon, action.primary)).sum();
+        let gaps = t.space_4 * (actions.len() + 2) as f32;
+        ui.add_space((ui.available_width() - search - buttons - gaps).max(t.space_8));
+        for (index, action) in actions.iter().enumerate() {
+            let button = actions::icon_label_action(ui, action.label, action.icon, action.enabled, action.primary);
+            out.actions.push(button.rect.intersect(ui.clip_rect()));
+            if button.clicked() {
+                out.action = Some(index);
             }
-            if let Some(reason) = item.reason {
-                response.backing_on_disabled_hover_text(reason);
+            if let Some(reason) = action.reason {
+                crate::BackingTooltipExt::backing_on_disabled_hover_text(button, reason);
             }
         }
-        ui.add_space((ui.available_width() - search_width).max(0.0));
-        let (search, _) = ui.allocate_exact_size(vec2(search_width, t.control_height), Sense::hover());
-        // CommandSearch owns the actual field, focus, S shortcut and registered command dispatch.
-        let search = search.intersect(ui.clip_rect());
-        ui.ctx().data_mut(|d| {
-            let id = egui::Id::unique("sc_ribbon_search");
-            if search.is_positive() {
-                d.insert_temp(id, search);
-            } else {
-                d.remove::<Rect>(id);
+
+        ui.add_space((ui.available_width() - search).max(0.0));
+        let (place, _) = ui.allocate_exact_size(vec2(search, t.control_height), Sense::hover());
+        let place = place.intersect(ui.clip_rect());
+        // The search is drawn over this by its owner, which looks here for where.
+        let key = Id::unique("sc_ribbon_search");
+        ui.ctx().data_mut(|data| {
+            data.remove::<Rect>(key);
+            if place.is_positive() {
+                data.insert_temp(key, place);
             }
         });
-        result
+        out
     }
+}
+
+/// A stage: its number in a disc and its name. It has room for the bold name of the open one, so
+/// the others do not move when it changes.
+fn stage(ui: &mut Ui, index: usize, label: &str, open: bool) -> Response {
+    let t = Tokens::get();
+    let accent = TabAccent::current(ui.ctx());
+    let disc = t.space_16 + t.space_2;
+    let lead = t.space_6 + disc + t.space_8;
+    let bold = semibold(t.font_button);
+    let size = vec2(lead + width(ui, label, &bold).ceil() + t.space_14, t.control_height + t.space_2);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (fill, disc_fill, number, ink) = if open {
+        (accent.soft, accent.color, t.on_accent, accent.ink)
+    } else {
+        let fill = if response.hovered() { t.hover } else { Color32::TRANSPARENT };
+        (fill, t.control_fill.lerp_to_gamma(t.text_dim, 0.18), t.text, t.text)
+    };
+    ui.painter().rect_filled(rect, rect.height() / 2.0, fill);
+    let middle = pos2(rect.left() + t.space_6 + disc / 2.0, rect.center().y);
+    ui.painter().circle_filled(middle, disc / 2.0, disc_fill);
+    centred(ui, middle, &(index + 1).to_string(), semibold(t.font_small), number);
+    let font = if open { bold } else { FontId::proportional(t.font_button) };
+    paint_text(ui, rect.with_min_x(rect.left() + lead).with_max_x(rect.right() - t.space_12), label, font, ink, false);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), open, label));
+    response
+}
+
+fn width(ui: &Ui, words: &str, font: &FontId) -> f32 {
+    ui.painter().layout_no_wrap(words.to_owned(), font.clone(), Color32::PLACEHOLDER).size().x
+}
+
+/// A line of text with its middle at `at`. Returns the place it takes.
+fn centred(ui: &Ui, at: egui::Pos2, words: &str, font: FontId, ink: Color32) -> Rect {
+    let place = Rect::from_center_size(at, vec2(width(ui, words, &font), Tokens::get().space_16));
+    paint_text(ui, place, words, font, ink, false);
+    place
 }

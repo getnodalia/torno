@@ -49,7 +49,7 @@ fn every_text_input_centres_its_galley_for_mono_and_proportional_fonts() {
             scope(ui, |ui| {
                 let id = ui.scope_id().with(case);
                 rect = match case {
-                    "expression" | "plain" => super::editor(ui, &mut value, "", case == "expression").2.rect,
+                    "expression" | "plain" => super::editor(ui, &mut value, "", case == "expression").response.rect,
                     "search" => search_field(ui, id, &mut value, "Search").rect,
                     "cell" | "invalid" => cell_editor(ui, id, &mut value, "", case == "invalid").rect,
                     "library" => library_cell(ui, id, &mut value, "", |_| {}).rect,
@@ -909,7 +909,7 @@ fn a_right_click_on_every_kind_of_text_field_opens_its_menu() {
             let id = ui.scope_id().with(case);
             let value = &mut *value.borrow_mut();
             rect.set(match case {
-                "expression" | "plain" => super::editor(ui, value, "", case == "expression").2.rect,
+                "expression" | "plain" => super::editor(ui, value, "", case == "expression").response.rect,
                 "cell" => cell_editor(ui, id, value, "", false).rect,
                 "placement" => placement_field(ui, id, value, "").rect,
                 "canvas" => canvas_value_field(ui, id, value, false, "").rect,

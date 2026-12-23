@@ -265,7 +265,7 @@ fn panel_paint_palette_scope_restores_nested_tokens_without_changing_base_theme(
     let before = torno_theme::Tokens::get();
     let base = torno_theme::Tokens::base();
     let mut outer = before;
-    outer.text = outer.file_primary_ink;
+    outer.text = outer.accent;
     {
         let _outer = torno_theme::scoped_panel_tokens(outer);
         assert_eq!(torno_theme::Tokens::get(), outer);

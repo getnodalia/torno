@@ -1418,7 +1418,8 @@ fn holed_plate_picking_from() -> crate::scenario::Harness {
     let mut h = crate::scenario::Harness::new();
     h.app.run("solid.box", json!({"length": 60, "width": 40, "height": 10})).unwrap();
     h.app.run("solid.cylinder", json!({"radius": 4, "height": 12, "base": [45, 20, -1], "operation": "cut"})).unwrap();
-    h.app.cam.distance = 160.0;
+    // The plate moved by 30 mm still stands clear of the dialog and the 3D controls beside it.
+    h.app.cam.distance = 200.0;
     h.settle();
     h.app.start("solid.move");
     let d = h.app.dialog.as_mut().unwrap();

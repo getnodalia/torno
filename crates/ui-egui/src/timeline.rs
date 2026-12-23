@@ -553,7 +553,7 @@ pub(crate) fn feature_items(app: &SolveApp, id: u64) -> Vec<Item> {
         Item::action("ui.findBrowser", "Find in Browser", "list").with(json!({ "feature": id })),
         Item::sep(),
         Item::action("timeline.copy", "Copy", "copy").with(json!({ "features": menu_targets(app, id) })),
-        Item::action("timeline.paste", "Paste", "paste").with(json!({})).on_if(!app.session.clipboard.is_empty()),
+        Item::action("timeline.paste", "Paste", "paste").with(json!({})).on(!app.session.clipboard.is_empty()),
     ]);
     if feature_message(app, id).is_some() {
         let failed = app.session.model.result(id).is_some_and(|r| r.error.is_some());

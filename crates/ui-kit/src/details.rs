@@ -1,50 +1,21 @@
-//! Description-driven details content. No tool, document or command knowledge lives here.
-use crate::BackingTooltipExt as _;
-use crate::type_face::RichTextExt as _;
-use egui::{RichText, Ui};
+//! What is known about something that is on over the model: its settings, what its colors mean,
+//! what was found and what was measured. The owner describes it and does what is asked.
+mod focus;
+
+pub use focus::{details_control_owns_focus, details_field_owned_escape, details_field_owns_focus, dismiss_details_popups};
+
+use crate::type_face::semibold;
+use crate::{BackingTooltipExt as _, Button, Column, Segments, icons};
+use egui::{Align, Color32, FontId, Label, Layout, Rect, Response, RichText, ScrollArea, Sense, TextStyle, Ui, pos2, vec2};
 use torno_theme::Tokens;
+use torno_ui_registry::{publish_count, publish_rect, publish_target};
+use torno_ui_text::{format as text, tr};
 
-pub const FIELD_FOCUS: &str = "details_field_focus";
-pub const CONTROL_FOCUS: &str = "details_control_focus";
-pub const OWNED_POPUPS: &str = "details_owned_popups";
-pub fn dismiss_details_popups(ctx: &egui::Context) {
-    let popups = ctx.data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::unique(OWNED_POPUPS))).unwrap_or_default();
-    for popup in popups {
-        egui::Popup::close_id(ctx, popup);
-    }
-}
-pub fn remember_control(ui: &Ui, id: egui::Id) {
-    if !ui.is_visible() || !ui.is_enabled() {
-        return;
-    }
-    ui.ctx().data_mut(|data| {
-        let key = egui::Id::unique(CONTROL_FOCUS);
-        let mut ids = data.get_temp::<Vec<egui::Id>>(key).unwrap_or_default();
-        ids.push(id);
-        data.insert_temp(key, ids);
-    });
-}
-pub fn details_control_owns_focus(ctx: &egui::Context) -> bool {
-    let ids = ctx.data(|data| data.get_temp::<Vec<egui::Id>>(egui::Id::unique(CONTROL_FOCUS))).unwrap_or_default();
-    ctx.memory(|memory| memory.focused().is_some_and(|id| ids.contains(&id)))
-}
-pub fn details_field_owns_focus(ctx: &egui::Context) -> bool {
-    let fields = ctx.data(|data| data.get_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::unique(FIELD_FOCUS))).unwrap_or_default();
-    let focused = ctx.memory(|memory| memory.focused());
-    focused.is_some_and(|id| {
-        fields.iter().any(|(field, rect)| *field == id || ctx.read_response(id).is_some_and(|response| rect.contains(response.rect.center())))
-    })
-}
-pub fn details_field_owned_escape(ctx: &egui::Context) -> bool {
-    if details_field_owns_focus(ctx) {
-        return true;
-    }
-    let fields = ctx.data(|data| data.get_temp::<Vec<(egui::Id, egui::Rect)>>(egui::Id::unique(FIELD_FOCUS))).unwrap_or_default();
-    // egui blurs native value editors before global shortcuts see Escape. The
-    // preceding visible frame still owns that press, just as a text editor does.
-    ctx.memory(|memory| memory.focused().is_none() && fields.iter().any(|(id, _)| memory.had_focus_last_frame(*id)))
-}
+/// How many rows of a list are shown until all of them are asked for.
+const FEW: usize = 6;
+const AXES: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
+/// The value of a setting, which tells its control.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DetailValue {
     Number {
@@ -53,18 +24,19 @@ pub enum DetailValue {
         max: f64,
         suffix: String,
     },
-    /// Shown to `decimals` places, as the design shows lengths.
     Length {
         value: f64,
         units: String,
         decimals: u8,
     },
+    /// In degrees.
     Angle(f64),
     Slider {
         value: f64,
         min: f64,
         max: f64,
     },
+    /// A direction. One that is not an axis shows as `current`, in words.
     Axis {
         value: [f64; 3],
         current: String,
@@ -83,24 +55,29 @@ pub struct DetailSetting {
     pub enabled: bool,
 }
 
+/// What a color on the model means.
 pub struct DetailKey {
-    pub colour: egui::Color32,
+    pub colour: Color32,
+    /// Whether the model has stripes over the color, for who does not tell colors apart.
     pub pattern: bool,
     pub label: String,
     pub value: String,
+    /// Whether the label is a number.
     pub numeric: bool,
-    pub pattern_colour: Option<egui::Color32>,
+    pub pattern_colour: Option<Color32>,
 }
 
+/// Something that was found.
 pub struct DetailFinding {
     pub id: String,
     pub label: String,
     pub value: String,
     pub warning: bool,
+    /// Whether the view can go to it.
     pub target: bool,
 }
 
-/// All blocks are optional. Strings and numeric values are current caller-owned data.
+/// All there is to show. What is empty is left out.
 #[derive(Default)]
 pub struct Details {
     pub caption: Option<String>,
@@ -109,7 +86,9 @@ pub struct Details {
     pub findings_title: String,
     pub findings_count: Option<String>,
     pub findings: Vec<DetailFinding>,
+    /// Shown when there are no findings.
     pub readout: Vec<(String, String)>,
+    /// The id and the label of each button at the foot. There is room for two.
     pub actions: Vec<(String, String)>,
 }
 
@@ -120,274 +99,248 @@ pub enum DetailEvent {
     Action(String),
 }
 
-pub fn heading(ui: &mut Ui, label: &str) {
-    heading_value(ui, label, None);
+fn code(words: &str) -> RichText {
+    RichText::new(words).monospace()
 }
-pub fn heading_value(ui: &mut Ui, label: &str, value: Option<&str>) {
+
+/// The name of a part, under a line, with `value` at its end.
+fn heading(ui: &mut Ui, label: &str, value: Option<&str>) {
     let t = Tokens::get();
-    super::divider(ui, label);
+    crate::divider(ui, label);
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).semibold().size(t.font_small).color(t.text_dim));
+        ui.label(RichText::new(label).font(semibold(t.font_small)).color(t.text_dim));
         if let Some(value) = value {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(value).monospace().size(t.font_small).color(t.text_dim));
-            });
+            at_end(ui, code(value).size(t.font_small).color(t.text_dim));
         }
     });
 }
 
-/// Shared semantic swatch: pattern supplements the analysis colour in every vision mode.
-pub fn patterned_swatch(ui: &mut Ui, colour: egui::Color32, pattern: bool, pattern_colour: Option<egui::Color32>) {
-    let t = Tokens::get();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(t.space_12, t.space_12), egui::Sense::hover());
-    ui.painter().rect_filled(rect, t.radius_sm, colour);
-    if pattern {
-        let painter = ui.painter().with_clip_rect(rect);
-        for offset in [-t.space_8, -t.space_4, 0.0, t.space_4, t.space_8] {
-            let from = rect.left_bottom() + egui::vec2(offset, 0.0);
-            painter.line_segment([from, from + egui::vec2(rect.height(), -rect.height())], t.primary_border(pattern_colour.unwrap_or(t.text)));
-        }
-    }
+fn at_end(ui: &mut Ui, words: RichText) {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(words));
 }
 
-pub fn setting(ui: &mut Ui, field: &DetailSetting, focus: bool) -> Option<DetailEvent> {
-    let mut value = field.value.clone();
-    let mut changed = false;
-    super::row(ui, &field.label, |ui| {
-        ui.add_enabled_ui(field.enabled, |ui| {
-            ui.style_mut().drag_value_text_style = egui::TextStyle::Monospace;
-            let response = match &mut value {
-                DetailValue::Number { value, min, max, suffix } => Some(super::number_field(ui, value, *min..=*max, 0.01, suffix)),
-                DetailValue::Length { value, units, decimals } => Some(super::length_field(ui, value, units, *decimals)),
-                DetailValue::Angle(value) => Some(super::angle_field(ui, value)),
-                DetailValue::Slider { value, min, max } => Some(super::slider(ui, value, *min..=*max, Default::default())),
-                DetailValue::Check(value) => Some(super::checkbox(ui, "", value)),
-                DetailValue::Axis { value, .. } => {
-                    let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-                    let mut selected = axes.iter().position(|axis| *value == *axis).unwrap_or(usize::MAX);
-                    let wanted_focus = (focus && ui.is_visible()).then_some(if selected < 3 { selected } else { 0 });
-                    for index in 0..3 {
-                        remember_control(ui, ui.make_persistent_id(("segment", index)));
-                    }
-                    if super::segmented(
-                        ui,
-                        &mut selected,
-                        &["X", "Y", "Z"],
-                        super::Segments { focus: wanted_focus, compact: true, ..Default::default() },
-                    ) && let Some(axis) = axes.get(selected)
-                    {
-                        *value = *axis;
-                        changed = true;
-                    }
-                    None
-                }
-                DetailValue::Choice { selected, options } => {
-                    let before = *selected;
-                    let current = options.get(*selected).cloned().unwrap_or_default();
-                    let response = super::dropdown_menu(ui, &field.id, &current, |ui| {
-                        for (index, option) in options.iter().enumerate() {
-                            let response = ui.selectable_value(selected, index, option);
-                            remember_control(ui, response.id);
-                        }
-                    });
-                    ui.ctx().data_mut(|data| {
-                        let key = egui::Id::unique(OWNED_POPUPS);
-                        let mut popups = data.get_temp::<Vec<egui::Id>>(key).unwrap_or_default();
-                        // ComboBox's native popup is keyed by the returned button response.
-                        popups.push(response.id.with("popup"));
-                        data.insert_temp(key, popups);
-                    });
-                    changed = *selected != before;
-                    Some(response)
-                }
-            };
-            if let Some(response) = response {
-                torno_ui_registry::publish_target(&format!("details:field:{}", field.id), response.rect);
-                // Visibility reads Context::will_discard. Never re-enter Context while
-                // holding its data write lock.
-                let visible = ui.is_visible() && ui.is_enabled() && ui.is_rect_visible(response.rect);
-                if focus {
-                    ui.scroll_to_rect(response.rect, None);
-                    if visible {
-                        response.request_focus();
-                    }
-                }
-                // A DragValue may focus its inner TextEdit rather than its outer
-                // response. Retain only the actual native editor inside this field.
-                let native_focus = ui.ctx().memory(|memory| memory.focused()).filter(|id| {
-                    *id == response.id || ui.ctx().read_response(*id).is_some_and(|native| response.rect.contains(native.rect.center()))
-                });
-                ui.ctx().data_mut(|data| {
-                    let key = egui::Id::unique(FIELD_FOCUS);
-                    let mut fields = data.get_temp::<Vec<(egui::Id, egui::Rect)>>(key).unwrap_or_default();
-                    if visible {
-                        fields.push((response.id, response.rect));
-                        if let Some(id) = native_focus {
-                            fields.push((id, response.rect));
-                        }
-                    }
-                    data.insert_temp(key, fields);
-                });
-                changed |= response.changed();
+/// The settings, the key and what was found, between a caption and buttons that stay in place.
+/// All of it takes at most `max_height`. `focus` is the setting that takes the keyboard.
+pub fn details(ui: &mut Ui, id: &str, description: &Details, max_height: f32, focus: Option<&str>) -> Vec<DetailEvent> {
+    let t = Tokens::get();
+    focus::begin(ui.ctx());
+    let extra = if description.findings.is_empty() { 0.0 } else { 2.0 * t.space_24 };
+    ui.set_width(ui.available_width().min(t.form_card_width + extra));
+    // An area gives as much room as it took in the last frame. What grew since then needs more.
+    ui.set_max_height(max_height);
+    let mut events = Vec::new();
+    crate::scope(ui, |ui| {
+        let mut taken = t.space_24;
+        if let Some(caption) = &description.caption {
+            let words = RichText::new(caption).size(t.font_label).color(t.text_dim);
+            let caption = ui.add(Label::new(words).wrap()).rect;
+            taken += caption.height() + t.space_8;
+            publish_rect("details:caption", caption);
+        }
+        if !description.actions.is_empty() {
+            taken += t.control_height + t.space_16;
+        }
+        let body = ScrollArea::vertical().id_salt(("details", id)).min_scrolled_height(0.0).auto_shrink([false, true]);
+        let body = body.max_height((max_height - taken).max(0.0)).show(ui, |ui| {
+            settings(ui, &description.settings, focus, &mut events);
+            key(ui, &description.key);
+            if !description.findings.is_empty() {
+                findings(ui, id, description, &mut events);
+            } else if !description.readout.is_empty() {
+                readout(ui, id, &description.readout);
+            }
+        });
+        publish_rect("details:body", body.inner_rect);
+        actions(ui, &description.actions, &mut events);
+    });
+    events
+}
+
+fn settings(ui: &mut Ui, settings: &[DetailSetting], focus: Option<&str>, events: &mut Vec<DetailEvent>) {
+    if settings.is_empty() {
+        return;
+    }
+    heading(ui, tr("ui.details_settings"), None);
+    crate::settings_form(ui, Tokens::get().form_label_width, |ui| {
+        for setting in settings {
+            let focused = focus == Some(setting.id.as_str());
+            events.extend(ui.push_id(&setting.id, |ui| setting_row(ui, setting, focused)).inner);
+        }
+    });
+}
+
+fn setting_row(ui: &mut Ui, setting: &DetailSetting, focus: bool) -> Option<DetailEvent> {
+    let mut value = setting.value.clone();
+    crate::row(ui, &setting.label, |ui| {
+        ui.add_enabled_ui(setting.enabled, |ui| {
+            ui.style_mut().drag_value_text_style = TextStyle::Monospace;
+            if let Some(field) = control(ui, &setting.id, &mut value, focus) {
+                publish_target(&format!("details:field:{}", setting.id), field.rect);
+                focus::field(ui, &field, focus);
             }
         });
     });
-    if let DetailValue::Axis { value: vector, current } = &value
-        && ![[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]].contains(vector)
+    if let DetailValue::Axis { value, current } = &value
+        && !AXES.contains(value)
     {
-        let response = ui.add(egui::Label::new(RichText::new(current).monospace()).wrap()).backing_on_hover_text(current);
-        torno_ui_registry::publish_target(&format!("details:current:{}", field.id), response.rect);
+        let current = ui.add(Label::new(code(current)).wrap()).backing_on_hover_text(current);
+        publish_target(&format!("details:current:{}", setting.id), current.rect);
     }
-    changed.then(|| DetailEvent::Change(field.id.clone(), value))
+    (value != setting.value).then(|| DetailEvent::Change(setting.id.clone(), value))
 }
 
-/// Fixed caption and actions surround one bounded scrolling body. The six-row findings
-/// preview expands inside that body; it never creates another popup or steals CAD input.
-pub fn details(ui: &mut Ui, id: &str, description: &Details, max_height: f32, focus: Option<&str>) -> Vec<DetailEvent> {
-    let t = Tokens::get();
-    let mut events = Vec::new();
-    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique(FIELD_FOCUS), Vec::<(egui::Id, egui::Rect)>::new()));
-    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique(CONTROL_FOCUS), Vec::<egui::Id>::new()));
-    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique(OWNED_POPUPS), Vec::<egui::Id>::new()));
-    ui.set_width((t.form_card_width + if description.findings.is_empty() { 0.0 } else { t.space_24 * 2.0 }).min(ui.available_width()));
-    // A card's area is as tall as it was last frame: allowed `max_height`, a body that grew
-    // after the first frame scrolls instead, and its last row was cut off (#10708).
-    ui.set_max_height(max_height);
-    super::scope(ui, |ui| {
-        let mut caption_height = 0.0;
-        if let Some(caption) = &description.caption {
-            let response = ui.add(egui::Label::new(RichText::new(caption).size(t.font_label).color(t.text_dim)).wrap());
-            caption_height = response.rect.height() + t.space_8;
-            torno_ui_registry::publish_rect("details:caption", response.rect);
+/// The control of `value`. An axis has three and gives none: they take the keyboard themselves.
+fn control(ui: &mut Ui, id: &str, value: &mut DetailValue, focus: bool) -> Option<Response> {
+    Some(match value {
+        DetailValue::Number { value, min, max, suffix } => crate::number_field(ui, value, *min..=*max, 0.01, suffix),
+        DetailValue::Length { value, units, decimals } => crate::length_field(ui, value, units, *decimals),
+        DetailValue::Angle(value) => crate::angle_field(ui, value),
+        DetailValue::Slider { value, min, max } => crate::slider(ui, value, *min..=*max, Default::default()),
+        DetailValue::Check(value) => crate::checkbox(ui, "", value),
+        DetailValue::Choice { selected, options } => {
+            let current = options.get(*selected).cloned().unwrap_or_default();
+            let list = crate::dropdown_menu(ui, id, &current, |ui| {
+                for (index, option) in options.iter().enumerate() {
+                    let option = ui.selectable_value(selected, index, option);
+                    focus::control(ui, option.id);
+                }
+            });
+            focus::popup(ui.ctx(), &list);
+            list
         }
-        let footer_height = if description.actions.is_empty() { 0.0 } else { t.control_height + t.space_16 };
-        let body = egui::ScrollArea::vertical()
-            .id_salt(("details", id))
-            .max_height((max_height - caption_height - footer_height - t.space_24).max(0.0))
-            .min_scrolled_height(0.0)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                if !description.settings.is_empty() {
-                    heading(ui, torno_ui_text::tr("ui.details_settings"));
-                    super::settings_form(ui, t.form_label_width, |ui| {
-                        for field in &description.settings {
-                            ui.push_id(&field.id, |ui| {
-                                if let Some(event) = setting(ui, field, focus == Some(field.id.as_str())) {
-                                    events.push(event);
-                                }
-                            });
+        DetailValue::Axis { value, .. } => {
+            let axis = AXES.iter().position(|axis| axis == value);
+            for index in 0..AXES.len() {
+                focus::control(ui, ui.make_persistent_id(("segment", index)));
+            }
+            let segments = Segments { focus: (focus && ui.is_visible()).then_some(axis.unwrap_or(0)), compact: true, ..Default::default() };
+            let mut selected = axis.unwrap_or(usize::MAX);
+            if crate::segmented(ui, &mut selected, &["X", "Y", "Z"], segments)
+                && let Some(axis) = AXES.get(selected)
+            {
+                *value = *axis;
+            }
+            return None;
+        }
+    })
+}
+
+fn key(ui: &mut Ui, rows: &[DetailKey]) {
+    if rows.is_empty() {
+        return;
+    }
+    heading(ui, tr("ui.details_key"), None);
+    for row in rows {
+        ui.horizontal(|ui| {
+            swatch(ui, row);
+            ui.label(if row.numeric { code(&row.label) } else { RichText::new(&row.label) });
+            at_end(ui, code(&row.value));
+        });
+    }
+}
+
+/// The color of a row, with the stripes it has on the model.
+fn swatch(ui: &mut Ui, row: &DetailKey) {
+    let t = Tokens::get();
+    let side = t.space_12;
+    let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    ui.painter().rect_filled(rect, t.radius_sm, row.colour);
+    if !row.pattern {
+        return;
+    }
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let line = t.primary_border(row.pattern_colour.unwrap_or(t.text));
+    for stripe in -2_i8..=2 {
+        let x = rect.left() + f32::from(stripe) * t.space_4;
+        painter.line_segment([pos2(x, rect.bottom()), pos2(x + side, rect.top())], line);
+    }
+}
+
+/// The rows of a list of `count`, few of them until all are asked for. `rows` gets how many to
+/// draw. `name` tells the list from others and `published` is the name of its count.
+fn few_rows(ui: &mut Ui, name: impl egui::AsIdSalt, published: &str, count: usize, rows: impl FnOnce(&mut Ui, usize)) {
+    let key = ui.make_persistent_id(name);
+    let all = count <= FEW || ui.data(|data| data.get_temp::<bool>(key)).unwrap_or(false);
+    let shown = if all { count } else { FEW };
+    rows(ui, shown);
+    publish_count(published, shown as f64);
+    if all {
+        return;
+    }
+    let more = crate::button(ui, text("ui.details_show_all", &[("count", &count.to_string())]), Button::Ghost);
+    focus::control(ui, more.id);
+    publish_target("details:show_all", more.rect);
+    if more.clicked() {
+        ui.data_mut(|data| data.insert_temp(key, true));
+    }
+}
+
+fn findings(ui: &mut Ui, id: &str, description: &Details, events: &mut Vec<DetailEvent>) {
+    let t = Tokens::get();
+    heading(ui, &description.findings_title, description.findings_count.as_deref());
+    let columns = [Column::new("", 1.0).flex(), Column::new("", 1.0).flex(), Column::new("", 0.0).icon_only()];
+    few_rows(ui, (id, "findings"), "details:findings_visible", description.findings.len(), |ui, shown| {
+        crate::table_custom(ui, id, &columns, "", |ui, table| {
+            for finding in description.findings.iter().take(shown) {
+                table.row(ui, &finding.id, false, |row| {
+                    row.cell(|ui| {
+                        if finding.warning {
+                            let (icon, _) = ui.allocate_exact_size(vec2(t.space_16, t.space_16), Sense::hover());
+                            icons::paint_icon(ui.painter(), icon, "warning", 1.0);
+                        }
+                        ui.label(&finding.label).backing_on_hover_text(&finding.label);
+                    });
+                    row.cell(|ui| ui.label(code(&finding.value).size(t.font_small)).backing_on_hover_text(&finding.value));
+                    row.cell(|ui| {
+                        if finding.target && target_button(ui, &finding.id) {
+                            events.push(DetailEvent::Target(finding.id.clone()));
                         }
                     });
-                }
-                if !description.key.is_empty() {
-                    heading(ui, torno_ui_text::tr("ui.details_key"));
-                    for row in &description.key {
-                        ui.horizontal(|ui| {
-                            patterned_swatch(ui, row.colour, row.pattern, row.pattern_colour);
-                            let label = RichText::new(&row.label);
-                            ui.label(if row.numeric { label.monospace() } else { label });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(&row.value).monospace());
-                            });
-                        });
-                    }
-                }
-                if !description.findings.is_empty() {
-                    heading_value(ui, &description.findings_title, description.findings_count.as_deref());
-                    let expanded_id = ui.make_persistent_id((id, "all_findings"));
-                    let expanded = ui.data(|data| data.get_temp::<bool>(expanded_id)).unwrap_or(false);
-                    let columns = [super::Column::new("", 1.0).flex(), super::Column::new("", 1.0).flex(), super::Column::new("", 0.0).icon_only()];
-                    super::table_custom(ui, id, &columns, "", |ui, table| {
-                        for row in description.findings.iter().take(if expanded { usize::MAX } else { 6 }) {
-                            table.row(ui, &row.id, false, |cells| {
-                                cells.cell(|ui| {
-                                    ui.horizontal(|ui| {
-                                        if row.warning {
-                                            let (rect, _) = ui.allocate_exact_size(egui::vec2(t.space_16, t.space_16), egui::Sense::hover());
-                                            crate::icons::paint_icon(ui.painter(), rect, "warning", 1.0);
-                                        }
-                                        ui.label(&row.label).backing_on_hover_text(&row.label);
-                                    });
-                                });
-                                cells.cell(|ui| {
-                                    ui.label(RichText::new(&row.value).monospace().size(t.font_small)).backing_on_hover_text(&row.value);
-                                });
-                                cells.cell(|ui| {
-                                    if row.target {
-                                        let (rect, _) = ui.allocate_exact_size(egui::vec2(t.control_height, t.control_height), egui::Sense::hover());
-                                        let response = ui
-                                            .push_id(&row.id, |ui| super::icon_button_at(ui, rect, "fit", torno_ui_text::tr("ui.details_target")))
-                                            .inner;
-                                        remember_control(ui, response.id);
-                                        torno_ui_registry::publish_target(&format!("details:target:{}", row.id), response.rect);
-                                        if response.clicked() {
-                                            events.push(DetailEvent::Target(row.id.clone()));
-                                        }
-                                    }
-                                });
-                            });
-                        }
-                    });
-                    torno_ui_registry::publish_count(
-                        "details:findings_visible",
-                        if expanded { description.findings.len() } else { description.findings.len().min(6) } as f64,
-                    );
-                    if !expanded && description.findings.len() > 6 {
-                        let text = torno_ui_text::format("ui.details_show_all", &[("count", &description.findings.len().to_string())]);
-                        let response = super::button(ui, text, super::Button::Ghost);
-                        remember_control(ui, response.id);
-                        torno_ui_registry::publish_target("details:show_all", response.rect);
-                        if response.clicked() {
-                            ui.data_mut(|data| data.insert_temp(expanded_id, true));
-                        }
-                    }
-                } else if !description.readout.is_empty() {
-                    heading(ui, torno_ui_text::tr("ui.details_readout"));
-                    let expanded_id = ui.make_persistent_id((id, "all_readout"));
-                    let expanded = ui.data(|data| data.get_temp::<bool>(expanded_id)).unwrap_or(false);
-                    let columns = [super::Column::new("", 1.0).flex(), super::Column::new("", 1.0).flex()];
-                    super::table_custom(ui, id, &columns, "", |ui, table| {
-                        for (index, (label, value)) in description.readout.iter().take(if expanded { usize::MAX } else { 6 }).enumerate() {
-                            table.row(ui, &index.to_string(), false, |row| {
-                                row.cell(|ui| {
-                                    ui.label(label);
-                                });
-                                row.cell(|ui| {
-                                    ui.label(RichText::new(value).monospace());
-                                });
-                            });
-                        }
-                    });
-                    torno_ui_registry::publish_count(
-                        "details:readout_visible",
-                        if expanded { description.readout.len() } else { description.readout.len().min(6) } as f64,
-                    );
-                    if !expanded && description.readout.len() > 6 {
-                        let text = torno_ui_text::format("ui.details_show_all", &[("count", &description.readout.len().to_string())]);
-                        let response = super::button(ui, text, super::Button::Ghost);
-                        remember_control(ui, response.id);
-                        torno_ui_registry::publish_target("details:show_all", response.rect);
-                        if response.clicked() {
-                            ui.data_mut(|data| data.insert_temp(expanded_id, true));
-                        }
-                    }
-                }
-            });
-        torno_ui_registry::publish_rect("details:body", body.inner_rect);
-        if !description.actions.is_empty() {
-            super::divider(ui, "details_actions");
-            let actions = ui.horizontal(|ui| {
-                for (id, label) in description.actions.iter().take(2) {
-                    let response = super::text_button(ui, label, true);
-                    remember_control(ui, response.id);
-                    torno_ui_registry::publish_target(&format!("details:action:{id}"), response.rect);
-                    if response.clicked() {
-                        events.push(DetailEvent::Action(id.clone()));
-                    }
-                }
-            });
-            torno_ui_registry::publish_rect("details:actions", actions.response.rect);
+                });
+            }
+        });
+    });
+}
+
+/// The button that takes the view to a finding.
+fn target_button(ui: &mut Ui, id: &str) -> bool {
+    let side = Tokens::get().control_height;
+    let (rect, _): (Rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
+    let button = ui.push_id(id, |ui| crate::icon_button_at(ui, rect, "fit", tr("ui.details_target"))).inner;
+    focus::control(ui, button.id);
+    publish_target(&format!("details:target:{id}"), button.rect);
+    button.clicked()
+}
+
+fn readout(ui: &mut Ui, id: &str, values: &[(String, String)]) {
+    heading(ui, tr("ui.details_readout"), None);
+    let columns = [Column::new("", 1.0).flex(), Column::new("", 1.0).flex()];
+    few_rows(ui, (id, "readout"), "details:readout_visible", values.len(), |ui, shown| {
+        crate::table_custom(ui, id, &columns, "", |ui, table| {
+            for (index, (label, value)) in values.iter().take(shown).enumerate() {
+                table.row(ui, &index.to_string(), false, |row| {
+                    row.cell(|ui| ui.label(label));
+                    row.cell(|ui| ui.label(RichText::new(value).font(FontId::monospace(Tokens::get().font_label))));
+                });
+            }
+        });
+    });
+}
+
+fn actions(ui: &mut Ui, actions: &[(String, String)], events: &mut Vec<DetailEvent>) {
+    if actions.is_empty() {
+        return;
+    }
+    crate::divider(ui, "details_actions");
+    let row = ui.horizontal(|ui| {
+        for (id, label) in actions.iter().take(2) {
+            let button = crate::text_button(ui, label, true);
+            focus::control(ui, button.id);
+            publish_target(&format!("details:action:{id}"), button.rect);
+            if button.clicked() {
+                events.push(DetailEvent::Action(id.clone()));
+            }
         }
     });
-    events
+    publish_rect("details:actions", row.response.rect);
 }

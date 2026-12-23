@@ -31,7 +31,7 @@ pub struct Switcher<'a> {
 }
 
 fn color(c: Rgba) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+    nodalia_theme::for_egui::color(c)
 }
 
 /// Draws the switcher in `ws`; returns whether it was clicked (the app opens its workspace menu

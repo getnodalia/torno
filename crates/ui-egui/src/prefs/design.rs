@@ -174,16 +174,8 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     let subtitle = Some(if id == "z" { app.tr("prefs.default") } else { "" });
                     let figure = if y_up { super::pictures::y_up } else { super::pictures::z_up };
                     let selected = app.preferences.up_axis == id;
-                    let card = ui_kit::Card {
-                        label: app.tr_label(label),
-                        sub: subtitle,
-                        selected,
-                        enabled: true,
-                        options: None,
-                        check: selected,
-                        aspect: 120.0 / 64.0,
-                        figure: &figure,
-                    };
+                    let card =
+                        ui_kit::Card { label: app.tr_label(label), sub: subtitle, selected, enabled: true, aspect: 120.0 / 64.0, figure: &figure };
                     let response = ui_kit::picture_card(ui, &card, (t.space_24 * 8.0).min(ui.max_rect().width()));
                     crate::scenario::publish_target(&format!("prefs:up_axis:{id}"), response.rect);
                     if response.clicked() {

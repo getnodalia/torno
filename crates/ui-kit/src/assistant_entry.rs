@@ -1,6 +1,7 @@
-//! Assistant entry point and its status mark, shared by application chrome and previews.
+//! The assistant's button in the title bar, with a mark that tells how the assistant is.
 use crate::icons;
-use egui::{FontId, Rect, Response, Stroke, vec2};
+use egui::{Color32, FontId, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, vec2};
+use std::f32::consts::TAU;
 use torno_theme::Tokens;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,59 +11,74 @@ pub enum AssistantEntryState {
     Busy,
     NeedsAuth,
     Stopped,
+    /// This many answers are waited for.
     Waiting(usize),
 }
 
-/// Paint the compact entry point in its caller-owned target. The caller owns state and actions.
-/// Tokens: app_bar, app_bar_hover_button/strong, agent_ok/busy, warning/error, radius_sm, font_badge.
-pub fn assistant_entry(ui: &egui::Ui, response: &Response, state: AssistantEntryState, open: bool, animate: bool) {
+/// Draws the button in the place `response` has; what it does is its owner's matter.
+pub fn assistant_entry(ui: &Ui, response: &Response, state: AssistantEntryState, open: bool, animate: bool) {
     let t = Tokens::get();
-    let at = response.rect;
-    let mark = state;
-    // The highlight is a 26 px square, like the other icon buttons; the mark sits on the bubble's corner.
-    let mut ring = t.app_bar;
-    if open || response.hovered() || response.has_focus() {
-        let fill = if open { t.app_bar_hover_strong } else { t.app_bar_hover_button };
-        ui.painter().rect_filled(at.shrink(t.space_3), t.radius_sm, fill);
-        ring = t.app_bar.blend(fill);
+    let place = response.rect;
+    let touched = if open { Some(t.app_bar_hover_strong) } else { (response.hovered() || response.has_focus()).then_some(t.app_bar_hover_button) };
+    if let Some(fill) = touched {
+        ui.painter().rect_filled(place.shrink(t.space_3), t.radius_sm, fill);
     }
-    icons::paint_app_bar(ui.painter(), at.shrink(t.space_6 + 1.0), "assistant", 1.0);
-    let c = egui::pos2(at.right() - t.space_8 - 0.5, at.top() + t.space_10 - 0.5);
-    match mark {
+    let icon = place.shrink(t.space_6 + 1.0);
+    icons::paint_app_bar(ui.painter(), icon, "assistant", 1.0);
+    let mark = Mark {
+        ui,
+        t: &t,
+        // The mark stands out from the icon under it by a rim of what is behind both.
+        behind: touched.map_or(t.app_bar, |fill| t.app_bar.blend(fill)),
+        at: icon.right_top() + vec2(-1.5, 2.5),
+    };
+    match state {
         AssistantEntryState::Quiet => {}
-        AssistantEntryState::Ready | AssistantEntryState::NeedsAuth | AssistantEntryState::Stopped => {
-            let color = match mark {
-                AssistantEntryState::Ready => t.agent_ok,
-                AssistantEntryState::NeedsAuth => t.warning,
-                _ => t.error,
-            };
-            ui.painter().circle_filled(c, 5.5, ring);
-            ui.painter().circle_filled(c, 4.0, color);
-        }
-        AssistantEntryState::Busy => {
-            let phase = if animate {
-                ui.ctx().request_repaint();
-                ui.input(|i| i.time) as f32 * 3.0
-            } else {
-                0.0
-            };
-            ui.painter().circle_filled(c, 6.0, ring);
-            let points = (0..=24)
-                .map(|i| {
-                    let angle = phase + i as f32 / 24.0 * std::f32::consts::TAU * 0.75;
-                    c + vec2(angle.cos(), angle.sin()) * 4.0
-                })
-                .collect();
-            ui.painter().add(egui::Shape::line(points, Stroke::new(1.8, t.agent_busy)));
-        }
-        AssistantEntryState::Waiting(count) => {
-            let text = count.to_string();
-            let font = FontId::proportional(t.font_badge);
-            let galley = ui.painter().layout_no_wrap(text, font, t.app_bar);
-            let badge = Rect::from_center_size(c, vec2((galley.size().x + t.space_6).max(t.space_14), t.space_14));
-            ui.painter().rect_filled(badge.expand(1.5), Tokens::outset_radius(f32::from(t.sketch_mode_radius), 1.5), ring);
-            ui.painter().rect_filled(badge, t.sketch_mode_radius, t.warning);
-            ui.painter().galley(badge.center() - galley.size() / 2.0, galley, t.app_bar);
-        }
+        AssistantEntryState::Ready => mark.dot(t.agent_ok),
+        AssistantEntryState::NeedsAuth => mark.dot(t.warning),
+        AssistantEntryState::Stopped => mark.dot(t.error),
+        AssistantEntryState::Busy => mark.turning(animate),
+        AssistantEntryState::Waiting(count) => mark.count(count),
+    }
+}
+
+struct Mark<'a> {
+    ui: &'a Ui,
+    t: &'a Tokens,
+    behind: Color32,
+    at: Pos2,
+}
+
+impl Mark<'_> {
+    const RADIUS: f32 = 4.0;
+    const RIM: f32 = 1.5;
+
+    fn dot(&self, color: Color32) {
+        self.ui.painter().circle(self.at, Self::RADIUS + Self::RIM / 2.0, color, Stroke::new(Self::RIM, self.behind));
+    }
+
+    /// Three quarters of a ring that go round while the assistant works.
+    fn turning(&self, animate: bool) {
+        const POINTS: usize = 20;
+        const TURNS_PER_SECOND: f64 = 0.5;
+        let turn = if animate {
+            self.ui.ctx().request_repaint();
+            (self.ui.input(|input| input.time) * TURNS_PER_SECOND).fract() as f32
+        } else {
+            0.0
+        };
+        let arc = (0..=POINTS).map(|i| self.at + Vec2::angled((turn + 0.75 * i as f32 / POINTS as f32) * TAU) * Self::RADIUS);
+        self.ui.painter().circle_filled(self.at, Self::RADIUS + 2.0, self.behind);
+        self.ui.painter().add(Shape::line(arc.collect(), Stroke::new(2.0, self.t.agent_busy)));
+    }
+
+    fn count(&self, count: usize) {
+        let ink = self.t.app_bar;
+        let words = self.ui.painter().layout_no_wrap(count.to_string(), FontId::proportional(self.t.font_badge), ink);
+        let height = self.t.space_14;
+        let badge = Rect::from_center_size(self.at, vec2((words.size().x + self.t.space_6).max(height), height));
+        self.ui.painter().rect_filled(badge.expand(Self::RIM), height / 2.0 + Self::RIM, self.behind);
+        self.ui.painter().rect_filled(badge, height / 2.0, self.t.warning);
+        self.ui.painter().galley(badge.center() - words.size() / 2.0, words, ink);
     }
 }

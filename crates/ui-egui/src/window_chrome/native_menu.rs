@@ -377,7 +377,7 @@ mod tests {
                     "File",
                     vec![entry("file.new", "New").key("Cmd+N"), submenu("menu.file.recent", "Open Recent", recent), Item::sep()],
                 ),
-                submenu(WINDOW, "Window", vec![entry("ui.agent_chat", "Agent Chat")]).on_if(false),
+                submenu(WINDOW, "Window", vec![entry("ui.agent_chat", "Agent Chat")]).on(false),
             ],
         }
     }
