@@ -1,0 +1,79 @@
+{
+  "en": {
+    "cmd.cam.job": "Job program",
+    "ui.cam.tool_number": "Tool number",
+    "ui.cam.hint_number": "automatic",
+    "ui.cam.job_add": "Add to job",
+    "ui.cam.job_update": "Update in job",
+    "ui.cam.job_whole": "Whole job",
+    "ui.cam.job_operation": "This operation",
+    "ui.cam.job_operations": "Operations",
+    "ui.cam.tool_changes": "Tool changes"
+  },
+  "es": {
+    "cmd.cam.job": "Programa del trabajo",
+    "ui.cam.tool_number": "Número de herramienta",
+    "ui.cam.hint_number": "automático",
+    "ui.cam.job_add": "Añadir al trabajo",
+    "ui.cam.job_update": "Actualizar en el trabajo",
+    "ui.cam.job_whole": "Todo el trabajo",
+    "ui.cam.job_operation": "Esta operación",
+    "ui.cam.job_operations": "Operaciones",
+    "ui.cam.tool_changes": "Cambios de herramienta"
+  },
+  "ar": {
+    "cmd.cam.job": "برنامج المهمة",
+    "ui.cam.tool_number": "رقم الأداة",
+    "ui.cam.hint_number": "تلقائي",
+    "ui.cam.job_add": "إضافة إلى المهمة",
+    "ui.cam.job_update": "تحديث في المهمة",
+    "ui.cam.job_whole": "المهمة كاملة",
+    "ui.cam.job_operation": "هذه العملية",
+    "ui.cam.job_operations": "العمليات",
+    "ui.cam.tool_changes": "تغييرات الأداة"
+  },
+  "he": {
+    "cmd.cam.job": "תוכנית העבודה",
+    "ui.cam.tool_number": "מספר כלי",
+    "ui.cam.hint_number": "אוטומטי",
+    "ui.cam.job_add": "הוספה לעבודה",
+    "ui.cam.job_update": "עדכון בעבודה",
+    "ui.cam.job_whole": "כל העבודה",
+    "ui.cam.job_operation": "פעולה זו",
+    "ui.cam.job_operations": "פעולות",
+    "ui.cam.tool_changes": "החלפות כלי"
+  },
+  "ja": {
+    "cmd.cam.job": "ジョブプログラム",
+    "ui.cam.tool_number": "工具番号",
+    "ui.cam.hint_number": "自動",
+    "ui.cam.job_add": "ジョブに追加",
+    "ui.cam.job_update": "ジョブを更新",
+    "ui.cam.job_whole": "ジョブ全体",
+    "ui.cam.job_operation": "この工程",
+    "ui.cam.job_operations": "工程",
+    "ui.cam.tool_changes": "工具交換"
+  },
+  "vi": {
+    "cmd.cam.job": "Chương trình công việc",
+    "ui.cam.tool_number": "Số hiệu dao",
+    "ui.cam.hint_number": "tự động",
+    "ui.cam.job_add": "Thêm vào công việc",
+    "ui.cam.job_update": "Cập nhật trong công việc",
+    "ui.cam.job_whole": "Toàn bộ công việc",
+    "ui.cam.job_operation": "Nguyên công này",
+    "ui.cam.job_operations": "Các nguyên công",
+    "ui.cam.tool_changes": "Số lần thay dao"
+  },
+  "zh": {
+    "cmd.cam.job": "作业程序",
+    "ui.cam.tool_number": "刀具编号",
+    "ui.cam.hint_number": "自动",
+    "ui.cam.job_add": "添加到作业",
+    "ui.cam.job_update": "在作业中更新",
+    "ui.cam.job_whole": "整个作业",
+    "ui.cam.job_operation": "此工序",
+    "ui.cam.job_operations": "工序",
+    "ui.cam.tool_changes": "换刀次数"
+  }
+}
