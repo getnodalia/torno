@@ -1,0 +1,86 @@
+{
+  "en": {
+    "cmd.cam.parallel": "Parallel passes",
+    "ui.heading_3d_milling": "3D MILLING",
+    "ui.cam.corner": "Edge radius",
+    "ui.cam.hint_corner": "mm (empty: flat)",
+    "ui.cam.body_hint": "the whole body",
+    "ui.cam.direction": "Pass direction",
+    "ui.cam.hint_direction": "deg (0: along X)",
+    "ui.cam.leave": "Material to leave",
+    "ui.cam.ridges": "Ridges on level areas",
+    "help.cam.parallel": "Follows the shape of a whole body with passes side by side that rise and fall with it, in as many depth passes as it needs. Use it with a ball end mill to finish curved surfaces."
+  },
+  "es": {
+    "cmd.cam.parallel": "Pasadas paralelas",
+    "ui.heading_3d_milling": "FRESADO 3D",
+    "ui.cam.corner": "Radio del filo",
+    "ui.cam.hint_corner": "mm (vacío: plana)",
+    "ui.cam.body_hint": "todo el cuerpo",
+    "ui.cam.direction": "Dirección de las pasadas",
+    "ui.cam.hint_direction": "grados (0: según X)",
+    "ui.cam.leave": "Material que dejar",
+    "ui.cam.ridges": "Crestas en zonas planas",
+    "help.cam.parallel": "Sigue la forma de un cuerpo entero con pasadas paralelas que suben y bajan con él, en las pasadas de profundidad que haga falta. Úsalo con una fresa de bola para acabar superficies curvas."
+  },
+  "ar": {
+    "cmd.cam.parallel": "مسارات متوازية",
+    "ui.heading_3d_milling": "الفرز ثلاثي الأبعاد",
+    "ui.cam.corner": "نصف قطر الحافة",
+    "ui.cam.hint_corner": "مم (فارغ: مسطحة)",
+    "ui.cam.body_hint": "الجسم كله",
+    "ui.cam.direction": "اتجاه المسارات",
+    "ui.cam.hint_direction": "درجات (0: على طول X)",
+    "ui.cam.leave": "المادة المتروكة",
+    "ui.cam.ridges": "النتوءات في المناطق المستوية",
+    "help.cam.parallel": "يتبع شكل جسم كامل بمسارات متجاورة ترتفع وتنخفض معه، بعدد المرات اللازم للعمق. استخدمه مع فريزة كروية لتشطيب الأسطح المنحنية."
+  },
+  "he": {
+    "cmd.cam.parallel": "מעברים מקבילים",
+    "ui.heading_3d_milling": "כרסום תלת־ממדי",
+    "ui.cam.corner": "רדיוס הקצה",
+    "ui.cam.hint_corner": "מ״מ (ריק: שטוח)",
+    "ui.cam.body_hint": "כל הגוף",
+    "ui.cam.direction": "כיוון המעברים",
+    "ui.cam.hint_direction": "מעלות (0: לאורך X)",
+    "ui.cam.leave": "חומר להשאיר",
+    "ui.cam.ridges": "רכסים באזורים מישוריים",
+    "help.cam.parallel": "עוקב אחר צורתו של גוף שלם במעברים זה לצד זה שעולים ויורדים איתו, במספר המעברים הדרוש לעומק. השתמשו בו עם כרסום כדורי לגימור משטחים עקומים."
+  },
+  "ja": {
+    "cmd.cam.parallel": "平行パス",
+    "ui.heading_3d_milling": "3Dミーリング",
+    "ui.cam.corner": "刃先の丸み半径",
+    "ui.cam.hint_corner": "mm（空欄：フラット）",
+    "ui.cam.body_hint": "ボディ全体",
+    "ui.cam.direction": "パスの方向",
+    "ui.cam.hint_direction": "度（0：X方向）",
+    "ui.cam.leave": "残す材料",
+    "ui.cam.ridges": "水平部の削り残し高さ",
+    "help.cam.parallel": "ボディ全体の形に沿って上下しながら、隣り合う平行なパスを必要な回数の深さに分けて加工します。ボールエンドミルで曲面を仕上げるときに使います。"
+  },
+  "vi": {
+    "cmd.cam.parallel": "Đường chạy song song",
+    "ui.heading_3d_milling": "PHAY 3D",
+    "ui.cam.corner": "Bán kính lưỡi cắt",
+    "ui.cam.hint_corner": "mm (trống: phẳng)",
+    "ui.cam.body_hint": "toàn bộ khối",
+    "ui.cam.direction": "Hướng chạy dao",
+    "ui.cam.hint_direction": "độ (0: dọc theo X)",
+    "ui.cam.leave": "Lượng dư để lại",
+    "ui.cam.ridges": "Gờ trên vùng phẳng ngang",
+    "help.cam.parallel": "Bám theo hình dạng của cả một khối bằng các đường chạy cạnh nhau, lên xuống theo nó, với số lượt xuống sâu cần thiết. Dùng với dao phay cầu để hoàn thiện các bề mặt cong."
+  },
+  "zh": {
+    "cmd.cam.parallel": "平行走刀",
+    "ui.heading_3d_milling": "三维铣削",
+    "ui.cam.corner": "刃口圆角半径",
+    "ui.cam.hint_corner": "毫米（留空：平底）",
+    "ui.cam.body_hint": "整个实体",
+    "ui.cam.direction": "走刀方向",
+    "ui.cam.hint_direction": "度（0：沿 X）",
+    "ui.cam.leave": "保留余量",
+    "ui.cam.ridges": "水平区域的残留高度",
+    "help.cam.parallel": "用并排的走刀沿整个实体的形状起伏铣削，按需要分多层切深。配合球头铣刀用于精加工曲面。"
+  }
+}

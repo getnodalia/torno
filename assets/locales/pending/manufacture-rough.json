@@ -1,0 +1,37 @@
+{
+  "en": {
+    "ui.cam.roughing": "Roughing",
+    "cmd.cam.rough": "Roughing by levels",
+    "help.cam.rough": "Clears the block down to a whole body before it is finished: level by level, round its walls and then ring after ring, leaving on it as much material as you say. Use it with a flat end mill, and finish with parallel passes."
+  },
+  "es": {
+    "ui.cam.roughing": "Desbaste",
+    "cmd.cam.rough": "Desbaste por niveles",
+    "help.cam.rough": "Vacía el bloque hasta dejar un cuerpo entero listo para el acabado: nivel a nivel, alrededor de sus paredes y luego anillo tras anillo, dejando sobre él el material que indiques. Úsalo con una fresa plana y acaba con pasadas paralelas."
+  },
+  "ar": {
+    "ui.cam.roughing": "تخشين",
+    "cmd.cam.rough": "تخشين على مستويات",
+    "help.cam.rough": "يفرغ الكتلة حتى يبقى جسم كامل جاهز للتشطيب: مستوى بعد مستوى، حول جدرانه ثم حلقة بعد حلقة، مع ترك المقدار الذي تحدده من المادة عليه. استخدمه مع فريزة مسطحة، ثم شطّب بمسارات متوازية."
+  },
+  "he": {
+    "ui.cam.roughing": "חיספוס",
+    "cmd.cam.rough": "חיספוס לפי מפלסים",
+    "help.cam.rough": "מפנה את הגוש עד לגוף שלם לפני הגימור: מפלס אחר מפלס, סביב הדפנות ואז טבעת אחר טבעת, ומשאיר עליו חומר כפי שתציינו. השתמשו בו עם כרסום שטוח וסיימו במעברים מקבילים."
+  },
+  "ja": {
+    "ui.cam.roughing": "荒加工",
+    "cmd.cam.rough": "等高荒加工",
+    "help.cam.rough": "仕上げの前に、ボディ全体を残して素材を取り除きます。高さごとに壁に沿って回り、続けて輪を重ねるように進み、指定した量の材料を残します。フラットエンドミルで使い、平行パスで仕上げます。"
+  },
+  "vi": {
+    "ui.cam.roughing": "Phay thô",
+    "cmd.cam.rough": "Phay thô theo từng mức",
+    "help.cam.rough": "Dọn phôi xuống đến cả một khối trước khi gia công tinh: từng mức một, chạy quanh các vách rồi hết vòng này đến vòng khác, để lại trên khối lượng dư bạn chỉ định. Dùng với dao phay phẳng, rồi hoàn thiện bằng đường chạy song song."
+  },
+  "zh": {
+    "ui.cam.roughing": "粗加工",
+    "cmd.cam.rough": "分层粗加工",
+    "help.cam.rough": "在精加工之前，把毛坯铣到接近整个实体：逐层沿侧壁环绕，再一圈一圈向外铣削，并按您指定的量保留余量。配合平底铣刀使用，之后用平行走刀精加工。"
+  }
+}

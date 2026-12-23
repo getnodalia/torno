@@ -27,7 +27,7 @@ fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 impl Placement {
     /// Whether the directions are square to each other, one long and right-handed.
-    fn check(&self) -> Result<(), CamError> {
+    pub(crate) fn check(&self) -> Result<(), CamError> {
         let (x, y, z) = (self.x, self.y, self.z);
         let cross = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
         let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
@@ -39,11 +39,11 @@ impl Placement {
         }
     }
 
-    fn to_part(self, p: [f64; 3]) -> [f64; 3] {
+    pub(crate) fn to_part(self, p: [f64; 3]) -> [f64; 3] {
         [0, 1, 2].map(|k| self.origin[k] + self.x[k] * p[0] + self.y[k] * p[1] + self.z[k] * p[2])
     }
 
-    fn in_program(self, p: [f64; 3]) -> [f64; 3] {
+    pub(crate) fn in_program(self, p: [f64; 3]) -> [f64; 3] {
         let d = [0, 1, 2].map(|k| p[k] - self.origin[k]);
         [dot(d, self.x), dot(d, self.y), dot(d, self.z)]
     }
@@ -59,8 +59,22 @@ pub(crate) struct Left {
 }
 
 impl Left {
+    /// What is left after `earlier`, seen from `here`.
+    pub(crate) fn of(here: Placement, earlier: &[(Placement, Arc<Simulation>)]) -> Self {
+        Self { here, earlier: earlier.to_vec(), removed_mm3: 0.0 }
+    }
+
+    /// The first of the setups that took off the material that was at a point.
+    pub(crate) fn taken_by(&self, p: [f64; 3]) -> Option<usize> {
+        let part = self.here.to_part(p);
+        self.earlier.iter().position(|(place, sim)| {
+            let q = place.in_program(part);
+            q[2] > sim.top_near(q[0], q[1]) + 1e-9
+        })
+    }
+
     /// Whether there was material at a point of this setup before it began.
-    fn solid(&self, p: [f64; 3]) -> bool {
+    pub(crate) fn solid(&self, p: [f64; 3]) -> bool {
         let part = self.here.to_part(p);
         self.earlier.iter().enumerate().all(|(n, (place, sim))| {
             let q = place.in_program(part);
@@ -131,7 +145,7 @@ impl Simulation {
         }
         let height = max[2] - min[2];
         let mut sim = Simulation::new(&Stock { min: [min[0], min[1]], max: [max[0], max[1]], thickness: height }, cell)?;
-        let left = Left { here: *here, earlier: earlier.to_vec(), removed_mm3: 0.0 };
+        let left = Left::of(*here, earlier);
         let step = cell / 2.0;
         if sim.top.len() as f64 * (height / step) * earlier.len() as f64 > MAX_VISITS {
             return Err(CamError::TooLarge("The material left would take too many steps to work out; use a larger cell size.".to_string()));
@@ -179,12 +193,12 @@ impl Simulation {
         let mut taken = 0.0;
         for (i, was) in before.iter().enumerate() {
             let Some(now) = self.top.get(i).copied() else { continue };
-            if now >= *was {
-                continue;
-            }
             if i % POSITIONS_PER_ASK as usize == 0 && !wanted() {
                 self.left = Some(left);
                 return Err(CamError::Stopped);
+            }
+            if now >= *was {
+                continue;
             }
             let at = self.centre(i % self.columns(), i / self.columns());
             taken += left.length(at, now, *was, step);

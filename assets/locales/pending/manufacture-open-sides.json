@@ -1,0 +1,23 @@
+{
+  "en": {
+    "ui.cam.open_sides": "Run past the open sides"
+  },
+  "es": {
+    "ui.cam.open_sides": "Salir por los lados abiertos"
+  },
+  "ar": {
+    "ui.cam.open_sides": "تجاوز الجوانب المفتوحة"
+  },
+  "he": {
+    "ui.cam.open_sides": "חריגה מעבר לצדדים הפתוחים"
+  },
+  "ja": {
+    "ui.cam.open_sides": "開いた側では外まで削る"
+  },
+  "vi": {
+    "ui.cam.open_sides": "Chạy vượt qua các cạnh hở"
+  },
+  "zh": {
+    "ui.cam.open_sides": "越过敞开的侧边"
+  }
+}

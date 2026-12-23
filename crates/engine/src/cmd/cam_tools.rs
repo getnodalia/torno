@@ -21,10 +21,10 @@ const MAX_FILE: u64 = 1 << 20;
 
 pub(super) const COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("cam.tools", "Tool library", list).icon("sheet").noundo().read_only().any_part().params(
-        "none → tools: [{name, kind, diameter, feed, plunge_feed, spindle_rpm, flutes, angle}] by name, file (where the library is kept)",
+        "none → tools: [{name, kind, diameter, feed, plunge_feed, spindle_rpm, flutes, angle, corner}] by name, file (where the library is kept)",
     ),
     CommandSpec::new("cam.tool_save", "Save tool", save).icon("sheet").noundo().read_only().any_part().params(
-        "name (1 to 64 characters; the same name in any case replaces that tool); kind? \"end_mill\" (default) | \"drill\" | \"v_cutter\"; diameter, feed, plunge_feed, spindle_rpm; flutes? (1 to 12, default 2); angle? (a V cutter's included angle, default 90) \
+        "name (1 to 64 characters; the same name in any case replaces that tool); kind? \"end_mill\" (default) | \"drill\" | \"v_cutter\"; diameter, feed, plunge_feed, spindle_rpm; flutes? (1 to 12, default 2); angle? (a V cutter's included angle, default 90); corner? (an end mill's rounded edge, mm: 0, the default, is flat and half the diameter is a ball) \
          → saved name, tools (how many the library holds). A `cam.*` call can then give `tool` as the name",
     ),
     CommandSpec::new("cam.tool_delete", "Delete tool", delete).icon("sheet").noundo().read_only().any_part().params("name → deleted: whether there was such a tool"),
@@ -63,6 +63,13 @@ struct FileTool {
     spindle_rpm: f64,
     flutes: u32,
     angle: f64,
+    // Written only for a rounded tool, so that a Torno without them still reads any other library.
+    #[serde(default, skip_serializing_if = "is_flat")]
+    corner: f64,
+}
+
+fn is_flat(corner: &f64) -> bool {
+    *corner == 0.0
 }
 
 // An unknown key is refused rather than dropped: a newer Torno's file is never rewritten without it.
@@ -83,6 +90,7 @@ impl FileTool {
             spindle_rpm: t.tool.spindle_rpm,
             flutes: t.flutes,
             angle: t.angle,
+            corner: t.tool.corner,
         }
     }
 
@@ -90,7 +98,13 @@ impl FileTool {
         Ok(LibraryTool {
             name: self.name.clone(),
             kind: ToolKind::parse(&self.kind)?,
-            tool: Tool { diameter: self.diameter, feed: self.feed, plunge_feed: self.plunge_feed, spindle_rpm: self.spindle_rpm },
+            tool: Tool {
+                diameter: self.diameter,
+                feed: self.feed,
+                plunge_feed: self.plunge_feed,
+                spindle_rpm: self.spindle_rpm,
+                corner: self.corner,
+            },
             flutes: self.flutes,
             angle: self.angle,
         })
@@ -100,7 +114,7 @@ impl FileTool {
 fn describe(t: &LibraryTool) -> Value {
     json!({
         "name": t.name, "kind": t.kind.name(), "diameter": t.tool.diameter, "feed": t.tool.feed,
-        "plunge_feed": t.tool.plunge_feed, "spindle_rpm": t.tool.spindle_rpm, "flutes": t.flutes, "angle": t.angle,
+        "plunge_feed": t.tool.plunge_feed, "spindle_rpm": t.tool.spindle_rpm, "flutes": t.flutes, "angle": t.angle, "corner": t.tool.corner,
     })
 }
 
@@ -164,6 +178,7 @@ fn save(_s: &mut Session, p: &Value) -> Result<Value> {
         spindle_rpm: f64,
         flutes: Option<u32>,
         angle: Option<f64>,
+        corner: Option<f64>,
     }
     const CMD: &str = "cam.tool_save";
     let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(CMD, e.to_string()))?;
@@ -171,7 +186,7 @@ fn save(_s: &mut Session, p: &Value) -> Result<Value> {
     let tool = LibraryTool {
         name: i.name,
         kind,
-        tool: Tool { diameter: i.diameter, feed: i.feed, plunge_feed: i.plunge_feed, spindle_rpm: i.spindle_rpm },
+        tool: Tool { diameter: i.diameter, feed: i.feed, plunge_feed: i.plunge_feed, spindle_rpm: i.spindle_rpm, corner: i.corner.unwrap_or(0.0) },
         flutes: i.flutes.unwrap_or(2),
         angle: i.angle.unwrap_or(90.0),
     };

@@ -20,6 +20,7 @@
 #[cfg(not(target_os = "macos"))]
 #[path = "../../../assets/icons/app/shared/source/app_icon.rs"]
 mod app_icon;
+mod banner;
 #[cfg(test)]
 mod clipboard_tests;
 mod come_forward;
@@ -92,6 +93,8 @@ struct App {
     solve: SolveApp,
     /// The setup still to run, a step a frame, behind the starting page (#1210).
     setup: torno_ui_egui::starting::Starting<App>,
+    /// The loading banner over the setup's frames; none when switched off or driven by a client.
+    banner: Option<nodalia_splash::Splash>,
     /// The viewport's shader compile, running beside the window while the start page shows (it no
     /// longer waits for it); the app waits for it when it closes (#1210).
     gpu_job: Option<torno_ui_egui::starting::Worker<torno_ui_egui::WgpuBuilt>>,
@@ -418,7 +421,10 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if !self.setup.done() {
             let _language = self.solve.prepare_text(ui.ctx());
-            self.setup.ui(ui);
+            match &mut self.banner {
+                Some(banner) => banner::show(banner, &self.setup, ui),
+                None => self.setup.ui(ui),
+            }
             return;
         }
         if let Some(window) = frame.winit_window() {
@@ -1752,12 +1758,24 @@ fn main() -> eframe::Result {
                     }
                     mark("app created");
                     torno_engine::crash::phase("first frame");
+                })
+                // The banner stays long enough to read; a window nobody sees waits for nothing.
+                .until("", |a: &mut App, ctx| {
+                    let done = a.banner.as_ref().is_none_or(|b| b.visible_long_enough()) || ctx.input(|i| i.viewport().visible() == Some(false));
+                    if done {
+                        a.banner = None;
+                    }
+                    done
                 });
+            // Not for a client on the control channel or safe mode, which keep the plain page.
+            let stay = app.preferences.splash_stay.parse().unwrap_or(0);
+            let banner = (app.preferences.show_loading_banner && control_port.is_none() && !safe_mode).then(|| banner::new(stay));
             Ok(Box::new(App {
                 // Before `app` moves: the settings as read, already on disk.
                 prefs_writer: PrefsWriter::read(app.prefs()),
                 solve: app,
                 setup,
+                banner,
                 gpu_job: None,
                 starting,
                 backend_attempt: attempt_in_app,

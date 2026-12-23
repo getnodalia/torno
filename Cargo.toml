@@ -75,6 +75,8 @@ torno-testkit = { path = "crates/testkit" }
 # (getnodalia/nodalia-design, MIT).
 nodalia-caption = { git = "https://github.com/getnodalia/nodalia-design", rev = "e862fd8e6151bde3903a45d0f659fd0087652011" }
 nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "6490305087db537ea9245ae086d979b614345979", features = ["egui", "engineering"] }
+# The loading banner every Nodalia app shares, and the eframe wrapper that shows it.
+nodalia-splash = { git = "https://github.com/getnodalia/nodalia-design", rev = "b015b4a21a26275705ae4d8d24bdbe20ecb3936d", features = ["jpeg"] }
 
 # Where the API keys and the ticket sign-in live on macOS: read and written through Apple's own
 # `security` tool so that an update (a new ad hoc code identity) never makes the Keychain ask for the
