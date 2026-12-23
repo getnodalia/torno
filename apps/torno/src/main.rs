@@ -1520,6 +1520,8 @@ fn main() -> eframe::Result {
         "Torno",
         options,
         Box::new(move |cc| {
+            // Number fields and sliders follow the system's decimal mark.
+            cc.egui_ctx.options_mut(|o| o.decimal_separator = nodalia_region::system().decimal);
             created_in_app.store(true, std::sync::atomic::Ordering::SeqCst);
             torno_engine::crash::phase("app setup");
             mark("window and device ready");
