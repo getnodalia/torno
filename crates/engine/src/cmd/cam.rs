@@ -35,7 +35,7 @@ macro_rules! operation_doc {
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the tool comes down on the side the sketch faces, or on the other one with from_behind? true; \
      face? ([x, y, z] on a flat face of a body, or its name from model.faces) with face_body? instead of them too: the way it faces is up, its outer edge is the outline, the loops where the part stands up are a pocket's islands, and a drill or a bore goes down its round holes (hole_diameter chooses among several sizes, profile picks one from 0, sorted by x then y); z 0 is then the body's highest point, and cut.depth may be left out for a face below it, or for holes that end at one depth; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
-     stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (the block's top is z 0; one given by its size is centred on the face's body or on the sketch's profiles, or has its corner at x 0 y 0 when neither is read) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true) \
+     stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (the block's top is z 0; one given by its size is centred on the face's body or on the sketch's profiles, or has its corner at x 0 y 0 when neither is read) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …], seconds: [when the tool is at each], …}, …] in program coordinates, cut short at 100000 points when path_truncated is true, and the cutter {diameter, corner} or {diameter, angle, tip}) \
      → frame {origin, x, y, z}: the program's zero and axes in the part's coordinates (z is the way that is up; a side has its x level and its y up the part, the underside is the part rolled over its X; the origin is the part's, raised to the top of the face's body or to the sketch); face {body, z, top} or body {name, top, height} when one was read (heights along the way that is up), scallop_mm (parallel: how high the ridges between its passes are on a level floor), gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
@@ -242,7 +242,10 @@ pub(super) struct In {
 }
 
 /// Most points of a path returned to be drawn.
-const MAX_DRAWN: usize = 20_000;
+const MAX_DRAWN: usize = 100_000;
+
+/// How fast the tool travels in the estimates, in mm a minute.
+pub(super) const RAPID: f64 = 5000.0;
 
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let operation = p.get("operation").and_then(Value::as_str).unwrap_or_default();
@@ -494,15 +497,20 @@ fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
         "gcode": gcode,
         "moves": path.moves.len(),
         "cutting_length_mm": path.cutting_length(),
-        "estimated_seconds": path.estimated_seconds(5000.0),
+        "estimated_seconds": path.estimated_seconds(RAPID),
         "min_z": path.min_z(),
     });
     if parallel {
         out["scallop_mm"] = json!(nodalia_cam::scallop(&tool, tool.diameter * i.cut.stepover));
     }
     if i.path == Some(true) {
-        let (runs, truncated) = path.runs(MAX_DRAWN);
-        out["path"] = runs.iter().map(|r| json!({"cutting": r.cutting, "points": r.points})).collect();
+        let (runs, truncated) = path.runs(MAX_DRAWN, RAPID);
+        out["path"] = runs.iter().map(|r| json!({"cutting": r.cutting, "points": r.points, "seconds": r.seconds})).collect();
+        out["cutter"] = match cutter {
+            Cutter::Flat { diameter } => json!({"diameter": diameter, "corner": 0.0}),
+            Cutter::Round { diameter, corner } => json!({"diameter": diameter, "corner": corner}),
+            Cutter::V { diameter, angle, tip } => json!({"diameter": diameter, "angle": angle, "tip": tip}),
+        };
         out["path_truncated"] = json!(truncated);
     }
     if let Some(stock) = &block {

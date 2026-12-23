@@ -253,6 +253,8 @@ pub(crate) fn move_len(at: [f64; 3], m: &Move) -> f64 {
 pub struct Run {
     pub cutting: bool,
     pub points: Vec<[f64; 3]>,
+    /// When the tool is at each point, in seconds from the start of the path.
+    pub seconds: Vec<f64>,
 }
 
 /// The moves of one operation.
@@ -308,12 +310,14 @@ impl Toolpath {
     }
 
     /// The path as polylines to draw, each starting where the one before ended: cycles written
-    /// out, arcs in steps of at most ten degrees. Stops after `max_points`; the flag says whether
-    /// it did, and then the rest of the path is missing.
-    pub fn runs(&self, max_points: usize) -> (Vec<Run>, bool) {
+    /// out, arcs in steps of at most ten degrees, with travel at `rapid` mm/min as in
+    /// [`Toolpath::estimated_seconds`]. Stops after `max_points`; the flag says whether it did, and
+    /// then the rest of the path is missing.
+    pub fn runs(&self, max_points: usize, rapid: f64) -> (Vec<Run>, bool) {
         let mut runs: Vec<Run> = Vec::new();
         let mut at: Option<[f64; 3]> = None;
         let mut total = 0usize;
+        let mut now = 0.0;
         for m in &self.expanded().moves {
             let end = m.end();
             let Some(a) = at.replace(end) else { continue };
@@ -331,17 +335,25 @@ impl Toolpath {
                 }
             }
             points.push(end);
-            total += points.len();
+            // The points of a move are evenly apart.
+            let (whole, n) = (move_seconds(a, m, rapid), points.len());
+            let mut seconds: Vec<f64> = (1..=n).map(|i| now + whole * i as f64 / n as f64).collect();
+            total += n;
             if total > max_points {
                 return (runs, true);
             }
             match runs.last_mut().filter(|r| r.cutting == cutting) {
-                Some(run) => run.points.append(&mut points),
+                Some(run) => {
+                    run.points.append(&mut points);
+                    run.seconds.append(&mut seconds);
+                }
                 None => {
                     points.insert(0, a);
-                    runs.push(Run { cutting, points });
+                    seconds.insert(0, now);
+                    runs.push(Run { cutting, points, seconds });
                 }
             }
+            now += whole;
         }
         (runs, false)
     }
@@ -366,12 +378,7 @@ impl Toolpath {
         let mut secs = 0.0;
         for m in &self.expanded().moves {
             if let Some(a) = at {
-                let d = move_len(a, m);
-                match m {
-                    Move::Feed(_, f) | Move::Arc { feed: f, .. } if *f > 0.0 => secs += d / f * 60.0,
-                    Move::Rapid(_) if rapid > 0.0 => secs += d / rapid * 60.0,
-                    _ => {}
-                }
+                secs += move_seconds(a, m, rapid);
             }
             at = Some(m.end());
         }
@@ -382,6 +389,17 @@ impl Toolpath {
     pub fn min_z(&self) -> Option<f64> {
         self.expanded().moves.iter().map(|m| m.end()[2]).reduce(f64::min)
     }
+}
+
+/// How long a move from `a` takes, with travel at `rapid` mm/min (zero or negative is no time).
+fn move_seconds(a: [f64; 3], m: &Move, rapid: f64) -> f64 {
+    let speed = match m {
+        Move::Feed(_, f) | Move::Arc { feed: f, .. } => *f,
+        Move::Rapid(_) => rapid,
+        // Written out before it is timed.
+        Move::Cycle { .. } => 0.0,
+    };
+    if speed > 0.0 { move_len(a, m) / speed * 60.0 } else { 0.0 }
 }
 
 fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {

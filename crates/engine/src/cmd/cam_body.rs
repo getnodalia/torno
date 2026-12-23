@@ -239,6 +239,10 @@ mod tests {
         let one = run(&mut s, "cam.rough", p.clone());
         assert_eq!((&one["body"]["name"], &one["scallop_mm"]), (&json!("Dome"), &Value::Null));
         assert!(one["path"].as_array().is_some_and(|runs| runs.len() > 10));
+        // With what plays it back: the cutter, and a clock that ends when the program does.
+        assert_eq!(num(&one["cutter"]["diameter"]), num(&p["tool"]["diameter"]));
+        let ends = one["path"].as_array().and_then(|runs| runs.last()?["seconds"].as_array()?.last()?.as_f64()).unwrap();
+        assert!((ends - one["estimated_seconds"].as_f64().unwrap()).abs() < 1e-6, "{ends}");
         // The passes' direction means nothing to it, and a ramp must be one a tool can take.
         for (key, v) in [("direction", json!(30)), ("ramp", json!(80)), ("face", json!([30, 20, 20])), ("leave", json!(-1))] {
             let mut p = p.clone();

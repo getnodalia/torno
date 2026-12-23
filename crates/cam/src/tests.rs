@@ -971,7 +971,7 @@ fn the_runs_drawn_are_the_path_without_a_gap() {
         drill_cycles(&tool(), &cut(4.0), &[[0.0, 0.0], [10.0, 0.0]], 2.0).unwrap(),
     ];
     for tp in &paths {
-        let (runs, short) = tp.runs(100_000);
+        let (runs, short) = tp.runs(100_000, 5000.0);
         assert!(!short);
         for w in runs.windows(2) {
             assert_eq!(w[0].points.last(), w[1].points.first(), "one run starts where the last one ended");
@@ -980,11 +980,16 @@ fn the_runs_drawn_are_the_path_without_a_gap() {
         // Chords of ten degrees are 0.13 % shorter than their arc.
         assert!((length(&runs, true) / tp.cutting_length() - 1.0).abs() < 2e-3);
         assert!(length(&runs, false) > 0.0);
+        // The clock never runs back, and ends when the estimate says.
+        let clock: Vec<f64> = runs.iter().flat_map(|r| r.seconds.iter().copied()).collect();
+        assert!(clock.windows(2).all(|w| w[0] <= w[1] + 1e-9));
+        assert!(runs.iter().all(|r| r.seconds.len() == r.points.len()));
+        assert!((clock[clock.len() - 1] - tp.estimated_seconds(5000.0)).abs() < 1e-6);
     }
     // The limit cuts the drawing short and says so; it never draws more than asked.
-    let (runs, short) = paths[0].runs(10);
+    let (runs, short) = paths[0].runs(10, 5000.0);
     assert!(short && runs.iter().map(|r| r.points.len()).sum::<usize>() <= 10 + runs.len());
-    assert_eq!(Toolpath::default().runs(10), (Vec::new(), false));
+    assert_eq!(Toolpath::default().runs(10, 5000.0), (Vec::new(), false));
 }
 
 /// A pocket with one tool, two holes with another and a contour with the first again.

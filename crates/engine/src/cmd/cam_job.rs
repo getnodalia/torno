@@ -151,7 +151,7 @@ pub(super) fn answer(cmd: &str, plan: &Plan, numbers: &[u32], dialect: Dialect, 
             tool: *st.tool,
             depth: st.path.min_z().map_or(0.0, |z| -z),
             length_mm: st.path.cutting_length(),
-            seconds: st.path.estimated_seconds(5000.0),
+            seconds: st.path.estimated_seconds(super::cam::RAPID),
         })
         .collect();
     let mut tools: Vec<Value> = Vec::new();

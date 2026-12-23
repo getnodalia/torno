@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use solidcore_record::Vec3;
 
 use crate::SolveApp;
+use crate::cam_play::{self, Play, Stretch};
 use crate::cam_work::{Later, line_starts, lines};
 use crate::ui_kit;
 use torno_engine::cmd::cam_body::{self, WAYS};
@@ -324,6 +325,8 @@ pub struct CamPanel {
     page: usize,
     /// The answer's path in the part's coordinates, to draw over the model.
     drawn: Drawn,
+    /// How much of it the playback has gone through.
+    play: Play,
     /// Where the lines of the answer's program start.
     lines: Vec<usize>,
     job: Job,
@@ -649,11 +652,12 @@ fn vector(v: &Value) -> Option<Vec3> {
     Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?))
 }
 
-/// A toolpath placed in the part: its stretches (cutting or travel), and where a rapid first ran
-/// through the stock.
+/// A toolpath placed in the part: its stretches, the tool that goes along them, and where a rapid
+/// first ran through the stock.
 #[derive(Default)]
 struct Drawn {
-    runs: Vec<(bool, Vec<Vec3>)>,
+    runs: Vec<Stretch>,
+    tool: Option<cam_play::Tool>,
     crash: Option<Vec3>,
 }
 
@@ -663,9 +667,15 @@ impl Drawn {
         let axis = |name: &str| vector(&answer["frame"][name]);
         let Some((((origin, x), y), z)) = axis("origin").zip(axis("x")).zip(axis("y")).zip(axis("z")) else { return Self::default() };
         let place = |p: &Value| vector(p).map(|p| origin + x * p.x + y * p.y + z * p.z);
-        let run = |r: &Value| (r["cutting"].as_bool().unwrap_or(true), r["points"].as_array().into_iter().flatten().filter_map(place).collect());
+        let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+        let run = |r: &Value| Stretch {
+            cutting: r["cutting"].as_bool().unwrap_or(true),
+            points: list(&r["points"]).iter().filter_map(place).collect(),
+            seconds: list(&r["seconds"]).iter().filter_map(Value::as_f64).collect(),
+        };
         Self {
             runs: answer["path"].as_array().into_iter().flatten().map(run).collect(),
+            tool: cam_play::Tool::of(&answer["cutter"], [x, y, z]),
             crash: place(&answer["simulation"]["first_rapid_in_material"]),
         }
     }
@@ -1157,6 +1167,8 @@ fn work_out(app: &SolveApp, panel: &mut CamPanel) {
         }
     };
     if let Some(Worked { result, drawn, lines }) = worked {
+        // Another path is shown whole.
+        panel.play = Play::default();
         (panel.drawn, panel.lines) = (drawn, lines.into_iter().next().unwrap_or_default());
         panel.result = Some((panel.fields.clone(), result));
     }
@@ -1780,6 +1792,13 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
             ui_kit::row(ui, torno_ui_text::tr_label("Cutting length"), |ui| ui_kit::text(ui, &cutting, ui_kit::Text::Cell));
             let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
             ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
+            let total = cam_play::total(&panel.drawn.runs);
+            if !of_job && total > 0.0 {
+                asked.play = Some(cam_play::row(ui, panel.play, total, duration));
+                if v["path_truncated"].as_bool() == Some(true) {
+                    ui_kit::text(ui, torno_ui_text::tr("ui.cam.path_cut"), ui_kit::Text::Note("cam_path_cut"));
+                }
+            }
             if v["scallop_mm"].is_number() {
                 let ridges = stat(v, "scallop_mm", "mm", 3);
                 ui_kit::row(ui, torno_ui_text::tr("ui.cam.ridges"), |ui| ui_kit::text(ui, &ridges, ui_kit::Text::Cell));
@@ -1809,31 +1828,35 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
     }
 }
 
-/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, a ring where
-/// a rapid first runs through the stock and, for the job, where it differs most from the part. Returns how many stretches it drew.
+/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, what the
+/// playback has not reached fainter and the tool where it is, a ring where a rapid first runs through the stock and, for the job, where it differs most from the part. Returns how many stretches it drew.
 pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) -> usize {
     let Some(panel) = &app.cam_panel else { return 0 };
     let (tokens, ink) = (Tokens::get(), crate::ink::Ink::get());
     let cut = egui::Stroke::new(1.6, tokens.preview_sketch);
     let travel = egui::Stroke::new(1.0, tokens.rubber_band);
+    let at = panel.play.at;
     let mut drawn = 0;
     // Travel first, so the cuts stay on top.
     for cutting in [false, true] {
-        for (_, points) in panel.drawn.runs.iter().filter(|r| r.0 == cutting) {
-            // A point behind the camera breaks the line there.
-            for line in points.iter().map(|p| proj.to_screen(*p)).collect::<Vec<_>>().split(Option::is_none) {
-                let line: Vec<egui::Pos2> = line.iter().flatten().copied().collect();
-                if line.len() < 2 {
-                    continue;
-                }
-                drawn += 1;
-                if cutting {
-                    painter.add(egui::Shape::line(line, cut));
-                } else {
-                    painter.extend(ui_kit::dashed_line(&line, painter.clip_rect(), travel, 5.0, 4.0));
+        for run in panel.drawn.runs.iter().filter(|r| r.cutting == cutting) {
+            let (gone, left) = at.map_or_else(|| (run.points.clone(), Vec::new()), |at| run.split(at));
+            for (points, strength) in [(left, 0.35), (gone, 1.0)] {
+                for line in cam_play::lines(&points, proj) {
+                    drawn += 1;
+                    let stroke = if cutting { cut } else { travel };
+                    let stroke = egui::Stroke::new(stroke.width, stroke.color.gamma_multiply(strength));
+                    if cutting {
+                        painter.add(egui::Shape::line(line, stroke));
+                    } else {
+                        painter.extend(ui_kit::dashed_line(&line, painter.clip_rect(), stroke, 5.0, 4.0));
+                    }
                 }
             }
         }
+    }
+    if let Some((tip, tool)) = at.and_then(|at| cam_play::tip(&panel.drawn.runs, at)).zip(panel.drawn.tool.as_ref()) {
+        tool.paint(painter, proj, tip, tokens.accent);
     }
     if let Some(at) = panel.drawn.crash.and_then(|p| proj.to_screen(p)) {
         painter.circle_stroke(at, 7.0, egui::Stroke::new(2.0, ink.form_error));
@@ -1862,6 +1885,8 @@ struct Asked {
     /// Put the operation on show in the job, or change one that is there.
     job_put: bool,
     job: Option<JobEdit>,
+    /// Where the playback is to be.
+    play: Option<Play>,
 }
 
 /// Draw the window when it is open. Called once per frame.
@@ -1918,6 +1943,18 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     refresh_design(app, &mut panel);
     if asked.take_face {
         take_face(app, &mut panel);
+    }
+    if let Some(play) = asked.play {
+        panel.play = play;
+    }
+    // The numbers of the whole job are not those of the path that plays.
+    if panel.shows_job() {
+        panel.play = Play::default();
+    }
+    if panel.play.running {
+        let passed = f64::from(ctx.input(|i| i.stable_dt).min(0.1));
+        panel.play = panel.play.after(passed, cam_play::total(&panel.drawn.runs));
+        ctx.request_repaint();
     }
     work_out(app, &mut panel);
     work_out_job(app, &mut panel);
@@ -2220,7 +2257,7 @@ mod tests {
         let mut panel = h.app.cam_panel.take().unwrap();
         assert_eq!(panel.fields.face, Some(("Part".to_string(), point)));
         assert!(panel.fields.depth.is_empty() && panel.offered.is_none(), "the face gives the depth, and is not offered again");
-        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.1).map(|p| p.z).fold(f64::INFINITY, f64::min);
+        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.points).map(|p| p.z).fold(f64::INFINITY, f64::min);
         assert!((low(&panel) - 12.0).abs() < 1e-6, "the path goes down to the floor: {}", low(&panel));
         // A typed depth wins; the bore takes the hole in the floor.
         panel.fields.depth = "3".into();
@@ -2263,7 +2300,7 @@ mod tests {
         assert!(panel.fields.depth.is_empty(), "down to the body's lowest point");
         // Each run starts straight down from the safe height, which is no part of the passes.
         let reach = |p: &CamPanel, safe: f64, of: fn(&Vec3) -> f64| {
-            let cut = p.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1).map(of).filter(|v| *v < safe - 1e-6);
+            let cut = p.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| &r.points).map(of).filter(|v| *v < safe - 1e-6);
             cut.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
         };
         let (low, high) = reach(&panel, 25.0, |p| p.z);
@@ -2338,7 +2375,7 @@ mod tests {
         panel.fields.depth = "1".into();
         panel.fields.stock = "40,20,60".into();
         recompute(&mut h.app, &mut panel);
-        let cuts: Vec<Vec3> = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| r.1.clone()).collect();
+        let cuts: Vec<Vec3> = panel.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| r.points.clone()).collect();
         let low = cuts.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
         assert!((low - 59.0).abs() < 1e-6, "1 mm into the side at x 60: {low}");
         let mid = |f: fn(&Vec3) -> f64| {
@@ -2372,7 +2409,7 @@ mod tests {
         let reach = |h: &mut crate::scenario::Harness, panel: &mut CamPanel| {
             refresh_design(&h.app, panel);
             recompute(&mut h.app, panel);
-            let cuts = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1);
+            let cuts = panel.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| &r.points);
             cuts.map(|p| p.y).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)))
         };
         // 4 mm deep from each side; a cut starts above the sketch, so the other end is no depth.
@@ -2393,8 +2430,8 @@ mod tests {
         h.app.home.open = false;
         let mut panel = CamPanel::default();
         recompute(&mut h.app, &mut panel);
-        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.1).map(|p| p.z).fold(f64::INFINITY, f64::min);
-        assert!(panel.drawn.runs.iter().any(|r| r.0) && panel.drawn.runs.iter().any(|r| !r.0), "cuts and travel");
+        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.points).map(|p| p.z).fold(f64::INFINITY, f64::min);
+        assert!(panel.drawn.runs.iter().any(|r| r.cutting) && panel.drawn.runs.iter().any(|r| !r.cutting), "cuts and travel");
         assert_eq!(low(&panel), -4.0, "typed values: the stock's top is the part's z 0");
         // A sketch on a plane 12 mm up: the path is drawn from there.
         let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -2409,6 +2446,39 @@ mod tests {
         panel.fields.diameter = "x".into();
         recompute(&mut h.app, &mut panel);
         assert!(panel.drawn.runs.is_empty());
+    }
+
+    #[test]
+    fn the_tool_plays_along_the_path_until_something_changes() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        open(&mut h.app, None);
+        h.frames(3);
+        let play = |h: &crate::scenario::Harness| h.app.cam_panel.as_ref().unwrap().play;
+        assert_eq!(play(&h), Play::default(), "the whole path at first");
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        let total = cam_play::total(&panel.drawn.runs);
+        let said = panel.result.as_ref().unwrap().1.as_ref().unwrap()["estimated_seconds"].as_f64().unwrap();
+        assert!((total - said).abs() < 1e-6, "the time line is as long as the program: {total} against {said}");
+        assert!(panel.drawn.tool.is_some());
+        panel.play = Play { at: Some(0.0), running: true };
+        h.frames(3);
+        let at = play(&h).at.unwrap();
+        assert!(play(&h).running && at > 0.0 && at < total, "{at} of {total}");
+        // The whole job is another program: nothing of this path plays there.
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        panel.job.put(&mut panel.fields);
+        panel.page = JOB_TAB;
+        h.frames(2);
+        assert_eq!(play(&h), Play::default());
+        // Another path starts whole again.
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        (panel.page, panel.play) = (0, Play { at: Some(1.0), running: false });
+        h.frames(2);
+        assert_eq!(play(&h).at, Some(1.0));
+        h.app.cam_panel.as_mut().unwrap().fields.depth = "3".into();
+        settle(&mut h.app);
+        assert_eq!(play(&h), Play::default());
     }
 
     #[test]
@@ -2453,7 +2523,7 @@ mod tests {
         let mut panel = h.app.cam_panel.take().unwrap();
         assert!(panel.fields.face.is_some() && panel.fields.open);
         recompute(&mut h.app, &mut panel);
-        let least = |p: &CamPanel| p.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1).map(|p| p.x).fold(f64::INFINITY, f64::min);
+        let least = |p: &CamPanel| p.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| &r.points).map(|p| p.x).fold(f64::INFINITY, f64::min);
         assert!(least(&panel) < -2.8, "past the side at x 0: {}", least(&panel));
         panel.fields.open = false;
         recompute(&mut h.app, &mut panel);
@@ -2984,6 +3054,8 @@ mod tests {
                 ("rough", Some("cam.rough")),
                 ("rough-spanish", Some("cam.rough")),
                 ("waterline", Some("cam.waterline")),
+                ("playback", Some("cam.pocket")),
+                ("waterline-playback-spanish", Some("cam.waterline")),
                 ("waterline-spanish", Some("cam.waterline")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
@@ -3066,7 +3138,7 @@ mod tests {
                     h.app.cam_panel.as_mut().unwrap().fields.ramp = "3".into();
                     open(&mut h.app, None);
                 }
-                if matches!(name, "sketch" | "preview" | "code") {
+                if matches!(name, "sketch" | "preview" | "code" | "playback") {
                     // A bracket plate with a round hole, drawn in the design and picked as the outline.
                     let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
                     let sk = run(&mut h, "sketch.create", json!({"plane": "XY", "name": "Bracket plate"}))["sketch"].as_u64().unwrap();
@@ -3120,6 +3192,11 @@ mod tests {
                     (f.stock, f.depth) = ("40,20,60".into(), "2".into());
                     open(&mut h.app, Some(2));
                 }
+                if name.contains("playback") {
+                    // Stopped part of the way, with the tool in the part.
+                    let panel = h.app.cam_panel.as_mut().unwrap();
+                    panel.play.at = Some(0.6 * cam_play::total(&panel.drawn.runs));
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
@@ -3127,7 +3204,7 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if (matches!(name, "preview" | "face" | "side" | "step")
+                    if (matches!(name, "preview" | "face" | "side" | "step" | "playback")
                         || name.starts_with("parallel")
                         || name.starts_with("rough")
                         || name.starts_with("waterline")

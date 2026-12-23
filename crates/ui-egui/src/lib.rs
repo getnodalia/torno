@@ -25,6 +25,7 @@ pub mod browser_search;
 #[cfg(test)]
 mod browser_search_tests;
 pub mod cam_panel;
+mod cam_play;
 mod cam_work;
 pub mod canvas;
 pub mod cli_link;
