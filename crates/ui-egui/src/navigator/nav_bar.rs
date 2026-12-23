@@ -141,6 +141,8 @@ pub fn paint_slots(
     editing: Option<Option<usize>>,
 ) -> Vec<Response> {
     super::navigation_surface(ui, rect, size);
+    // An open menu stands where the names would be shown.
+    let menu_open = slots.iter().any(|slot| slot.kind == NavigationKind::Menu && slot.selected);
     slots
         .iter()
         .map(|slot| {
@@ -150,7 +152,9 @@ pub fn paint_slots(
             if editing.is_some() {
                 super::navigation_edit_outline(ui, slot.rect, slot.hidden, chosen);
             }
-            super::navigation_tooltip(&response, rect, edge, &slot.tip, slot.key.as_deref());
+            if !menu_open {
+                super::navigation_tooltip(&response, rect, edge, &slot.tip, slot.key.as_deref());
+            }
             response
         })
         .collect()
@@ -212,7 +216,7 @@ impl Live<'_> {
         let views: Vec<_> = bar.slots.iter().map(|slot| SlotView { selected: slot.selected || self.open == slot.id, ..slot.clone() }).collect();
         for (slot, response) in views.iter().zip(paint_slots(ui, bar.rect, bar.size, bar.edge, &views, None)) {
             publish(slot, response.rect);
-            self.context_menu(&response, slot.removable());
+            self.slot_menu(&response, slot.removable());
             if response.clicked() {
                 match slot.kind {
                     NavigationKind::Separator => {}
@@ -242,9 +246,11 @@ impl Live<'_> {
             menu: false,
         };
         let response = super::navigation_button(ui, bar.more, button);
-        super::navigation_tooltip(&response, bar.rect, bar.edge, &bar.labels.more, None);
+        if self.open.is_empty() {
+            super::navigation_tooltip(&response, bar.rect, bar.edge, &bar.labels.more, None);
+        }
         torno_ui_registry::publish_target("nav:more", response.rect);
-        self.context_menu(&response, None);
+        self.slot_menu(&response, None);
         if response.clicked() {
             self.toggle(MORE);
         }
@@ -255,7 +261,7 @@ impl Live<'_> {
 
     /// A right click: Remove on a slot (its index in the stored list), and Customise, Hide and
     /// Reset on the bar.
-    fn context_menu(&mut self, response: &Response, slot: Option<usize>) {
+    fn slot_menu(&mut self, response: &Response, slot: Option<usize>) {
         let labels = &self.bar.labels;
         super::navigation_context(response, |ui| {
             let mut item = |id: &str, label: &str, item: ContextItem| {
@@ -317,7 +323,7 @@ impl Live<'_> {
             row.submenu = slot.kind == NavigationKind::Menu;
             let response = row.show(ui);
             publish(slot, response.rect);
-            self.context_menu(&response, slot.removable());
+            self.slot_menu(&response, slot.removable());
             if response.clicked() {
                 if slot.kind == NavigationKind::Menu {
                     self.open = slot.id.to_owned();
@@ -431,7 +437,7 @@ pub fn show(ui: &mut Ui, bar: &Bar<'_>, menu: impl FnOnce(&str) -> Menu) -> Opti
         live.slots(ui);
         live.more(ui);
     });
-    live.context_menu(&background, None);
+    live.slot_menu(&background, None);
     if !live.open.is_empty() && live.anchor.is_positive() {
         live.open_menu(ui, id.with("popup"), menu);
     }

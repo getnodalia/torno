@@ -36,7 +36,7 @@ fn rectangle() -> (Harness, Vec<String>) {
 fn clipboard_event(h: &mut Harness, event: egui::Event, at: Option<[f64; 2]>) {
     match at {
         Some(p) => h.step(&json!({"move": {"sketch": p}})).unwrap(),
-        None => drop(h.call("ui.move", json!({"x": 100, "y": 990}))),
+        None => drop(h.call("ui.move", json!({"x": 700, "y": 12}))),
     }
     h.app.synthetic.push(event);
     h.settle();
@@ -163,7 +163,9 @@ fn paste_away_from_the_viewport_offsets_from_the_original_and_cmd_keys_work_too(
     // Ctrl+C / Ctrl+V as key presses (as the control channel and some platforms send them).
     h.step(&json!({"move": {"sketch": [10, 5]}})).unwrap();
     h.step(&json!({"key": "C", "cmd": true})).unwrap();
-    h.call("ui.move", json!({"x": 100, "y": 990}));
+    // On the title bar: the History floats over the view, whose foot is the window's.
+    h.call("ui.move", json!({"x": 700, "y": 12}));
+    assert!(h.app.viewport.mouse.is_none());
     h.step(&json!({"key": "V", "cmd": true})).unwrap();
     let pasted: Vec<String> = curves(&h).into_iter().filter(|c| !before.contains(c)).collect();
     assert_eq!(pasted.len(), 4, "{:?}", h.app.status);

@@ -62,7 +62,10 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
     let place = |bar: BarLayout| {
         let (size, at) = (bar.rect.size(), bar.rect.center());
         let size = torno_engine::panels::Size { width: size.x, height: size.y };
-        let free = region.place_footprint(size, torno_engine::panels::Point { x: at.x, y: at.y }, t.space_4)?;
+        let at = torno_engine::panels::Point { x: at.x, y: at.y };
+        // A column beside a panel keeps the distance it has from the view's edge, if there is room.
+        let apart = if bar.edge.is_side() { ui_kit::NAV_EDGE - 1.0 } else { t.space_4 };
+        let free = region.place_footprint(size, at, apart).or_else(|| region.place_footprint(size, at, t.space_4))?;
         Some(bar.moved_to(crate::panel_runtime::egui_rect(free).min))
     };
     let measured = |content: Rect, prefs: &NavigationBar| Some(measure(content, prefs, &shown, &label_width)).filter(|bar| bar.rect.is_positive());

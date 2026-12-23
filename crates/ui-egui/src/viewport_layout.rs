@@ -101,6 +101,21 @@ fn free_rect_search(view: Rect, obstacles: &[Rect]) -> Rect {
     best
 }
 
+/// The largest part of `room` that is wholly on one side of `taken`.
+fn beside(room: Rect, taken: Rect) -> Rect {
+    if !room.intersect(taken).is_positive() {
+        return room;
+    }
+    let sides = [
+        Rect { max: pos2(taken.left(), room.bottom()), ..room },
+        Rect { min: pos2(taken.right(), room.top()), ..room },
+        Rect { max: pos2(room.right(), taken.top()), ..room },
+        Rect { min: pos2(room.left(), taken.bottom()), ..room },
+    ];
+    let area = |r: &Rect| if r.is_positive() { r.area() } else { 0.0 };
+    sides.into_iter().max_by(|a, b| area(a).total_cmp(&area(b))).filter(Rect::is_positive).unwrap_or(Rect::NOTHING)
+}
+
 impl Layout {
     /// Place independent controls within the whole contour. No placement step
     /// changes camera state or reduces the rendering/picking domain.
@@ -204,10 +219,17 @@ impl Layout {
                 .unwrap_or(Rect::NOTHING)
         };
         let middle = largest_piece(usable);
-        let drawable = region.as_ref().map(largest_piece).unwrap_or(Rect::NOTHING);
+        let drawable = if navigation.height() > navigation.width() {
+            // A column of controls down a side cuts the bands of the sweep in three. The summary
+            // is one band of the view without it, less the side the column stands on.
+            let others: Vec<_> = obstacles.iter().copied().filter(|r| *r != logical_rect(navigation)).collect();
+            resolve_usable_region(usable.domain, &others).ok().as_ref().map(|region| beside(largest_piece(region), navigation))
+        } else {
+            region.as_ref().map(largest_piece)
+        };
         Self {
             viewport,
-            drawable,
+            drawable: drawable.unwrap_or(Rect::NOTHING),
             middle,
             content: viewport,
             axis_view,

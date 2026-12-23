@@ -1235,3 +1235,15 @@ fn gizmo_orbit_keeps_tracking_after_the_cursor_hits_the_window_edge() {
     assert!(h.app.viewport.axis_drag.is_none());
     assert!(h.app.viewport.axis_warp.is_none());
 }
+
+#[test]
+fn a_column_of_controls_leaves_the_whole_height_beside_it() {
+    use crate::panel_runtime::{logical_rect, resolve_usable_region};
+    let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 720.0));
+    let usable = resolve_usable_region(logical_rect(viewport), &[]).unwrap();
+    let host = |column| Layout::host_with_axis(viewport, &usable, crate::prefs::NavigatorStyle::Axes, egui::Vec2::ZERO, column, false).drawable;
+    let column = Rect::from_min_max(pos2(950.0, 200.0), pos2(990.0, 520.0));
+    assert_eq!(host(column), Rect::from_min_max(viewport.min, pos2(950.0, 720.0)));
+    let left = Rect::from_min_max(pos2(10.0, 200.0), pos2(50.0, 520.0));
+    assert_eq!(host(left), Rect::from_min_max(pos2(50.0, 0.0), viewport.max));
+}

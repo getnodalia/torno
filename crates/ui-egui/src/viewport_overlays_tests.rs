@@ -1637,6 +1637,21 @@ fn corner_toasts_move_left_of_a_pane_at_the_right_edge_at_full_width() {
     }
 }
 
+/// The 3D controls down the view's right side leave the corner under them to the toasts, at full
+/// width; only a column that reaches the foot of the view moves them.
+#[test]
+fn corner_stack_goes_under_the_column_of_3d_controls() {
+    let view = Rect::from_min_max(Pos2::ZERO, pos2(1600.0, 960.0));
+    let axis = Rect::from_min_max(pos2(1488.0, 0.0), pos2(1600.0, 112.0));
+    let column = Rect::from_min_max(pos2(1548.0, 337.0), pos2(1588.0, 623.0));
+    let free = corner_free(view, &[axis, column]);
+    assert_eq!((free.right(), free.bottom()), (1592.0, 952.0));
+    assert!(free.width() >= TOAST_WIDTH && free.top() >= column.bottom(), "{free:?}");
+    let long = Rect::from_min_max(column.min, pos2(1588.0, 948.0));
+    let beside = corner_free(view, &[axis, long]);
+    assert!(beside.width() >= TOAST_WIDTH && beside.right() <= long.left(), "{beside:?}");
+}
+
 /// With a real dialog docked at the right edge, a long status toast stays `TOAST_WIDTH` wide left
 /// of it, clear of everything covered, and goes back to the corner when the dialog closes (#8804).
 #[test]
