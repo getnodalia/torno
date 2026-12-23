@@ -448,6 +448,11 @@ impl PendingChecks {
         self.0.is_empty()
     }
 
+    /// A check is still running: [`Self::settle`] would wait for it.
+    pub fn is_running(&self) -> bool {
+        self.0.iter().any(|(_, report)| report.checks.is_running())
+    }
+
     /// Wait for the checks and write what they found into `saved`'s feature records: each
     /// import's report and warning as an import that waited for its check has them. A check a
     /// token stopped leaves its record as it was.
