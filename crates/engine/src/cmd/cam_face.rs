@@ -13,7 +13,7 @@ use solidcore_record::{Loop2, Seg2, Vec2, Vec3};
 use torno_geom::prelude::*;
 use torno_kernel::{Body, MeshTolerance};
 
-use super::cam_frame::Frame;
+use super::cam_frame::{Frame, height};
 use super::cam_sketch::{MAX_POINTS, MAX_PROFILES, TOLERANCE, reach_of};
 use super::face::{FaceRefForm, face_at_state, face_ref_form};
 use crate::params::{bad, str_};
@@ -70,8 +70,6 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<Face> {
     let index = index as usize;
     let plane = body.planar_face(index).ok_or_else(|| bad(cmd, "that face is not flat; only a flat face is read"))?;
     let frame = Frame::facing(plane.normal()).ok_or_else(|| bad(cmd, "that face has no direction"))?;
-    // Measured heights carry the kernel's last digits; a hundredth of a micrometre is enough.
-    let height = |z: f64| (z * 1e5).round() / 1e5;
     let z = height(frame.height(plane.origin));
     let (lo, hi) = frame.bounds(body).map_err(|e| bad(cmd, e))?;
     let top = height(hi[2]);
@@ -93,11 +91,7 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<Face> {
 /// The outlines of what `body` has a hair above the height `z` of `frame`.
 fn standing(cmd: &str, body: &Body, frame: &Frame, z: f64) -> Result<Vec<Vec<[f64; 2]>>> {
     let mesh = body.mesh(&MeshTolerance::chord(TOLERANCE)).map_err(|e| bad(cmd, e.to_string()))?;
-    let in_program = |p: &Vec3| {
-        let [x, y] = frame.xy(*p);
-        [x, y, frame.height(*p)]
-    };
-    let points: Vec<[f64; 3]> = mesh.positions.iter().map(in_program).collect();
+    let points = frame.points(&mesh.positions, 0.0);
     let part = nodalia_cam::Surface { points: &points, triangles: &mesh.triangles };
     nodalia_cam::section(&part, z + TOLERANCE).map_err(|e| bad(cmd, e.to_string()))
 }

@@ -2,7 +2,7 @@
 use crate::*;
 
 fn tool() -> Tool {
-    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 8000.0 }
+    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 8000.0, corner: 0.0 }
 }
 
 fn cut(depth: f64) -> Cut {

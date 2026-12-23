@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Nodalia's own 2.5D milling: toolpaths for facing, contours, pockets with islands and drilling,
-//! and the G-code that runs them.
+//! Nodalia's own milling: toolpaths for facing, contours, pockets with islands and drilling, passes
+//! side by side over a surface of any shape, and the G-code that runs them.
 //!
 //! Everything is in millimetres with the stock's top face at `z = 0`; cuts go to negative `z`
 //! and `safe_z` is the positive height where the tool may travel. Every number from outside
@@ -10,11 +10,14 @@
 //! Limits, stated plainly: outlines are flattened by the caller and followed in straight
 //! segments (arcs and helixes exist only where an operation makes them: [`bore`]), a pocket is
 //! cleared in concentric rings entered by a straight plunge or, when asked, a ramp along each
-//! ring (no helical entry), [`open_pocket`] knows only what it is told stands, only flat and V cutters are modelled, and
-//! the stock simulation ([`Simulation`]) is a sampled height map accurate to one cell and models only flat and V cutters, and nothing has run on a real machine.
+//! ring (no helical entry), [`open_pocket`] knows only what it is told stands,
+//! [`parallel`] sees a surface as triangles and not the tool's shank or holder, the stock simulation
+//! ([`Simulation`]) is a sampled height map accurate to one cell, cutters are flat, V or
+//! round-edged, and nothing has run on a real machine.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod drop;
 mod finished;
 mod left;
 mod library;
@@ -22,6 +25,7 @@ mod mill;
 mod offset;
 mod open;
 mod ops;
+mod parallel;
 mod post;
 mod setup;
 mod sim;
@@ -34,6 +38,7 @@ pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
 pub use open::{open_pocket, section};
 pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
+pub use parallel::{Parallel, parallel, scallop};
 pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
 pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
@@ -69,7 +74,7 @@ pub(crate) fn invalid(m: &str) -> CamError {
     CamError::Invalid(m.to_string())
 }
 
-/// A flat end mill (or a drill, for [`drill`]).
+/// An end mill (or a drill, for [`drill`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tool {
     /// Cutting diameter, mm.
@@ -80,6 +85,8 @@ pub struct Tool {
     pub plunge_feed: f64,
     /// Spindle speed, rev/min.
     pub spindle_rpm: f64,
+    /// The radius of its rounded edge, mm: 0 for a flat end mill, half the diameter for a ball.
+    pub corner: f64,
 }
 
 impl Tool {
@@ -94,6 +101,9 @@ impl Tool {
         }
         if self.diameter > 1000.0 {
             return Err(invalid("The tool's diameter is not credible (over 1000 mm)."));
+        }
+        if !(self.corner >= 0.0 && self.corner <= self.diameter / 2.0 + 1e-9) {
+            return Err(invalid("The radius of the tool's edge goes from 0 (flat) to half its diameter (a ball)."));
         }
         Ok(())
     }

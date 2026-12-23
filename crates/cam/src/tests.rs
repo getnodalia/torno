@@ -2,7 +2,7 @@
 use crate::*;
 
 fn tool() -> Tool {
-    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 8000.0 }
+    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 8000.0, corner: 0.0 }
 }
 
 fn cut(depth: f64) -> Cut {
@@ -683,7 +683,7 @@ fn a_canned_cycle_is_simulated_like_the_plain_drill() {
 // ---- Cycle 7: tapping (G84) and boring (G85) cycles ----
 
 fn tapper() -> Tool {
-    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 500.0 }
+    Tool { diameter: 6.0, feed: 800.0, plunge_feed: 300.0, spindle_rpm: 500.0, corner: 0.0 }
 }
 
 #[test]
@@ -989,7 +989,7 @@ fn the_runs_drawn_are_the_path_without_a_gap() {
 
 /// A pocket with one tool, two holes with another and a contour with the first again.
 fn job() -> [(Tool, u32, Toolpath, f64); 3] {
-    let drill_tool = Tool { diameter: 4.0, feed: 200.0, plunge_feed: 100.0, spindle_rpm: 3000.0 };
+    let drill_tool = Tool { diameter: 4.0, feed: 200.0, plunge_feed: 100.0, spindle_rpm: 3000.0, corner: 0.0 };
     [
         (tool(), 1, pocket(&tool(), &cut(4.0), &rect(40.0, 30.0), &[]).unwrap(), 5.0),
         (drill_tool, 7, drill_cycles(&drill_tool, &Cut { safe_z: 8.0, ..cut(6.0) }, &[[5.0, 5.0], [35.0, 25.0]], 2.0).unwrap(), 8.0),
@@ -1057,10 +1057,25 @@ fn a_program_that_cannot_run_names_the_operation() {
     refused(&|s| s.clear(), &any, "no operations");
     refused(&|s| *s = vec![s[0]; MAX_STEPS + 1], &any, "at most 200");
     refused(&|s| s[1].number = 0, &any, "Operation 2 (op): the tool number");
-    refused(&|s| s[1].number = 1, &any, "T1 is 4 mm across here and 6 mm before");
+    refused(&|s| s[1].number = 1, &any, "T1 has diameter 4 here and diameter 6 before");
     refused(&|s| s[2].safe_z = f64::NAN, &any, "Operation 3 (op): the safe height");
     let shallow = Setup { wcs: 54, travel: Some(Travel { min: [-50.0, -50.0, -5.0], max: [100.0, 100.0, 50.0] }), ..Setup::default() };
     refused(&|_| {}, &shallow, "Operation 2 (op): The program reaches Z -6");
+}
+
+#[test]
+fn a_rounded_tool_is_named_as_such_wherever_it_is_loaded() {
+    let ball = Tool { corner: 3.0, ..tool() };
+    let tp = drill(&ball, &cut(4.0), &[[1.0, 1.0]], 2.0).unwrap();
+    assert!(post("p", &ball, &tp, 5.0, Dialect::Iso).contains("T1 M6 (diameter 6, corner radius 3)"));
+    let step = |tool| Step { name: "op", tool, number: 4, path: &tp, safe_z: 5.0 };
+    let flat = tool();
+    let of = |steps: &[Step]| program("Part", steps, Dialect::Iso, &Setup::default());
+    assert!(of(&[step(&ball)]).unwrap().contains("T4 M6 (diameter 6, corner radius 3)"));
+    let clash = of(&[step(&ball), step(&flat)]).unwrap_err().to_string();
+    assert!(clash.contains("T4 has diameter 6 here and diameter 6, corner radius 3 before"), "{clash}");
+    let line = SheetLine { name: "op".into(), number: Some(4), tool: ball, depth: 4.0, length_mm: 1.0, seconds: 1.0 };
+    assert!(setup_sheet("Part", &Setup::default(), None, &[line]).contains("Tool T4, 6 mm, corner radius 3 mm, spindle"));
 }
 
 #[test]

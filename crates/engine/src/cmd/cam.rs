@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::CommandSpec;
+use super::cam_body::Shape;
 use super::cam_frame::{Frame, FrameIn, UPRIGHT};
 use crate::params::bad;
 use crate::{Result, Session};
@@ -23,16 +24,17 @@ const CMD: &str = "cam.toolpath";
 
 macro_rules! operation_doc {
     () => {
-        "tool: {diameter, feed, plunge_feed, spindle_rpm} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle); number? (1 to 999, its place in the changer: the iso program then calls it with its length offset, T M6 and G43 H; without one it is T1 with no offset); \
+        "tool: {diameter, feed, plunge_feed, spindle_rpm, corner?} (mm, mm/min, rev/min; for a chamfer the V cutter's widest diameter; corner is the radius of its rounded edge: 0, the default, is flat and half the diameter is a ball) or the name of a tool saved with `cam.tool_save` (a V cutter then brings its angle, an end mill the radius of its edge); number? (1 to 999, its place in the changer: the iso program then calls it with its length offset, T M6 and G43 H; without one it is T1 with no offset); \
      cut: {depth, step_down, safe_z, stepover (0 to 0.5 of the diameter)} (mm; the stock top is z 0; a chamfer uses only safe_z); \
      facing: rect [min_x, min_y, max_x, max_y]; contour/pocket: outline [[x, y], …] (flattened, mm), ramp? (the angle in degrees, 0.5 to 45, at which they go down along their own path instead of plunging straight down), contour also side \"inside\" | \"outside\" | \"on\" (default outside), pocket also islands [[[x, y], …], …] and open? (true: the outline is only what to clear, and the tool goes past it by up to its radius wherever no island stands there, as on a step that comes out at the side of the part; the islands may then lie across the outline or outside it, and with a face they are whatever of its body stands just above the face); \
      slot: from [x, y], to [x, y], width (at least the tool's); chamfer: outline, side \"inside\" | \"outside\", width (across the top face), angle? (the cutter's included angle, default 90), tip? (its flat tip, default 0); \
      bore: center [x, y], hole_diameter (over the tool's, at most twice it; the step down is the depth of one turn); drill: points [[x, y], …], peck? (mm, default the step down), canned? (true writes one G81/G83 cycle per hole in the iso dialect; GRBL writes the moves out), cycle? \"drill\" (default) | \"tap\" (one G84 cycle per hole, needs pitch in mm; the feed is the pitch times the spindle speed, the tool's diameter is the thread's; iso only, GRBL refuses) | \"bore\" (one G85 cycle per hole, in and out at the plunge feed); a tap or a bore takes no peck; \
+     parallel: passes side by side over a whole body of any shape, stepover apart, in steps down that each go only where the one before did not reach the part: body? (its name; the design's only one needs none), up? (\"Z+\", the default, \"Z-\", \"X+\", \"X-\", \"Y+\", \"Y-\" or [x, y, z]: which way it is held), direction? (which way the passes go, degrees round from x), leave? (material to leave all over it, mm), rect? (where the tool's axis may go, else over all the body); z 0 is then the body's highest point and cut.depth its height unless given; \
      sketch? (an id or name) with profile? (the index of one closed profile, default 0; a drill takes every profile's centre unless one is picked) instead of the outline, islands, rect, center or points: the tool comes down on the side the sketch faces, or on the other one with from_behind? true; \
      face? ([x, y, z] on a flat face of a body, or its name from model.faces) with face_body? instead of them too: the way it faces is up, its outer edge is the outline, the loops where the part stands up are a pocket's islands, and a drill or a bore goes down its round holes (hole_diameter chooses among several sizes, profile picks one from 0, sorted by x then y); z 0 is then the body's highest point, and cut.depth may be left out for a face below it, or for holes that end at one depth; \
      setup? {wcs: 54 to 59, travel?: {min: [x, y, z], max: [x, y, z]}}; \
      stock? {min: [x, y], max: [x, y], thickness} or {size: [x, y], thickness} (the block's top is z 0; one given by its size is centred on the face's body or on the sketch's profiles, or has its corner at x 0 y 0 when neither is read) and cell? (mm; default about 1/300 of its longer side, at most 1, and coarser for a job too big for that): also simulates the cut → simulation {removed_mm3, rapid_in_material, first_rapid_in_material, below_stock, cell_mm} or {error}; dialect? \"iso\" (default) | \"grbl\"; name? (a comment line); path? (true also returns the moves to draw: path [{cutting, points: [[x, y, z], …]}, …] in program coordinates, cut short at 20000 points when path_truncated is true) \
-     → frame {origin, x, y, z}: the program's zero and axes in the part's coordinates (z is the way that is up; a side has its x level and its y up the part, the underside is the part rolled over its X; the origin is the part's, raised to the top of the face's body or to the sketch); face {body, z, top} when one was read (heights along the way that is up), gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
+     → frame {origin, x, y, z}: the program's zero and axes in the part's coordinates (z is the way that is up; a side has its x level and its y up the part, the underside is the part rolled over its X; the origin is the part's, raised to the top of the face's body or to the sketch); face {body, z, top} or body {name, top, height} when one was read (heights along the way that is up), scallop_mm (parallel: how high the ridges between its passes are on a level floor), gcode, moves, cutting_length_mm, estimated_seconds (travel at 5000 mm/min), min_z"
     };
 }
 
@@ -69,6 +71,10 @@ fn drill(s: &mut Session, p: &Value) -> Result<Value> {
     run_as(s, "cam.drill", "drill", p)
 }
 
+fn parallel(s: &mut Session, p: &Value) -> Result<Value> {
+    run_as(s, "cam.parallel", "parallel", p)
+}
+
 /// The same call as `cam.toolpath` with `operation` set (a call that names another one is refused).
 fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
     let mut q = p.clone();
@@ -84,7 +90,7 @@ fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
 
 pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(CMD, "Toolpath", run).noundo().read_only().any_part().params(
-        concat!("operation: \"facing\" | \"contour\" | \"pocket\" | \"slot\" | \"chamfer\" | \"bore\" | \"drill\"; ", operation_doc!()),
+        concat!("operation: \"facing\" | \"contour\" | \"pocket\" | \"slot\" | \"chamfer\" | \"bore\" | \"drill\" | \"parallel\"; ", operation_doc!()),
     ),
     CommandSpec::new("cam.setup", "Job setup", setup).at("MANUFACTURE", "SETUP").icon("origin").noundo().read_only().any_part().params(
         "wcs: 54 to 59 (the work offset the program selects); travel?: {min: [x, y, z], max: [x, y, z]} (the machine's reach in work coordinates, mm) → wcs, travel, checked",
@@ -96,12 +102,13 @@ pub static COMMANDS: &[CommandSpec] = &[
     op!("cam.chamfer", "Chamfer", chamfer, "chamfer", "2D MILLING", "chamfer"),
     op!("cam.drill", "Drill", drill, "drill", "DRILLING", "hole"),
     op!("cam.bore", "Helical bore", bore, "bore", "DRILLING", "circle"),
+    op!("cam.parallel", "Parallel passes", parallel, "parallel", "3D MILLING", "cam_parallel"),
     CommandSpec::new("cam.feeds_speeds", "Feeds and speeds", feeds_speeds).icon("graph").noundo().read_only().any_part().params(
         "material: \"aluminium\" | \"brass\" | \"mild_steel\" | \"stainless_steel\" | \"plastic\" | \"hardwood\"; diameter (mm); flutes? (default 2); max_rpm? (default 24000) \
          → tool {diameter, feed, plunge_feed, spindle_rpm}: starting values for a carbide end mill, not a validated cutting model",
     ),
     CommandSpec::new("cam.setup_sheet", "Setup sheet", setup_sheet).icon("sheet").noundo().read_only().any_part().params(
-        "title?; setup? {wcs, travel?}; stock? [x, y, z] (mm); frame? (as a cam operation answers it: how the part is turned); operations: [{name, tool: {diameter, feed, plunge_feed, spindle_rpm}, depth, length_mm, seconds}] → text",
+        "title?; setup? {wcs, travel?}; stock? [x, y, z] (mm); frame? (as a cam operation answers it: how the part is turned); operations: [{name, tool: {diameter, feed, plunge_feed, spindle_rpm, corner?}, depth, length_mm, seconds}] → text",
     ),
 ];
 
@@ -112,11 +119,18 @@ struct ToolIn {
     feed: f64,
     plunge_feed: f64,
     spindle_rpm: f64,
+    corner: Option<f64>,
 }
 
 impl ToolIn {
     fn tool(&self) -> Tool {
-        Tool { diameter: self.diameter, feed: self.feed, plunge_feed: self.plunge_feed, spindle_rpm: self.spindle_rpm }
+        Tool {
+            diameter: self.diameter,
+            feed: self.feed,
+            plunge_feed: self.plunge_feed,
+            spindle_rpm: self.spindle_rpm,
+            corner: self.corner.unwrap_or(0.0),
+        }
     }
 }
 
@@ -204,6 +218,8 @@ pub(super) struct In {
     width: Option<f64>,
     angle: Option<f64>,
     tip: Option<f64>,
+    direction: Option<f64>,
+    leave: Option<f64>,
     center: Option<[f64; 2]>,
     hole_diameter: Option<f64>,
     setup: Option<SetupIn>,
@@ -228,6 +244,8 @@ pub(super) struct Placed {
     pub(super) params: Value,
     /// What the design said, when the geometry came from it.
     pub(super) read: Option<Read>,
+    /// The body a parallel mills.
+    shape: Option<Shape>,
 }
 
 /// How an operation read from the design sits in the part.
@@ -237,12 +255,20 @@ pub(super) struct Read {
     pub(super) z0: f64,
     /// What a block given by its size is centred on: the face's body or the sketch's profiles.
     pub(super) reach: [[f64; 2]; 2],
-    /// What was read of the face, when it was one.
-    pub(super) face: Option<Value>,
+    /// What was read of the face or the body, when it was one, and what the answer calls it.
+    pub(super) said: Option<(&'static str, Value)>,
 }
 
 pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Placed> {
     let named = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
+    if operation == "parallel" {
+        let (shape, params) = super::cam_body::read(s, cmd, p)?;
+        let read = Read { frame: shape.frame, z0: shape.top, reach: shape.reach, said: Some(("body", shape.describe())) };
+        return Ok(Placed { params, read: Some(read), shape: Some(shape) });
+    }
+    if named("body") || named("up") {
+        return Err(bad(cmd, "`body` and `up` are for a parallel; another operation reads a `face` with `face_body`"));
+    }
     if named("face") || named("face_body") {
         if named("sketch") {
             return Err(bad(cmd, "the geometry comes from a `sketch` or from a `face`, not both"));
@@ -251,12 +277,12 @@ pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Resul
             return Err(bad(cmd, "`from_behind` is for a `sketch`: a face is milled from the side it faces"));
         }
         let face = super::cam_face::read(s, cmd, p)?;
-        let read = Read { frame: face.frame, z0: face.top, reach: face.reach, face: Some(face.describe()) };
-        return Ok(Placed { params: face.into_params(cmd, operation, p)?, read: Some(read) });
+        let read = Read { frame: face.frame, z0: face.top, reach: face.reach, said: Some(("face", face.describe())) };
+        return Ok(Placed { params: face.into_params(cmd, operation, p)?, read: Some(read), shape: None });
     }
     Ok(match super::cam_sketch::resolve(s, cmd, operation, p)? {
-        Some(d) => Placed { params: d.params, read: Some(Read { frame: d.frame, z0: d.z0, reach: d.reach, face: None }) },
-        None => Placed { params: p.clone(), read: None },
+        Some(d) => Placed { params: d.params, read: Some(Read { frame: d.frame, z0: d.z0, reach: d.reach, said: None }), shape: None },
+        None => Placed { params: p.clone(), read: None, shape: None },
     })
 }
 
@@ -266,8 +292,8 @@ fn answer(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
     let mut out = toolpath(cmd, &placed)?;
     let (frame, z0) = placed.read.as_ref().map_or((UPRIGHT, 0.0), |r| (r.frame, r.z0));
     out["frame"] = frame.describe(z0);
-    if let Some(face) = placed.read.and_then(|r| r.face) {
-        out["face"] = face;
+    if let Some((what, said)) = placed.read.and_then(|r| r.said) {
+        out[what] = said;
     }
     Ok(out)
 }
@@ -281,12 +307,18 @@ pub(super) struct Made {
     pub(super) path: Toolpath,
 }
 
-pub(super) fn make(cmd: &str, p: &Value) -> Result<Made> {
-    let i: In = serde_json::from_value(p.clone()).map_err(|e| bad(cmd, e.to_string()))?;
+pub(super) fn make(cmd: &str, placed: &Placed) -> Result<Made> {
+    let i: In = serde_json::from_value(placed.params.clone()).map_err(|e| bad(cmd, e.to_string()))?;
     let (tool, library_angle) = match &i.tool {
         ToolRef::Values(t) => (t.tool(), None),
         ToolRef::Name(name) => super::cam_tools::resolve(cmd, name)?,
     };
+    if i.operation == "chamfer" && tool.corner > 0.0 {
+        return Err(bad(cmd, "a chamfer takes a V cutter, which has no `corner`"));
+    }
+    if i.operation != "parallel" && (i.direction.is_some() || i.leave.is_some()) {
+        return Err(bad(cmd, "`direction` and `leave` apply to a parallel"));
+    }
     let angle = i.angle.or(library_angle).unwrap_or(90.0);
     let cut = Cut { depth: i.cut.depth, step_down: i.cut.step_down, safe_z: i.cut.safe_z, stepover: i.cut.stepover };
     let need = |what: &str| bad(cmd, format!("`{}` needs {what}", i.operation));
@@ -352,17 +384,29 @@ pub(super) fn make(cmd: &str, p: &Value) -> Result<Made> {
                 _ => nodalia_cam::drill(&tool, &cut, points, peck),
             }
         }
+        "parallel" => {
+            if library_angle.is_some() {
+                return Err(bad(cmd, "a V cutter can't follow a surface: a parallel takes a flat, a rounded or a ball end mill"));
+            }
+            let shape = placed.shape.as_ref().ok_or_else(|| need("a `body`"))?;
+            let how = nodalia_cam::Parallel { direction: i.direction.unwrap_or(0.0), leave: i.leave.unwrap_or(0.0), area: i.rect };
+            shape.parallel(&tool, &cut, &how)
+        }
         other => {
             return Err(bad(
                 cmd,
-                format!("`operation` is \"facing\", \"contour\", \"pocket\", \"slot\", \"chamfer\", \"bore\" or \"drill\", not \"{other}\""),
+                format!(
+                    "`operation` is \"facing\", \"contour\", \"pocket\", \"slot\", \"chamfer\", \"bore\", \"drill\" or \"parallel\", not \"{other}\""
+                ),
             ));
         }
     }
-    .map_err(|e| bad(cmd, e.to_string()))?;
+    .map_err(|e| still_wanted(cmd).err().unwrap_or_else(|| bad(cmd, e.to_string())))?;
     // A V cutter from the library cuts a V whatever the operation, not the flat slot of an end mill.
     let cutter = if i.operation == "chamfer" || library_angle.is_some() {
         Cutter::V { diameter: tool.diameter, angle, tip: i.tip.unwrap_or(0.0) }
+    } else if tool.corner > 0.0 {
+        Cutter::Round { diameter: tool.diameter, corner: tool.corner }
     } else {
         Cutter::Flat { diameter: tool.diameter }
     };
@@ -384,13 +428,14 @@ pub(super) fn dialect_of(cmd: &str, name: Option<&str>) -> Result<Dialect> {
 }
 
 fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
-    let Made { i, tool, safe_z, cutter, path } = make(cmd, &placed.params)?;
+    let Made { i, tool, safe_z, cutter, path } = make(cmd, placed)?;
     still_wanted(cmd)?;
     let dialect = dialect_of(cmd, i.dialect.as_deref())?;
     let read = placed.read.as_ref();
     let mut setup = i.setup.as_ref().map(SetupIn::setup).unwrap_or_default();
     setup.turned = read.map(|r| r.frame.turned());
     let block = i.stock.as_ref().map(|st| st.block(cmd, read.map(|r| r.reach))).transpose()?;
+    let parallel = i.operation == "parallel";
     let name = i.name.unwrap_or(i.operation);
     let gcode = match i.number {
         // A numbered tool is called by its number, with its own length offset.
@@ -405,6 +450,9 @@ fn toolpath(cmd: &str, placed: &Placed) -> Result<Value> {
         "estimated_seconds": path.estimated_seconds(5000.0),
         "min_z": path.min_z(),
     });
+    if parallel {
+        out["scallop_mm"] = json!(nodalia_cam::scallop(&tool, tool.diameter * i.cut.stepover));
+    }
     if i.path == Some(true) {
         let (runs, truncated) = path.runs(MAX_DRAWN);
         out["path"] = runs.iter().map(|r| json!({"cutting": r.cutting, "points": r.points})).collect();
@@ -508,7 +556,7 @@ fn setup(_s: &mut Session, p: &Value) -> Result<Value> {
     let s = i.setup();
     // A program with no moves is the cheapest way to run the engine's own setup check.
     let probe = nodalia_cam::Toolpath::default();
-    let tool = Tool { diameter: 1.0, feed: 1.0, plunge_feed: 1.0, spindle_rpm: 1.0 };
+    let tool = Tool { diameter: 1.0, feed: 1.0, plunge_feed: 1.0, spindle_rpm: 1.0, corner: 0.0 };
     nodalia_cam::post_with("setup", &tool, &probe, 1.0, Dialect::Iso, &s).map_err(|e| bad("cam.setup", e.to_string()))?;
     Ok(json!({"wcs": s.wcs, "travel": s.travel.map(|t| json!({"min": t.min, "max": t.max}))}))
 }
@@ -659,7 +707,7 @@ mod tests {
     fn an_answer_nobody_waits_for_is_given_up_before_it_is_simulated() {
         let mut p = base("pocket");
         p["outline"] = json!([[0, 0], [60, 0], [60, 40], [0, 40]]);
-        let made = make(CMD, &p).unwrap();
+        let made = make(CMD, &Placed { params: p.clone(), read: None, shape: None }).unwrap();
         let stock = Stock { min: [0.0, 0.0], max: [60.0, 40.0], thickness: 10.0 };
         let progress = std::sync::Arc::new(torno_doc::progress::Progress::default());
         progress.cancel();

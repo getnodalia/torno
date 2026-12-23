@@ -24,7 +24,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Programs of every
     "setups: [{operations, title?, setup?}, …] (1 to 12, in the order they are cut; each is one way of holding the part, with the operations, title and setup of a `cam.job` call and a program of its own; \
      operations without a tool number share one with the same tool in any setup); \
      title? (a setup without its own is titled \"<title>, setup 2 of 3\"); stock? and cell? as in `cam.job`, the stock in the first setup's coordinates: simulates the setups one after another, each from what the ones before it left; part? (a body's name, with a stock): compares what is left at the end with it; dialect? \
-     → setups [the answer of `cam.job` for each; its simulation also has material {bottom, top}, the heights between which there was material before it], tools [{number, diameter}] of all of them, cutting_length_mm, estimated_seconds (without the tool changes nor turning the part), sheet (every setup's, one after another), finished (with `part`) as in `cam.job`, gouged_setup being the setup, from 1, that cut there",
+     → setups [the answer of `cam.job` for each; its simulation also has material {bottom, top}, the heights between which there was material before it], tools [{number, diameter, corner (of a rounded one)}] of all of them, cutting_length_mm, estimated_seconds (without the tool changes nor turning the part), sheet (every setup's, one after another), finished (with `part`) as in `cam.job`, gouged_setup being the setup, from 1, that cut there",
 )];
 
 #[derive(Deserialize)]
