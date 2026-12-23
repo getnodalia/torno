@@ -13,10 +13,8 @@ Prints and optionally appends to $GITHUB_OUTPUT:
 
 A changed file maps to the package whose directory holds it. The packages that depend on those
 (directly or not, dev-dependencies included) are added. Test data under tests/ maps to the
-packages that read it, a vendored crates.io patch (vendor/, see VENDOR_USES) to the packages
-that use it, and a root file or folder a crate embeds to that crate. Anything that can change
-every package (the vendored kernel in `solidcore/`, a vendored tree no mapping names), or that no
-package owns,
+packages that read it, and a root file or folder a crate embeds to that crate. Anything that can change
+every package (the vendored kernel in `solidcore/`), or that no package owns,
 selects the full workspace. Documentation,
 packaging, the other workflows and the GitHub bots' scripts are ignored: when only those change,
 nothing is selected and full is false, which CI reads as "no code changed" (on pull requests and
@@ -34,7 +32,6 @@ FULL_FILES = ("Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml")
 # and the GitHub bots' scripts (tested in the repository checks). Root *.md files too, unless
 # embedded (below).
 IGNORED_PREFIXES = ("docs/", "packaging/", ".github/", "scripts/claim/", "scripts/triage/")
-IGNORED_FILES = ("vendor/README.md",)
 # Root files that a crate embeds (include_str!), so they are not ignorable documentation.
 EMBEDDED = {
     "ATTRIBUTION.md": "torno-ui-egui",
@@ -54,15 +51,6 @@ TEST_DATA = {
     "tests/taper/": ("crates/engine/",),
     "tests/oracle/": ("apps/torno-cli/", "xtask/"),
     "tests/action_matrix/": ("apps/torno-cli/", "crates/engine/", "xtask/"),
-}
-# Vendored crates.io patches (vendor/<tree>/) and the dependency names through which workspace
-# packages reach them: egui's tree (vendor/egui/, git subtree) through any of its crates. A vendored tree no entry names, such
-# as the kernel in `solidcore/`, selects the full workspace: a kernel change reaches every
-# package, so a change to it is not narrowed to the packages that depend on one crate.
-EGUI_CRATES = ("ecolor", "eframe", "egui", "egui-wgpu", "egui-winit", "egui_glow", "emath", "epaint",
-               "epaint_default_fonts")
-VENDOR_USES = {
-    "egui": lambda dep: dep in EGUI_CRATES,
 }
 
 
@@ -103,28 +91,16 @@ def select(meta, paths):
             if target:
                 dependents[target].add(p["name"])
 
-    def users_of(vendored):
-        """The workspace packages that depend on a vendored crate (by dependency name)."""
-        uses = VENDOR_USES.get(vendored)
-        if uses is None:
-            return set()
-        return {p["name"] for p in meta["packages"] if any(uses(d["name"]) for d in p["dependencies"])}
-
     hit = set()
     for path in paths:
         if path in FULL_FILES or path.startswith("rust-toolchain"):
             return True, []
-        if path in IGNORED_FILES or path.startswith(IGNORED_PREFIXES):
+        if path.startswith(IGNORED_PREFIXES):
             continue
         if path.startswith(FULL_PREFIXES):
             return True, []
         owners = [d for d in by_dir if path.startswith(d)]
-        if path.startswith("vendor/"):
-            users = users_of(path.split("/")[1])
-            if not users:
-                return True, []
-            hit.update(users)
-        elif path.startswith("tests/"):
+        if path.startswith("tests/"):
             data = next((v for k, v in TEST_DATA.items() if path.startswith(k)), None)
             readers = [by_dir[d] for d in data or () if d in by_dir]
             if not readers:

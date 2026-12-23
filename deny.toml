@@ -33,4 +33,6 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # The Nodalia Design Language (tokens, egui style, icons, updater).
 allow-git = [
   "https://github.com/getnodalia/nodalia-design",
+  # The interface engine (egui and winit).
+  "https://github.com/getnodalia/nodalia-ui",
 ]

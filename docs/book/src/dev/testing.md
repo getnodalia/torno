@@ -35,8 +35,8 @@ than adding broad ignores. The first scan prompted an update to quick-xml 0.41.0
 [RUSTSEC-2026-0194](https://rustsec.org/advisories/RUSTSEC-2026-0194) and
 [RUSTSEC-2026-0195](https://rustsec.org/advisories/RUSTSEC-2026-0195).
 
-Coverage excludes the version matching of local path patches: `egui-wgpu` and `winit` in
-`vendor/`, and the vendored kernel in `solidcore/`. Their checked-in
+Coverage excludes the version matching of the patched interface engine (Nodalia UI, a pinned commit of
+`getnodalia/nodalia-ui`) and the vendored kernel in `solidcore/`. Their
 code and patches still need comparison with their permissively licensed upstreams; a green
 scan does not establish their security or incorporate an upstream fix automatically.
 

@@ -149,7 +149,7 @@ pub type RowNames = fn(label: &str, name: bool) -> String;
 static ROW_NAMES: std::sync::OnceLock<RowNames> = std::sync::OnceLock::new();
 
 /// Install the host's row-label translator, once per process, before the first frame. Calling
-/// it again does nothing. Without one, a given name is shown as typed (in display order) and any
+/// it again does nothing. Without one, a given name is shown as typed and any
 /// other label through the installed catalogs.
 pub fn install_row_names(names: RowNames) {
     if ROW_NAMES.set(names).is_err() {
@@ -161,7 +161,7 @@ pub fn install_row_names(names: RowNames) {
 fn row_text(label: &str, name: bool) -> String {
     match ROW_NAMES.get() {
         Some(names) => names(label, name),
-        None if name => torno_ui_text::bidi::visual(label).into_owned(),
+        None if name => label.to_owned(),
         None => torno_ui_text::tr_label(label).to_string(),
     }
 }
