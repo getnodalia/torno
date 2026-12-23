@@ -2357,6 +2357,10 @@ struct Region<'a> {
     vs: &'a [f64],
 }
 
+/// Rows a trimmed face's patches take along a direction the surface runs straight in, before the
+/// rows grow longer than they are wide ([`plan_pieces`]).
+const MAX_ROWS: f64 = 64.0;
+
 /// A trimmed face cut into patches (squares round its holes or a butterfly in a round face,
 /// joined to the outer loop by motorcycle traces), each meshed on its own (a Coons blend on its
 /// best four corners; else the trimmed grid; else Delaunay), all sharing the cuts' nodes. The
@@ -2378,7 +2382,22 @@ fn plan_pieces(f: &Region) -> Option<(Vec<[f64; 2]>, Vec<[u32; 3]>)> {
     // A cut's seeds: spaced from the boundary's own spacing at each end, growing geometrically
     // between them, never wider than the global seed, and split further wherever the surface
     // between two seeds fails the size rules.
-    let seeds = |a: [f64; 2], b: [f64; 2], sa: f64, sb: f64| -> Vec<f64> { graded(a, b, sa, sb, seed, f.speed, &fine) };
+    // Along a parameter the surface runs straight in (a cylinder's axis) the seed only keeps the
+    // cells near square, and a long thin face (a pipe with a row of holes) would be cut into
+    // thousands of rows for it: there a cut's spacing is at least 1/MAX_ROWS of the face, as far
+    // as the size rules allow.
+    let span = |d: usize| f.uvs.iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| (lo.min(comp(q, d)), hi.max(comp(q, d))));
+    let along = |d: usize, lines: &[f64], speed: f64| -> f64 {
+        let (lo, hi) = span(d);
+        seed.max(((hi - lo) * speed / MAX_ROWS).min(median_gap(lines, speed)).min(f.h))
+    };
+    let spacing = [along(0, f.us, f.speed[0]), along(1, f.vs, f.speed[1])];
+    let seeds = |a: [f64; 2], b: [f64; 2], sa: f64, sb: f64| -> Vec<f64> {
+        let (x, y) = ((b[0] - a[0]) * f.speed[0], (b[1] - a[1]) * f.speed[1]);
+        // The spacing at which the cut moves by neither direction's more than its own.
+        let widest = x.hypot(y) / (x.abs() / spacing[0]).max(y.abs() / spacing[1]);
+        graded(a, b, sa, sb, if widest.is_finite() { widest } else { seed }, f.speed, &fine)
+    };
     let (cut_uv, pieces) = pieces::cut(f.uvs, f.ranges, &segments, f.speed, &seeds)?;
     let n = f.uvs.len();
     let mut uv_all: Vec<[f64; 2]> = f.uvs.to_vec();

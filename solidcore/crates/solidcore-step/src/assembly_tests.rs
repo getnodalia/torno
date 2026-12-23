@@ -27,6 +27,15 @@ const FACES: [([usize; 4], [f64; 3], [f64; 3]); 6] = [
 /// The box assembled, its edge from corner 0 to corner 1 written with its line running from 1
 /// to 0 while its vertices are given as (0, 1).
 fn assembled_box() -> R<(Solid, Vec<bool>)> {
+    box_with_edges(|a, z| {
+        // The one edge written backwards: its line runs from its second vertex.
+        let (from, to) = if (a, z) == (0, 1) { (z, a) } else { (a, z) };
+        (BCurve::Line { start: corner(from), end: corner(to) }, [0.0, 1.0])
+    })
+}
+
+/// The box assembled, `edge` giving the curve between two corners and the interval it runs over.
+fn box_with_edges(edge: impl Fn(usize, usize) -> (BCurve, [f64; 2])) -> R<(Solid, Vec<bool>)> {
     let mut asm = Assembly::new(1e-6, None);
     let mut vertices = Vec::new();
     for c in 0..8 {
@@ -45,10 +54,8 @@ fn assembled_box() -> R<(Solid, Vec<bool>)> {
                 Some(found) => *found,
                 None => {
                     let (a, z) = key;
-                    // The one edge written backwards: its line runs from its second vertex.
-                    let (from, to) = if key == (0, 1) { (z, a) } else { (a, z) };
-                    let line = BCurve::Line { start: corner(from), end: corner(to) };
-                    let (e, along) = asm.add_edge(key.0 as u64 * 8 + key.1 as u64, line, [0.0, 1.0], [vertices[a], vertices[z]])?;
+                    let (curve, over) = edge(a, z);
+                    let (e, along) = asm.add_edge(key.0 as u64 * 8 + key.1 as u64, curve, over, [vertices[a], vertices[z]])?;
                     alongs.push(along);
                     let start = if along { a } else { z };
                     edges.insert(key, (e, start));
@@ -79,6 +86,22 @@ fn a_box_assembled_from_its_parts_is_a_closed_solid_record() {
     origins.sort_unstable();
     assert_eq!(origins, vec![0, 1, 2, 3, 4, 5]);
     assert!(solid.turned.is_empty(), "no face disagrees with its loops: {:?}", solid.turned);
+}
+
+/// A solid of more items than a record from outside may have is taken: the reader built it, and the
+/// file's own size bounds it. A real 130 MB assembly's part was refused as "item budget".
+#[test]
+fn a_solid_past_the_file_item_budget_is_read() {
+    // The budget's worth of points shared among the twelve edges.
+    let n = brep::MAX_ITEMS / 12 + 1;
+    let last = (n - 1) as f64;
+    let (solid, _) = box_with_edges(|a, z| {
+        let (p, q) = (corner(a), corner(z));
+        let points = (0..n).map(|i| std::array::from_fn(|k| p[k] + (q[k] - p[k]) * i as f64 / last)).collect();
+        (BCurve::Polyline { points }, [0.0, last])
+    })
+    .unwrap();
+    assert_eq!((solid.brep.faces.len(), solid.brep.edges.len(), solid.brep.vertices.len()), (6, 12, 8));
 }
 
 #[test]

@@ -44,6 +44,11 @@ fn matrix(t: &[[f64; 4]; 4]) -> Vec<f64> {
     t.iter().flatten().copied().collect()
 }
 
+/// Whether a design file can keep every body of `model` exactly. Not whether they fit in it.
+pub fn keeps_bodies(model: &SavedModel) -> bool {
+    Encoded::of(model).is_ok()
+}
+
 /// Encode a saved model in `space` bytes (manifest and payload together). Identical bodies (the
 /// same part placed many times) are stored once; a placed copy of a part records the part and its
 /// matrix, so it shows that part's display as it did before saving. A model too big for `space`

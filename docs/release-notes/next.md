@@ -4,6 +4,8 @@
 
 ### Novedades
 
+- **Piezas STEP muy grandes.** Una pieza de 130 MB que antes se rechazaba ahora se abre en 42 segundos, y guardarla justo después pasa de 95 segundos a 1,6.
+- **Tubos largos con agujeros** con muchos menos triángulos: el núcleo de un reactor de 81 MB pasa de unos 24 millones a 6,6 millones.
 - **Iconos propios.** La cinta y los paneles usan dibujos hechos por Nodalia: piezas sólidas y redondeadas, siempre con la misma separación entre ellas, y cada pieza tiene el color de lo que representa.
 - **Un mismo lenguaje.** Todas las apps de ingeniería dibujan sus iconos con el mismo juego, así que una misma orden se ve igual en todas.
 - **Nítidos en claro y en oscuro.** Los bordes se ajustan a los píxeles de la pantalla, y una orden desactivada se ve en un solo tono.
@@ -30,6 +32,8 @@
 
 ### What's new
 
+- **Very large STEP parts.** A 130 MB part that was refused now opens in 42 seconds, and saving it right afterwards goes from 95 seconds to 1.6.
+- **Long pipes with holes** take far fewer triangles: an 81 MB reactor core goes from about 24 million to 6.6 million.
 - **Our own icons.** The ribbon and the panels use drawings made by Nodalia: solid, rounded pieces with the same gap between them, and each piece has the colour of what it stands for.
 - **One language.** All the Engineering apps draw their icons from the same set, so the same command looks the same in every one.
 - **Sharp in light and dark.** Edges are fitted to the pixels of the screen, and a disabled command is drawn in a single tone.

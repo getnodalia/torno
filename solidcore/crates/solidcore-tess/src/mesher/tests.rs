@@ -651,3 +651,50 @@ fn a_sliver_whose_vertices_come_twice_is_still_drawn() {
     }
 }
 
+/// Half of a round wall, 4 mm in radius and `length` long, with a row of `holes` square holes
+/// along its middle, meshed for display at the tolerance of a body a few metres across.
+fn pipe_with_holes(length: f64, holes: u32) -> FacePlan {
+    let s = EvalSurface::Revolved {
+        profile: solidcore::eval::plan::EvalCurve { degree: 1, knots: vec![0.0, 0.0, 1.0, 1.0], ctrl: vec![[4.0, 0.0, 0.0, 1.0], [4.0, 0.0, length, 1.0]] },
+        origin: Vec3::ZERO,
+        axis: Vec3::Z,
+        transform: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+        swap: true,
+    };
+    let half = std::f64::consts::PI;
+    let on = |uv: Vec<[f64; 2]>| {
+        let pts: Vec<Vec3> = uv.iter().filter_map(|q| s.derivs(q[0], q[1]).map(|d| d.0)).collect();
+        assert_eq!(pts.len(), uv.len());
+        seam::Loop { uv, pts }
+    };
+    // Round the ends eight nodes, along the sides four: what the edges' own rules give them.
+    let mut outer: Vec<[f64; 2]> = (0..8).map(|k| [half * f64::from(k) / 8.0, 0.0]).collect();
+    outer.extend((0..4).map(|k| [half, f64::from(k) / 4.0]));
+    outer.extend((0..8).map(|k| [half * (1.0 - f64::from(k) / 8.0), 1.0]));
+    outer.extend((0..4).map(|k| [0.0, 1.0 - f64::from(k) / 4.0]));
+    let mut loops = vec![on(outer)];
+    let (du, dv) = (0.5, 6.0 / length);
+    for k in 0..holes {
+        let (u, v) = (0.45 * half, (f64::from(k) + 0.5) / f64::from(holes));
+        loops.push(on(vec![[u - du, v - dv], [u - du, v + dv], [u + du, v + dv], [u + du, v - dv]]));
+    }
+    let turn = Some(size::Turn { angle: crate::DISPLAY_ANGLE, floor: 1e-3 });
+    let rules = size::Rules::new(1.0, length, turn);
+    let size = size::face_size(&s, &uv::domain(&s), &rules);
+    let mut stats = PlanStats::default();
+    let planned = plan_face(0, "cylinder", &poles::Face::new(s.clone(), 0.0), &loops, &rules, size, 0.0, &mut stats, Lenient::No, Purpose::Display);
+    let Ok(Planned::Face(fp)) = planned else { panic!("the pipe is planned") };
+    fp
+}
+
+/// A long thin pipe with a row of holes takes rows along its axis for the holes and the size
+/// rules, not one for every spacing round it: the cuts from hole to hole ran the pipe's length at
+/// the spacing round it, and one such pipe of a real reactor vessel had half a million triangles.
+#[test]
+fn a_long_pipe_with_holes_is_not_cut_at_the_spacing_round_it() {
+    let long = pipe_with_holes(1400.0, 14);
+    assert!(long.triangles.len() < 6_000, "{} triangles", long.triangles.len());
+    // A short one keeps its square cells.
+    let short = pipe_with_holes(40.0, 1);
+    assert!(short.triangles.len() < 1_500, "{} triangles", short.triangles.len());
+}

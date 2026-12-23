@@ -2145,11 +2145,16 @@ impl Session {
 
 /// The evaluated model a save keeps, so opening need not rebuild it: only the finished evaluation
 /// of `design`, the document saved (no sketch being edited, no uncaptured moves, no feature errors).
+///
+/// It keeps what the check of an import found, so it waits for one still running, but not when the
+/// file cannot keep the bodies anyway: a 130 MB import's check runs for a minute and a half.
 fn saved_geometry(s: &Session, design: &Document) -> Option<torno_doc::SavedModel> {
-    if s.active_sketch.is_some() || !s.pending_moves.is_empty() || s.model.state().bodies.is_empty() {
+    let (mut saved, pending) = saved_geometry_now(s, design)?;
+    if pending.is_running() && !torno_io::keeps_bodies(&saved) {
         return None;
     }
-    s.model.saved(design)
+    pending.settle(&mut saved);
+    Some(saved)
 }
 
 /// [`saved_geometry`] without waiting for the imports' checks ([`torno_doc::Model::saved_now`]).
