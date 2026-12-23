@@ -1,31 +1,33 @@
 //! Geometry for `cam.*` taken from a flat face of a body: `face` (a point on it, or its name from
-//! `model.faces`) with `face_body`. The face must face up (+Z). Its outer edge is the outline (and
-//! the facing rectangle's bounds); an inner loop is a pocket's island unless the wall there goes
-//! down, which makes it a hole the tool passes over; and the round holes in it are what a drill or a
-//! bore goes down. The program's z 0 is the body's highest point, so when the call has no depth a face
-//! below it gives one, and so do the holes, whose own bottom is the depth of a drill or a bore.
+//! `model.faces`) with `face_body`. The way it faces is up (see `cam_frame`), so "down" and "highest"
+//! here are along it. Its outer edge is the outline (and the facing rectangle's bounds); an inner loop
+//! is a pocket's island unless the wall there goes down, which makes it a hole the tool passes over;
+//! and the round holes in it are what a drill or a bore goes down. The program's z 0 is the body's
+//! highest point, so when the call has no depth a face below it gives one, and so do the holes, whose
+//! own bottom is the depth of a drill or a bore.
 
 use serde_json::{Value, json};
 use solidcore_record::brep::Loop;
-use solidcore_record::{Loop2, Plane, Seg2, Vec2, Vec3};
+use solidcore_record::{Loop2, Seg2, Vec2, Vec3};
 use torno_geom::prelude::*;
 use torno_kernel::Body;
 
-use super::cam_sketch::{MAX_POINTS, MAX_PROFILES, TOLERANCE};
+use super::cam_frame::Frame;
+use super::cam_sketch::{MAX_POINTS, MAX_PROFILES, TOLERANCE, reach_of};
 use super::face::{FaceRefForm, face_at_state, face_ref_form};
 use crate::params::{bad, str_};
 use crate::{Result, Session};
 
-/// How near +Z a face's normal must be, by its z.
-const UP: f64 = 1.0 - 1e-9;
-
-/// A flat face read for an operation, in the part's coordinates.
+/// A flat face read for an operation, in the program's x and y.
 pub(super) struct Face {
     /// The body it is on, as the model names it.
     body: String,
+    pub(super) frame: Frame,
     /// The face's height, and the body's highest point: the program's z 0.
     z: f64,
     pub(super) top: f64,
+    /// The body's reach in x and y: its lowest and highest corner.
+    pub(super) reach: [[f64; 2]; 2],
     outer: Loop2,
     /// The other loops, each with how far below the body's top the wall there ends when it goes
     /// down (a hole in the face), or `None` when the part stands up.
@@ -63,31 +65,30 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<Face> {
     }
     let body = &state.body(&name).ok_or_else(|| bad(cmd, "that body is not in the model"))?.body;
     let index = index as usize;
-    let plane = body.planar_face(index).ok_or_else(|| bad(cmd, "that face is not flat; only a flat face that faces up is read"))?;
-    if plane.normal().z < UP {
-        return Err(bad(cmd, "that face does not face up (+Z); only a flat face that faces up is read"));
-    }
+    let plane = body.planar_face(index).ok_or_else(|| bad(cmd, "that face is not flat; only a flat face is read"))?;
+    let frame = Frame::facing(plane.normal()).ok_or_else(|| bad(cmd, "that face has no direction"))?;
     // Measured heights carry the kernel's last digits; a hundredth of a micrometre is enough.
     let height = |z: f64| (z * 1e5).round() / 1e5;
-    let z = height(plane.origin.z);
-    let top = height(body.exact_bounds().map_err(|e| bad(cmd, e.to_string()))?.max.z);
-    let level = Plane::new(Vec3::new(0.0, 0.0, z), Vec3::X, Vec3::Y).ok_or_else(|| bad(cmd, "that face's height is not a number"))?;
+    let z = height(frame.height(plane.origin));
+    let (lo, hi) = frame.bounds(body).map_err(|e| bad(cmd, e))?;
+    let top = height(hi[2]);
+    let level = frame.level(z).ok_or_else(|| bad(cmd, "that face's height is not a number"))?;
     let rings = crate::drawing_view::face_rings(body, index, &level, TOLERANCE)
         .ok_or_else(|| bad(cmd, "an edge of that face is not read exactly, so it gives no outline"))?;
     if rings.len() > MAX_PROFILES {
         return Err(bad(cmd, format!("that face has too many openings ({})", rings.len())));
     }
-    let down = goes_down(body, index, z).into_iter().map(|below| below.map(|d| height(top - z + d)));
+    let down = goes_down(body, index, &frame, z).into_iter().map(|below| below.map(|d| height(top - z + d)));
     let mut loops: Vec<(Loop2, Option<f64>)> = rings.into_iter().zip(down).collect();
     let largest = loops.iter().enumerate().max_by(|(_, a), (_, b)| a.0.signed_area().abs().total_cmp(&b.0.signed_area().abs())).map(|(at, _)| at);
     let outer = loops.remove(largest.ok_or_else(|| bad(cmd, "that face has no edge"))?).0.ccw();
-    Ok(Face { body: name, z, top, outer, inner: loops })
+    Ok(Face { body: name, frame, z, top, reach: [[lo[0], lo[1]], [hi[0], hi[1]]], outer, inner: loops })
 }
 
 /// For each loop of edges of face `index`, how far down what lies beyond it goes when it goes down
 /// and nowhere up: read from the corners of the faces that share its edges. A wall whose height can't be told
 /// (a dome) counts as standing up, so the tool stays clear of it.
-fn goes_down(body: &Body, index: usize, z: f64) -> Vec<Option<f64>> {
+fn goes_down(body: &Body, index: usize, frame: &Frame, z: f64) -> Vec<Option<f64>> {
     let record = body.record();
     let tol = body.planar_edges_tolerance();
     let heights = |face: usize| {
@@ -98,7 +99,7 @@ fn goes_down(body: &Body, index: usize, z: f64) -> Vec<Option<f64>> {
             }
             Loop::Vertex { vertex } => vec![*vertex],
         });
-        corners.filter_map(|v| record.vertices.get(v as usize)).map(|v| Vec3::from(v.point).z - z).collect::<Vec<_>>()
+        corners.filter_map(|v| record.vertices.get(v as usize)).map(|v| frame.height(Vec3::from(v.point)) - z).collect::<Vec<_>>()
     };
     let Some(face) = record.faces.get(index) else { return Vec::new() };
     let edges = face.loops.iter().filter_map(|l| match l {
@@ -165,13 +166,7 @@ impl Face {
         let mut depth = self.depth();
         match operation {
             "facing" => {
-                let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-                for at in flat(&self.outer)? {
-                    for k in 0..2 {
-                        lo[k] = lo[k].min(at[k]);
-                        hi[k] = hi[k].max(at[k]);
-                    }
-                }
+                let [lo, hi] = reach_of(&flat(&self.outer)?);
                 q.insert("rect".into(), json!([lo[0], lo[1], hi[0], hi[1]]));
             }
             "contour" | "chamfer" => {
@@ -251,7 +246,8 @@ impl Face {
         Ok(holes)
     }
 
-    /// What the answer says of the face: its body, its height and the height of the program's z 0.
+    /// What the answer says of the face: its body, its height and the height of the program's z 0,
+    /// both from the part's origin along the way that is up.
     pub(super) fn describe(&self) -> Value {
         json!({"body": self.body, "z": self.z, "top": self.top})
     }
@@ -272,7 +268,8 @@ pub fn fingerprint(s: &Session, body: &str, point: Vec3) -> u64 {
     use std::hash::{Hash, Hasher};
     let Ok(face) = at(s, body, point) else { return 1 };
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    face.z.to_bits().hash(&mut h);
+    let up = face.frame.up();
+    [up.x, up.y, up.z, face.z].map(f64::to_bits).hash(&mut h);
     face.top.to_bits().hash(&mut h);
     for (ring, down) in std::iter::once((&face.outer, None)).chain(face.inner.iter().map(|(ring, down)| (ring, *down))) {
         down.map(f64::to_bits).hash(&mut h);
@@ -336,7 +333,7 @@ mod tests {
         assert_eq!(taken["islands"].as_array().unwrap().len(), 1, "{taken}");
         let read = s.execute("cam.pocket", &p).unwrap();
         assert!((read["min_z"].as_f64().unwrap() + 8.0).abs() < 1e-6, "the floor is 8 mm below the top: {}", read["min_z"]);
-        assert!((read["path_z"].as_f64().unwrap() - 20.0).abs() < 1e-6, "z 0 is the top of the body");
+        assert_eq!(read["frame"]["origin"], json!([0.0, 0.0, 20.0]), "z 0 is the top of the body");
         assert_eq!(read["face"]["body"], json!("Part"));
         let mut typed = call();
         typed.as_object_mut().unwrap().remove("face");
@@ -417,7 +414,7 @@ mod tests {
     }
 
     #[test]
-    fn a_face_that_cannot_be_milled_from_above_or_is_misused_is_refused_with_the_reason() {
+    fn a_face_that_cannot_be_milled_or_is_misused_is_refused_with_the_reason() {
         let mut s = part();
         let mut refused = |id: &str, key: &str, v: Value, why: &str| {
             let mut p = call();
@@ -426,8 +423,6 @@ mod tests {
             let e = s.execute(id, &p).unwrap_err().to_string();
             assert!(e.contains(why), "{key}: {e}");
         };
-        refused("cam.pocket", "face", json!([0, 20, 10]), "face up");
-        refused("cam.pocket", "face", json!([30, 2, 0]), "face up");
         refused("cam.pocket", "face", json!([33, 17, 5]), "not flat");
         refused("cam.pocket", "face", json!([500, 0, 0]), "no body face");
         refused("cam.pocket", "face", json!("Nothing"), "Nothing");

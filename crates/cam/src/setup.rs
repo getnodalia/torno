@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{CamError, Tool, invalid};
+use crate::{CamError, Stock, Tool, invalid};
 
 /// Where the program's coordinates sit on the machine.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,12 +13,40 @@ pub struct Setup {
     pub wcs: u8,
     /// How far the machine reaches, in the program's own coordinates. `None` checks nothing.
     pub travel: Option<Travel>,
+    /// How the part is turned from the way it was modelled. Said to the operator, not applied: the
+    /// program's coordinates are the turned part's already.
+    pub turned: Option<Turned>,
 }
 
 impl Default for Setup {
     fn default() -> Self {
-        Setup { wcs: 54, travel: None }
+        Setup { wcs: 54, travel: None, turned: None }
     }
+}
+
+/// The directions of the part, as it was modelled, that are the program's Z+ and X+.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turned {
+    pub up: [f64; 3],
+    pub x: [f64; 3],
+}
+
+impl Turned {
+    /// What the operator reads, or nothing when the part stands as it was modelled.
+    pub(crate) fn said(&self) -> Option<String> {
+        let (up, x) = (direction(self.up), direction(self.x));
+        (up != "Z+" || x != "X+").then(|| format!("Part turned: Z+ is its {up}, X+ is its {x}"))
+    }
+}
+
+/// A direction of the part by its axis, `Y-`, or by its components when it lies on none.
+pub fn direction(d: [f64; 3]) -> String {
+    for (k, axis) in ["X", "Y", "Z"].iter().enumerate() {
+        if d.iter().enumerate().all(|(i, v)| if i == k { v.abs() > 1e-9 } else { v.abs() <= 1e-9 }) {
+            return format!("{axis}{}", if d.get(k).is_some_and(|v| *v < 0.0) { "-" } else { "+" });
+        }
+    }
+    d.map(crate::post::num).join(" ")
 }
 
 /// The box the tool may move in, in work coordinates, mm.
@@ -91,6 +119,8 @@ pub fn feeds_speeds(material: Material, diameter: f64, flutes: u32, max_rpm: f64
 #[derive(Clone, Debug, PartialEq)]
 pub struct SheetLine {
     pub name: String,
+    /// The tool's place in the machine's changer, when the program gives it one.
+    pub number: Option<u32>,
     pub tool: Tool,
     /// Depth below the stock top, mm.
     pub depth: f64,
@@ -116,15 +146,39 @@ fn clock(secs: f64) -> String {
     if m == 0 { format!("{s} s") } else { format!("{m} min {s} s") }
 }
 
+/// The material a setup starts with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Block {
+    /// An uncut block of this size, its top at Z0.
+    Whole([f64; 3]),
+    /// What earlier setups left, between these heights.
+    Left { bottom: f64, top: f64 },
+}
+
+impl Block {
+    pub fn of(stock: &Stock) -> Self {
+        Self::Whole([stock.max[0] - stock.min[0], stock.max[1] - stock.min[1], stock.thickness])
+    }
+}
+
 /// The sheet an operator reads at the machine: the job, the work offset, the stock and each
 /// operation's tool, speeds, depth and time.
-pub fn setup_sheet(title: &str, setup: &Setup, stock: Option<[f64; 3]>, lines: &[SheetLine]) -> String {
+pub fn setup_sheet(title: &str, setup: &Setup, block: Option<Block>, lines: &[SheetLine]) -> String {
     let mut out = String::new();
     let clean: String = title.chars().filter(|c| !c.is_control()).take(80).collect();
     let _ = writeln!(out, "Setup sheet: {clean}");
     let _ = writeln!(out, "Work offset: G{}", setup.wcs);
-    if let Some(s) = stock {
-        let _ = writeln!(out, "Stock: {} x {} x {} mm (X x Y x Z), top face at Z0", num(s[0]), num(s[1]), num(s[2]));
+    if let Some(said) = setup.turned.and_then(|t| t.said()) {
+        let _ = writeln!(out, "{said}");
+    }
+    match block {
+        Some(Block::Whole([x, y, z])) => {
+            let _ = writeln!(out, "Stock: {} x {} x {} mm (X x Y x Z), top face at Z0", num(x), num(y), num(z));
+        }
+        Some(Block::Left { bottom, top }) => {
+            let _ = writeln!(out, "Stock: what the setups before this one left, from Z{} to Z{}", num(bottom), num(top));
+        }
+        None => {}
     }
     if let Some(t) = &setup.travel {
         let _ = writeln!(
@@ -148,7 +202,8 @@ pub fn setup_sheet(title: &str, setup: &Setup, stock: Option<[f64; 3]>, lines: &
         let _ = writeln!(out, "{}. {name}", i + 1);
         let _ = writeln!(
             out,
-            "   Tool {} mm, spindle {} rev/min, feed {} mm/min, plunge {} mm/min",
+            "   Tool {}{} mm, spindle {} rev/min, feed {} mm/min, plunge {} mm/min",
+            l.number.map(|n| format!("T{n}, ")).unwrap_or_default(),
             num(l.tool.diameter),
             num(l.tool.spindle_rpm),
             num(l.tool.feed),

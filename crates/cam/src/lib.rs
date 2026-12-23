@@ -15,6 +15,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod left;
 mod library;
 mod mill;
 mod offset;
@@ -25,11 +26,12 @@ mod sim;
 
 use std::fmt;
 
+pub use left::Placement;
 pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
 pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
-pub use post::{Dialect, post, post_with};
-pub use setup::{Material, Setup, SheetLine, Travel, feeds_speeds, setup_sheet};
+pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
+pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
 
 /// A point in the XY plane.
@@ -44,12 +46,15 @@ pub enum CamError {
     TooLarge(String),
     /// The shape cannot be cut as asked (for example a pocket narrower than the tool).
     Unsupported(String),
+    /// Whoever asked no longer wants the answer.
+    Stopped,
 }
 
 impl fmt::Display for CamError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CamError::Invalid(m) | CamError::TooLarge(m) | CamError::Unsupported(m) => f.write_str(m),
+            CamError::Stopped => f.write_str("Stopped."),
         }
     }
 }
@@ -111,7 +116,7 @@ pub(crate) const MAX_HEIGHT: f64 = 10_000.0;
 /// Most moves one operation may take, canned cycles written out. Two million are already some
 /// 40 MB of G-code; the limits on lines, holes and passes would allow hundreds of times more
 /// together than fits in memory.
-pub(crate) const MAX_MOVES: usize = 2_000_000;
+pub const MAX_MOVES: usize = 2_000_000;
 
 /// Whether `moves` moves (a count worked out before writing them) are too many.
 pub(crate) fn check_moves(moves: f64) -> Result<(), CamError> {
