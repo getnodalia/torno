@@ -1265,8 +1265,8 @@ preference_settings! {
     /// Linux: the window system the app opens with at its next start (#3083): `auto` (XWayland
     /// whenever there is an X display, native Wayland on niri and Hyprland), `wayland` or `x11`.
     window_system: String = "auto".into(), PAGE_GRAPHICS;
-    /// Linux: the window controls the app opens with at its next start: `app` (the Nodalia Design
-    /// Language's round controls in the application bar) or `system` (the desktop's own title bar).
+    /// Linux and Windows: the window controls the app opens with at its next start: `app` (in the
+    /// application bar) or `system` (the desktop's own title bar).
     window_controls: String = "app".into(), PAGE_GRAPHICS;
     /// Graphics API for the next start; Automatic preserves the platform startup order.
     graphics_backend: String = "auto".into(), PAGE_GRAPHICS;
@@ -3019,9 +3019,9 @@ fn window_system_row(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
     }
 }
 
-/// Linux: Graphics › Window controls. Nodalia's round controls in the application bar, or the
-/// desktop's own title bar and buttons (GNOME, KDE...). It applies at the next start.
-#[cfg(target_os = "linux")]
+/// Linux and Windows: Graphics › Window controls. The buttons in the application bar, or the
+/// desktop's own title bar and buttons (GNOME, KDE, Windows...). It applies at the next start.
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn window_controls_row(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
     let t = Tokens::get();
     let labels: Vec<_> = WINDOW_CONTROLS.iter().map(|id| torno_ui_text::tr(&format!("ui.window_controls_{id}")).to_string()).collect();
@@ -3050,7 +3050,7 @@ fn window_controls_row(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) 
                 });
             });
         });
-        ui_kit::settings_badge(ui, "Linux", false);
+        ui_kit::settings_badge(ui, if cfg!(target_os = "windows") { "Windows" } else { "Linux" }, false);
     });
 }
 

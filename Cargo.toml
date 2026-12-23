@@ -5,7 +5,7 @@ members = ["crates/*", "apps/*", "xtask"]
 exclude = ["solidcore"]
 
 [workspace.package]
-version = "0.6.1"
+version = "0.6.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -72,6 +72,7 @@ torno-testkit = { path = "crates/testkit" }
 
 # The Nodalia Design Language: its tokens, the egui style built from them and its icons
 # (getnodalia/nodalia-design, MIT).
+nodalia-caption = { git = "https://github.com/getnodalia/nodalia-design", rev = "e862fd8e6151bde3903a45d0f659fd0087652011" }
 nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "b85d38dfd8a75385ab56b4bd0f808481564b759b", features = ["egui", "engineering"] }
 
 # Where the API keys and the ticket sign-in live on macOS: read and written through Apple's own
