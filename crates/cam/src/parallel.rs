@@ -7,6 +7,8 @@ use crate::{CamError, Cut, MAX_MOVES, P, Surface, Tool, Toolpath, check_moves, i
 
 /// How far the straight moves may stray from the path that touches the surface, mm.
 const TOLERANCE: f64 = 0.005;
+/// A cutter whose edge is rounded by less than this, mm, is let down closer together on slopes.
+const SHARP: f64 = 0.5;
 /// Most places the cutter is let down at.
 const MAX_DROPS: usize = 20_000_000;
 
@@ -182,7 +184,20 @@ impl Walk<'_> {
             let mid = (t0 + t) / 2.0;
             if (t - t0) * len > TOLERANCE {
                 let m = self.down(place(mid))?[2];
-                if (m - (z0 + z) / 2.0).abs() > TOLERANCE {
+                let mut strays = (m - (z0 + z) / 2.0).abs() > TOLERANCE;
+                // Something sharp to one side of the middle may leave the middle where it was. A sharp
+                // edge going down a slope is held up by a point for no longer than it takes to pass it.
+                let (run, fall) = ((t - t0) * len, (z - z0).abs());
+                let sharp = self.drop.corner < SHARP;
+                let n = if sharp { (run * fall / run.hypot(fall) / (2.0 * TOLERANCE)).ceil().max(4.0) } else { 4.0 };
+                for i in (1..n as usize).filter(|i| 2 * i != n as usize) {
+                    if strays {
+                        break;
+                    }
+                    let part = i as f64 / n;
+                    strays = (self.down(place(t0 + (t - t0) * part))?[2] - (z0 + (z - z0) * part)).abs() > TOLERANCE;
+                }
+                if strays {
                     todo.push((t, z));
                     todo.push((mid, m));
                     continue;

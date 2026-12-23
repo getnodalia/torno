@@ -193,12 +193,12 @@ impl Simulation {
         let mut taken = 0.0;
         for (i, was) in before.iter().enumerate() {
             let Some(now) = self.top.get(i).copied() else { continue };
-            if now >= *was {
-                continue;
-            }
             if i % POSITIONS_PER_ASK as usize == 0 && !wanted() {
                 self.left = Some(left);
                 return Err(CamError::Stopped);
+            }
+            if now >= *was {
+                continue;
             }
             let at = self.centre(i % self.columns(), i / self.columns());
             taken += left.length(at, now, *was, step);

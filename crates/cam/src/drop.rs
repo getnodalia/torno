@@ -19,7 +19,7 @@ pub(crate) struct Drop {
     faces: Vec<[[f64; 3]; 3]>,
     /// The cutter's radius and that of its rounded edge.
     radius: f64,
-    corner: f64,
+    pub(crate) corner: f64,
     origin: P,
     square: f64,
     nx: usize,
@@ -239,7 +239,8 @@ impl Drop {
             d[2] > slope * (t - near) * flat2 / r
         };
         let (mut lo, mut hi) = (from, to);
-        for _ in 0..32 {
+        // To a millionth of the stretch, where the top is level: far under a micrometre.
+        for _ in 0..20 {
             let mid = (lo + hi) / 2.0;
             if climbs(mid) {
                 lo = mid;

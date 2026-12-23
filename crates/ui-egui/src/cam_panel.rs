@@ -293,6 +293,7 @@ impl Default for Fields {
 }
 
 /// The open window: what was typed, and what the command answered to it.
+#[derive(Default)]
 pub struct CamPanel {
     fields: Fields,
     /// The last answer, or why there is none, with the fields it was made from.
@@ -683,29 +684,6 @@ impl Worked {
         let programs = answer.map_or(&[][..], |v| v["setups"].as_array().map_or(std::slice::from_ref(v), Vec::as_slice));
         let lines = programs.iter().map(|v| line_starts(v["gcode"].as_str().unwrap_or_default())).collect();
         Self { drawn: answer.map(Drawn::of).unwrap_or_default(), lines, result }
-    }
-}
-
-impl Default for CamPanel {
-    fn default() -> Self {
-        Self {
-            fields: Fields::default(),
-            result: None,
-            later: Later::default(),
-            suggest_error: None,
-            library: Vec::new(),
-            library_pick: 0,
-            tool_name: String::new(),
-            library_error: None,
-            sketches: Vec::new(),
-            bodies: Vec::new(),
-            offered: None,
-            read: None,
-            page: 0,
-            drawn: Drawn::default(),
-            lines: Vec::new(),
-            job: Job::default(),
-        }
     }
 }
 
@@ -2139,11 +2117,11 @@ mod tests {
     fn each_operation_is_described_and_runs() {
         let mut h = crate::scenario::Harness::new();
         pocketed(&mut h);
-        for operation in 0..OPERATIONS.len() {
+        for (operation, name) in OPERATIONS.iter().enumerate() {
             for side in 0..SIDES.len() {
                 let f = Fields { operation, side, body: Some("Part".into()), ..Fields::default() };
                 let call = f.params().unwrap();
-                let id = format!("cam.{}", OPERATIONS[operation]);
+                let id = format!("cam.{name}");
                 let r = h.app.session.execute(&id, &call).unwrap_or_else(|e| panic!("{id}: {e}"));
                 assert!(r["gcode"].as_str().is_some_and(|g| g.contains("G0")), "{operation} {side}");
             }

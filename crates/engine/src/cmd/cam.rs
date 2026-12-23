@@ -259,15 +259,56 @@ pub(super) struct Read {
     pub(super) said: Option<(&'static str, Value)>,
 }
 
+/// The operations each parameter means something to.
+const MEANT_FOR: &[(&str, &[&str])] = &[
+    ("rect", &["facing", "parallel"]),
+    ("outline", &["contour", "pocket", "chamfer"]),
+    ("islands", &["pocket"]),
+    ("side", &["contour", "chamfer"]),
+    ("ramp", &["contour", "pocket"]),
+    ("open", &["pocket"]),
+    ("from", &["slot"]),
+    ("to", &["slot"]),
+    ("width", &["slot", "chamfer"]),
+    ("angle", &["chamfer"]),
+    ("tip", &["chamfer"]),
+    ("center", &["bore"]),
+    ("hole_diameter", &["bore", "drill"]),
+    ("points", &["drill"]),
+    ("peck", &["drill"]),
+    ("canned", &["drill"]),
+    ("cycle", &["drill"]),
+    ("pitch", &["drill"]),
+    ("body", &["parallel"]),
+    ("up", &["parallel"]),
+    ("direction", &["parallel"]),
+    ("leave", &["parallel"]),
+];
+
+/// Refuses a parameter that `operation` would pass over: an island a contour never looks at would be
+/// cut through by a program that seems to have heard of it.
+fn only_its_own(cmd: &str, operation: &str, p: &Value) -> Result<()> {
+    if !MEANT_FOR.iter().any(|(_, of)| of.contains(&operation)) {
+        return Ok(());
+    }
+    let said = |key: &str| match p.get(key) {
+        None | Some(Value::Null | Value::Bool(false)) => false,
+        Some(Value::Array(all)) => !all.is_empty(),
+        Some(_) => true,
+    };
+    match MEANT_FOR.iter().find(|(key, of)| !of.contains(&operation) && said(key)) {
+        Some((key, of)) => Err(bad(cmd, format!("`{key}` applies to a {}, not to a {operation}", of.join(" or a ")))),
+        None => Ok(()),
+    }
+}
+
 pub(super) fn place(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Placed> {
     let named = |key: &str| p.get(key).is_some_and(|v| !v.is_null());
+    only_its_own(cmd, operation, p)?;
     if operation == "parallel" {
         let (shape, params) = super::cam_body::read(s, cmd, p)?;
         let read = Read { frame: shape.frame, z0: shape.top, reach: shape.reach, said: Some(("body", shape.describe())) };
         return Ok(Placed { params, read: Some(read), shape: Some(shape) });
-    }
-    if named("body") || named("up") {
-        return Err(bad(cmd, "`body` and `up` are for a parallel; another operation reads a `face` with `face_body`"));
     }
     if named("face") || named("face_body") {
         if named("sketch") {
@@ -316,9 +357,6 @@ pub(super) fn make(cmd: &str, placed: &Placed) -> Result<Made> {
     if i.operation == "chamfer" && tool.corner > 0.0 {
         return Err(bad(cmd, "a chamfer takes a V cutter, which has no `corner`"));
     }
-    if i.operation != "parallel" && (i.direction.is_some() || i.leave.is_some()) {
-        return Err(bad(cmd, "`direction` and `leave` apply to a parallel"));
-    }
     let angle = i.angle.or(library_angle).unwrap_or(90.0);
     let cut = Cut { depth: i.cut.depth, step_down: i.cut.step_down, safe_z: i.cut.safe_z, stepover: i.cut.stepover };
     let need = |what: &str| bad(cmd, format!("`{}` needs {what}", i.operation));
@@ -328,19 +366,10 @@ pub(super) fn make(cmd: &str, placed: &Placed) -> Result<Made> {
         "on" => Ok(Side::On),
         other => Err(bad(cmd, format!("`side` is \"inside\", \"outside\" or \"on\", not \"{other}\""))),
     };
-    if i.ramp.is_some() && !matches!(i.operation.as_str(), "contour" | "pocket") {
-        return Err(bad(cmd, "`ramp` applies to a contour or a pocket"));
-    }
     let open = i.open == Some(true);
-    if open && i.operation != "pocket" {
-        return Err(bad(cmd, "`open` applies to a pocket"));
-    }
     let cycle = i.cycle.as_deref().unwrap_or("drill");
     if i.operation == "drill" && !matches!(cycle, "drill" | "tap" | "bore") {
         return Err(bad(cmd, format!("`cycle` is \"drill\", \"tap\" or \"bore\", not \"{cycle}\"")));
-    }
-    if i.operation != "drill" && (i.cycle.is_some() || i.pitch.is_some()) {
-        return Err(bad(cmd, "`cycle` and `pitch` apply to a drill"));
     }
     if i.pitch.is_some() && cycle != "tap" {
         return Err(bad(cmd, "`pitch` applies to `cycle` \"tap\""));
@@ -787,6 +816,34 @@ mod tests {
         c["outline"] = json!([[0, 0], [10, 0], [10, 10]]);
         c["cycle"] = json!("tap");
         assert!(call(c).unwrap_err().to_string().contains("drill"));
+    }
+
+    #[test]
+    fn a_parameter_an_operation_would_pass_over_is_refused() {
+        let square = json!([[0, 0], [60, 0], [60, 40], [0, 40]]);
+        for (operation, key, value, of) in [
+            ("contour", "islands", json!([[[20, 10], [30, 10], [30, 20]]]), "pocket"),
+            ("pocket", "side", json!("outside"), "contour"),
+            ("pocket", "rect", json!([0, 0, 10, 10]), "facing"),
+            ("contour", "peck", json!(1), "drill"),
+            ("contour", "width", json!(3), "slot"),
+            ("pocket", "center", json!([5, 5]), "bore"),
+            ("chamfer", "leave", json!(1), "parallel"),
+        ] {
+            let mut p = base(operation);
+            p["outline"] = square.clone();
+            if operation == "chamfer" {
+                p["width"] = json!(1);
+            }
+            assert!(call(p.clone()).is_ok(), "{operation}");
+            // Said to be nothing, it asks for nothing.
+            for none in [Value::Null, json!(false), json!([])] {
+                assert!(only_its_own(CMD, operation, &json!({ key: none })).is_ok());
+            }
+            p[key] = value;
+            let why = call(p).unwrap_err().to_string();
+            assert!(why.contains(&format!("`{key}`")) && why.contains(of) && why.contains(operation), "{why}");
+        }
     }
 
     #[test]

@@ -260,3 +260,49 @@ fn a_round_cutter_leaves_its_own_shape() {
     let bad = Cutter::Round { diameter: 6.0, corner: 3.5 };
     assert!(sim.run(&bad, &path).is_err());
 }
+
+#[test]
+fn the_moves_stay_within_the_tolerance_of_the_surface_all_along() {
+    let mut seed = 5_u64;
+    let mut next = |low: f64, high: f64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        low + (high - low) * ((seed >> 40) as f64 / (1_u64 << 24) as f64)
+    };
+    for n in 0..100 {
+        // Spikes, fins and slopes of any size over a floor.
+        let mut mesh = Mesh::default();
+        slab([-10.0, -10.0, -12.0], [10.0, 10.0, -9.0], &mut mesh);
+        for _ in 0..12 {
+            let (at, size) = ([next(-9.0, 9.0), next(-9.0, 9.0)], next(0.05, 6.0));
+            let base = mesh.0.len() as u32;
+            mesh.0.extend((0..3).map(|_| [at[0] + next(-size, size), at[1] + next(-size, size), next(-9.0, 0.0)]));
+            mesh.1.push([base, base + 1, base + 2]);
+        }
+        let cutter = Tool { corner: [0.0, 0.4, 1.0, 3.0][n % 4], ..tool() };
+        let how = Parallel { direction: next(0.0, 180.0), ..over() };
+        let path = parallel(&cutter, &Cut { step_down: 12.0, ..cut(12.0) }, &how, &surface(&mesh), &go()).unwrap();
+        let drop = Drop::new(&surface(&mesh), 3.0, cutter.corner, &go()).unwrap();
+        let mut from: Option<[f64; 3]> = None;
+        for m in &path.moves {
+            let to = m.end();
+            if let (Move::Feed { .. }, Some(a)) = (m, from) {
+                let len = (to[0] - a[0]).hypot(to[1] - a[1]);
+                // Twice the tolerance: once for the places between those tried, once for the ones left out.
+                for i in 0..=(len / 0.005).ceil() as usize {
+                    let t = i as f64 / (len / 0.005).ceil().max(1.0);
+                    let p = [0, 1, 2].map(|k| a[k] + (to[k] - a[k]) * t);
+                    let under = |[x, y]: P| drop.at([p[0] + x, p[1] + y]).unwrap_or(-12.0).max(-12.0) - p[2];
+                    // Under it, beside a wall it is how far into its side that counts.
+                    if under([0.0; 2]) <= 0.0101 {
+                        continue;
+                    }
+                    let free = (0..32)
+                        .map(|k| (k as f64 / 16.0 * std::f64::consts::PI).sin_cos())
+                        .any(|(sin, cos)| [0.002, 0.005, 0.01, 0.015].iter().any(|r| under([r * cos, r * sin]) <= 0.0101));
+                    assert!(free, "{n}: {p:?} on the way to {to:?} is {} under", under([0.0; 2]));
+                }
+            }
+            from = Some(to);
+        }
+    }
+}
