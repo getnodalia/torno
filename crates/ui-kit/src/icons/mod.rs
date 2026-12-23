@@ -139,7 +139,8 @@ fn paint_with_ink(p: &Painter, r: Rect, name: &str, dark: Option<bool>, opacity:
         let dark = dark.unwrap_or_else(|| ctx.global_style().visuals.dark_mode);
         let ink = ink.unwrap_or_else(|| torno_theme::ndl::c(torno_theme::ndl::palette(dark).text_primary));
         let ink = ink.gamma_multiply(opacity.clamp(0.0, 1.0));
-        nodalia_theme::icons::paint(p, r, ndl, nodalia_theme::icons::Style::bold(ink));
+        let accent = torno_theme::Tokens::get().accent;
+        nodalia_theme::icons::suite::paint_color_tool(p, r, ndl, ink, accent);
         return;
     }
     let resolved = resolve(name);

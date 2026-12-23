@@ -30,6 +30,7 @@ type_complexity = "allow"
 neg_cmp_op_on_partial_ord = "allow"
 
 [dependencies]
+nodalia-region.workspace = true
 torno-viewport-gpu = { workspace = true }
 torno-viewport = { workspace = true }
 torno-engine = { workspace = true }
@@ -66,6 +67,8 @@ keyring = { version = "3.6", default-features = false, features = ["windows-nati
 # Opening a design while Torno runs hands it to that window (src/single_instance.rs): a Unix
 # domain socket on Linux and macOS, a named pipe on Windows, both local to the user.
 interprocess = "2.4"
+# The loading banner shown while the setup runs.
+nodalia-splash = { workspace = true }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]
 quick-xml = { workspace = true }
