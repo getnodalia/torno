@@ -28,7 +28,7 @@ pub struct Catalog {
     /// The catalog as JSON.
     pub source: &'static str,
     messages: OnceLock<Messages>,
-    /// The messages in display order, for a catalog with right-to-left text (see [`bidi`]).
+    /// The messages with isolated placeholders, for a catalog with right-to-left text (see [`bidi`]).
     shown: OnceLock<Option<Messages>>,
     /// English text → the ids with that text, for resolving a source label (see [`Locale::label`]).
     label_ids: OnceLock<BTreeMap<&'static str, Vec<&'static str>>>,
@@ -51,16 +51,15 @@ impl Catalog {
         })
     }
 
-    /// The messages as egui must be given them: right-to-left lines in display order, since egui
-    /// has no bidirectional layout (see [`bidi`]). The same map as [`Self::messages`] for every
-    /// other catalog.
+    /// The messages as they are shown: in reading order, with the placeholders of right-to-left
+    /// messages isolated (see [`bidi`]). The same map as [`Self::messages`] for every other catalog.
     fn shown(&'static self) -> &'static Messages {
         let shown = self.shown.get_or_init(|| {
             let messages = self.messages();
             messages
                 .values()
                 .any(|text| bidi::has_rtl(text))
-                .then(|| messages.iter().map(|(id, text)| (id.clone(), bidi::visual_template(text).into_owned())).collect())
+                .then(|| messages.iter().map(|(id, text)| (id.clone(), bidi::isolated_template(text).into_owned())).collect())
         });
         match shown {
             Some(shown) => shown,
@@ -81,7 +80,7 @@ impl Catalog {
 
     /// The language's own name as the language list draws it.
     pub fn display_name(&self) -> Cow<'static, str> {
-        bidi::visual(self.name)
+        Cow::Borrowed(self.name)
     }
 }
 
@@ -231,7 +230,7 @@ impl Locale {
         self.0.display_name()
     }
 
-    /// Stable message ID → translation → English → ID, in display order (see [`bidi`]).
+    /// Stable message ID → translation → English → ID, in reading order (see [`bidi`]).
     pub fn text(self, id: &str) -> &str {
         self.0.shown().get(id).or_else(|| english().messages().get(id)).map_or(id, String::as_str)
     }
@@ -479,10 +478,9 @@ mod tests {
     }
 
     #[test]
-    fn right_to_left_messages_come_back_in_display_order() {
+    fn right_to_left_messages_come_back_in_reading_order() {
         installed();
-        assert_eq!(Locale::for_language("he").text("ui.cancel"), bidi::visual_template("ביטול חלון"));
-        assert_ne!(Locale::for_language("he").text("ui.cancel"), "ביטול חלון");
+        assert_eq!(Locale::for_language("he").text("ui.cancel"), "ביטול חלון");
     }
 
     #[test]

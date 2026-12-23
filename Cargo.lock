@@ -1904,6 +1904,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "bytemuck",
  "emath",
@@ -1938,6 +1939,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1974,6 +1976,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "accesskit",
  "ahash",
@@ -1994,6 +1997,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2012,17 +2016,20 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "accesskit_winit",
  "arboard",
  "block2 0.6.2",
  "bytemuck",
  "egui",
+ "image",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
+ "parking_lot",
  "profiling",
  "raw-window-handle",
  "serde",
@@ -2036,6 +2043,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2079,6 +2087,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "bytemuck",
  "serde",
@@ -2165,6 +2174,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2181,6 +2191,7 @@ dependencies = [
  "serde",
  "skrifa",
  "smallvec",
+ "unicode-bidi",
  "unicode-general-category",
  "unicode-properties",
  "unicode-segmentation",
@@ -2190,6 +2201,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 
 [[package]]
 name = "equivalent"
@@ -2381,7 +2393,7 @@ checksum = "94e7099f6313ecacbe1256e8ff9d617b75d1bcb16a6fddef94866d225a01a14a"
 dependencies = [
  "io-lifetimes 2.0.4",
  "rustix 1.1.6",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3750,19 +3762,28 @@ dependencies = [
 
 [[package]]
 name = "nodalia-brep"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "nodalia-cam"
-version = "0.6.1"
+version = "0.6.2"
+
+[[package]]
+name = "nodalia-caption"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=e862fd8e6151bde3903a45d0f659fd0087652011#e862fd8e6151bde3903a45d0f659fd0087652011"
+dependencies = [
+ "egui",
+ "windows-sys 0.59.0",
+]
 
 [[package]]
 name = "nodalia-pline"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "nodalia-plugin"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "schemars",
  "serde",
@@ -3772,7 +3793,7 @@ dependencies = [
 
 [[package]]
 name = "nodalia-plugin-wasm"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "cap-std",
  "log",
@@ -5272,7 +5293,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6140,7 +6161,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.52.0",
@@ -6313,7 +6334,7 @@ checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
 name = "torno"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "block2 0.6.2",
  "eframe",
@@ -6358,11 +6379,11 @@ dependencies = [
 
 [[package]]
 name = "torno-3dx-client"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "torno-cli"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "image",
  "log",
@@ -6380,11 +6401,11 @@ dependencies = [
 
 [[package]]
 name = "torno-color"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "torno-control"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "getrandom 0.3.4",
  "serde",
@@ -6393,7 +6414,7 @@ dependencies = [
 
 [[package]]
 name = "torno-control-egui"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "egui",
  "image",
@@ -6403,7 +6424,7 @@ dependencies = [
 
 [[package]]
 name = "torno-derive"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6412,11 +6433,11 @@ dependencies = [
 
 [[package]]
 name = "torno-display-units"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "torno-doc"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "log",
  "serde",
@@ -6440,7 +6461,7 @@ dependencies = [
 
 [[package]]
 name = "torno-dynamics"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -6451,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "torno-engine"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "image",
  "log",
@@ -6486,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "torno-format"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -6495,7 +6516,7 @@ dependencies = [
 
 [[package]]
 name = "torno-geom"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -6508,7 +6529,7 @@ dependencies = [
 
 [[package]]
 name = "torno-gpu"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "image",
  "log",
@@ -6533,7 +6554,7 @@ dependencies = [
 
 [[package]]
 name = "torno-io"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -6581,7 +6602,7 @@ dependencies = [
 
 [[package]]
 name = "torno-kernel"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "log",
  "proptest",
@@ -6601,7 +6622,7 @@ dependencies = [
 
 [[package]]
 name = "torno-look"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "egui",
  "log",
@@ -6613,7 +6634,7 @@ dependencies = [
 
 [[package]]
 name = "torno-mcp"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "image",
  "serde_json",
@@ -6627,14 +6648,14 @@ dependencies = [
 
 [[package]]
 name = "torno-mcp-server"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "torno-profile"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde_json",
  "web-time",
@@ -6642,7 +6663,7 @@ dependencies = [
 
 [[package]]
 name = "torno-render"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "flate2",
  "image",
@@ -6665,7 +6686,7 @@ dependencies = [
 
 [[package]]
 name = "torno-sketch"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "harfrust",
  "serde",
@@ -6680,7 +6701,7 @@ dependencies = [
 
 [[package]]
 name = "torno-smlib"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "flate2",
  "log",
@@ -6694,18 +6715,18 @@ dependencies = [
 
 [[package]]
 name = "torno-space-mouse"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "torno-testkit"
-version = "0.6.1"
+version = "0.6.2"
 
 [[package]]
 name = "torno-theme"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "egui",
  "nodalia-theme",
@@ -6716,7 +6737,7 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-egui"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "arboard",
  "egui",
@@ -6726,6 +6747,7 @@ dependencies = [
  "lopdf",
  "minisign-verify",
  "nix 0.31.3",
+ "nodalia-caption",
  "nodalia-theme",
  "nodalia-update",
  "pollster 0.4.0",
@@ -6762,7 +6784,7 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-kit"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "arboard",
  "egui",
@@ -6786,14 +6808,14 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-registry"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "torno-ui-text"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "log",
  "serde_json",
@@ -6803,7 +6825,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "image",
  "serde",
@@ -6815,7 +6837,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport-egui"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -6826,7 +6848,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport-gpu"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "log",
  "naga",
@@ -6842,7 +6864,7 @@ dependencies = [
 
 [[package]]
 name = "torno-web"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "eframe",
  "egui",
@@ -8251,6 +8273,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
 dependencies = [
  "ahash",
  "android-activity",
@@ -8287,6 +8310,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wayland-backend",
  "wayland-client",
+ "wayland-cursor",
  "wayland-protocols",
  "wayland-protocols-plasma",
  "web-sys",
@@ -8313,7 +8337,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.60.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8323,7 +8347,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f3fd376f71958b862e7afb20cfe5a22830e1963462f3a17f49d82a6c1d1f42d"
 dependencies = [
  "bitflags 2.13.2",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8490,7 +8514,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "flate2",
  "proc-macro2",

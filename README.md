@@ -74,7 +74,7 @@ suite's line icons with Torno's gold, and the suite's own window controls on Lin
 - **Sheet metal** with flanges, hems, fold and unfold, and flat patterns.
 - **Open files.** STEP, IGES, 3MF, STL, OBJ and glTF in and out where supported, and URDF export.
 - **Nodalia Design.** Light and dark themes, the main menu with Preferences, Keyboard Shortcuts and
-  About, and the choice between Nodalia's window controls and the desktop's own on Linux.
+  About, and the choice between Nodalia's window controls and the desktop's own on Linux and Windows.
 
 ## Build and run
 

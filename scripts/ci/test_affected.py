@@ -68,7 +68,7 @@ class Synthetic(unittest.TestCase):
     def test_no_code_paths_select_nothing(self):
         # What CI reads as "no code changed", on pull requests and pushes to main alike.
         for p in [".github/workflows/docker.yml", ".github/ISSUE_TEMPLATE/bug.yml", "scripts/claim/claim.js",
-                  "scripts/triage/triage.test.js", "vendor/README.md", "SECURITY.md"]:
+                  "scripts/triage/triage.test.js", "SECURITY.md"]:
             self.assertEqual(affected.select(SYNTH, [p]), (False, []), p)
 
     def test_windows_metadata_selects_packages_and_preserves_triggers(self):
@@ -135,17 +135,6 @@ class RealWorkspace(unittest.TestCase):
 
     def test_unmapped_test_data_selects_full(self):
         self.assertEqual(affected.select(self.meta, ["tests/tools/x.json"]), (True, []))
-
-    def test_vendored_egui_selects_the_ui_and_apps_not_the_kernel(self):
-        full, pk = affected.select(self.meta, ["vendor/egui/crates/egui-wgpu/src/winit.rs"])
-        self.assertFalse(full)
-        self.assertIn("torno-ui-egui", pk)
-        self.assertIn("torno", pk)
-        self.assertNotIn("torno-kernel", pk)
-        self.assertNotIn("torno-engine", pk)
-
-    def test_vendor_readme_alone_selects_nothing(self):
-        self.assertEqual(affected.select(self.meta, ["vendor/README.md"]), (False, []))
 
     def test_translation_selects_the_ui_and_xtask_not_the_kernel(self):
         full, pk = affected.select(self.meta, ["assets/locales/ja.json", "assets/locales/it.json"])
