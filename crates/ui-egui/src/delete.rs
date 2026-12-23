@@ -187,8 +187,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     };
     let (deleted, fails) = (list("deleted"), list("would_fail"));
     let shared = shared_occurrences(app, &p.params);
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_delete_confirm"), "delete", torno_ui_text::tr_label("Delete"))
-        .tone(ui_kit::Tone::Danger)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_delete_confirm"), "delete", torno_ui_text::tr_label("Delete"))
+        .tone(crate::confirm::Tone::Danger)
         .actions("Delete", "Cancel", None)
         .show(ctx, true, |ui| {
             if shared {

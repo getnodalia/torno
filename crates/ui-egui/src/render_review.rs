@@ -1,5 +1,6 @@
 //! Shared review composition for operations that replace saved rendering state.
-use super::{Action, Confirm, Sphere, Text, checkbox, list_frame, sphere_thumbnail, text};
+use crate::confirm::Confirm;
+use crate::ui_kit::{Action, Container, FinishKind, Sphere, Text, checkbox, list_frame, sphere_thumbnail, text};
 use torno_ui_text::tr;
 
 /// Content varies; the card, impact rows, acknowledgement and modal actions do not.
@@ -35,7 +36,7 @@ impl ReviewAndApply<'_> {
                 sphere_thumbnail(
                     ui,
                     "review:sphere",
-                    Sphere { color: torno_theme::Tokens::get().body, kind: super::FinishKind::Satin, opacity: None },
+                    Sphere { color: torno_theme::Tokens::get().body, kind: FinishKind::Satin, opacity: None },
                     40.0,
                 );
                 ui.vertical(|ui| {
@@ -46,7 +47,7 @@ impl ReviewAndApply<'_> {
         });
         if let Some(notice) = self.notice {
             let t = torno_theme::Tokens::get();
-            crate::Container::show_backing(
+            Container::show_backing(
                 ui,
                 egui::Frame::NONE.fill(t.accent_soft).corner_radius(t.control_radius).inner_margin(egui::Margin::same(t.space_8 as i8)),
                 |ui| {

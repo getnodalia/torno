@@ -482,8 +482,8 @@ pub(crate) fn offload_control(
 fn remove_confirmation(app: &mut SolveApp, ctx: &egui::Context) {
     let Some((id, name)) = app.prefs_window.plugin_remove.clone() else { return };
     let title = torno_ui_text::format("prefs.plugin_remove_title", &[("name", &name)]);
-    let (closed, action) = crate::ui_kit::Confirm::new(egui::Id::unique("plugin_remove"), "delete", &title)
-        .tone(crate::ui_kit::Tone::Danger)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("plugin_remove"), "delete", &title)
+        .tone(crate::confirm::Tone::Danger)
         .actions(app.tr("prefs.plugin_remove"), app.tr("prefs.plugin_cancel"), None)
         .selected(crate::ui_kit::Action::Cancel)
         .show(ctx, true, |ui| {

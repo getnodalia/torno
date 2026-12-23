@@ -263,8 +263,8 @@ pub(crate) fn show_warning(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     let (closed, action) =
-        crate::ui_kit::Confirm::new(egui::Id::unique("sc_joint_move_blocked"), "status_warning", app.tr("joint_move.blocked_title"))
-            .tone(crate::ui_kit::Tone::Warning)
+        crate::confirm::Confirm::new(egui::Id::unique("sc_joint_move_blocked"), "status_warning", app.tr("joint_move.blocked_title"))
+            .tone(crate::confirm::Tone::Warning)
             .actions(app.tr("ui.heading_ok"), "", None)
             .show(ctx, true, |ui| {
                 if !blocked.part.is_empty() {

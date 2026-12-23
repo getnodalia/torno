@@ -824,7 +824,7 @@ pub(super) fn stage_confirmation(app: &mut SolveApp, ctx: &egui::Context) {
     let detail = torno_ui_text::Locale::for_language(&app.preferences.language)
         .format("render.environment.remove_note", &[("count", &pending.set.stage.len().to_string())]);
     let (closed, action) =
-        ui_kit::Confirm::new(id, "delete", &title).tone(ui_kit::Tone::Danger).actions(&remove, &cancel, None).show(ctx, true, |ui| {
+        crate::confirm::Confirm::new(id, "delete", &title).tone(crate::confirm::Tone::Danger).actions(&remove, &cancel, None).show(ctx, true, |ui| {
             ui_kit::text(ui, &detail, ui_kit::Text::Note("render.environment.remove_note"));
         });
     if closed || matches!(action, ui_kit::Action::Cancel | ui_kit::Action::Ok) {

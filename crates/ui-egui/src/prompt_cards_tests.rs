@@ -259,11 +259,12 @@ fn save_prompt_frames_dont_save_and_clicking_it_discards_for_close_and_quit() {
             "discard remains an accessible button"
         );
         let t = torno_theme::Tokens::get();
+        let ink = crate::ink::Ink::get();
         let mut framed = false;
         for shape in &output.shapes {
             crate::test_support::each_shape(&shape.shape, &mut |s| {
                 framed |= matches!(s, egui::Shape::Rect(r) if r.rect == discard
-                    && r.fill == t.control_fill.lerp_to_gamma(t.form_ink, 0.16) && r.stroke.color == egui::Color32::TRANSPARENT);
+                    && r.fill == ink.dialog_body.lerp_to_gamma(ink.text, 0.10) && r.stroke.color == egui::Color32::TRANSPARENT);
             });
         }
         assert!(framed, "Don't Save needs a visible secondary button surface (filled, no outline) before hover or selection");

@@ -1764,8 +1764,8 @@ pub fn prompt(app: &mut SolveApp, ctx: &egui::Context) {
     let save_label = torno_ui_text::tr(if grouped { "document.save_selected" } else { "ui.save" });
     let mut show_tab = None;
     let mut row_action = None;
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_close_prompt"), "status_warning", &title)
-        .tone(ui_kit::Tone::Warning)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("sc_close_prompt"), "status_warning", &title)
+        .tone(crate::confirm::Tone::Warning)
         .actions(save_label, torno_ui_text::tr("ui.cancel"), Some(torno_ui_text::tr("ui.don_t_save")))
         .secondary_left()
         .detail(&detail)

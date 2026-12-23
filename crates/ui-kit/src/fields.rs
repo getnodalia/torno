@@ -192,13 +192,12 @@ pub fn count_field(ui: &mut Ui, value: &mut String, limits: &Count<'_>) -> bool 
 
 /// The up and down step arrows at the right edge of a field (`rect`), in a column `width` wide:
 /// `next(1)` and `next(-1)` say what each arrow steps to, None disabling it. Returns what the
-/// clicked arrow stepped to. Tokens: `control_border`, `control_radius`, `selected_bg`,
+/// clicked arrow stepped to. Tokens: `control_radius`, `selected_bg`,
 /// `form_ink`, `form_dim`.
 fn step_arrows<V>(ui: &mut Ui, rect: egui::Rect, width: f32, row: &str, next: impl Fn(i64) -> Option<V>) -> Option<V> {
     let t = Tokens::get();
     let column = egui::Rect::from_min_max(egui::pos2((rect.right() - width).max(rect.left()), rect.top()), rect.max);
     let painter = ui.painter_at(rect);
-    painter.vline(column.left(), column.y_range().shrink(t.space_4), egui::Stroke::new(1.0, t.control_border));
     let mut stepped = None;
     for (delta, half, name) in [(1, column.split_top_bottom_at_fraction(0.5).0, "up"), (-1, column.split_top_bottom_at_fraction(0.5).1, "down")] {
         let next = next(delta);
@@ -1253,7 +1252,7 @@ pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response 
         match (active, filled) {
             (true, _) => egui::Stroke::new(1.0, border),
             // A theme's control border can fix its own colour; a filled field keeps its tint.
-            (false, true) => egui::Stroke::new(t.control_border_stroke(border).width, border),
+            (false, true) => egui::Stroke::new(t.control_border_stroke(t.control_border).width, border),
             (false, false) => t.control_border_stroke(border),
         },
         egui::StrokeKind::Inside,
@@ -1615,124 +1614,75 @@ impl Default for Slider {
     }
 }
 
-/// The only slider element, including stepped preferences and editor-free timeline controls.
-/// Native input, keyboard routing, enabled state and accessibility; one token-painted track/thumb.
-/// Tokens: control_height, space_24/8/4/2, dialog_rule, control_fill, form_primary.
+/// The slider capsule's height, and the lowest a short row makes it.
+const CAPSULE: f32 = 26.0;
+const CAPSULE_MIN: f32 = 14.0;
+
+/// The slider of every form, dialog and preference: NDL's capsule (`nodalia_theme::slider`) with
+/// Torno's value box, handles and search behaviour around it.
 pub fn slider<T: egui::emath::Numeric>(ui: &mut Ui, value: &mut T, range: std::ops::RangeInclusive<T>, options: Slider) -> Response {
     if super::settings_search::suppress_chrome(ui) {
         return super::settings_search::hidden_response(ui);
     }
-    // Own form styling even in callers such as the viewport menu which have no kit scope.
     super::scope(ui, |ui| {
         let t = Tokens::get();
-        ui.style_mut().drag_value_text_style = egui::TextStyle::Monospace;
-        let primary = if options.workspace_accent { torno_theme::TabAccent::current(ui.ctx()).ink } else { t.form_primary };
-        let limits = (range.start().to_f64(), range.end().to_f64());
-        let reserved = if options.show_value {
-            // Reserve the actual formatted editor, including suffixes and localized Instant.
-            // Endpoints keep its width stable as a preference is dragged through its range.
-            let font = egui::TextStyle::Monospace.resolve(ui.style());
-            let text_width = [limits.0, limits.1, value.to_f64()]
-                .into_iter()
-                .map(|v| ui.painter().layout_no_wrap((options.format)(v), font.clone(), t.form_ink).size().x.ceil())
-                .fold(0.0, f32::max);
-            let editor_width = (text_width + ui.spacing().button_padding.x * 2.0).max(ui.spacing().interact_size.x);
-            (editor_width + ui.spacing().item_spacing.x).max(t.space_24 * 2.0 + t.space_4)
-        } else {
-            t.space_4
+        let ends = [range.start().to_f64(), range.end().to_f64()];
+        let off = options.off_endpoint && value.to_f64() == 0.0;
+        let accent = match (off, options.workspace_accent) {
+            (true, _) => t.form_dim,
+            (_, true) => torno_theme::TabAccent::current(ui.ctx()).ink,
+            _ => t.form_primary,
         };
-        ui.spacing_mut().slider_width = dimension(ui.available_width() - reserved);
-        let mut widget =
-            egui::Slider::new(value, range).show_value(options.show_value).handle_shape(egui::style::HandleShape::Circle).trailing_fill(false);
+        ui.visuals_mut().selection.stroke.color = accent;
+        ui.style_mut().drag_value_text_style = egui::TextStyle::Monospace;
+        // The box is as wide as its longest value, so the capsule does not move during a drag.
+        let beside =
+            if options.show_value { value_box_width(ui, &options, [ends[0], ends[1], value.to_f64()]) + ui.spacing().item_spacing.x } else { 0.0 };
+        let width = dimension(ui.available_width() - beside);
+        let mut inner = egui::Slider::new(value, range).show_value(options.show_value);
         if options.off_endpoint {
-            // Blur's step is an editing affordance, not a persisted/API quantisation rule.
-            widget = widget.clamping(egui::SliderClamping::Edits);
+            // The step helps the hand; a stored value between steps stays as it is.
+            inner = inner.clamping(egui::SliderClamping::Edits);
         }
         if options.show_value {
-            widget = widget.custom_formatter(move |v, _| (options.format)(v));
+            inner = inner.custom_formatter(move |v, _| (options.format)(v));
         }
         if let Some(step) = options.step {
-            widget = widget.step_by(step);
+            inner = inner.step_by(step);
         }
         if options.integer {
-            widget = widget.integer();
+            inner = inner.integer();
         }
-        let layer = ui.layer_id();
-        let paint_start = ui.ctx().graphics(|graphics| graphics.get(layer).map_or(egui::layers::ShapeIdx(0), |list| list.next_idx()));
-        let response = ui.add(widget);
-        let slider = egui::Rect::from_min_size(response.rect.min, vec2(ui.spacing().slider_width, response.rect.height()));
-        // egui 0.36.2 paints the rail, then the circular handle, then the value editor.
-        // Suppress only a positively identified pair added by this widget. A backing
-        // rectangle would flatten translucent/blurred parents. Unexpected painting
-        // (including an invisible or clipped widget) keeps the native shapes intact.
-        ui.ctx().graphics_mut(|graphics| {
-            let Some(list) = graphics.get_mut(layer) else { return };
-            let paint_end = list.next_idx();
-            if paint_end.0.saturating_sub(paint_start.0) < 2 {
-                return;
-            }
-            let handle_idx = egui::layers::ShapeIdx(paint_start.0 + 1);
-            let rail_height = ui.spacing().slider_rail_height.max(0.0);
-            let native_radius = slider.height() / 2.5;
-            let native_range = slider.x_range().shrink(native_radius);
-            let mut rail_matches = false;
-            let mut handle_matches = false;
-            // Indexed reads via mutate_shape are bounded and allocate nothing; do not
-            // scan the layer's earlier parent/sibling paints looking for a match.
-            list.mutate_shape(paint_start, |entry| {
-                if let egui::Shape::Rect(rail) = &entry.shape {
-                    let expected = egui::Rect::from_center_size(slider.center(), vec2(slider.width(), rail_height));
-                    rail_matches = entry.clip_rect == ui.clip_rect()
-                        && (rail.rect.min - expected.min).length_sq() < 0.0001
-                        && (rail.rect.max - expected.max).length_sq() < 0.0001
-                        && rail.stroke == egui::Stroke::NONE;
-                }
-            });
-            list.mutate_shape(handle_idx, |entry| {
-                if let egui::Shape::Circle(handle) = &entry.shape {
-                    handle_matches = entry.clip_rect == ui.clip_rect()
-                        && (handle.center.y - slider.center().y).abs() < 0.01
-                        // egui's handle range reverses when the control is narrower
-                        // than its diameter; either endpoint still belongs to it.
-                        && handle.center.x >= native_range.min.min(native_range.max) - 0.01
-                        && handle.center.x <= native_range.min.max(native_range.max) + 0.01
-                        && (handle.radius - native_radius).abs() < 0.01;
-                }
-            });
-            if rail_matches && handle_matches {
-                list.mutate_shape(paint_start, |entry| entry.shape = egui::Shape::Noop);
-                list.mutate_shape(handle_idx, |entry| entry.shape = egui::Shape::Noop);
-            }
+        // NDL keeps a capsule at least twice as long as it is tall: a short row gets a lower one
+        // instead of a slider that runs out of its panel.
+        let height = (width / 2.0).clamp(CAPSULE_MIN, CAPSULE);
+        // The one native slider, painted by NDL.
+        let painted: nodalia_theme::slider::Slider<'_> = inner.into();
+        let response = ui.add(painted.width(width).height(height));
+        // Arrow keys belong to the slider or its box while either has the focus, not to the search.
+        let ctx = ui.ctx();
+        let focused_here = ctx.memory(|m| m.focused()).is_some_and(|id| {
+            egui::TextEdit::load_state(ctx, id).is_some() || ctx.read_response(id).is_some_and(|r| response.rect.contains(r.rect.center()))
         });
-        if ui.ctx().memory(|memory| memory.focused()).is_some_and(|id| {
-            ui.ctx().read_response(id).is_some_and(|focused| response.rect.contains(focused.rect.center()))
-                || egui::TextEdit::load_state(ui.ctx(), id).is_some()
-        }) {
-            super::settings_search::note_key_sink(ui.ctx());
+        if focused_here {
+            super::settings_search::note_key_sink(ctx);
         }
-        // Match egui's native input range (handle_radius = thickness / 2.5), so the
-        // painted thumb stays under the pointer even at the two ends of the range.
-        let input_radius = ui.text_style_height(&egui::TextStyle::Body).max(ui.spacing().interact_size.y) / 2.5;
-        let track = egui::Rect::from_center_size(slider.center(), vec2((slider.width() - input_radius * 2.0).max(0.0), t.space_4));
-        let fraction = if limits.1 != limits.0 { ((value.to_f64() - limits.0) / (limits.1 - limits.0)).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        let center = egui::pos2(egui::lerp(track.x_range(), fraction), track.center().y);
-        ui.painter().rect_filled(track, t.control_radius, t.dialog_rule);
-        ui.painter().rect_filled(egui::Rect::from_min_max(track.min, egui::pos2(center.x, track.bottom())), t.control_radius, primary);
-        let off = options.off_endpoint && value.to_f64() == 0.0;
-        let fill = if off {
-            egui::Color32::TRANSPARENT
-        } else if options.off_endpoint {
-            primary
-        } else {
-            t.control_fill
-        };
-        ui.painter().circle(center, t.space_8, fill, egui::Stroke::new(t.space_2, if off { t.form_dim } else { primary }));
+        let name = label(ui).to_owned();
+        let capsule = egui::Rect::from_min_size(response.rect.min, vec2(width.min(response.rect.width()), response.rect.height()));
         publish(ui, &response, egui::Role::Slider);
-        response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value.to_f64(), torno_ui_text::tr_label(label(ui))));
-        torno_ui_registry::publish_rect(&format!("dialog:slider_track:{}", label(ui)), slider);
-        torno_ui_registry::publish_target(&format!("dialog:slider:{}", label(ui)), response.rect);
+        response.widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), value.to_f64(), torno_ui_text::tr_label(&name)));
+        torno_ui_registry::publish_rect(&format!("dialog:slider_track:{name}"), capsule);
+        torno_ui_registry::publish_target(&format!("dialog:slider:{name}"), response.rect);
         response
     })
+}
+
+/// Room for the widest of `values` as the slider's box writes them.
+fn value_box_width(ui: &Ui, options: &Slider, values: [f64; 3]) -> f32 {
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let widest = values.map(|v| ui.painter().layout_no_wrap((options.format)(v), font.clone(), egui::Color32::PLACEHOLDER).size().x);
+    let text = widest.into_iter().fold(0.0, f32::max).ceil() + ui.spacing().button_padding.x * 2.0;
+    text.max(ui.spacing().interact_size.x)
 }
 
 /// Shared slider with a compact mixed-aware value editor at the right.
@@ -1740,7 +1690,14 @@ pub fn slider<T: egui::emath::Numeric>(ui: &mut Ui, value: &mut T, range: std::o
 pub fn mixed_slider(ui: &mut Ui, value: &mut f64, range: std::ops::RangeInclusive<f64>, mixed: Option<&str>) -> Response {
     let t = Tokens::get();
     ui.horizontal(|ui| {
-        let width = if mixed.is_some() { t.space_24 * 2.0 } else { t.space_24 + t.space_12 };
+        // The editor keeps the room its longest value takes, so a row never outgrows its panel.
+        let font = egui::FontId::monospace(t.font_label);
+        let text = [*range.start(), *range.end()]
+            .map(|v| ui.painter().layout_no_wrap(format!("{v:.2}"), font.clone(), t.form_ink).size().x)
+            .into_iter()
+            .fold(0.0, f32::max);
+        let editor = (text.ceil() + ui.spacing().button_padding.x * 2.0).max(ui.spacing().interact_size.x) + t.space_2;
+        let width = if mixed.is_some() { editor.max(t.space_24 * 2.0) } else { editor };
         let track = ui
             .allocate_ui(vec2((ui.available_width() - width - t.space_8).max(0.0), row_height()), |ui| {
                 slider(ui, value, range.clone(), Slider { show_value: false, workspace_accent: true, ..Default::default() })
