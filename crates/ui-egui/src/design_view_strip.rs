@@ -39,7 +39,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             for (place, (id, name, active)) in views.iter().enumerate() {
                 // The tab whose name is being typed shows its field instead.
                 if let Some(rename) = app.docs.view_rename.as_mut().filter(|r| r.view == *id) {
-                    let field = egui::TextEdit::singleline(&mut rename.text).desired_width(120.0).id(ui.id().with(("view_rename", *id)));
+                    let field = egui::TextEdit::singleline(&mut rename.text).desired_width(120.0).id(ui.scope_id().with(("view_rename", *id)));
                     let resp = ui.add(field);
                     if !rename.focused {
                         resp.request_focus();
