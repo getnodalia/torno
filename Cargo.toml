@@ -215,16 +215,16 @@ debug = "line-tables-only"
 # The interface engine: Nodalia UI (egui 0.37.0 and winit 0.30.13 with Nodalia's changes, listed in its
 # PATCHES.md and winit/PATCHES.md). Every line takes the same commit.
 [patch.crates-io]
-ecolor = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-eframe = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-egui = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-egui-wgpu = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-egui-winit = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-egui_glow = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-emath = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-epaint = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-epaint_default_fonts = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
-winit = { git = "https://github.com/getnodalia/nodalia-ui", rev = "6eb72b61544e604974d72445f15a1e16f548803b" }
+ecolor = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+eframe = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+egui = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+egui-wgpu = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+egui-winit = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+egui_glow = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+emath = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+epaint = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+epaint_default_fonts = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
+winit = { git = "https://github.com/getnodalia/nodalia-ui", rev = "385be78aa19234b17c4528a0d0a690377fe1c32c" }
 
 # Mutation testing (cargo-mutants, docs/mutation-testing.md): the ci profile with incremental
 # builds, since every mutant rebuilds the crates above the one it changes.

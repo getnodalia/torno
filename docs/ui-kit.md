@@ -33,8 +33,8 @@ fills and bodies stay unchanged. A paint-only badge shows the full live title
 next to the pointer on the existing preview tooltip layer, independently of
 landing validity. Theme typography, padding, radius and opaque backing keep it
 legible; the offset mirrors in RTL, and the badge clamps to the render-domain clip.
-The full title remains in its existing display order on one line, with no
-automatic wrapping, second bidi pass or ellipsis. Oversized text clips from a
+The full title stays on one line, with no
+automatic wrapping or ellipsis. Oversized text clips from a
 left-aligned galley in LTR or a right-aligned galley in RTL, preserving its reading
 start. Explicit metadata newlines retain their existing meaning.
 There is no added widget, container or input/occlusion/usable-space footprint.

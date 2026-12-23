@@ -1,6 +1,6 @@
 //! What the model cache is keyed by. `TORNO_EVALUATION_SOURCE`: the digest of the committed
 //! source a design's model is computed from: the `doc` crate and every workspace crate it is
-//! built from, the vendored kernel, the patched dependencies, the locked versions of all others,
+//! built from, the vendored kernel, the locked versions of every dependency,
 //! the workspace's build settings and the cache's own reader. A cache is only the result of evaluating its design when
 //! that source computed it, and an update that changed none of it (only the interface, the
 //! commands or the other file formats, or the version number) computes the same model.
@@ -19,9 +19,6 @@ const EVALUATION_FILES: [&str; 3] = ["crates/io/build.rs", "crates/io/src/design
 /// The committed trees whose every file computes models, hashed as one tree id each: the vendored
 /// kernel, so any change under `solidcore/` invalidates the models the old kernel computed.
 const EVALUATION_TREES: [&str; 1] = ["solidcore"];
-/// What under `vendor/` does not compute models: notes, and the interface's renderer. The kernel is
-/// not under `vendor/`; it is `solidcore/`, in [`EVALUATION_TREES`].
-const VENDOR_OUTSIDE: [&str; 2] = ["README.md", "egui-wgpu"];
 
 fn git(root: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
@@ -65,13 +62,6 @@ fn evaluation_source(root: &Path) -> Option<String> {
     let mut digest = Sha256::new();
     for (path, id) in paths.iter().zip(ids.lines()) {
         digest.update(format!("{path} {id}\n"));
-    }
-    // `vendor/`: one line per entry, "<mode> <type> <id>\t<name>".
-    for entry in git(root, &["ls-tree", "HEAD", "./vendor/"])?.lines() {
-        let name = entry.rsplit(['\t', '/']).next().unwrap_or(entry);
-        if !VENDOR_OUTSIDE.contains(&name) {
-            digest.update(format!("vendor {entry}\n"));
-        }
     }
     digest.update(locked_dependencies(&git(root, &["show", "HEAD:./Cargo.lock"])?));
     digest.update(workspace_settings(&git(root, &["show", "HEAD:./Cargo.toml"])?));

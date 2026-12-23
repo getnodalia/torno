@@ -176,8 +176,7 @@ numbers on the same kernel; a design opened on the other kernel is evaluated on 
 The evaluation source (`TORNO_EVALUATION_SOURCE`, `crates/io/build.rs`) is a
 digest of the committed source a model is computed from: the `doc` crate and every
 workspace crate it is built from (a test checks the list against their manifests),
-the vendored kernel in `solidcore/` and the patched dependencies in `vendor/` (not the
-interface's renderer), the locked versions of every other dependency, the workspace `Cargo.toml`
+the vendored kernel in `solidcore/`, the locked versions of every dependency, the workspace `Cargo.toml`
 without the application's version, `.cargo/config.toml`, and the cache's own reader. An update
 that changed none of it (the interface, the commands, other file formats, a new
 version number) opens designs from the caches the build before it wrote (#7168);

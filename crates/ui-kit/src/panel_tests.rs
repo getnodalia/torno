@@ -476,12 +476,10 @@ fn universal_drag_source_changes_only_label_ink_and_keeps_existing_fonts() {
 }
 
 #[test]
-fn universal_drag_badge_keeps_display_order_on_one_line_and_clamps_without_allocating_input_or_layout() {
+fn universal_drag_badge_keeps_its_title_on_one_line_and_clamps_without_allocating_input_or_layout() {
     let t = Tokens::get();
     let domain = egui::Rect::from_min_max(egui::pos2(20.0, 30.0), egui::pos2(440.0, 330.0));
-    let logical = "אחד שניים שלושה ארבעה חמישה שישה שבעה שמונה תשעה עשרה אחרון";
-    let hebrew = torno_ui_text::bidi::visual(logical).into_owned();
-    assert_ne!(hebrew, logical, "exercise an already display-ordered eleven-word Hebrew title");
+    let hebrew = "אחד שניים שלושה ארבעה חמישה שישה שבעה שמונה תשעה עשרה אחרון".to_owned();
     let narrow = egui::Rect::from_min_size(domain.min, egui::vec2(180.0, 600.0));
     for (scale, rtl) in [(1.0, false), (2.0, true)] {
         let ctx = crate::test_support::context();
@@ -524,9 +522,9 @@ fn universal_drag_badge_keeps_display_order_on_one_line_and_clamps_without_alloc
                                 text.galley.job.sections.iter().all(|section| section.format.color == t.form_ink
                                     && section.format.font_id == egui::FontId::proportional(t.font_label))
                             );
-                            assert_eq!(text.galley.rows.len(), 1, "never reflow already display-ordered words");
+                            assert_eq!(text.galley.rows.len(), 1, "never reflow the title");
                             if title == hebrew {
-                                assert_eq!(text.galley.job.text, hebrew, "preserve display order without a second bidi pass");
+                                assert_eq!(text.galley.job.text, hebrew, "the title is laid out as it was given");
                                 assert!(text_bounds.width() > clipped.clip_rect.width(), "the narrow Hebrew case must exercise clipping");
                                 if rtl {
                                     assert!(text_bounds.left() < clipped.clip_rect.left());
