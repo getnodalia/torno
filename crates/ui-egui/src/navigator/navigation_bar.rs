@@ -110,8 +110,27 @@ pub struct SlotOptions {
     pub shows: MenuDisplay,
 }
 
+/// The arrangement a stored bar was made for. Bars stored before the controls became a column on
+/// the right (2) carry no number.
+pub const LAYOUT: u8 = 2;
+
+/// `saved`, a stored bar, for the arrangement in use now. Every bar used to be stored with its
+/// edge, chosen or not, so one from before the column that lies along the bottom, in the middle or
+/// on the right as it did by default, takes the new default. Any other place was chosen and stays.
+pub fn update_stored(saved: &mut Value) {
+    let Some(bar) = saved.as_object_mut() else { return };
+    let was_default = !bar.contains_key("layout")
+        && bar.get("edge").and_then(Value::as_str) == Some("bottom")
+        && !matches!(bar.get("position").and_then(Value::as_str), Some("left" | "bottom_left"));
+    if was_default {
+        bar.remove("edge");
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NavigationBar {
+    /// [`LAYOUT`], written with every bar so that a place chosen now is kept.
+    pub layout: u8,
     pub slots: Vec<String>,
     pub slot_options: std::collections::BTreeMap<String, SlotOptions>,
     pub position: Position,
@@ -124,6 +143,7 @@ pub struct NavigationBar {
 impl Default for NavigationBar {
     fn default() -> Self {
         Self {
+            layout: LAYOUT,
             slots: installed().map_or(&[][..], |catalogue| catalogue.default_bar).iter().map(|id| (*id).to_owned()).collect(),
             slot_options: Default::default(),
             position: Position::default(),
@@ -203,6 +223,7 @@ pub fn validate(value: &Value) -> Result<(), String> {
                     })
             }),
             "position" => serde_json::from_value::<Position>(value.clone()).is_ok(),
+            "layout" => value.is_u64(),
             "edge" => serde_json::from_value::<NavigationEdge>(value.clone()).is_ok(),
             "size" => serde_json::from_value::<NavigationSize>(value.clone()).is_ok(),
             "labels" => serde_json::from_value::<Labels>(value.clone()).is_ok(),

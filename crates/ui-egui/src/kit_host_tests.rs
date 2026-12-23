@@ -669,8 +669,8 @@ mod navigation {
         let mut failures = Vec::new();
         for (name, dark) in [("Dark", true), ("Light", false)] {
             let ink = crate::ink::Ink::of(&torno_theme::ndl::palette(dark));
-            let Some(fill) = navigation_fill(&ink, NavigationFill::Active) else { continue };
-            let ink = navigation_ink(&ink, NavigationFill::Active);
+            let Some(fill) = NavigationFill::Active.colour(&ink) else { continue };
+            let ink = NavigationFill::Active.ink(&ink);
             let ratio = torno_theme::contrast_ratio(ink, fill);
             if ratio < 3.0 {
                 failures.push(format!("{name}: {ratio:.2}:1 ({ink:?} on {fill:?})"));

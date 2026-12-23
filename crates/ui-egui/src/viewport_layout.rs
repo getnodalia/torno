@@ -245,7 +245,9 @@ impl Layout {
             Rect::NOTHING
         };
         // A navigation bar on the view's top edge (#8183) keeps the pair and the axis view below it.
-        let bar_on_top = navigation.is_positive() && navigation.center().y < available.center().y;
+        // One down the side leaves room for them itself.
+        let is_row = navigation.width() >= navigation.height();
+        let bar_on_top = navigation.is_positive() && is_row && navigation.center().y < available.center().y;
         let below_bar = |rect: Rect| {
             if bar_on_top && rect.intersect(navigation).is_positive() {
                 rect.translate(vec2(0.0, navigation.bottom() + CORNER_GAP - rect.top()))

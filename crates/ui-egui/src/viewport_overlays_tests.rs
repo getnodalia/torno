@@ -1124,7 +1124,8 @@ fn toast_buttons_group_by_purpose_and_wrap_as_groups() {
 fn readout_rests_on(name: &str, readout: egui::Rect, floor: f32) {
     let nav = crate::scenario::rect_of("nav:outer").expect("the 3D bar");
     assert!(!readout.intersects(nav), "{name}: {readout:?} under the 3D bar {nav:?}");
-    if readout.x_range().intersects(nav.x_range()) {
+    // A row in the readout's way lifts it; a column down the side leaves it on the floor.
+    if nav.width() >= nav.height() && readout.x_range().intersects(nav.x_range()) {
         let gap = nav.top() - readout.bottom();
         assert!((0.0..=24.0).contains(&gap), "{name}: {readout:?} rests on the 3D bar {nav:?}");
     } else {

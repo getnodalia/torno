@@ -1928,7 +1928,7 @@
   "navbar.custom.icon_value": "아이콘과 값",
   "navbar.custom.icons": "아이콘",
   "navbar.custom.idle": "사용하지 않을 때",
-  "navbar.custom.intro": "3D 보기 아래쪽 막대에 둘 컨트롤과 순서를 고르세요. 칸을 끌어 옮기거나, 막대 밖으로 끌어 제거할 수 있습니다.",
+  "navbar.custom.intro": "3D 보기 막대에 둘 컨트롤과 순서를 고르세요. 칸을 끌어 옮기거나, 막대 밖으로 끌어 제거할 수 있습니다.",
   "navbar.custom.labels": "아이콘과 레이블",
   "navbar.custom.left": "왼쪽으로 이동",
   "navbar.custom.position": "위치",

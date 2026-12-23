@@ -165,6 +165,19 @@ pub(crate) fn beside_panes(mut readout: Rect, view: Rect, panes: &[Rect]) -> Rec
     readout
 }
 
+/// `readout` moved clear of the 3D controls where they meet: above a row, to the left of a column.
+pub(crate) fn clear_of_controls(readout: Rect, controls: Rect) -> Rect {
+    const GAP: f32 = 6.0;
+    if !controls.is_positive() || !readout.intersects(controls.expand(4.0)) {
+        return readout;
+    }
+    if controls.height() > controls.width() {
+        readout.translate(vec2(controls.left() - GAP - readout.right(), 0.0))
+    } else {
+        readout.translate(vec2(0.0, controls.top() - GAP - readout.bottom()))
+    }
+}
+
 /// Records this frame and paints the readout in the view's bottom-right corner, left of a pane over
 /// that corner, with the details above it when they are on. The readout asks for no frames of its
 /// own, so it shows how often the view is really drawn and leaves an idle window idle (a readout
@@ -201,11 +214,9 @@ pub(crate) fn paint(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, 
     let r = Rect::from_min_size(pos2(rect.right() - MARGIN - size.x, rect.bottom() - MARGIN - size.y), size);
     // Just left of a pane over the view's right side (the Assistant, a dialog), not under it (#6755).
     let mut r = beside_panes(r, rect, &crate::shell::covered_rects(app));
-    // Above the navigation bar where a narrow view brings the two together.
-    if let Some(nav) = app.viewport.layout.as_ref().map(|l| l.navigation)
-        && r.intersects(nav.expand(4.0))
-    {
-        r = r.translate(vec2(0.0, nav.top() - 6.0 - r.bottom()));
+    // Clear of the navigation bar where a narrow view brings the two together.
+    if let Some(nav) = app.viewport.layout.as_ref().map(|l| l.navigation) {
+        r = clear_of_controls(r, nav);
     }
     let id = egui::Id::unique("sc_frame_rate");
     let clicked = ui.interact(r, id, Sense::click()).backing_on_hover_text(tr("perf.click_for_details")).clicked();

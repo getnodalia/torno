@@ -1,9 +1,10 @@
-//! The navigation bar as a component. The app measures the row, describes each slot and each
-//! menu as plain data ([`Bar`], [`SlotView`], [`Menu`]) and runs the [`NavAction`] the bar
-//! returns; the bar keeps which menu is open and reads nothing of the app. Every slot, menu row
-//! and context item publishes its rect to the widget registry while it is drawn.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The 3D controls as a component. The app measures the bar, describes its slots and menus as
+//! plain data ([`Bar`], [`SlotView`], [`Menu`]) and runs the [`NavAction`] that comes back. Of its
+//! own the bar only remembers which menu is open. Slots, rows and context items name their rects in
+//! the widget registry as they are drawn.
 use super::{NavigationEdge, NavigationIdle, NavigationKind, NavigationSize};
-use egui::{Align2, Rect, pos2, vec2};
+use egui::{Rect, Response, Sense, Ui};
 use torno_ui_kit::{BackingTooltipExt as _, Container, Surface};
 
 /// One slot as the bar draws it.
@@ -129,274 +130,314 @@ pub enum NavAction {
     Context(ContextItem),
 }
 
-/// Paint the bar's surface and its slots; the slots' responses in order. The live bar and the
-/// Preferences editor (`editing`: the selected slot's index, if any) share it.
+/// Paint the bar and its slots; the slots' responses in order. The live bar and the Preferences
+/// editor (`editing`: the chosen slot's index, if any) share it.
 pub fn paint_slots(
-    ui: &mut egui::Ui,
+    ui: &mut Ui,
     rect: Rect,
     size: NavigationSize,
     edge: NavigationEdge,
     slots: &[SlotView<'_>],
     editing: Option<Option<usize>>,
-) -> Vec<egui::Response> {
-    super::navigation_surface(ui, rect, size, editing.is_some());
-    let mut responses = Vec::new();
-    for slot in slots {
-        let response = ui
-            .push_id(slot.index, |ui| {
-                ui.scope(|ui| {
-                    if slot.hidden {
-                        ui.set_opacity(super::NAV_HIDDEN_OPACITY);
-                    } else if !slot.enabled {
-                        ui.set_opacity(ui.visuals().disabled_alpha);
-                    }
-                    if slot.kind == NavigationKind::Separator {
-                        super::navigation_separator(ui, slot.rect);
-                        ui.interact(
-                            slot.rect,
-                            ui.scope_id().with("separator"),
-                            if editing.is_some() { egui::Sense::click_and_drag() } else { egui::Sense::click() },
-                        )
-                    } else {
-                        let button = super::NavigationButton {
-                            id: slot.id,
-                            kind: slot.kind,
-                            icon: slot.icon,
-                            label: &slot.text,
-                            selected: slot.selected,
-                            labels: slot.show_text,
-                            menu: slot.kind == NavigationKind::Menu,
-                        };
-                        if editing.is_some() {
-                            super::navigation_button_editable(ui, slot.rect, button, true)
-                        } else {
-                            super::navigation_button(ui, slot.rect, button)
-                        }
-                    }
-                })
-                .inner
-            })
-            .inner;
-        let chosen = editing.map_or(slot.selected, |selected| selected == Some(slot.index));
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), chosen, &slot.name));
-        if editing.is_some() {
-            super::navigation_edit_outline(ui, slot.rect, slot.hidden, chosen);
-        }
-        super::navigation_tooltip(&response, rect, edge, &slot.tip, slot.key.as_deref());
-        responses.push(response);
-    }
-    responses
+) -> Vec<Response> {
+    super::navigation_surface(ui, rect, size);
+    slots
+        .iter()
+        .map(|slot| {
+            let response = ui.push_id(slot.index, |ui| ui.scope(|ui| paint_slot(ui, slot, editing.is_some())).inner).inner;
+            let chosen = editing.map_or(slot.selected, |index| index == Some(slot.index));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), chosen, &slot.name));
+            if editing.is_some() {
+                super::navigation_edit_outline(ui, slot.rect, slot.hidden, chosen);
+            }
+            super::navigation_tooltip(&response, rect, edge, &slot.tip, slot.key.as_deref());
+            response
+        })
+        .collect()
 }
 
-/// Draw the live bar, its More button, its context menu and the open menu (`menu` gives a menu
-/// slot's rows by its id); what the user chose, for the app to run.
-pub fn show(ui: &mut egui::Ui, bar: &Bar<'_>, menu: impl FnOnce(&str) -> Menu) -> Option<NavAction> {
-    if !bar.rect.is_positive() {
-        return None;
+fn paint_slot(ui: &mut Ui, slot: &SlotView<'_>, editing: bool) -> Response {
+    match (slot.hidden, slot.enabled) {
+        (true, _) => ui.set_opacity(super::NAV_HIDDEN_OPACITY),
+        (false, false) => ui.set_opacity(ui.visuals().disabled_alpha),
+        (false, true) => {}
     }
-    torno_ui_registry::publish_rect("nav:outer", bar.rect);
-    let menu_id = ui.scope_id().with("navigation_bar_menu");
-    let mut open = ui.data(|d| d.get_temp::<String>(menu_id)).unwrap_or_default();
-    let mut action = None;
-    let active = bar.active || ui.rect_contains_pointer(bar.rect) || !open.is_empty();
-    let opacity = super::navigation_opacity(bar.idle, active);
-    let background = ui.interact(bar.rect, ui.scope_id().with("navigation_bar_context"), egui::Sense::click());
-    let opacity = if bar.idle == NavigationIdle::Hide {
-        ui.ctx().animate_value_with_time(menu_id.with("opacity"), opacity, if active { super::NAV_FADE_SECONDS } else { 0.0 })
-    } else {
-        opacity
+    if slot.kind == NavigationKind::Separator {
+        super::navigation_separator(ui, slot.rect);
+        let sense = if editing { Sense::click_and_drag() } else { Sense::click() };
+        return ui.interact(slot.rect, ui.scope_id().with("separator"), sense);
+    }
+    let button = super::NavigationButton {
+        id: slot.id,
+        kind: slot.kind,
+        icon: slot.icon,
+        label: &slot.text,
+        selected: slot.selected,
+        labels: slot.show_text,
+        menu: slot.kind == NavigationKind::Menu,
     };
-    let mut anchor = bar.more;
-    ui.scope(|ui| {
-        ui.set_opacity(opacity);
-        let shown: Vec<_> = bar.slots.iter().map(|s| SlotView { selected: s.selected || open == s.id, ..s.clone() }).collect();
-        for (slot, response) in shown.iter().zip(paint_slots(ui, bar.rect, bar.size, bar.edge, &shown, None)) {
-            torno_ui_registry::publish_target(&format!("nav:slot:{}", slot.id), response.rect);
-            if let Some(alias) = slot.alias {
-                torno_ui_registry::publish_handle(alias, response.rect.center());
-            }
-            context_menu(&response, (slot.index != usize::MAX).then_some(slot.index), &bar.labels, &mut action);
-            if response.clicked() && slot.kind != NavigationKind::Separator {
-                if slot.kind == NavigationKind::Menu {
-                    open = if open == slot.id { String::new() } else { slot.id.to_owned() };
-                } else {
-                    action = Some(NavAction::Slot(slot.id.to_owned()));
-                }
-            }
-            if open == slot.id {
-                anchor = response.rect;
-            }
+    super::navigation_button_editable(ui, slot.rect, button, editing)
+}
+
+/// The bar while it is drawn: which menu is open (a slot's id, [`MORE`], or none), where the open
+/// one hangs from, and what the user has chosen.
+struct Live<'a> {
+    bar: &'a Bar<'a>,
+    open: String,
+    anchor: Rect,
+    action: Option<NavAction>,
+}
+
+const MORE: &str = "more";
+
+impl Live<'_> {
+    /// Open the menu `id`, or close it if it is the open one.
+    fn toggle(&mut self, id: &str) {
+        self.open = if self.open == id { String::new() } else { id.to_owned() };
+    }
+
+    /// `part` of the bar as the anchor of a menu: as deep as the whole bar, so that the menu
+    /// clears the bar and not only the button.
+    fn anchor_of(&self, part: Rect) -> Rect {
+        let bar = self.bar.rect;
+        if self.bar.edge.is_side() {
+            Rect::from_x_y_ranges(bar.x_range(), part.y_range())
+        } else {
+            Rect::from_x_y_ranges(part.x_range(), bar.y_range())
         }
-        if bar.more.is_positive() {
-            let response = super::navigation_button(
-                ui,
-                bar.more,
-                super::NavigationButton {
-                    id: "more",
-                    kind: NavigationKind::Menu,
-                    icon: "dots",
-                    label: &bar.labels.more,
-                    selected: open == "more" || bar.overflow.iter().any(|slot| slot.id == open),
-                    labels: false,
-                    menu: false,
-                },
-            );
-            super::navigation_tooltip(&response, bar.rect, bar.edge, &bar.labels.more, None);
-            torno_ui_registry::publish_target("nav:more", response.rect);
-            context_menu(&response, None, &bar.labels, &mut action);
+    }
+
+    fn slots(&mut self, ui: &mut Ui) {
+        let bar = self.bar;
+        let views: Vec<_> = bar.slots.iter().map(|slot| SlotView { selected: slot.selected || self.open == slot.id, ..slot.clone() }).collect();
+        for (slot, response) in views.iter().zip(paint_slots(ui, bar.rect, bar.size, bar.edge, &views, None)) {
+            publish(slot, response.rect);
+            self.context_menu(&response, slot.removable());
             if response.clicked() {
-                open = if open == "more" { String::new() } else { "more".to_owned() };
+                match slot.kind {
+                    NavigationKind::Separator => {}
+                    NavigationKind::Menu => self.toggle(slot.id),
+                    _ => self.action = Some(NavAction::Slot(slot.id.to_owned())),
+                }
             }
-        }
-    });
-    context_menu(&background, None, &bar.labels, &mut action);
-    if !open.is_empty() && anchor.is_positive() {
-        let child_popup_open = egui::Popup::is_any_open(ui.ctx());
-        let ctx = ui.ctx().clone();
-        // Menus open into the view: up from a bar at the bottom, down from one at the top.
-        let (pivot, at) = match bar.edge {
-            NavigationEdge::Bottom => (Align2::RIGHT_BOTTOM, anchor.right_top() - vec2(0.0, super::NAV_POPUP_GAP)),
-            NavigationEdge::Top => (Align2::RIGHT_TOP, anchor.right_bottom() + vec2(0.0, super::NAV_POPUP_GAP)),
-        };
-        let contents = if open == "more" { None } else { Some(menu(&open)) };
-        let popup = Container::new(&ctx, Surface::Popup).area(menu_id.with("popup")).order(egui::Order::Foreground).pivot(pivot).fixed_pos(at).show(
-            &ctx,
-            |ui| {
-                super::navigation_menu(ui, if open == "more" { super::NAV_MORE_WIDTH } else { super::NAV_POPUP_WIDTH }, |ui| match &contents {
-                    None => overflow_menu(ui, bar, &mut open, &mut action),
-                    Some(m) if m.entries.is_empty() => open.clear(),
-                    Some(m) => {
-                        if let Some(picked) = menu_rows(ui, &open, &m.entries) {
-                            if m.close_on_pick && matches!(picked, NavAction::Item { .. }) {
-                                open.clear();
-                            }
-                            action = Some(picked);
-                        }
-                    }
-                });
-            },
-        );
-        let outside = !child_popup_open
-            && ui.input(|i| {
-                i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !popup.response.rect.contains(p) && !bar.rect.contains(p))
-            });
-        if outside || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            open.clear();
+            if self.open == slot.id {
+                self.anchor = self.anchor_of(response.rect);
+            }
         }
     }
-    ui.data_mut(|d| d.insert_temp(menu_id, open));
-    action
-}
 
-/// The context menu of the bar (`index`: `None`) or of a slot: Customise, Hide and Reset on the
-/// bar, Remove on a slot.
-fn context_menu(response: &egui::Response, index: Option<usize>, labels: &BarLabels, action: &mut Option<NavAction>) {
-    super::navigation_context(response, |ui| {
-        let items: Vec<(&str, &str, ContextItem)> = match index {
-            None => vec![
-                ("customise", &labels.customise, ContextItem::Customise),
-                ("hide", &labels.hide, ContextItem::Hide),
-                ("reset", &labels.reset, ContextItem::Reset),
-            ],
-            Some(index) => vec![("remove", &labels.remove, ContextItem::Remove(index))],
+    fn more(&mut self, ui: &mut Ui) {
+        let bar = self.bar;
+        if !bar.more.is_positive() {
+            return;
+        }
+        let selected = self.open == MORE || bar.overflow.iter().any(|slot| slot.id == self.open);
+        let button = super::NavigationButton {
+            id: MORE,
+            kind: NavigationKind::Menu,
+            icon: "dots",
+            label: &bar.labels.more,
+            selected,
+            labels: false,
+            menu: false,
         };
-        for (id, label, item) in items {
-            let row = super::NavigationMenuRow::new(id, label, "").show(ui);
-            torno_ui_registry::publish_target(&format!("nav:context:{id}"), row.rect);
-            if row.clicked() {
-                *action = Some(NavAction::Context(item));
-                ui.close();
-            }
-        }
-    });
-}
-
-/// More: the folded slots as rows. A menu slot opens its menu in place of More.
-fn overflow_menu(ui: &mut egui::Ui, bar: &Bar<'_>, open: &mut String, action: &mut Option<NavAction>) {
-    for slot in &bar.overflow {
-        if slot.kind == NavigationKind::Separator {
-            let start = ui.next_widget_position();
-            super::navigation_menu_separator(ui);
-            let bounds = Rect::from_min_max(start, pos2(start.x + ui.available_width(), ui.next_widget_position().y));
-            torno_ui_registry::publish_target(&format!("nav:slot:{}", slot.id), bounds);
-            continue;
-        }
-        let mut item = super::NavigationMenuRow::new(slot.id, &slot.name, slot.icon);
-        if matches!(slot.kind, NavigationKind::Tool | NavigationKind::Toggle) {
-            item.selected = slot.selected;
-        }
-        let response = item.show(ui);
-        context_menu(&response, (slot.index != usize::MAX).then_some(slot.index), &bar.labels, action);
-        torno_ui_registry::publish_target(&format!("nav:slot:{}", slot.id), response.rect);
-        if let Some(alias) = slot.alias {
-            torno_ui_registry::publish_handle(alias, response.rect.center());
-        }
-        super::navigation_tooltip(&response, response.rect, NavigationEdge::Bottom, &slot.tip, slot.key.as_deref());
+        let response = super::navigation_button(ui, bar.more, button);
+        super::navigation_tooltip(&response, bar.rect, bar.edge, &bar.labels.more, None);
+        torno_ui_registry::publish_target("nav:more", response.rect);
+        self.context_menu(&response, None);
         if response.clicked() {
-            if slot.kind == NavigationKind::Menu {
-                *open = slot.id.to_owned();
+            self.toggle(MORE);
+        }
+        if selected {
+            self.anchor = self.anchor_of(bar.more);
+        }
+    }
+
+    /// A right click: Remove on a slot (its index in the stored list), and Customise, Hide and
+    /// Reset on the bar.
+    fn context_menu(&mut self, response: &Response, slot: Option<usize>) {
+        let labels = &self.bar.labels;
+        super::navigation_context(response, |ui| {
+            let mut item = |id: &str, label: &str, item: ContextItem| {
+                let row = super::NavigationMenuRow::new(id, label, "").show(ui);
+                torno_ui_registry::publish_target(&format!("nav:context:{id}"), row.rect);
+                if row.clicked() {
+                    self.action = Some(NavAction::Context(item));
+                    ui.close();
+                }
+            };
+            if let Some(index) = slot {
+                item("remove", &labels.remove, ContextItem::Remove(index));
             } else {
-                *action = Some(NavAction::Slot(slot.id.to_owned()));
-                open.clear();
+                item("customise", &labels.customise, ContextItem::Customise);
+                item("hide", &labels.hide, ContextItem::Hide);
+                item("reset", &labels.reset, ContextItem::Reset);
+            }
+        });
+    }
+
+    /// The open menu, in an area of its own beside the bar. A press outside both, or Escape,
+    /// closes it, unless that press was for a menu this one opened.
+    fn open_menu(&mut self, ui: &Ui, id: egui::Id, menu: impl FnOnce(&str) -> Menu) {
+        let ctx = ui.ctx();
+        let nested = egui::Popup::is_any_open(ctx);
+        let (pivot, at) = self.bar.edge.popup(self.anchor, super::NAV_POPUP_GAP);
+        let area = Container::new(ctx, Surface::Popup).area(id).order(egui::Order::Foreground).pivot(pivot).fixed_pos(at);
+        let popup = if self.open == MORE {
+            area.show(ctx, |ui| super::navigation_menu(ui, super::NAV_MORE_WIDTH, |ui| self.folded(ui)))
+        } else {
+            let menu = menu(&self.open);
+            if menu.entries.is_empty() {
+                self.open.clear();
+                return;
+            }
+            area.show(ctx, |ui| super::navigation_menu(ui, super::NAV_POPUP_WIDTH, |ui| self.entries(ui, &menu)))
+        };
+        let (escape, pressed) = ctx.input(|input| {
+            let at = if input.pointer.any_pressed() { input.pointer.interact_pos() } else { None };
+            (input.key_pressed(egui::Key::Escape), at)
+        });
+        let outside = pressed.is_some_and(|at| !popup.response.rect.contains(at) && !self.bar.rect.contains(at));
+        if escape || (outside && !nested) {
+            self.open.clear();
+        }
+    }
+
+    /// The folded slots as rows. A menu slot opens its menu in place of this one.
+    fn folded(&mut self, ui: &mut Ui) {
+        let bar = self.bar;
+        for slot in &bar.overflow {
+            if slot.kind == NavigationKind::Separator {
+                let line = ui.scope(super::navigation_menu_separator).response;
+                publish(slot, line.rect);
+                continue;
+            }
+            let mut row = super::NavigationMenuRow::new(slot.id, &slot.name, slot.icon);
+            row.selected = slot.selected && slot.kind != NavigationKind::Action;
+            row.submenu = slot.kind == NavigationKind::Menu;
+            let response = row.show(ui);
+            publish(slot, response.rect);
+            self.context_menu(&response, slot.removable());
+            if response.clicked() {
+                if slot.kind == NavigationKind::Menu {
+                    self.open = slot.id.to_owned();
+                } else {
+                    self.action = Some(NavAction::Slot(slot.id.to_owned()));
+                    self.open.clear();
+                }
             }
         }
     }
-}
 
-/// A menu's rows; the id of the row picked, if any.
-fn menu_rows(ui: &mut egui::Ui, menu: &str, entries: &[MenuEntry]) -> Option<NavAction> {
-    let mut picked = None;
-    for entry in entries {
-        match entry {
-            MenuEntry::Heading(title) => super::navigation_menu_heading(ui, title),
-            MenuEntry::Separator => super::navigation_menu_separator(ui),
-            MenuEntry::Percent { value, label, target } => {
-                let mut percent = *value as f32 / 10.0;
-                let response = torno_ui_kit::number_field(ui, &mut percent, 5.0..=3200.0, 1.0, " %").backing_on_hover_text(label);
-                torno_ui_registry::publish_target(target, response.rect);
-                if response.changed() {
-                    picked = Some(NavAction::Percent { menu: menu.to_owned(), tenths: (percent * 10.0).round() as u32 });
-                }
-            }
-            MenuEntry::Row(row) => {
-                let response = menu_row(ui, row);
-                if row.submenu.is_empty() {
-                    if response.clicked() {
-                        picked = Some(NavAction::Item { menu: menu.to_owned(), item: row.id.clone() });
+    /// The rows of the open slot's menu.
+    fn entries(&mut self, ui: &mut Ui, menu: &Menu) {
+        let slot = self.open.clone();
+        let mut picked = None;
+        for entry in &menu.entries {
+            match entry {
+                MenuEntry::Heading(title) => super::navigation_menu_heading(ui, title),
+                MenuEntry::Separator => super::navigation_menu_separator(ui),
+                MenuEntry::Percent { value, label, target } => {
+                    let mut percent = *value as f32 / 10.0;
+                    let field = torno_ui_kit::number_field(ui, &mut percent, 5.0..=3200.0, 1.0, " %").backing_on_hover_text(label);
+                    torno_ui_registry::publish_target(target, field.rect);
+                    if field.changed() {
+                        self.action = Some(NavAction::Percent { menu: slot.clone(), tenths: (percent * 10.0).round() as u32 });
                     }
-                    continue;
                 }
-                Container::new(ui.ctx(), Surface::Popup).menu(&response).frame(super::navigation_popup_frame()).show(|ui| {
-                    ui.set_width(super::NAV_POPUP_WIDTH - 2.0 * (f32::from(super::NAV_POPUP_PADDING) + super::NAV_BORDER));
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for sub in &row.submenu {
-                        if menu_row(ui, sub).clicked() {
-                            picked = Some(NavAction::Item { menu: menu.to_owned(), item: sub.id.clone() });
-                            ui.close();
+                MenuEntry::Row(row) => {
+                    let response = menu_row(ui, row);
+                    if row.submenu.is_empty() {
+                        if response.clicked() {
+                            picked = Some(row.id.clone());
                         }
+                        continue;
                     }
-                });
+                    super::navigation_submenu(ui, &response, |ui| {
+                        for row in &row.submenu {
+                            if menu_row(ui, row).clicked() {
+                                picked = Some(row.id.clone());
+                                ui.close();
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        if let Some(item) = picked {
+            self.action = Some(NavAction::Item { menu: slot, item });
+            if menu.close_on_pick {
+                self.open.clear();
             }
         }
     }
-    picked
 }
 
-fn menu_row(ui: &mut egui::Ui, row: &MenuRow) -> egui::Response {
-    let mut item = super::NavigationMenuRow::new(&row.id, &row.label, &row.icon);
-    item.selected = row.selected;
-    item.enabled = row.enabled;
-    item.detail = row.detail.as_deref();
-    item.submenu = !row.submenu.is_empty();
-    let response = item.show(ui);
-    let response = match &row.tip {
-        Some(tip) => response.backing_on_hover_text(tip),
-        None => response,
+impl SlotView<'_> {
+    /// The index Remove removes; none for a slot the host added to the stored ones.
+    fn removable(&self) -> Option<usize> {
+        (self.index != usize::MAX).then_some(self.index)
+    }
+}
+
+/// Name the slot's rect, on the bar or in More, for tests and the control channel.
+fn publish(slot: &SlotView<'_>, rect: Rect) {
+    torno_ui_registry::publish_target(&format!("nav:slot:{}", slot.id), rect);
+    if let Some(alias) = slot.alias {
+        torno_ui_registry::publish_handle(alias, rect.center());
+    }
+}
+
+fn menu_row(ui: &mut Ui, row: &MenuRow) -> Response {
+    let drawn = super::NavigationMenuRow {
+        id: &row.id,
+        label: &row.label,
+        icon: &row.icon,
+        selected: row.selected,
+        enabled: row.enabled,
+        detail: row.detail.as_deref(),
+        submenu: !row.submenu.is_empty(),
     };
+    let mut response = drawn.show(ui);
+    if let Some(tip) = &row.tip {
+        response = response.backing_on_hover_text(tip);
+    }
     if !row.target.is_empty() {
         torno_ui_registry::publish_target(&row.target, response.rect);
     }
     response
+}
+
+/// Draw the live bar with its menus (`menu` gives a menu slot's rows by its id); what the user
+/// chose, for the app to run.
+pub fn show(ui: &mut Ui, bar: &Bar<'_>, menu: impl FnOnce(&str) -> Menu) -> Option<NavAction> {
+    if !bar.rect.is_positive() {
+        return None;
+    }
+    torno_ui_registry::publish_rect("nav:outer", bar.rect);
+    let id = ui.scope_id().with("navigation_bar_menu");
+    let open = ui.data(|data| data.get_temp::<String>(id)).unwrap_or_default();
+    let awake = bar.active || !open.is_empty() || ui.rect_contains_pointer(bar.rect);
+    let mut live = Live { bar, open, anchor: Rect::NOTHING, action: None };
+    // Under the slots: a right click between them is for the bar.
+    let background = ui.interact(bar.rect, id.with("background"), Sense::click());
+    let mut opacity = super::navigation_opacity(bar.idle, awake);
+    if bar.idle == NavigationIdle::Hide {
+        // It fades in, and goes at once.
+        opacity = ui.ctx().animate_value_with_time(id.with("opacity"), opacity, if awake { super::NAV_FADE_SECONDS } else { 0.0 });
+    }
+    ui.scope(|ui| {
+        ui.set_opacity(opacity);
+        live.slots(ui);
+        live.more(ui);
+    });
+    live.context_menu(&background, None);
+    if !live.open.is_empty() && live.anchor.is_positive() {
+        live.open_menu(ui, id.with("popup"), menu);
+    }
+    let Live { open, action, .. } = live;
+    ui.data_mut(|data| data.insert_temp(id, open));
+    action
 }
 
 #[cfg(test)]

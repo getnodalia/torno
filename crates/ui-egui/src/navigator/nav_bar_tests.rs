@@ -1,7 +1,7 @@
 //! The bar component driven with plain data, no app: what each click returns.
 use super::super::{NavigationEdge, NavigationIdle, NavigationKind};
 use super::*;
-use egui::{Event, PointerButton, RawInput};
+use egui::{Event, PointerButton, RawInput, pos2, vec2};
 
 fn slot(index: usize, id: &'static str, kind: NavigationKind, x: f32) -> SlotView<'static> {
     SlotView {

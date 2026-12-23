@@ -482,7 +482,9 @@ pub fn import(app: &mut SolveApp, v: &Value) -> Result<(), String> {
         .get("navigation_bar")
         .map(|value| {
             crate::navigation_bar::validate(value)?;
-            serde_json::from_value::<crate::navigation_bar::NavigationBar>(value.clone()).map_err(|e| e.to_string())
+            let mut value = value.clone();
+            crate::navigation_bar::update_stored(&mut value);
+            serde_json::from_value::<crate::navigation_bar::NavigationBar>(value).map_err(|e| e.to_string())
         })
         .transpose()?;
     if let Some(bar) = navigation_bar {

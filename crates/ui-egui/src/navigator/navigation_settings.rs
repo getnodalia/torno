@@ -85,51 +85,62 @@ pub fn navigation_anchor_size() -> egui::Vec2 {
     vec2(t.space_24 * 5.0 + t.space_4, t.space_24 * 3.0)
 }
 
-/// Six anchors (left, centre, right on the top and bottom edge) on a miniature of the view.
-/// Returns the clicked anchor, row-major: 0-2 along the top, 3-5 along the bottom.
-pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: &[&str; 6]) -> Option<usize> {
+/// Where the bar can go on the anchor picker, in the order it numbers them: along the top, along
+/// the bottom (left, centre, right), and down the left and right sides.
+pub const NAV_ANCHORS: usize = 8;
+
+/// The miniature of the bar at anchor `index` of the picker's `view`, and the part of the view that
+/// chooses it: the sides take the middle band, so every anchor has room to click.
+fn anchor_places(view: Rect, index: usize) -> (Rect, Rect) {
+    const LONG: f32 = 28.0;
+    const THIN: f32 = 8.0;
+    let inside = view.shrink(NAV_ANCHOR_INSET);
+    let band = view.height() / 3.0;
+    if index >= 6 {
+        let left = index == 6;
+        let x = if left { inside.left() + THIN / 2.0 } else { inside.right() - THIN / 2.0 };
+        let half = if left { view.left()..=view.center().x } else { view.center().x..=view.right() };
+        let middle = view.top() + band..=view.bottom() - band;
+        return (Rect::from_center_size(pos2(x, view.center().y), vec2(THIN, LONG)), Rect::from_x_y_ranges(half, middle));
+    }
+    let (top, column) = (index < 3, index % 3);
+    let x = match column {
+        0 => inside.left() + LONG / 2.0,
+        1 => inside.center().x,
+        _ => inside.right() - LONG / 2.0,
+    };
+    let y = if top { inside.top() + THIN / 2.0 } else { inside.bottom() - THIN / 2.0 };
+    let third = view.width() / 3.0;
+    let from = view.left() + third * column as f32;
+    let rows = if top { view.top()..=view.top() + band } else { view.bottom() - band..=view.bottom() };
+    (Rect::from_center_size(pos2(x, y), vec2(LONG, THIN)), Rect::from_x_y_ranges(from..=from + third, rows))
+}
+
+/// The places the bar can take, on a miniature of the view. Returns the one clicked.
+pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: &[&str; NAV_ANCHORS]) -> Option<usize> {
     let t = Ink::get();
-    let view = Ink::get();
-    let (rect, _) = ui.allocate_exact_size(navigation_anchor_size(), Sense::hover());
-    let outline = torno_ui_kit::preferences::rounded_perimeter(rect.shrink(NAV_BORDER), f32::from(t.control_radius));
-    paint_view_backdrop(ui.painter(), rect.shrink(NAV_BORDER), &outline, &view);
-    ui.painter().add(egui::Shape::closed_line(outline, egui::Stroke::new(NAV_BORDER, t.control_border)));
-    let pill_size = vec2(t.space_24 + t.space_6, t.space_10);
+    let (view, _) = ui.allocate_exact_size(navigation_anchor_size(), Sense::hover());
+    ui.painter().rect(view, t.radius_lg, t.viewport, egui::Stroke::new(NAV_BORDER, t.border), egui::StrokeKind::Inside);
     let mut clicked = None;
     for (index, label) in labels.iter().enumerate() {
-        let (row, column) = (index / 3, index % 3);
-        let x = match column {
-            0 => rect.left() + NAV_ANCHOR_INSET + pill_size.x / 2.0,
-            1 => rect.center().x,
-            _ => rect.right() - NAV_ANCHOR_INSET - pill_size.x / 2.0,
-        };
-        let y = if row == 0 { rect.top() + NAV_ANCHOR_INSET + pill_size.y / 2.0 } else { rect.bottom() - NAV_ANCHOR_INSET - pill_size.y / 2.0 };
-        let pill = Rect::from_center_size(pos2(x, y), pill_size);
-        // The hit area is the whole third of the miniature, so the target is easy to reach.
-        let cell = Rect::from_min_max(
-            pos2(rect.left() + rect.width() * column as f32 / 3.0, rect.top() + rect.height() * row as f32 / 2.0),
-            pos2(rect.left() + rect.width() * (column + 1) as f32 / 3.0, rect.top() + rect.height() * (row + 1) as f32 / 2.0),
-        );
-        let response = ui.interact(cell, ui.scope_id().with((id, "anchor", index)), Sense::click());
+        let (bar, target) = anchor_places(view, index);
+        let response = ui.interact(target, ui.scope_id().with((id, "anchor", index)), Sense::click());
         let on = index == selected;
-        let (fill, stroke) = if on {
-            (t.form_primary, egui::Stroke::new(NAV_BORDER, t.form_primary))
+        // Only the chosen place is filled with the accent; the others are quiet until pointed at.
+        let ink = if on {
+            t.form_primary
         } else if response.hovered() {
-            (t.nav_hover, egui::Stroke::new(NAV_BORDER, t.form_primary))
+            t.form_dim
         } else {
-            (t.nav_field, egui::Stroke::new(NAV_BORDER, t.control_border))
+            t.control_border
         };
-        ui.painter().rect(pill, 4, fill, stroke, egui::StrokeKind::Inside);
+        ui.painter().rect_filled(bar, 4, ink);
         if response.has_focus() {
-            ui.painter().rect_stroke(
-                pill.expand(NAV_FOCUS_WIDTH + 1.0),
-                5,
-                egui::Stroke::new(NAV_FOCUS_WIDTH, t.form_primary),
-                egui::StrokeKind::Outside,
-            );
+            let ring = egui::Stroke::new(NAV_FOCUS_WIDTH, t.form_primary);
+            ui.painter().rect_stroke(bar.expand(NAV_FOCUS_WIDTH + 1.0), 6, ring, egui::StrokeKind::Outside);
         }
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), on, *label));
-        torno_ui_registry::publish_target(&format!("prefs:navbar:anchor:{index}"), cell);
+        torno_ui_registry::publish_target(&format!("prefs:navbar:anchor:{index}"), target);
         if response.backing_on_hover_text(*label).clicked() {
             clicked = Some(index);
         }
@@ -137,8 +148,8 @@ pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: 
     clicked
 }
 
-/// A labelled row holding the anchor picker, shaped like the other Navigation bar options.
-pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &[&str; 6]) -> Option<usize> {
+/// The picker with its name over it.
+pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &[&str; NAV_ANCHORS]) -> Option<usize> {
     let t = Ink::get();
     torno_ui_kit::settings_form(ui, 0.0, |ui| {
         torno_ui_kit::layout::sized_row(ui, label, navigation_anchor_size().y + t.space_16 + t.space_4, |ui| {
@@ -246,8 +257,7 @@ pub fn navigation_drag_ghost(ui: &Ui, at: egui::Pos2, button: NavigationButton<'
     let ctx = ui.ctx();
     let t = Ink::get();
     let metrics = NavigationMetrics::for_size(size);
-    let width =
-        if button.menu { metrics.icon + NAV_MENU_LEFT + NAV_MENU_RIGHT + NAV_MENU_GAP + NAV_CHEVRON + 2.0 * NAV_BORDER } else { metrics.button };
+    let width = if button.menu { metrics.menu_width() } else { metrics.button };
     Container::new(ctx, Surface::Navigation)
         .area(ui.scope_id().with("navigation_drag_ghost"))
         .order(egui::Order::Tooltip)
@@ -256,7 +266,7 @@ pub fn navigation_drag_ghost(ui: &Ui, at: egui::Pos2, button: NavigationButton<'
         .show(ctx, |ui| {
             ui.set_opacity(NAV_GHOST_OPACITY);
             let (rect, _) = ui.allocate_exact_size(vec2(width, metrics.button), Sense::hover());
-            ui.painter().rect_filled(rect, metrics.button_radius, t.nav_hover);
+            ui.painter().rect_filled(rect, metrics.button_radius(), t.nav_hover);
             super::navigation_button_editable(ui, rect, button, true);
         });
 }

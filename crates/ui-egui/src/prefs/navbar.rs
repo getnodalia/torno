@@ -238,15 +238,14 @@ fn slot_count(app: &SolveApp, ui: &mut egui::Ui, stage: Rect, bar: Rect) {
     );
     let galley = ui.painter().layout_no_wrap(text.clone(), egui::FontId::proportional(t.font_body), view.text_dim);
     let size = galley.size();
-    let x = match app.preferences.navigation_bar.position {
-        Position::Left => stage.left() + ui_kit::NAV_BORDER + ui_kit::NAV_STAGE_INSET + ui_kit::NAV_PADDING,
-        Position::Centre => stage.center().x - size.x / 2.0,
-        Position::Right => stage.right() - ui_kit::NAV_BORDER - ui_kit::NAV_STAGE_INSET - ui_kit::NAV_PADDING - size.x,
+    let prefs = &app.preferences.navigation_bar;
+    let inside = stage.shrink(ui_kit::NAV_BORDER + ui_kit::NAV_STAGE_INSET + ui_kit::NAV_PADDING);
+    let x = match (prefs.edge, prefs.position) {
+        (NavigationEdge::Left, _) | (NavigationEdge::Top | NavigationEdge::Bottom, Position::Left) => inside.left(),
+        (NavigationEdge::Right, _) | (NavigationEdge::Top | NavigationEdge::Bottom, Position::Right) => inside.right() - size.x,
+        (_, Position::Centre) => inside.center().x - size.x / 2.0,
     };
-    let y = match app.preferences.navigation_bar.edge {
-        NavigationEdge::Top => bar.bottom() + t.space_8,
-        NavigationEdge::Bottom => bar.top() - t.space_8 - size.y,
-    };
+    let y = if prefs.edge == NavigationEdge::Top { bar.bottom() + t.space_8 } else { bar.top() - t.space_8 - size.y };
     let rect = Rect::from_min_size(egui::pos2(x, y), size);
     ui.painter().with_clip_rect(stage).galley(rect.min, galley, view.text_dim);
     let response = ui.interact(rect, ui.scope_id().with("navbar_slot_count"), Sense::hover());
@@ -528,29 +527,26 @@ fn option_grid(bar: &mut NavigationBar, ui: &mut egui::Ui, first: usize) {
     }
 }
 
+/// The places the bar can take, in the picker's order.
+const ANCHORS: [(&str, NavigationEdge, Position); ui_kit::NAV_ANCHORS] = [
+    ("navbar.custom.anchor.top_left", NavigationEdge::Top, Position::Left),
+    ("navbar.custom.anchor.top_centre", NavigationEdge::Top, Position::Centre),
+    ("navbar.custom.anchor.top_right", NavigationEdge::Top, Position::Right),
+    ("navbar.custom.anchor.bottom_left", NavigationEdge::Bottom, Position::Left),
+    ("navbar.custom.anchor.bottom_centre", NavigationEdge::Bottom, Position::Centre),
+    ("navbar.custom.anchor.bottom_right", NavigationEdge::Bottom, Position::Right),
+    ("navbar.custom.anchor.left_side", NavigationEdge::Left, Position::Left),
+    ("navbar.custom.anchor.right_side", NavigationEdge::Right, Position::Right),
+];
+
 fn anchor_option(bar: &mut NavigationBar, ui: &mut egui::Ui) {
-    let selected = usize::from(bar.edge == NavigationEdge::Bottom) * 3
-        + match bar.position {
-            Position::Left => 0,
-            Position::Centre => 1,
-            Position::Right => 2,
-        };
-    let names = [
-        "navbar.custom.anchor.top_left",
-        "navbar.custom.anchor.top_centre",
-        "navbar.custom.anchor.top_right",
-        "navbar.custom.anchor.bottom_left",
-        "navbar.custom.anchor.bottom_centre",
-        "navbar.custom.anchor.bottom_right",
-    ]
-    .map(torno_ui_text::tr);
-    if let Some(index) = ui_kit::settings_anchor_field(ui, torno_ui_text::tr("navbar.custom.position"), selected, &names) {
-        bar.edge = if index >= 3 { NavigationEdge::Bottom } else { NavigationEdge::Top };
-        bar.position = match index % 3 {
-            0 => Position::Left,
-            2 => Position::Right,
-            _ => Position::Centre,
-        };
+    // A column has one place on its side, whatever position a row had.
+    let current = |(_, edge, position): &(&str, NavigationEdge, Position)| *edge == bar.edge && (edge.is_side() || *position == bar.position);
+    let selected = ANCHORS.iter().position(current).unwrap_or(ANCHORS.len() - 1);
+    let names = ANCHORS.map(|(name, ..)| torno_ui_text::tr(name));
+    let chosen = ui_kit::settings_anchor_field(ui, torno_ui_text::tr("navbar.custom.position"), selected, &names);
+    if let Some((_, edge, position)) = chosen.and_then(|index| ANCHORS.get(index)) {
+        (bar.edge, bar.position) = (*edge, *position);
     }
 }
 

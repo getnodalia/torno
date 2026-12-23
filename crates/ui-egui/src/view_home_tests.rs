@@ -503,7 +503,7 @@ fn navigation_bar_tool_radio_group_and_overflow_execute_in_list_order() {
         h.step(&json!({"click":{"handle":format!("nav:slot:{slot}")}})).unwrap();
         assert_eq!(h.app.viewport.nav, mode);
     }
-    h.call("ui.prefs", json!({"navigation_bar":{"slots":["pan","fit","home","visual_style","display","grid","ground_shadow","ambient_occlusion","projection","spin","orbit","zoom"]}}));
+    h.call("ui.prefs", json!({"navigation_bar":{"edge":"bottom","slots":["pan","fit","home","visual_style","display","grid","ground_shadow","ambient_occlusion","projection","spin","orbit","zoom"]}}));
     h.app.ui.show_browser = false;
     h.app.ui.show_timeline = false;
     h.call("ui.resize", json!({"width":300,"height":600}));
