@@ -1,21 +1,13 @@
-//! Code-drawn glyphs: small control marks the kit and its components draw (transport, window
-//! caption, badges, pin, cross, breadcrumb, view compass tips, the agent pointer, the brand mark).
+//! Code-drawn glyphs: small control marks the kit and its components draw (transport,
+//! badges, pin, cross, breadcrumb, view compass tips, the agent pointer, the brand mark).
 //!
 //! Like the icons, they are the host's artwork: the host fills a `static` [`Glyphs`] with its
 //! painters and [`install`]s it once, before the first frame and in its test contexts. Before
 //! that every glyph draws nothing and [`axis_radius`] is 0.
 use std::sync::OnceLock;
 
-use egui::{Color32, Painter, Pos2, Rect, Stroke, Ui};
+use egui::{Color32, Painter, Pos2, Rect, Stroke};
 use torno_theme::Tokens;
-
-/// A title-bar caption button.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Caption {
-    Minimize,
-    Maximize,
-    Close,
-}
 
 /// The host's glyph painters.
 #[derive(Clone, Copy)]
@@ -23,8 +15,6 @@ pub struct Glyphs {
     /// A history transport mark centred on the point: `first`, `back`, `forward`, `play`, `pause`
     /// or (any other name) last.
     pub transport: fn(&Painter, Pos2, &str, Color32),
-    /// A window caption button's mark centred on the point; `bool` is whether the window is maximised.
-    pub caption: fn(&Ui, Caption, bool, Pos2, Stroke),
     /// A small status badge (`lock`, …) in the rectangle.
     pub badge: fn(&Painter, Rect, &str, Color32),
     /// A pin in the rectangle; `bool` is whether it is pinned.
@@ -65,13 +55,6 @@ fn installed() -> Option<&'static Glyphs> {
 pub fn transport_glyph(p: &Painter, c: Pos2, what: &str, col: Color32) {
     if let Some(g) = installed() {
         (g.transport)(p, c, what, col);
-    }
-}
-
-/// [`Glyphs::caption`].
-pub fn paint_glyph(ui: &Ui, c: Caption, maximized: bool, at: Pos2, s: Stroke) {
-    if let Some(g) = installed() {
-        (g.caption)(ui, c, maximized, at, s);
     }
 }
 

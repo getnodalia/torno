@@ -1,6 +1,5 @@
-//! Collected glyph artwork. Caption geometry adapted from VectorCraft (MIT OR Apache-2.0).
-use egui::{Color32, Pos2, Rect, Stroke, Ui, pos2, vec2};
-use torno_ui_kit::icons::glyphs::Caption;
+//! Collected glyph artwork.
+use egui::{Color32, Pos2, Rect, Stroke, pos2, vec2};
 use torno_ui_kit::icons::glyphs::Glyphs;
 
 /// [`Glyphs::transport`]: a history transport mark centred on `c`.
@@ -31,30 +30,6 @@ pub fn transport_glyph(p: &egui::Painter, c: egui::Pos2, what: &str, col: Color3
         _ => {
             tri(1.0, -1.0);
             bar(5.0);
-        }
-    }
-}
-
-/// [`Glyphs::caption`]: a window caption button's mark centred on `at`.
-pub fn paint_glyph(ui: &Ui, c: Caption, maximized: bool, at: egui::Pos2, s: Stroke) {
-    let p = ui.painter();
-    let g = Rect::from_center_size(at, vec2(10.0, 10.0));
-    match c {
-        Caption::Minimize => {
-            p.line_segment([g.left_center(), g.right_center()], s);
-        }
-        // Restore: a front square with the corner of the one behind it.
-        Caption::Maximize if maximized => {
-            let front = Rect::from_min_max(g.min + vec2(0.0, 2.0), g.max - vec2(2.0, 0.0));
-            p.rect_stroke(front, 0.0, s, egui::StrokeKind::Middle);
-            p.line(vec![g.min + vec2(2.0, 2.0), g.min + vec2(2.0, 0.0), g.right_top(), g.max - vec2(0.0, 2.0), g.max - vec2(2.0, 2.0)], s);
-        }
-        Caption::Maximize => {
-            p.rect_stroke(g, 0.0, s, egui::StrokeKind::Middle);
-        }
-        Caption::Close => {
-            p.line_segment([g.left_top(), g.right_bottom()], s);
-            p.line_segment([g.right_top(), g.left_bottom()], s);
         }
     }
 }
@@ -180,7 +155,6 @@ pub fn cross(p: &egui::Painter, r: Rect, s: Stroke) {
 /// Torno's code-drawn glyphs, as the kit draws them ([`torno_ui_kit::icons::glyphs`]).
 pub static GLYPHS: Glyphs = Glyphs {
     transport: transport_glyph,
-    caption: paint_glyph,
     badge,
     pin: pin_icon,
     cross,

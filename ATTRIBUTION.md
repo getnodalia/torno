@@ -154,7 +154,7 @@ Editable drawing code, native projects and shipped exports are collected under `
 | assets/icons/app/shared/source/windows_ico.rs | Torno contributors | Original Torno resource data or drawing code, collected without redesign | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | assets/icons/app/windows/exports/torno-executable.ico | Torno contributors; source portrait: Wikimedia Commons | Torno app icon, generated from assets/icons/app/shared/source/torno-portrait-512.rgba: portrait of Henry Maudslay over the app colour | MIT OR Apache-2.0; source portrait: public domain |
 | assets/icons/app/windows/exports/torno.ico | Torno contributors; source portrait: Wikimedia Commons | Torno app icon, generated from assets/icons/app/shared/source/torno-portrait-512.rgba: portrait of Henry Maudslay over the app colour | MIT OR Apache-2.0; source portrait: public domain |
-| crates/look/src/glyphs.rs | Torno / VectorCraft contributors | Original glyphs; caption geometry adapted from VectorCraft titlebar.rs (https://github.com/storytold/vectorcraft) | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
+| crates/look/src/glyphs.rs | Torno contributors | Original glyphs | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | crates/ui-egui/src/icons/markers.rs | Torno contributors | Original Torno resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
 | crates/ui-egui/src/icons/navigation.rs | Torno contributors | Original Torno resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
 | crates/look/src/compass.rs | Torno contributors | Original Torno resource data or drawing code, collected without redesign | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
