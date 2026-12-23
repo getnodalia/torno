@@ -669,8 +669,8 @@ fn show_delete_sheet(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(sheet) = drawing.sheets.iter().find(|sheet| sheet.id == sheet_id) else { return };
     let label = app.tr("cmd.drawing_sheet_delete");
     let message = torno_ui_text::format("ui.drawing_sheets.delete_confirm", &[("name", &sheet.name)]);
-    let (closed, answer) = ui_kit::Confirm::new(egui::Id::unique(("drawing_delete_sheet", pending)), "delete", label)
-        .tone(ui_kit::Tone::Danger)
+    let (closed, answer) = crate::confirm::Confirm::new(egui::Id::unique(("drawing_delete_sheet", pending)), "delete", label)
+        .tone(crate::confirm::Tone::Danger)
         .actions(label, app.tr("ui.cancel"), None)
         .show(ctx, true, |ui| {
             ui.label(message);

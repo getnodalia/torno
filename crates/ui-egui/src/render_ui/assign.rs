@@ -573,7 +573,7 @@ pub(crate) fn replacement_dialog(app: &mut SolveApp, ctx: &egui::Context) {
     let entries: Vec<_> = entries.into_iter().filter(|entry| entry["available"] != false).collect();
     let mut selected = app.render_workspace.view.assign.replacement_index;
     let title = app.tr("render.replace_all").to_string();
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("render_replace_look"), "reorder", &title)
+    let (closed, action) = crate::confirm::Confirm::new(egui::Id::unique("render_replace_look"), "reorder", &title)
         .actions(&title, app.tr_label("Cancel"), None)
         .show(ctx, !entries.is_empty(), |ui| {
             ui_kit::text(ui, from["name"].as_str().unwrap_or(""), ui_kit::Text::Inline);

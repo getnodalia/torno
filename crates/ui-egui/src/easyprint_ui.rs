@@ -109,7 +109,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(params) = app.easyprint.ask.clone() else { return };
     let _language = torno_ui_text::scope(&app.preferences.language);
     let (closed, action) =
-        ui_kit::Confirm::new(egui::Id::unique("sc_easyprint_confirm"), "mesh_export", torno_ui_text::tr_label("Open with EasyPrint"))
+        crate::confirm::Confirm::new(egui::Id::unique("sc_easyprint_confirm"), "mesh_export", torno_ui_text::tr_label("Open with EasyPrint"))
             .actions("Upload", "Cancel", None)
             .show(ctx, true, |ui| {
                 ui_kit::text(ui, torno_ui_text::tr("ui.easyprint_consent"), ui_kit::Text::Report("easyprint_consent", false));

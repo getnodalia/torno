@@ -3,9 +3,9 @@
 //! design means stays Torno's own: sketch, selection, workspace and analysis colours, the
 //! navigator axes, previews and the colour vision variants are not touched here.
 //!
-//! The dark palette is NDL's dark one lifted a few steps, as in Forja: NDL's near-black frame reads
-//! too dark around a 3D view over a long session. The steps between the frame, the panels and the
-//! raised surfaces stay NDL's. The 3D view has one flat colour, never a gradient (NDL has none).
+//! The dark palette is the engineering suite's (`nodalia_theme::engineering::lifted_dark`), the same
+//! in Forja, Torno, Vortia, Ábaco and Circuito. The 3D view has one flat colour, never a gradient
+//! (NDL has none).
 
 use crate::Tokens;
 use egui::Color32;
@@ -13,34 +13,19 @@ use nodalia_theme::{Accent, Mode, Palette, Rgba};
 
 /// NDL's light palette with Torno's accent.
 pub const LIGHT: Palette = Mode::Light.palette_with(Accent::Torno);
-/// NDL's dark palette with Torno's accent, lifted ([`lifted_dark`]).
-pub const DARK: Palette = lifted_dark(Mode::Dark.palette_with(Accent::Torno));
+/// The engineering suite's dark palette with Torno's accent.
+pub const DARK: Palette = nodalia_theme::engineering::lifted_dark(Mode::Dark.palette_with(Accent::Torno));
 
 /// The palette of `dark` or light.
 pub const fn palette(dark: bool) -> Palette {
     if dark { DARK } else { LIGHT }
 }
 
-const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
-    Rgba::new(r, g, b, 255)
-}
-
-/// NDL's dark palette with its surfaces, controls and borders lifted, the same values as Forja's.
-const fn lifted_dark(mut p: Palette) -> Palette {
-    p.surface_window = rgb(25, 27, 33);
-    p.surface_panel = rgb(36, 39, 48);
-    p.surface_raised = rgb(45, 49, 60);
-    p.surface_sunken = rgb(30, 32, 40);
-    p.surface_overlay = rgb(45, 49, 60);
-    p.text_tertiary = rgb(152, 158, 177);
-    p.border_subtle = rgb(52, 57, 70);
-    p.border_default = rgb(82, 89, 108);
-    p.control_bg = rgb(45, 49, 60);
-    p.control_bg_hover = rgb(54, 59, 72);
-    p.control_bg_pressed = rgb(65, 71, 87);
-    p.control_bg_disabled = rgb(36, 39, 48);
-    p.control_field_bg = rgb(30, 32, 40);
-    p
+/// The fill of fields and controls, the one `nodalia_theme::engineering::field` paints: it reads
+/// without an outline on a panel and on the raised surface of a dialog.
+pub const fn field_fill(p: &Palette) -> Rgba {
+    let (bg, raised) = (p.control_bg, p.surface_raised);
+    if bg.r == raised.r && bg.g == raised.g && bg.b == raised.b { p.control_bg_hover } else { bg }
 }
 
 /// An NDL colour as egui's, opaque.
@@ -107,9 +92,9 @@ pub const fn apply(mut t: Tokens, dark: bool) -> Tokens {
     t.dialog_rule = c(p.border_subtle);
     t.dialog_border = c(p.border_subtle);
     t.dialog_label = c(p.text_secondary);
-    t.control_fill = c(p.control_field_bg);
+    t.control_fill = c(field_fill(&p));
     t.control_border = c(p.border_default);
-    t.field = c(p.control_field_bg);
+    t.field = c(field_fill(&p));
     t.overlay = ca(p.surface_overlay, 240);
     t.form_ink = c(p.text_primary);
     t.form_dim = c(p.text_secondary);

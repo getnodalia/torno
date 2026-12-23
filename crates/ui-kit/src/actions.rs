@@ -236,43 +236,6 @@ pub fn keyboard(ctx: &egui::Context, ok_enabled: bool) -> Action {
     }
 }
 
-/// First-letter accelerators (#9841): a typed character answers the visible button whose
-/// translated label starts with it. The match is on the typed glyph (`Event::Text`), not the
-/// physical key, so it works on any keyboard layout, and on the label after translation, so a
-/// German dialog answers N, A and S. Ambiguous letters do nothing; a matched but disabled
-/// button still swallows the key so it cannot reach the app behind the dialog. A focused text
-/// editor keeps the keystroke, as with Enter in [`keyboard`]. The host's preference gates the
-/// whole accelerator ([`super::set_dialog_mnemonics`]); this runs only when it is on.
-pub(super) fn first_letter_action(ctx: &egui::Context, candidates: &[(Action, &str, bool)]) -> Action {
-    if ctx.memory(|m| m.focused().is_some()) {
-        return Action::None;
-    }
-    ctx.input_mut(|i| {
-        let hit = i.events.iter().enumerate().find_map(|(index, event)| match event {
-            egui::Event::Text(text) => {
-                let mut letters = text.chars();
-                let (Some(ch), None) = (letters.next(), letters.next()) else {
-                    return None;
-                };
-                let mut matches = candidates.iter().filter(|(_, label, _)| {
-                    torno_ui_text::tr_label(label).trim().chars().next().is_some_and(|first| first.to_lowercase().eq(ch.to_lowercase()))
-                });
-                let (action, live) = match (matches.next(), matches.next()) {
-                    (Some((action, _, live)), None) => (*action, *live),
-                    _ => return None,
-                };
-                Some((index, action, live))
-            }
-            _ => None,
-        });
-        if let Some((index, action, live)) = hit {
-            i.events.remove(index);
-            return if live { action } else { Action::None };
-        }
-        Action::None
-    })
-}
-
 /// Pinned actions with optional Apply, compute status and keyboard selection mark.
 #[derive(Default)]
 pub struct Footer<'a> {
@@ -280,10 +243,8 @@ pub struct Footer<'a> {
     pub status: Option<&'a str>,
     pub selected: Option<Action>,
     pub danger: bool,
-    pub confirm: bool,
     /// Parent surface corners; the footer inherits only its two bottom corners.
     pub corners: Option<egui::CornerRadius>,
-    pub secondary_left: bool,
     /// Nothing to apply yet (nothing changed since the dialog opened or since the last Apply):
     /// Apply is drawn and reported disabled, and clicking it does nothing (#8561).
     pub nothing_to_apply: bool,
@@ -301,15 +262,12 @@ pub(super) fn footer_with_left(
     options: Footer<'_>,
     left: impl FnOnce(&mut Ui),
 ) -> Action {
-    let Footer { apply: apply_label, status, selected, danger, confirm, corners, secondary_left, nothing_to_apply } = options;
+    let Footer { apply: apply_label, status, selected, danger, corners, nothing_to_apply } = options;
     let t = Tokens::get();
     let ok_enabled = ok_enabled && !ok_label.is_empty();
     // The footer is a full-width band (the card has no margin of its own): its own fill, a rule
     // on top, and the buttons right-aligned with 10 pt above/below and 12 pt at the sides.
-    let (band, _) = ui.allocate_exact_size(
-        vec2(dimension(ui.available_width()), t.form_footer_height + if confirm { t.space_4 } else { 0.0 }),
-        egui::Sense::hover(),
-    );
+    let (band, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), t.form_footer_height), egui::Sense::hover());
     let corners = corners.unwrap_or(egui::CornerRadius::same(t.radius_xl));
     ui.painter().rect_filled(
         band,
@@ -324,7 +282,7 @@ pub(super) fn footer_with_left(
     let mut action = if ui.is_enabled() { keyboard(ui.ctx(), ok_enabled) } else { Action::None };
     let look = ActionLook::new(ok_enabled, !nothing_to_apply, selected, danger);
     if apply_label.is_some() {
-        let live = if confirm { !nothing_to_apply } else { look.live(Action::Apply) };
+        let live = look.live(Action::Apply);
         torno_ui_registry::publish_count("dialog:apply:enabled", f64::from(live && ui.is_enabled()));
     }
     let mut actions_left = inner.right();
@@ -332,7 +290,7 @@ pub(super) fn footer_with_left(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = t.space_6;
             for (label, kind) in [(ok_label, Action::Ok), (apply_label.unwrap_or(""), Action::Apply), (cancel_label, Action::Cancel)] {
-                if (kind == Action::Apply && (apply_label.is_none() || confirm)) || (kind == Action::Ok && ok_label.is_empty()) || label.is_empty() {
+                if (kind == Action::Apply && apply_label.is_none()) || (kind == Action::Ok && ok_label.is_empty()) || label.is_empty() {
                     continue;
                 }
                 let primary = look.primary(kind);
@@ -353,34 +311,6 @@ pub(super) fn footer_with_left(
     });
     let left_rect = egui::Rect::from_min_max(inner.min, egui::pos2((actions_left - t.space_8).max(inner.left()), inner.bottom()));
     ui.scope_builder(egui::UiBuilder::new().max_rect(left_rect).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-        if let Some(label) = apply_label.filter(|_| confirm) {
-            let marked = selected == Some(Action::Apply);
-            let tone = if !secondary_left {
-                ButtonTone::Ghost
-            } else if marked {
-                ButtonTone::Selected
-            } else {
-                ButtonTone::Normal
-            };
-            // A confirmation's third choice (Don't Save, Keep) never waited for OK's inputs.
-            let response = ui.add_enabled(!nothing_to_apply, |ui: &mut Ui| {
-                let mut button = styled_button(ui, torno_ui_text::tr_label(label).into(), tone)
-                    .frame(secondary_left)
-                    .selected(marked)
-                    .min_size(vec2(0.0, t.form_button_height));
-                if secondary_left {
-                    ui.spacing_mut().button_padding = vec2(t.space_12, 0.0);
-                    button = button.corner_radius(t.control_radius);
-                }
-                ui.add(button)
-            });
-            pointer_on_hover(ui, &response);
-            torno_ui_registry::publish_target("dialog:apply", response.rect);
-            torno_ui_registry::publish_handle(&format!("dialog:{label}"), response.rect.center());
-            if response.clicked() {
-                action = Action::Apply;
-            }
-        }
         left(ui);
     });
     if let Some(status) = status {

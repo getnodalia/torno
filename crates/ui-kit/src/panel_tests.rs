@@ -903,9 +903,7 @@ fn heading_weight_field_surfaces_and_disclosures_follow_tokens_in_both_themes() 
                     *section += 1;
                 }
             }
-            egui::Shape::Rect(rect) if rect.fill == t.control_fill && rect.stroke.width == 1.0 && rect.stroke.color == t.control_border => {
-                *fields += 1
-            }
+            egui::Shape::Rect(rect) if rect.fill == t.control_fill && rect.stroke == egui::Stroke::NONE => *fields += 1,
             _ => {}
         }
     }
@@ -932,7 +930,7 @@ fn heading_weight_field_surfaces_and_disclosures_follow_tokens_in_both_themes() 
         assert_eq!(registry::rect_of("dialog:header").unwrap().height(), Tokens::get().form_header_height);
         assert_eq!(title, 1, "the semibold heading is painted once");
         assert_eq!(section, 1, "semibold small caps are letter spaced and painted once");
-        assert!(fields > 0, "the actual text editor has a token field fill and one pixel border");
+        assert!(fields > 0, "the actual text editor has a token field fill and no outline");
     }
     torno_theme::set_dark(previous);
 }
@@ -1512,111 +1510,6 @@ fn page_window_is_as_opaque_as_every_other_window_in_both_themes() {
         let look = nodalia_theme::engineering::Look::new(torno_theme::ndl::palette(dark));
         let island = nodalia_theme::engineering::island(&look);
         assert_eq!(page, island.fill, "{dark}: the page window is the island of the Engineering suite");
-    }
-    torno_theme::set_dark(previous);
-}
-
-#[test]
-fn confirm_routes_enter_escape_selected_answers_and_blocks_background_clicks() {
-    for (key, valid, selected, expected) in [
-        (egui::Key::Enter, true, Action::Ok, Action::Ok),
-        (egui::Key::Enter, false, Action::Ok, Action::None),
-        (egui::Key::Enter, true, Action::Apply, Action::Apply),
-        (egui::Key::Escape, true, Action::Ok, Action::Cancel),
-    ] {
-        let ctx = crate::test_support::context();
-        let mut action = Action::None;
-        let mut background = false;
-        let mut at = egui::Pos2::ZERO;
-        for pass in 0..5 {
-            let events = match pass {
-                2 => pointer(at, true),
-                3 => pointer(at, false),
-                4 => crate::test_support::key(key),
-                _ => vec![],
-            };
-            registry::clear_handles();
-            crate::test_support::raw_frame(
-                &ctx,
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))),
-                    focused: true,
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    let button = button(ui, "Background", Button::Normal);
-                    at = button.rect.center();
-                    background |= button.clicked();
-                    action = Confirm::new(ui.scope_id().with("modal"), "status_warning", "Save changes?")
-                        .tone(Tone::Warning)
-                        .actions("Save", "Cancel", Some("Don't Save"))
-                        .secondary_left()
-                        .selected(selected)
-                        .detail("Sample Plate")
-                        .show(ui.ctx(), valid, |ui| {
-                            text(ui, "Your changes will be lost.", Text::Report("message", false));
-                        })
-                        .1;
-                },
-            );
-        }
-        assert!(!background, "modal intercepts background pointer events");
-        assert_eq!(action, expected, "{key:?}, valid={valid}, selected={selected:?}");
-        assert_eq!(registry::rect_of("confirm:disc").unwrap().size(), egui::vec2(36.0, 36.0));
-        let (ghost, cancel, primary) =
-            (registry::rect_of("dialog:apply").unwrap(), registry::rect_of("dialog:cancel").unwrap(), registry::rect_of("dialog:ok").unwrap());
-        assert!(ghost.right() < cancel.left() && cancel.right() < primary.left());
-        assert!(registry::rect_of("dialog:note:confirm_detail").is_some());
-    }
-}
-
-#[test]
-fn destructive_confirm_paints_error_primary_with_readable_on_colour_in_both_themes() {
-    let previous = torno_theme::is_dark();
-    for dark in [false, true] {
-        torno_theme::set_dark(dark);
-        let ctx = crate::test_support::context();
-        let mut output = None;
-        for _ in 0..3 {
-            output = Some(crate::test_support::raw_frame(
-                &ctx,
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 700.0))),
-                    focused: true,
-                    ..Default::default()
-                },
-                |ui| {
-                    Confirm::new(ui.scope_id().with("delete"), "delete", "Delete").tone(Tone::Danger).actions("Delete", "Cancel", None).show(
-                        ui.ctx(),
-                        true,
-                        |ui| {
-                            text(ui, "These features will be deleted:", Text::Report("message", false));
-                        },
-                    );
-                },
-            ));
-        }
-        let t = Tokens::get();
-        let primary = registry::rect_of("dialog:ok").unwrap();
-        let shapes = output.unwrap().shapes;
-        let mut painted_fill = false;
-        for shape in &shapes {
-            crate::test_support::each_shape(&shape.shape, &mut |s| {
-                painted_fill |= matches!(s, egui::Shape::Rect(r) if r.rect == primary && r.fill == t.form_error);
-            });
-        }
-        assert!(painted_fill, "{dark}: primary must use form_error");
-        let ink = if torno_theme::contrast_ratio(t.on_accent, t.form_error) >= 4.5 { t.on_accent } else { t.tab_on_fill_dark };
-        assert!(torno_theme::contrast_ratio(ink, t.form_error) >= 4.5);
-        let mut painted_ink = false;
-        for shape in &shapes {
-            crate::test_support::each_shape(&shape.shape, &mut |s| {
-                painted_ink |= matches!(s, egui::Shape::Text(text) if primary.contains(text.pos) && text.galley.job.text == "Delete"
-                    && text.galley.job.sections.iter().all(|section| section.format.color == ink));
-            });
-        }
-        assert!(painted_ink, "{dark}: destructive primary text must use readable on-colour");
     }
     torno_theme::set_dark(previous);
 }

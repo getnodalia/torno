@@ -898,7 +898,7 @@ fn system_windows_and_prompts_only_use_kit_frames_without_allowances() {
                 }
             } else if path.extension().is_some_and(|n| n == "rs") {
                 let source = std::fs::read_to_string(&path).unwrap();
-                if source.contains("ui_kit::Window::") || source.contains("ui_kit::Confirm::") {
+                if source.contains("ui_kit::Window::") || source.contains("confirm::Confirm::") {
                     let found = window_frame_violations(&source);
                     if !found.is_empty() {
                         failures.push(format!("{}: {found:?}", path.display()));

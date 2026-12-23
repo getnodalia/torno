@@ -141,13 +141,14 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let _language = torno_ui_text::scope(&app.preferences.language);
     let hosts = prompt.hosts.iter().map(|h| format!("\\\\{h}")).collect::<Vec<_>>().join(", ");
     let detail = torno_ui_text::format("network.prompt_detail", &[("host", &hosts)]);
-    let (closed, action) = ui_kit::Confirm::new(egui::Id::unique("sc_network_prompt"), "status_warning", torno_ui_text::tr("network.prompt_title"))
-        .tone(ui_kit::Tone::Warning)
-        .actions(torno_ui_text::tr("network.allow_once"), torno_ui_text::tr("ui.cancel"), Some(torno_ui_text::tr("network.always_allow")))
-        .selected(ui_kit::Action::Cancel)
-        .show(ctx, true, |ui| {
-            ui_kit::text(ui, &detail, ui_kit::Text::Report("network_prompt", false));
-        });
+    let (closed, action) =
+        crate::confirm::Confirm::new(egui::Id::unique("sc_network_prompt"), "status_warning", torno_ui_text::tr("network.prompt_title"))
+            .tone(crate::confirm::Tone::Warning)
+            .actions(torno_ui_text::tr("network.allow_once"), torno_ui_text::tr("ui.cancel"), Some(torno_ui_text::tr("network.always_allow")))
+            .selected(ui_kit::Action::Cancel)
+            .show(ctx, true, |ui| {
+                ui_kit::text(ui, &detail, ui_kit::Text::Report("network_prompt", false));
+            });
     let mut chosen = match action {
         ui_kit::Action::Ok => Some(Answer::Once),
         ui_kit::Action::Apply => Some(Answer::Always),

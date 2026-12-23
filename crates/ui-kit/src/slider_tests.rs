@@ -21,24 +21,9 @@ fn blur_meter_boundaries_and_off_thumb() {
             });
             out.textures_delta.clear();
             assert_eq!(value, radius, "drawing cannot round persisted fractional values");
-            assert_eq!(out.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Circle(_))).count(), 1, "off/solid thumb has no native duplicate");
             let hit = registry::rect_of("dialog:slider_track:").expect("blur slider track");
-            assert_eq!(
-                out.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect.left() < hit.right())).count(),
-                2,
-                "off/solid track has no native rail or backing rectangle"
-            );
-            let thumb = out
-                .shapes
-                .iter()
-                .rev()
-                .find_map(|s| match &s.shape {
-                    egui::Shape::Circle(c) if c.radius == t.space_8 => Some(c),
-                    _ => None,
-                })
-                .unwrap();
-            assert_eq!(thumb.fill, if radius == 0.0 { egui::Color32::TRANSPARENT } else { t.form_primary });
-            assert_eq!(thumb.stroke.color, if radius == 0.0 { t.form_dim } else { t.form_primary });
+            let accent = if radius == 0.0 { t.form_dim } else { t.form_primary };
+            assert_capsule(&out.shapes, hit, accent, (radius / 40.0) as f32, 1.0);
         }
     }
 }
@@ -76,20 +61,12 @@ fn every_slider_option_uses_the_same_token_thumb_in_both_themes() {
                     },
                 );
                 output.textures_delta.clear();
-                let thumb = output
-                    .shapes
-                    .iter()
-                    .rev()
-                    .find_map(|s| match &s.shape {
-                        egui::Shape::Circle(c) if c.radius == t.space_8 => Some(c),
-                        _ => None,
-                    })
-                    .expect("shared kit thumb");
-                assert_eq!(thumb.stroke.width, t.space_2);
-                // Disabled chrome uses egui's standard painter fade; geometry stays identical.
+                let hit = registry::rect_of("dialog:slider_track:").expect("slider track");
+                // Disabled chrome fades with the rest of the form; its geometry stays the same.
                 if enabled {
-                    assert_eq!(thumb.fill, t.control_fill);
-                    assert_eq!(thumb.stroke.color, t.form_primary);
+                    assert_capsule(&output.shapes, hit, t.form_primary, 0.5, 1.0);
+                } else {
+                    assert_eq!(circles(&output.shapes).len(), 2, "a disabled slider keeps its thumb and the thumb's shade");
                 }
                 assert_eq!(value, 1.0);
             }
@@ -109,7 +86,7 @@ fn slider_steps_endpoints_disabled_input_and_hidden_editor_keep_native_behaviour
             ui.add_enabled_ui(enabled, |ui| {
                 let response = slider(ui, &mut value, min..=max, Slider { step: Some(0.05), show_value, integer, ..Default::default() });
                 track.set(registry::rect_of("dialog:slider_track:").expect("slider track"));
-                assert_eq!(response.rect.height(), Tokens::get().control_height);
+                assert!(response.rect.height() <= Tokens::get().control_height, "a slider fits a form row");
             });
         };
         test_support::frame(&ctx, vec![], &mut draw);
@@ -234,13 +211,46 @@ fn narrow_sliders_do_not_retain_native_chrome_when_the_handle_range_reverses() {
                     slider(ui, &mut value, 0.0..=2.0, Slider { show_value: false, ..Default::default() });
                 });
                 let hit = registry::rect_of("dialog:slider_track:").expect("narrow slider track");
-                assert!(hit.width() < 28.0, "the fixture must constrain the native track");
                 assert_slider_paint(&output.shapes, hit, Tokens::get(), saved, false, 1.0);
                 assert_eq!(value, saved);
             }
         }
     }
     torno_theme::set_dark(previous);
+}
+
+#[test]
+fn a_short_rows_slider_stays_inside_its_row() {
+    let ctx = crate::test_support::context();
+    for width in [30.0_f32, 44.0, 51.0, 120.0] {
+        let mut value = 0.5;
+        let mut used = 0.0;
+        for _ in 0..2 {
+            let _ = slider_test_frame(&ctx, Vec::new(), |ui| {
+                let row = ui
+                    .allocate_ui(egui::vec2(width, 28.0), |ui| slider(ui, &mut value, 0.0..=1.0, Slider { show_value: false, ..Default::default() }));
+                used = row.inner.rect.width();
+            });
+        }
+        assert!(used <= width + 0.5, "a {width} pt row holds its slider: {used}");
+    }
+}
+
+#[test]
+fn rows_of_sliders_with_an_editor_do_not_widen_their_panel() {
+    let ctx = crate::test_support::context();
+    let mut widths = Vec::new();
+    for _ in 0..2 {
+        widths.clear();
+        let _ = slider_test_frame(&ctx, Vec::new(), |ui| {
+            for name in ["Metallic", "Roughness", "Opacity"] {
+                let mut value = 0.5;
+                row(ui, name, |ui| mixed_slider(ui, &mut value, 0.0..=1.0, None));
+                widths.push(ui.min_rect().width());
+            }
+        });
+    }
+    assert!(widths.iter().all(|w| *w <= 280.5), "every row keeps the panel's width: {widths:?}");
 }
 
 fn slider_test_frame(ctx: &egui::Context, events: Vec<egui::Event>, mut add: impl FnMut(&mut Ui)) -> egui::FullOutput {
@@ -255,30 +265,53 @@ fn slider_test_frame(ctx: &egui::Context, events: Vec<egui::Event>, mut add: imp
     )
 }
 
-/// Assert observable paint geometry, including absence of a surface-coloured backing.
-/// `shapes` is only the slider's paint span; parent/sibling paints are checked separately.
-fn assert_slider_paint(shapes: &[egui::epaint::ClippedShape], hit: Rect, t: Tokens, value: f64, show_value: bool, opacity: f32) {
-    let track = Rect::from_center_size(hit.center(), vec2((hit.width() - 2.0 * hit.height() / 2.5).max(0.0), t.space_4));
-    let center = pos2(egui::lerp(track.x_range(), (value / 2.0) as f32), track.center().y);
-    let circles: Vec<_> = shapes.iter().filter_map(|s| if let egui::Shape::Circle(c) = &s.shape { Some(c) } else { None }).collect();
-    assert_eq!(circles.len(), 1, "no duplicate native handle, even at the very edge");
-    let thumb = circles[0];
-    assert_eq!(thumb.center, center, "the custom thumb reaches the native input endpoints");
-    assert_eq!(thumb.radius, t.space_8);
-    assert_eq!(thumb.fill, t.control_fill.gamma_multiply(opacity));
-    assert_eq!(thumb.stroke, egui::Stroke::new(t.space_2, t.form_primary.gamma_multiply(opacity)));
-    let rails: Vec<_> = shapes
-        .iter()
-        .filter_map(|s| match &s.shape {
+/// Every shape painted, with groups opened.
+fn flat(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::Shape> {
+    fn open(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(inner) => inner.iter().for_each(|s| open(s, out)),
+            egui::Shape::Noop => {}
+            other => out.push(other.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    shapes.iter().for_each(|s| open(&s.shape, &mut out));
+    out
+}
+
+fn circles(shapes: &[egui::epaint::ClippedShape]) -> Vec<egui::epaint::CircleShape> {
+    flat(shapes).into_iter().filter_map(|s| if let egui::Shape::Circle(c) = s { Some(c) } else { None }).collect()
+}
+
+/// The capsule: a well, the accent bar up to the thumb, the thumb's shade and the thumb. Nothing of
+/// egui's own rail or handle, and no backing rectangle that would flatten a translucent parent.
+fn assert_capsule(shapes: &[egui::epaint::ClippedShape], hit: Rect, accent: egui::Color32, share: f32, opacity: f32) {
+    let circles = circles(shapes);
+    assert_eq!(circles.len(), 2, "the thumb and its shade, even at the very edge");
+    let thumb = &circles[1];
+    assert_eq!(thumb.fill, egui::Color32::WHITE.gamma_multiply(opacity));
+    let rails: Vec<_> = flat(shapes)
+        .into_iter()
+        .filter_map(|s| match s {
             egui::Shape::Rect(r) if r.rect.left() < hit.right() => Some(r),
             _ => None,
         })
         .collect();
-    assert_eq!(rails.len(), 2, "only the token track and filled portion; no native rail or backing rectangle");
-    assert_eq!(rails[0].rect, track);
-    assert_eq!(rails[0].fill, t.dialog_rule.gamma_multiply(opacity));
-    assert_eq!(rails[1].rect, Rect::from_min_max(track.min, pos2(center.x, track.bottom())));
-    assert_eq!(rails[1].fill, t.form_primary.gamma_multiply(opacity));
+    assert_eq!(rails.len(), 2, "only the well and the filled bar");
+    let (well, bar) = (&rails[0], &rails[1]);
+    let round = well.rect.height() / 2.0;
+    let center = egui::lerp(well.rect.left() + round..=well.rect.right() - round, share);
+    assert!((thumb.center.x - center).abs() < 0.6, "the thumb is at its value: {} for {center}", thumb.center.x);
+    assert!(well.rect.expand(0.5).contains_rect(bar.rect), "the bar stays inside the capsule");
+    assert!(bar.rect.right() >= thumb.center.x, "the bar reaches the thumb");
+    assert_eq!(bar.fill, accent.gamma_multiply(opacity));
+    assert_eq!((well.stroke, bar.stroke), (egui::Stroke::NONE, egui::Stroke::NONE), "no outlines");
+}
+
+/// [`assert_capsule`] for a slider from 0 to 2, with its value box beside it or without one.
+/// `shapes` is only the slider's paint span; parent and sibling paints are checked separately.
+fn assert_slider_paint(shapes: &[egui::epaint::ClippedShape], hit: Rect, t: Tokens, value: f64, show_value: bool, opacity: f32) {
+    assert_capsule(shapes, hit, t.form_primary, (value / 2.0) as f32, opacity);
     let editor: Vec<_> = shapes.iter().filter_map(|s| if let egui::Shape::Text(text) = &s.shape { Some(text) } else { None }).collect();
     if show_value {
         assert!(
@@ -369,7 +402,7 @@ fn clipping_out_the_native_track_preserves_the_editor_when_the_paint_signature_d
         });
         assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect.left() > hit.right())));
         assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(text) if text.galley.text() == "1.00")));
-        assert_eq!(output.shapes.iter().filter(|s| matches!(s.shape, egui::Shape::Circle(_))).count(), 1, "only the clipped custom thumb is added");
+        assert!(circles(&output.shapes).is_empty(), "a capsule out of the clip paints nothing");
         assert_eq!(value, 1.0);
     }
     torno_theme::set_dark(previous);
@@ -476,11 +509,9 @@ fn disabled_and_invisible_sliders_keep_native_input_and_paint_suppression() {
                 if visible {
                     let tree = idle.platform_output.accesskit_update.as_ref().expect("disabled accessibility tree");
                     assert!(tree.nodes.iter().any(|(_, n)| n.role() == egui::accesskit::Role::Slider && n.is_disabled()));
-                    let circles: Vec<_> =
-                        idle.shapes.iter().filter_map(|s| if let egui::Shape::Circle(c) = &s.shape { Some(c) } else { None }).collect();
-                    assert_eq!(circles.len(), 1, "disabled slider still has only the token thumb");
-                    assert_eq!(circles[0].radius, Tokens::get().space_8);
-                    assert_ne!(circles[0].fill, Tokens::get().control_fill, "native disabled fade remains active");
+                    let circles = circles(&idle.shapes);
+                    assert_eq!(circles.len(), 2, "a disabled slider still has its thumb");
+                    assert_ne!(circles[1].fill, egui::Color32::WHITE, "the disabled fade stays");
                 } else {
                     assert!(idle.shapes.iter().all(|s| matches!(s.shape, egui::Shape::Noop)), "invisible slider paints no chrome or editor");
                 }

@@ -1,5 +1,12 @@
 use super::*;
-use crate::test_support::*;
+use crate::fonts::test_context;
+
+/// One frame of `ctx` in an 1600×1000 window.
+fn frame(ctx: &egui::Context, events: Vec<egui::Event>, mut add: impl FnMut(&mut egui::Ui)) {
+    let screen = Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1600.0, 1000.0)));
+    let input = egui::RawInput { events, screen_rect: screen, focused: true, ..Default::default() };
+    ctx.run_ui(input, |ui| add(ui)).textures_delta.clear();
+}
 
 /// The share of a turn an arc of `points` sweeps clockwise (y down) round `centre`.
 fn swept(points: &[Pos2], centre: Pos2) -> f32 {
@@ -102,8 +109,7 @@ fn the_countdown_ring_follows_the_time_left() {
 /// no room, or none a screen has, draws nothing.
 #[test]
 fn the_card_sits_at_the_bottom_of_the_free_part() {
-    install_catalog();
-    let ctx = context();
+    let ctx = test_context();
     let free = Rect::from_min_size(pos2(50.0, 40.0), vec2(800.0, 500.0));
     let mut shown = Vec::new();
     frame(&ctx, Vec::new(), |ui| {
