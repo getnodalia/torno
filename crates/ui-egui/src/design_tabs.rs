@@ -7,6 +7,7 @@ use crate::SolveApp;
 use crate::ui_kit::{Container, Surface};
 use egui::{Id, Key, Rect, Sense, vec2};
 use nodalia_theme::engineering::{TitleAction, menu};
+use torno_theme::Tokens;
 
 /// The longest name a design takes (as `component.rename` accepts).
 const MAX_NAME: usize = 128;
@@ -98,7 +99,12 @@ fn rename_field(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, 
         return;
     };
     let id = Id::unique("design_tab_rename");
-    let width = ui.painter().layout_no_wrap(editing.text.clone(), egui::FontId::proportional(14.0), egui::Color32::PLACEHOLDER).size().x + 28.0;
+    let width = ui
+        .painter()
+        .layout_no_wrap(editing.text.clone(), egui::FontId::proportional(Tokens::get().font_heading), egui::Color32::PLACEHOLDER)
+        .size()
+        .x
+        + 28.0;
     let rect = Rect::from_min_size(tab.min, vec2(width.max(tab.width()), tab.height())).shrink2(vec2(4.0, 5.0));
     let out = ui.put(rect, |ui: &mut egui::Ui| crate::ui_kit::bounded_cell_editor(ui, id, &mut editing.text, "", false, MAX_NAME));
     torno_ui_registry::publish_rect("tab:rename", out.rect);

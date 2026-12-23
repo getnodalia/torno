@@ -130,7 +130,7 @@ pub fn radial_menu(ui: &mut Ui, center: Pos2, items: &[Item], hot: Option<usize>
         shape.paint(&painter, center, index, fill, Stroke::new(1.0, edge));
 
         let middle = center + Vec2::angled(direction(index)) * MIDDLE;
-        let target = Rect::from_center_size(middle, vec2(60.0, 42.0));
+        let target = Rect::from_center_size(middle, vec2(2.5 * t.space_24, t.space_24 + t.space_16 + t.space_2));
         let response = ui.interact(target, ui.scope_id().with(("torno_radial", index)), Sense::hover());
         torno_ui_registry::publish_target(&format!("radial:{}", item.id), target);
         let icon = Rect::from_center_size(middle - vec2(0.0, t.space_6), Vec2::splat(t.space_24));

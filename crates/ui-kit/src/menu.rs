@@ -75,14 +75,14 @@ impl Menu {
     /// A rule between two groups of rows.
     pub fn separator(ui: &mut Ui) {
         let t = Tokens::get();
-        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 11.0), Sense::hover());
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.space_10), Sense::hover());
         ui.painter().hline(line.x_range().shrink(t.space_8), line.center().y, t.tertiary_border(t.dialog_rule));
     }
 
     /// The name of the group of rows under it.
     pub fn heading(ui: &mut Ui, label: &str) {
         let t = Tokens::get();
-        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.space_24), Sense::hover());
         let words = ui.painter().layout_no_wrap(tr_label(label).to_string(), crate::type_face::semibold(t.font_small), t.form_dim);
         let at = line.left_center() + vec2(t.space_8, -words.size().y / 2.0);
         ui.painter().galley(at, words, t.form_dim);

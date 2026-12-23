@@ -149,7 +149,7 @@ fn with_several_holes_on_a_face_each_has_a_marker_that_drags_or_takes_out_only_i
     if let Some(crate::dialogs::Kind::Hole { diameter, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
         *diameter = "0.5 mm".into();
     }
-    let spots = [Vec3::new(8.0, 8.0, 20.0), Vec3::new(20.0, 22.0, 20.0), Vec3::new(32.0, 8.0, 20.0)];
+    let spots = [Vec3::new(8.0, 8.0, 20.0), Vec3::new(20.0, 22.0, 20.0), Vec3::new(33.0, 8.0, 20.0)];
     for p in spots {
         let at = screen(&mut h, p);
         h.step(&json!({"click": at})).unwrap();

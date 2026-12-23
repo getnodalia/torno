@@ -800,8 +800,9 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui) -> Option<Entry> {
         let width = (ui.available_width() - button_size - ui.spacing().item_spacing.x).max(1.0);
         let search = ui
             .allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                // The card is told apart by its ground, so never the panel's own.
                 egui::Frame::NONE
-                    .fill(t.timeline_item)
+                    .fill(if t.timeline_item == t.panel { t.control_fill } else { t.timeline_item })
                     .corner_radius(t.control_radius)
                     .inner_margin(egui::Margin::symmetric(t.space_6 as i8, t.space_4 as i8))
                     .show(ui, |ui| {

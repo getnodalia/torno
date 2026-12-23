@@ -23,7 +23,7 @@ impl SettingsBadgeTone {
     fn colors(self) -> (Color32, Color32) {
         let t = Tokens::get();
         match self {
-            Self::Neutral => (t.form_dim, t.control_fill),
+            Self::Neutral => (t.form_dim, t.dialog_footer),
             Self::Accent => (t.selected_ink, t.selected_bg),
             Self::Warning => (t.pref_note, t.pref_note_fill),
             Self::Success => (t.pref_ok, t.pref_ok_fill),

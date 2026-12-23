@@ -1,3 +1,4 @@
+#![cfg(test)]
 use super::fixtures::*;
 use super::inventory::{OLD_AXES, RADII, RETIRED, radius, renamed};
 use super::*;

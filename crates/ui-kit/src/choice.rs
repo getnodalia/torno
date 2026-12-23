@@ -105,19 +105,17 @@ pub fn text_emphasis(ui: &mut Ui, bold: &mut bool, italic: &mut bool, bold_enabl
         ("Italic", egui::RichText::new("I").size(t.font_body).italics(), italic, labels.italic, true),
     ];
     for (key, letter, on, name, usable) in letters {
-        let response = ui
-            .add_enabled_ui(usable, |ui| {
-                let (mut response, ink) = toggle(ui, Vec2::splat(t.control_height), *on);
-                if response.clicked() {
-                    *on = !*on;
-                    response.mark_changed();
-                }
-                let galley = egui::WidgetText::from(letter).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body);
-                ui.painter().galley(response.rect.center() - galley.size() / 2.0, galley, ink);
-                response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), *on, name));
-                response
-            })
-            .inner;
+        let response = ui.add_enabled(usable, |ui: &mut Ui| {
+            let (mut response, ink) = toggle(ui, Vec2::splat(t.control_height), *on);
+            if response.clicked() {
+                *on = !*on;
+                response.mark_changed();
+            }
+            let galley = egui::WidgetText::from(letter).into_galley(ui, None, f32::INFINITY, egui::TextStyle::Body);
+            ui.painter().galley(response.rect.center() - galley.size() / 2.0, galley, ink);
+            response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), *on, name));
+            response
+        });
         publish_target_as(&format!("dialog:{key}"), &format!("dialog:emphasis:{key}"), response.rect);
         response.backing_on_hover_text(name).backing_on_disabled_hover_text(labels.no_bold);
     }
@@ -141,13 +139,12 @@ pub fn tool_choices<'a>(ui: &mut Ui, label: &str, current: &str, choices: &[Tool
         for choice in choices {
             let on = choice.key == current;
             let size = Vec2::splat(t.sketch_mode_size);
-            let response = ui
-                .add_enabled_ui(choice.enabled, |ui| {
-                    let (response, _) = toggle(ui, size, on);
-                    paint_toggle_icon(ui, response.rect.shrink(t.space_6), choice.icon);
-                    response
-                })
-                .inner;
+            // `add_enabled`, not a scope: a scope can't tell a wrapping row how wide it wants to be.
+            let response = ui.add_enabled(choice.enabled, |ui: &mut Ui| {
+                let (response, _) = toggle(ui, size, on);
+                paint_toggle_icon(ui, response.rect.shrink(t.space_6), choice.icon);
+                response
+            });
             publish_target(&format!("sketch_palette:feature:{}", choice.key), response.rect);
             response.widget_info(|| WidgetInfo::selected(Role::Button, choice.enabled, on, choice.label));
             if response.backing_on_hover_text(choice.label).clicked() {

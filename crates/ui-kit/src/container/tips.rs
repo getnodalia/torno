@@ -113,6 +113,6 @@ impl Container {
     pub fn tooltip_frame(self, ctx: &Context) -> Frame {
         let t = Tokens::get();
         let frame = self.frame(ctx, t.dialog_body, Side::Right).stroke(t.primary_border(t.dialog_border));
-        frame.inner_margin(Margin::symmetric(8, 4))
+        frame.inner_margin(Margin::symmetric(t.space_8 as i8, t.space_4 as i8))
     }
 }

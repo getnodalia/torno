@@ -30,7 +30,7 @@ pub fn assistant_entry(ui: &Ui, response: &Response, state: AssistantEntryState,
         t: &t,
         // The mark stands out from the icon under it by a rim of what is behind both.
         behind: touched.map_or(t.app_bar, |fill| t.app_bar.blend(fill)),
-        at: icon.right_top() + vec2(-1.5, 2.5),
+        at: icon.right_top() + vec2(-t.space_2, t.space_3),
     };
     match state {
         AssistantEntryState::Quiet => {}

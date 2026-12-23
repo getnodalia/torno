@@ -83,7 +83,7 @@ fn run_as(s: &Session, cmd: &str, operation: &str, p: &Value) -> Result<Value> {
 }
 
 pub static COMMANDS: &[CommandSpec] = &[
-    CommandSpec::new(CMD, "Toolpath", run).noundo().read_only().any_part().params(
+    CommandSpec::new(CMD, "Toolpath", run).icon("sheet").noundo().read_only().any_part().params(
         concat!("operation: \"facing\" | \"contour\" | \"pocket\" | \"slot\" | \"chamfer\" | \"bore\" | \"drill\"; ", operation_doc!()),
     ),
     CommandSpec::new("cam.setup", "Job setup", setup).at("MANUFACTURE", "SETUP").icon("origin").noundo().read_only().any_part().params(

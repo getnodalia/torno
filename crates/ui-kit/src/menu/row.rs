@@ -116,7 +116,7 @@ impl<'a> MenuItem<'a> {
         // From here the row is filled from its right end, and the label takes what is left.
         let mut end = rect.right() - t.space_8 - trailing;
         if self.submenu {
-            chevron(&painter, pos2(end - 4.0, middle), vec2(4.0, 8.0), true, Stroke::new(1.0, ink(t.form_dim)));
+            chevron(&painter, pos2(end - 4.0, middle), vec2(t.space_4, t.space_8), true, Stroke::new(1.0, ink(t.form_dim)));
             end -= 16.0;
         }
         let tick = Self::trailing_check_width(self.icon, self.checked.is_some());

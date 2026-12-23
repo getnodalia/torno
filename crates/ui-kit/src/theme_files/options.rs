@@ -219,7 +219,7 @@ pub(super) fn read_options(value: Option<&Value>) -> Result<Vec<OptionDef>, Stri
             return Err(format!("`options.{}.parent` must be the id of a bool option", option.id));
         }
         if !parents.insert(parent) {
-            return Err(format!("`options.parent`: {parent} can only be the parent of one option"));
+            return Err(format!("`options.parent` {parent} has more than one child"));
         }
         if chain(&options, &option.id).count() > MAX_OPTIONS {
             return Err(format!("`options.{}.parent` goes round in a circle", option.id));

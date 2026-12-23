@@ -135,7 +135,7 @@ pub fn compact_button(ui: &mut Ui, glyph: &str, tooltip: &str, enabled: bool, se
         response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), glyph));
         response
     };
-    let response = ui.add_enabled_ui(enabled, draw).inner;
+    let response = ui.add_enabled(enabled, draw);
     publish_button(ui, &response, glyph);
     pointing_hand(ui, &response);
     response.backing_on_hover_text(tr_label(tooltip))
@@ -184,9 +184,8 @@ impl Labelled<'_> {
     fn show(&self, ui: &mut Ui, enabled: bool) -> Response {
         let width = self.width(ui);
         let draw = |ui: &mut Ui| self.draw(ui, width);
-        // In a page of settings the button is a widget of the row; elsewhere it stands in its own
-        // scope. A scope can't tell a wrapping row how wide it wants to be.
-        let response = if crate::settings_page_active(ui) { ui.add_enabled(enabled, draw) } else { ui.add_enabled_ui(enabled, draw).inner };
+        // `add_enabled`, not a scope: a scope can't tell a wrapping row how wide it wants to be.
+        let response = ui.add_enabled(enabled, draw);
         publish_button(ui, &response, self.label);
         response
     }
@@ -266,7 +265,7 @@ pub fn selection_actions(ui: &mut Ui, name: &str, actions: &[crate::StageAction<
                 let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
                 icon_button_colored(ui, rect, action.icon.unwrap_or("inspect"), action.label, action.primary.then_some(accent))
             };
-            let response = ui.add_enabled_ui(action.enabled, draw).inner;
+            let response = ui.add_enabled(action.enabled, draw);
             publish_target(&format!("selection:action:{index}"), response.rect);
             if response.clicked() {
                 pressed = Some(index);

@@ -19,6 +19,10 @@ pub enum ThemeGlyph {
 }
 
 /// Points of an arc around `center`, both ends included.
+// Drawing coordinates of the glyphs, in pen units.
+const BOWL: f32 = 4.0;
+const SCREEN: (f32, f32) = (14.0, 9.0);
+
 fn arc(center: Vec2, radius: f32, from: f32, to: f32) -> impl Iterator<Item = Vec2> {
     const STEPS: u8 = 20;
     (0..=STEPS).map(move |step| center + radius * Vec2::angled(from + (to - from) * f32::from(step) / f32::from(STEPS)))
@@ -72,7 +76,7 @@ impl ThemeGlyph {
             Self::Moon => {
                 // A disc less another up and to the right, cut in strips so that each is convex.
                 let outer: Vec<Vec2> = arc(Vec2::ZERO, 7.0, -FRAC_PI_2, -TAU).collect();
-                let inner: Vec<Vec2> = arc(vec2(4.0, -4.0), 5.0, -PI * 0.85, -PI * 1.65).collect();
+                let inner: Vec<Vec2> = arc(Vec2::new(BOWL, -BOWL), 5.0, -PI * 0.85, -PI * 1.65).collect();
                 for (rim, bite) in outer.windows(2).zip(inner.windows(2)) {
                     if let ([a, b], [c, d]) = (rim, bite) {
                         pen.fill([*a, *b, *d, *c].into_iter());
@@ -84,7 +88,7 @@ impl ThemeGlyph {
                 pen.fill(arc(Vec2::ZERO, 6.5, -FRAC_PI_2, FRAC_PI_2));
             }
             Self::Monitor => {
-                let screen = Rect::from_center_size(pen.center - vec2(0.0, 1.5 * pen.unit), pen.unit * vec2(14.0, 9.0));
+                let screen = Rect::from_center_size(pen.center - vec2(0.0, 1.5 * pen.unit), pen.unit * Vec2::new(SCREEN.0, SCREEN.1));
                 painter.rect_stroke(screen, 1.5 * pen.unit, pen.stroke(), StrokeKind::Inside);
                 pen.line(&[(0.0, 3.0), (0.0, 6.0)]);
                 pen.line(&[(-3.5, 6.0), (3.5, 6.0)]);

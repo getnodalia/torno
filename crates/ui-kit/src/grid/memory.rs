@@ -38,7 +38,7 @@ impl Block {
     }
 
     /// Its cells, along each row.
-    pub fn places(&self) -> impl Iterator<Item = Place> + use<> {
+    pub fn places(&self) -> impl Iterator<Item = Place> {
         let cols = self.cols.clone();
         self.rows.clone().flat_map(move |row| cols.clone().map(move |col| Place { row, col }))
     }

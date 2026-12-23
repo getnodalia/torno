@@ -11,6 +11,9 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKi
 use std::f32::consts::{PI, TAU};
 use torno_theme::Tokens;
 
+/// Type drawn smaller than this cannot be laid out.
+const SMALLEST_TYPE: f32 = 1.0;
+
 const SHEET: Vec2 = Vec2::new(120.0, 64.0);
 /// The longest side drawn into, so that a broken layout cannot ask for a huge picture.
 const LONGEST: f32 = 4096.0;
@@ -102,7 +105,7 @@ impl Sheet {
     }
 
     fn words(&self, x: f32, y: f32, size: f32, text: &str, colour: Color32) {
-        self.p.text(self.at(x, y), Align2::CENTER_CENTER, text, FontId::proportional((size * self.scale).max(1.0)), colour);
+        self.p.text(self.at(x, y), Align2::CENTER_CENTER, text, FontId::proportional((size * self.scale).max(SMALLEST_TYPE)), colour);
     }
 
     fn tag(&self, x: f32, y: f32, w: f32, text: &str, colour: Color32) {

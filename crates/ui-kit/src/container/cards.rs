@@ -27,7 +27,7 @@ impl Container {
     pub fn selection_card<R>(ctx: &Context, id: Id, anchor: Pos2, bounds: Rect, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
         let t = Tokens::get();
         let host = Self::new(ctx, Surface::Navigation);
-        let frame = host.frame(ctx, t.dialog_body, Side::Left).corner_radius(24.0).shadow(t.shell_shadow()).inner_margin(t.space_3);
+        let frame = host.frame(ctx, t.dialog_body, Side::Left).corner_radius(t.space_24).shadow(t.shell_shadow()).inner_margin(t.space_3);
         let area = host.area(id).movable(false).pivot(Align2::CENTER_BOTTOM).fixed_pos(anchor).constrain_to(bounds);
         area.order(Order::Middle).show(ctx, |ui| host.show_frame(ui, frame, bounds, |ui| crate::scope(ui, add)).inner)
     }

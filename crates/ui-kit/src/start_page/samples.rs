@@ -2,6 +2,7 @@
 use super::{Kit, Sample};
 use egui::{Galley, Rect, Sense, Ui, Vec2, pos2, vec2};
 use std::sync::Arc;
+use torno_theme::Tokens;
 
 const GAP: f32 = 12.0;
 /// A card never gets narrower than this while another column can go.
@@ -24,8 +25,8 @@ impl Words {
         let room = (width - 2.0 * PAD).max(1.0);
         let lay = |text: &str, font, ink| ui.painter().layout(text.to_owned(), font, ink, room);
         Self {
-            name: lay(&sample.title, crate::type_face::semibold(13.0), kit.ink(|p| p.text_primary)),
-            about: lay(&sample.description, egui::FontId::proportional(12.0), kit.ink(|p| p.text_secondary)),
+            name: lay(&sample.title, crate::type_face::semibold(Tokens::get().font_button), kit.ink(|p| p.text_primary)),
+            about: lay(&sample.description, egui::FontId::proportional(Tokens::get().font_body), kit.ink(|p| p.text_secondary)),
         }
     }
 

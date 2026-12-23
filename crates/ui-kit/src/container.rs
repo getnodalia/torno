@@ -177,7 +177,7 @@ impl Container {
     pub fn menu_frame() -> Frame {
         let t = Tokens::get();
         let shadow = egui::Shadow { offset: [0, 14], blur: 36, spread: 0, color: t.app_bar.gamma_multiply(0.18) };
-        Frame::NONE.fill(t.dialog_body).stroke(t.primary_border(t.dialog_border)).corner_radius(t.radius_xl).inner_margin(6.0).shadow(shadow)
+        Frame::NONE.fill(t.dialog_body).stroke(t.primary_border(t.dialog_border)).corner_radius(t.radius_xl).inner_margin(t.space_6).shadow(shadow)
     }
 
     /// `body` on `frame`. When it is docked, `bounds` tells which of its edges it reached.

@@ -34,11 +34,11 @@ pub struct WorkspaceMenu<'a> {
 /// The list, in at most `height` points. `key_row` is the item the keys are on.
 pub fn workspace_menu(ui: &mut Ui, menu: &WorkspaceMenu<'_>, key_row: Option<usize>, height: f32) -> Option<Item> {
     let t = Tokens::get();
-    let frame = Menu::frame().inner_margin(8.0);
+    let frame = Menu::frame().inner_margin(Tokens::get().space_8);
     let mut picked = None;
     Menu::show_frame(ui, frame, |ui| {
         ui.set_width(WIDTH);
-        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().item_spacing.y = Tokens::get().space_2;
         Menu::heading(ui, tr("ui.ribbon_workspace"));
         // The heading, the note and the frame around them.
         let room = (height - 116.0).max(SHORT);
@@ -84,7 +84,7 @@ fn workspace_row(ui: &mut Ui, item: &Item, style: WorkspaceStyle, keyed: bool) -
     };
     painter.rect_filled(tile, t.radius_xl, ground);
     let strength = if item.enabled { 1.0 } else { 0.35 };
-    item.icon.as_icon().paint_plain(&painter, tile.shrink(9.0), strength);
+    item.icon.as_icon().paint_plain(&painter, tile.shrink(Tokens::get().space_10), strength);
 
     let ink = if item.enabled { t.text } else { t.text_dim };
     let left = tile.right() + 14.0;

@@ -93,7 +93,7 @@ fn end_bar(ui: &mut Ui, id: Id, end: End, more: bool) -> Response {
         ui.painter().rect_filled(rect, t.control_radius, t.accent_soft);
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    chevron(ui.painter(), rect.center(), vec2(16.0, depth), false, Stroke::new(1.5, ink));
+    chevron(ui.painter(), rect.center(), vec2(Tokens::get().space_16, depth), false, Stroke::new(1.5, ink));
     response.widget_info(|| WidgetInfo::labeled(Role::Button, more, label));
     torno_ui_registry::publish_target(&format!("menu:scroll_{name}"), rect);
     response

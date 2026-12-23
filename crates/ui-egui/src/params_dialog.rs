@@ -2558,7 +2558,7 @@ mod tests {
         h.run(&json!([{"key": "ArrowLeft"}])).unwrap();
         assert!(h.app.params.as_ref().unwrap().editing.is_empty(), "the cursor moved; nothing is edited");
         assert_eq!(ui_kit::Grid::selection(&h.ctx, state), Some((0, 0, EXPRESSION, EXPRESSION)), "the cursor is on a's expression");
-        assert!(h.ctx.memory(|m| m.focused()).is_some_and(|f| f == state.with("focus")), "and the grid has the keyboard");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(state.with("keyboard")), "and the grid has the keyboard");
         let undo = h.app.session.undo.len();
         h.app.synthetic.push(egui::Event::Paste("20 mm\tignored\tfirst\r\n30 mm\tignored\tsecond\r\n".into()));
         h.frames(3);

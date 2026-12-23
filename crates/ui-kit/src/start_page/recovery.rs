@@ -2,6 +2,7 @@
 use super::{Banner, Kit, Label, Reviews};
 use crate::actions::Button;
 use egui::{Color32, FontId, Rect, Sense, Ui, Vec2, pos2, text::LayoutJob, vec2};
+use torno_theme::Tokens;
 
 const RADIUS: f32 = 14.0;
 const PAD: f32 = 14.0;
@@ -21,11 +22,11 @@ pub(super) fn banner<A>(ui: &mut Ui, kit: &Kit<'_>, banner: Banner<'_, A>) -> Op
     let id = format!("{}:recovery", kit.id);
     let ink = kit.ink(|p| p.text_primary);
     let mut words = LayoutJob::default();
-    let plain = FontId::proportional(13.0);
+    let plain = FontId::proportional(Tokens::get().font_button);
     for (text, font) in [
-        (&banner.title, crate::type_face::semibold(13.0)),
+        (&banner.title, crate::type_face::semibold(Tokens::get().font_button)),
         (&banner.before_filename, plain.clone()),
-        (&banner.filename, FontId::monospace(12.5)),
+        (&banner.filename, FontId::monospace(Tokens::get().font_label)),
         (&banner.after_filename, plain),
     ] {
         words.append(text, 0.0, egui::TextFormat::simple(font, ink));
@@ -49,9 +50,13 @@ pub(super) fn reviews<A>(ui: &mut Ui, kit: &Kit<'_>, reviews: Reviews<'_, A>) ->
     for (index, review) in reviews.items.into_iter().enumerate() {
         let id = format!("{}:recovery:{index}", kit.id);
         let mut words = LayoutJob::default();
-        words.append(&review.title, 0.0, egui::TextFormat::simple(crate::type_face::semibold(13.0), kit.ink(|p| p.text_primary)));
+        words.append(
+            &review.title,
+            0.0,
+            egui::TextFormat::simple(crate::type_face::semibold(Tokens::get().font_button), kit.ink(|p| p.text_primary)),
+        );
         let detail = format!("\n{}", review.detail.trim());
-        words.append(&detail, 0.0, egui::TextFormat::simple(FontId::proportional(12.0), kit.ink(|p| p.text_secondary)));
+        words.append(&detail, 0.0, egui::TextFormat::simple(FontId::proportional(Tokens::get().font_body), kit.ink(|p| p.text_secondary)));
         let acts = [Act { id: format!("{id}:recover"), label: review.recover.0 }, Act { id: format!("{id}:discard"), label: review.discard.0 }];
         match strip(ui, kit, words, None, &acts) {
             Some(0) => chosen = Some(review.recover.1),
@@ -92,7 +97,7 @@ fn plan(width: f32, lead: f32, words: f32, buttons: &[f32], measure: impl Fn(f32
 
 /// A strip with words and buttons. Returns which button was pressed.
 fn strip(ui: &mut Ui, kit: &Kit<'_>, words: LayoutJob, badge: Option<Color32>, acts: &[Act<'_>]) -> Option<usize> {
-    let face = crate::type_face::semibold(13.0);
+    let face = crate::type_face::semibold(Tokens::get().font_button);
     let sizes: Vec<f32> =
         acts.iter().map(|act| ui.painter().layout_no_wrap(act.label.to_string(), face.clone(), Color32::PLACEHOLDER).size().x + 28.0).collect();
     let lay = |room: f32| {

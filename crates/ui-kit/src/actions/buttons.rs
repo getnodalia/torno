@@ -83,8 +83,8 @@ pub fn button(ui: &mut Ui, label: impl Into<WidgetText>, options: Button) -> Res
     };
     let words = tr_label(&words);
     let widget = options.widget(words.into());
-    let response =
-        if crate::settings_page_active(ui) { ui.add_enabled(enabled, widget) } else { ui.add_enabled_ui(enabled, |ui| ui.add(widget)).inner };
+    // `add_enabled`, not a scope: a scope can't tell a wrapping row how wide it wants to be.
+    let response = ui.add_enabled(enabled, widget);
     options.finish(ui, &response);
     publish_button(ui, &response, words);
     response
