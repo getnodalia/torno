@@ -1,7 +1,7 @@
 //! Whether what is typed finds a text.
 use std::cell::RefCell;
 use std::collections::HashMap;
-use torno_ui_text::{Locale, bidi, each_english_message, language};
+use torno_ui_text::{Locale, each_english_message, language};
 
 /// Other words that find a setting: what it was called before, and what else it is known as. By
 /// its name as [`fold`] leaves it, in order.
@@ -184,8 +184,7 @@ pub(super) fn says(query: &str, text: &str) -> bool {
 
 /// Whether `query` finds a setting with the words `text`, by them or by its other names.
 pub(super) fn matches(query: &str, text: &str) -> bool {
-    // Hebrew and Arabic are typed in the order they are read and drawn in the one they are seen.
-    says(query, text) || finds(&bidi::visual(query), text) || also(text).iter().any(|word| finds(query, word))
+    says(query, text) || also(text).iter().any(|word| finds(query, word))
 }
 
 /// Whether what is typed finds any of `texts`. Nothing finds them all.

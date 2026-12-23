@@ -6,12 +6,16 @@
 //! result follows every edit of the fields. Nothing in the design changes, so closing the window
 //! leaves no undo step. Outlines come from the rectangle, points or hole list typed here, or from
 //! a sketch or a flat face of the design; [`paint`] draws the resulting path over the design view.
+//! Operations added to the job's list are written as one program by `cam.job`, or as one for each
+//! way of holding the part by `cam.setups`.
 
 use serde_json::{Value, json};
 use solidcore_record::Vec3;
 
 use crate::SolveApp;
+use crate::cam_work::{Later, line_starts, lines};
 use crate::ui_kit;
+use torno_engine::cmd::cam_setups::MAX_SETUPS;
 use torno_theme::Tokens;
 
 /// Lines of G-code shown before the list scrolls.
@@ -19,6 +23,8 @@ const CODE_ROWS: f32 = 12.0;
 /// The window's tabs, by the English names of what each holds; the toolpath's numbers stay below
 /// all but the last.
 const TABS: [&str; 5] = ["Operation", "Tool", "Cutting", "Job", "G-code"];
+const JOB_TAB: usize = 3;
+const CODE_TAB: usize = 4;
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
 const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
 const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill"];
@@ -39,6 +45,10 @@ fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
 
 const SIDES: [&str; 3] = ["outside", "inside", "on"];
 const DIALECTS: [&str; 2] = ["iso", "grbl"];
+/// How many choices a hole has: drill, tap, bore.
+const CYCLES: usize = 3;
+/// The most operations one job takes, as `cam.job`.
+const MAX_JOB: usize = 200;
 const WCS: [&str; 6] = ["G54", "G55", "G56", "G57", "G58", "G59"];
 /// The material's name for `cam.feeds_speeds` and its label.
 const MATERIALS: [(&str, &str); 6] = [
@@ -63,8 +73,9 @@ pub fn operation_for(id: &str) -> Option<Option<usize>> {
 type Source = (Option<(String, Vec3)>, Option<u64>);
 
 /// Everything typed or chosen. The answer is a function of these alone.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Fields {
+    #[serde(with = "by_name")]
     operation: usize,
     side: usize,
     dialect: usize,
@@ -100,6 +111,8 @@ struct Fields {
     feed: String,
     plunge_feed: String,
     spindle_rpm: String,
+    /// The tool's place in the machine's changer; empty lets the job number it.
+    number: String,
     depth: String,
     step_down: String,
     safe_z: String,
@@ -113,14 +126,90 @@ struct Fields {
     /// typed values; and which of its profiles (empty: the first, and every one for a drill).
     sketch: Option<u64>,
     profile: String,
+    /// The tool comes down on the side the sketch does not face.
+    from_behind: bool,
     /// The flat face they are read from instead: its body and a point on it. With it, an empty depth
     /// is the face's own, `face_hole` is the diameter of the holes to go down (empty: the only one
     /// there is) and `profile` picks a bore's hole.
     face: Option<(String, Vec3)>,
     face_hole: String,
+    /// Which way of holding the part it is cut in, of the job's (`Job::setups`). Its work offset and
+    /// the machine's reach are that one's.
+    held: usize,
     /// A fingerprint of that sketch or face as the design has it now, so the answer follows the
     /// design.
+    #[serde(skip)]
     design: u64,
+}
+
+/// An operation is saved by its command's name, so that the list may grow.
+mod by_name {
+    use serde::{Deserialize as _, Deserializer, Serializer, de::Error as _};
+
+    pub fn serialize<S: Serializer>(at: &usize, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(super::OPERATIONS.get(*at).copied().unwrap_or_default())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+        let name = String::deserialize(d)?;
+        // A blank's operation is read back as it was written.
+        if name.is_empty() {
+            return Ok(super::OPERATIONS.len());
+        }
+        super::OPERATIONS.iter().position(|o| *o == name).ok_or_else(|| D::Error::custom("unknown operation"))
+    }
+}
+
+impl Fields {
+    /// Every field empty, off or zero: what a saved one is read over, so a default that changes
+    /// later does not change a saved job.
+    fn blank() -> Self {
+        let empty = String::new;
+        Self {
+            operation: OPERATIONS.len(),
+            side: 0,
+            dialect: 0,
+            material: 0,
+            wcs: 0,
+            x: empty(),
+            y: empty(),
+            width: empty(),
+            height: empty(),
+            holes: empty(),
+            canned: false,
+            cycle: 0,
+            pitch: empty(),
+            from: empty(),
+            to: empty(),
+            slot_width: empty(),
+            centre: empty(),
+            hole_diameter: empty(),
+            ramp: empty(),
+            chamfer_width: empty(),
+            angle: empty(),
+            tip: empty(),
+            diameter: empty(),
+            flutes: empty(),
+            feed: empty(),
+            plunge_feed: empty(),
+            spindle_rpm: empty(),
+            number: empty(),
+            depth: empty(),
+            step_down: empty(),
+            safe_z: empty(),
+            stepover: empty(),
+            travel_min: empty(),
+            travel_max: empty(),
+            stock: empty(),
+            sketch: None,
+            profile: empty(),
+            from_behind: false,
+            face: None,
+            face_hole: empty(),
+            held: 0,
+            design: 0,
+        }
+    }
 }
 
 impl Default for Fields {
@@ -154,6 +243,7 @@ impl Default for Fields {
             feed: s("800"),
             plunge_feed: s("300"),
             spindle_rpm: s("8000"),
+            number: String::new(),
             depth: s("4"),
             step_down: s("2"),
             safe_z: s("5"),
@@ -165,6 +255,8 @@ impl Default for Fields {
             face: None,
             face_hole: String::new(),
             profile: String::new(),
+            from_behind: false,
+            held: 0,
             design: 0,
         }
     }
@@ -175,6 +267,8 @@ pub struct CamPanel {
     fields: Fields,
     /// The last answer, or why there is none, with the fields it was made from.
     result: Option<(Fields, Result<Value, String>)>,
+    /// The next one, while it is worked out.
+    later: Later<Fields, Worked>,
     /// Why the last "suggest feeds and speeds" gave nothing.
     suggest_error: Option<String>,
     /// The shop's saved tools (`cam.tools`), by name.
@@ -196,6 +290,324 @@ pub struct CamPanel {
     page: usize,
     /// The answer's path in the part's coordinates, to draw over the model.
     drawn: Drawn,
+    /// Where the lines of the answer's program start.
+    lines: Vec<usize>,
+    job: Job,
+}
+
+/// Where the job is saved in the design: its own namespaced key of the design's metadata, which
+/// every Torno keeps through open and save, and each change to it is one step of the history.
+const JOB_KEY: &str = "dev.danielmiguelt.torno.cam";
+const JOB_VERSION: u64 = 1;
+
+/// The operations put together in one program, in the order they are cut.
+#[derive(Default)]
+struct Job {
+    /// The design it machines, by its session: sketches and faces are read by their place there.
+    design: Option<u64>,
+    /// The design's revision and address the job was last looked for in, and what was there.
+    seen: Option<(u64, usize)>,
+    stored: Option<Value>,
+    /// In the order they are cut, so those of one setup are together.
+    operations: Vec<Fields>,
+    /// The work offset and reach of each way of holding the part, in blank fields. The one on show
+    /// is as the fields say, and here as it was when the window turned to it.
+    setups: Vec<Fields>,
+    /// The one whose fields the window shows, to be changed in place.
+    editing: Option<usize>,
+    /// The design holds a job this build can't read: it is left as it is.
+    unreadable: bool,
+    /// Whether the G-code tab shows the job's program rather than the operation's: 1 when it does.
+    whole: usize,
+    /// What `cam.job`, or `cam.setups` for several, answered, or why it did not, with what it was
+    /// asked.
+    result: Option<(JobKey, Result<Value, String>)>,
+    later: Later<JobKey, Worked>,
+    /// Where the lines of each setup's program start.
+    lines: Vec<Vec<usize>>,
+}
+
+/// `fields` as the design keeps them: what is empty, off or zero is left out.
+fn stored_fields(fields: &Fields) -> Value {
+    let Ok(Value::Object(mut map)) = serde_json::to_value(fields) else { return Value::Null };
+    map.retain(|_, v| !(v.is_null() || v.as_str() == Some("") || v.as_u64() == Some(0) || v.as_bool() == Some(false)));
+    Value::Object(map)
+}
+
+/// What [`stored_fields`] wrote, or nothing for what this build would not write: a field it does
+/// not have (a newer one's), a value of the wrong kind or a choice that is not on its list.
+fn restored_fields(value: &Value) -> Option<Fields> {
+    let Ok(Value::Object(mut all)) = serde_json::to_value(Fields::blank()) else { return None };
+    for (key, v) in value.as_object()? {
+        *all.get_mut(key)? = v.clone();
+    }
+    let f: Fields = serde_json::from_value(Value::Object(all)).ok()?;
+    let listed = f.side < SIDES.len()
+        && f.dialect < DIALECTS.len()
+        && f.wcs < WCS.len()
+        && f.material < MATERIALS.len()
+        && f.cycle < CYCLES
+        && f.held < MAX_SETUPS;
+    listed.then_some(f)
+}
+
+/// The job a design holds: what its operations share, its setups and its operations. `Err` when this
+/// build cannot read it.
+fn saved_job(value: &Value) -> Result<(Fields, Vec<Fields>, Vec<Fields>), ()> {
+    let list = value["operations"].as_array().filter(|l| l.len() <= MAX_JOB && value["version"].as_u64() == Some(JOB_VERSION)).ok_or(())?;
+    let shared = restored_fields(&value["setup"]).ok_or(())?;
+    let operations = list.iter().map(|op| op.get("operation").and_then(|_| restored_fields(op))).collect::<Option<Vec<_>>>().ok_or(())?;
+    let mut setups = vec![shared.own_setup()];
+    for more in value["setups"].as_array().into_iter().flatten() {
+        setups.push(restored_fields(more).ok_or(())?.own_setup());
+    }
+    // One after another, none skipped.
+    let mut held = operations.iter().map(|op| op.held);
+    let ordered = held.try_fold(0, |last, h| (h == last || h == last + 1).then_some(h));
+    if ordered.is_none_or(|last| last + 1 != setups.len()) || operations.first().is_some_and(|op| op.held > 0) {
+        return Err(());
+    }
+    Ok((shared, setups, operations))
+}
+
+/// Gives the window the job the open design holds, when the design or what it holds has changed:
+/// another design, a file just opened, an undo.
+fn follow_design(app: &mut SolveApp, panel: &mut CamPanel) {
+    let design = app.session.uid;
+    let at = (app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr());
+    let same = panel.job.design == Some(design);
+    if same && panel.job.seen == Some(at) {
+        return;
+    }
+    let stored = app.session.doc.metadata.get(JOB_KEY).cloned();
+    if same && panel.job.stored == stored {
+        panel.job.seen = Some(at);
+        return;
+    }
+    let read = stored.as_ref().map(saved_job);
+    let unreadable = matches!(read, Some(Err(())));
+    let (shared, setups, operations) = match read {
+        Some(Ok((shared, setups, operations))) => (Some(shared), setups, operations),
+        _ => (None, Vec::new(), Vec::new()),
+    };
+    // An undo leaves the window at the setup it showed, while there is one.
+    let held = if same { panel.fields.held.min(setups.len().saturating_sub(1)) } else { 0 };
+    if let Some(shared) = shared {
+        panel.fields = panel.fields.in_job_of(setups.get(held).map_or(&shared, |own| own)).sharing(&shared);
+    }
+    panel.fields.held = held;
+    let whole = if same { panel.job.whole } else { usize::from(!operations.is_empty()) };
+    panel.job = Job { design: Some(design), seen: Some(at), stored, operations, setups, unreadable, whole, ..Job::default() };
+}
+
+/// Writes the job and its setup into the design. A refusal is shown and the window goes back to
+/// what the design holds.
+fn save_job(app: &mut SolveApp, panel: &mut CamPanel) {
+    let job = &panel.job;
+    let value = if job.operations.is_empty() {
+        Value::Null
+    } else {
+        let mut value = job.stored_setups(&panel.fields);
+        value["version"] = json!(JOB_VERSION);
+        value["operations"] = job.operations.iter().map(stored_fields).collect();
+        value
+    };
+    match app.run("document.metadata.set", json!({"key": JOB_KEY, "value": value.clone()})) {
+        Ok(_) => panel.job.stored = (!value.is_null()).then_some(value),
+        Err(e) => {
+            app.set_status(e, true);
+            panel.job = Job::default();
+        }
+    }
+}
+
+/// Puts the operation on show in the job.
+fn put_in_job(app: &mut SolveApp, panel: &mut CamPanel) {
+    // The job written is the open design's, whatever changed since the window drew it.
+    follow_design(app, panel);
+    if panel.job.unreadable {
+        return;
+    }
+    let held = setup_for(app, panel);
+    panel.job.turn_to(&mut panel.fields, held);
+    panel.job.put(&mut panel.fields);
+    save_job(app, panel);
+    if panel.job.count() > 1 && !panel.job.operations.is_empty() {
+        let n = (panel.fields.held + 1).to_string();
+        app.set_status(torno_ui_text::format("ui.cam.held_added", &[("n", &n)]), false);
+    }
+}
+
+/// The setup the operation on show goes into: the one chosen, unless it holds the part another way;
+/// then the one that holds it as the operation needs, or a new one.
+fn setup_for(app: &SolveApp, panel: &CamPanel) -> usize {
+    use torno_engine::cmd::cam_frame::{same_way, way_held};
+    let way = |f: &Fields| f.params().ok().and_then(|p| way_held(&app.session, f.operation_name(), &p));
+    let (job, chosen) = (&panel.job, panel.fields.held);
+    let Some(needs) = way(&panel.fields) else { return chosen };
+    // The operation being changed does not count: its place is what is being decided.
+    let others = job.operations.iter().enumerate().filter(|(i, _)| job.editing != Some(*i)).map(|(_, op)| op);
+    let ways: Vec<_> = others.filter_map(|op| way(op).map(|w| (op.held, w))).collect();
+    if ways.iter().all(|(held, w)| *held != chosen || same_way(w, &needs)) {
+        return chosen;
+    }
+    let other = ways.iter().find(|(_, w)| same_way(w, &needs)).map(|(held, _)| *held);
+    other.unwrap_or_else(|| if job.count() < MAX_SETUPS { job.count() } else { chosen })
+}
+
+/// Moves, opens or removes an operation of the job.
+fn edit_job(app: &mut SolveApp, panel: &mut CamPanel, edit: JobEdit) {
+    let shown = panel.job.stored.clone();
+    follow_design(app, panel);
+    // The button was beside another list than the design holds now.
+    if panel.job.stored != shown {
+        return;
+    }
+    panel.job.apply(edit, &mut panel.fields);
+    if !matches!(edit, JobEdit::Open(_)) {
+        save_job(app, panel);
+    }
+}
+
+/// Saves the job's setup when it was changed in the form: not while it is being typed, so that a
+/// change is one step of the history.
+fn keep_setup(app: &mut SolveApp, panel: &mut CamPanel) {
+    follow_design(app, panel);
+    let Some(stored) = panel.job.stored.as_ref().filter(|_| !panel.job.operations.is_empty()) else { return };
+    let now = panel.job.stored_setups(&panel.fields);
+    if stored["setup"] != now["setup"] || stored["setups"] != now["setups"] {
+        save_job(app, panel);
+    }
+}
+
+/// The operations with the job's setup in each, and the design's revision and address.
+type JobKey = (Vec<Fields>, u64, usize);
+
+/// What a button beside an operation of the job does to it.
+#[derive(Clone, Copy)]
+enum JobEdit {
+    /// Exchanges it with the one after it.
+    Swap(usize),
+    Open(usize),
+    Remove(usize),
+}
+
+impl Job {
+    /// How many ways of holding the part it has operations in.
+    fn count(&self) -> usize {
+        self.operations.last().map_or(0, |op| op.held + 1)
+    }
+
+    /// The work offset and reach of setup `held`, with what the window says now for the one on show.
+    fn own<'a>(&'a self, held: usize, now: &'a Fields) -> &'a Fields {
+        if held == now.held { now } else { self.setups.get(held).unwrap_or(now) }
+    }
+
+    /// The operations as they are cut: each with what the job and its setup say now.
+    fn asked(&self, now: &Fields) -> Vec<Fields> {
+        self.operations.iter().map(|op| op.in_job_of(self.own(op.held, now)).sharing(now)).collect()
+    }
+
+    /// `setup` (what the operations share, and the first setup's own) and `setups` (the others'), as
+    /// the design keeps them.
+    fn stored_setups(&self, now: &Fields) -> Value {
+        let first = Fields::blank().in_job_of(self.own(0, now)).sharing(now);
+        let mut value = json!({"setup": stored_fields(&first)});
+        if self.count() > 1 {
+            value["setups"] = (1..self.count()).map(|held| stored_fields(&self.own(held, now).own_setup())).collect();
+        }
+        value
+    }
+
+    /// Shows setup `held`; the one after the last is a new one.
+    fn turn_to(&mut self, fields: &mut Fields, held: usize) {
+        let held = held.min(self.count()).min(MAX_SETUPS - 1);
+        if held == fields.held {
+            return;
+        }
+        let len = self.setups.len().max(fields.held + 1).max(held + 1);
+        self.setups.resize_with(len, Fields::blank);
+        if let Some(own) = self.setups.get_mut(fields.held) {
+            *own = fields.own_setup();
+        }
+        if let Some(own) = self.setups.get(held) {
+            *fields = fields.in_job_of(own).sharing(fields);
+            fields.held = held;
+        }
+    }
+
+    /// Lets go of the setups that were left with no operation, and shows the one that took the place
+    /// of a setup that went.
+    fn close_up(&mut self, fields: &mut Fields) {
+        for gone in (0..self.count()).rev().filter(|k| !self.operations.iter().any(|op| op.held == *k)).collect::<Vec<_>>() {
+            // Turned away first, so that the fields are never those of a setup that is gone.
+            if fields.held == gone {
+                self.turn_to(fields, gone + 1);
+            }
+            if gone < self.setups.len() {
+                self.setups.remove(gone);
+            }
+            self.operations.iter_mut().filter(|op| op.held > gone).for_each(|op| op.held -= 1);
+            fields.held -= usize::from(fields.held > gone);
+        }
+        let last = self.count().saturating_sub(1);
+        if fields.held > last && !self.operations.is_empty() {
+            self.turn_to(fields, last);
+        }
+        self.setups.truncate(self.count());
+        if self.operations.is_empty() {
+            fields.held = 0;
+        }
+    }
+
+    fn apply(&mut self, edit: JobEdit, fields: &mut Fields) {
+        match edit {
+            JobEdit::Swap(i) => {
+                let held = |i: usize| self.operations.get(i).map(|op| op.held);
+                if i + 1 < self.operations.len() && held(i) == held(i + 1) {
+                    self.operations.swap(i, i + 1);
+                    self.editing = self.editing.map(|e| match e {
+                        e if e == i => i + 1,
+                        e if e == i + 1 => i,
+                        e => e,
+                    });
+                }
+            }
+            JobEdit::Open(i) => {
+                if let Some(op) = self.operations.get(i).cloned() {
+                    self.turn_to(fields, op.held);
+                    *fields = op.in_job_of(fields);
+                    self.editing = Some(i);
+                }
+            }
+            JobEdit::Remove(i) => {
+                if i < self.operations.len() {
+                    self.operations.remove(i);
+                    self.editing = self.editing.filter(|e| *e != i).map(|e| if e > i { e - 1 } else { e });
+                    self.close_up(fields);
+                }
+            }
+        }
+    }
+
+    /// Puts the operation in the list: in place of the one being changed, or last in its setup.
+    fn put(&mut self, fields: &mut Fields) {
+        // What was read in the design is not part of the operation: it is read again when opened.
+        let new = Fields { design: 0, held: fields.held.min(self.count()), ..fields.clone() };
+        let old = self.editing.take().filter(|i| *i < self.operations.len());
+        match old.and_then(|i| self.operations.get_mut(i)) {
+            Some(op) if op.held == new.held => *op = new,
+            _ => {
+                if let Some(i) = old {
+                    self.operations.remove(i);
+                }
+                let after = self.operations.iter().take_while(|op| op.held <= new.held).count();
+                self.operations.insert(after, new);
+                self.close_up(fields);
+            }
+        }
+        self.whole = 1;
+    }
 }
 
 /// A toolpath placed in the part: its stretches (cutting or travel), and where a rapid first ran
@@ -208,8 +620,11 @@ struct Drawn {
 
 impl Drawn {
     fn of(answer: &Value) -> Self {
-        let z0 = answer["path_z"].as_f64().unwrap_or(0.0);
-        let place = |p: &Value| Some(Vec3::new(p[0].as_f64()?, p[1].as_f64()?, p[2].as_f64()? + z0));
+        // The program's axes and zero in the part, whichever way it is turned.
+        let vector = |v: &Value| Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?));
+        let axis = |name: &str| vector(&answer["frame"][name]);
+        let Some((((origin, x), y), z)) = axis("origin").zip(axis("x")).zip(axis("y")).zip(axis("z")) else { return Self::default() };
+        let place = |p: &Value| vector(p).map(|p| origin + x * p.x + y * p.y + z * p.z);
         let run = |r: &Value| (r["cutting"].as_bool().unwrap_or(true), r["points"].as_array().into_iter().flatten().filter_map(place).collect());
         Self {
             runs: answer["path"].as_array().into_iter().flatten().map(run).collect(),
@@ -218,11 +633,29 @@ impl Drawn {
     }
 }
 
+/// What a `cam.*` command answered, with what the window needs to show it.
+struct Worked {
+    result: Result<Value, String>,
+    drawn: Drawn,
+    /// Of its program, or of each of its setups'.
+    lines: Vec<Vec<usize>>,
+}
+
+impl Worked {
+    fn of(result: Result<Value, String>) -> Self {
+        let answer = result.as_ref().ok();
+        let programs = answer.map_or(&[][..], |v| v["setups"].as_array().map_or(std::slice::from_ref(v), Vec::as_slice));
+        let lines = programs.iter().map(|v| line_starts(v["gcode"].as_str().unwrap_or_default())).collect();
+        Self { drawn: answer.map(Drawn::of).unwrap_or_default(), lines, result }
+    }
+}
+
 impl Default for CamPanel {
     fn default() -> Self {
         Self {
             fields: Fields::default(),
             result: None,
+            later: Later::default(),
             suggest_error: None,
             library: Vec::new(),
             library_pick: 0,
@@ -233,6 +666,8 @@ impl Default for CamPanel {
             read: None,
             page: 0,
             drawn: Drawn::default(),
+            lines: Vec::new(),
+            job: Job::default(),
         }
     }
 }
@@ -289,6 +724,33 @@ impl Fields {
         OPERATIONS.get(self.operation).copied().unwrap_or("pocket")
     }
 
+    fn label(&self) -> &'static str {
+        torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket"))
+    }
+
+    /// This operation under the setup that `now` holds: work offset, travel, stock and dialect are
+    /// not its own, whichever operation the window showed when they were typed.
+    fn in_job_of(&self, now: &Fields) -> Fields {
+        Fields {
+            wcs: now.wcs,
+            dialect: now.dialect,
+            travel_min: now.travel_min.clone(),
+            travel_max: now.travel_max.clone(),
+            stock: now.stock.clone(),
+            ..self.clone()
+        }
+    }
+
+    /// The same with the stock and the dialect of `now`, which every setup of a job shares.
+    fn sharing(self, now: &Fields) -> Fields {
+        Fields { dialect: now.dialect, stock: now.stock.clone(), ..self }
+    }
+
+    /// What belongs to one way of holding the part and to no other, in blank fields.
+    fn own_setup(&self) -> Fields {
+        Fields { wcs: self.wcs, travel_min: self.travel_min.clone(), travel_max: self.travel_max.clone(), ..Fields::blank() }
+    }
+
     fn tool(&self) -> Result<Value, String> {
         Ok(json!({
             "diameter": number("Tool diameter", &self.diameter)?,
@@ -328,15 +790,19 @@ impl Fields {
             // Drawn over the model while the window is open.
             "path": true,
         });
+        if !self.number.trim().is_empty() {
+            let bad = |_| format!("{}: {}", torno_ui_text::tr("ui.cam.tool_number"), torno_ui_text::tr("ui.cam.not_a_number"));
+            p["number"] = json!(self.number.trim().parse::<u32>().map_err(bad)?);
+        }
         let faced = self.face.as_ref().filter(|_| operation != "slot");
         if faced.is_none() || !self.depth.trim().is_empty() {
             p["cut"]["depth"] = json!(number("Depth", &self.depth)?);
         }
-        // The stock sits with its corner at the work origin and its top at Z 0; the answer then
-        // carries the simulated removal. A stock that is not three numbers just leaves it out:
+        // The stock is centred on what the design gives, or has its corner at the work origin, with its
+        // top at Z 0; the answer then carries the simulated removal. A stock that is not three numbers just leaves it out:
         // the toolpath itself does not depend on it.
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
-            p["stock"] = json!({"min": [0.0, 0.0], "max": [x, y], "thickness": z});
+            p["stock"] = json!({"size": [x, y], "thickness": z});
         }
         if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
@@ -356,6 +822,9 @@ impl Fields {
             }
         } else if let Some(id) = self.sketch.filter(|_| operation != "slot") {
             p["sketch"] = json!(id);
+            if self.from_behind {
+                p["from_behind"] = json!(true);
+            }
             if let Some(n) = profile("ui.cam.sketch_profile")? {
                 p["profile"] = json!(n);
             }
@@ -431,6 +900,7 @@ impl Fields {
         let mut call = json!({
             "title": torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket")),
             "setup": self.setup()?,
+            "frame": answer["frame"],
             "operations": [{
                 "name": torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket")),
                 "tool": self.tool()?,
@@ -446,6 +916,59 @@ impl Fields {
     }
 }
 
+/// The command that works `operations` out, and its call: `cam.job`, or `cam.setups` when the part is
+/// held in several ways.
+fn job_call(operations: &[Fields]) -> Result<(&'static str, Value), String> {
+    let setups: Vec<&[Fields]> = operations.chunk_by(|a, b| a.held == b.held).collect();
+    if let [only] = setups.as_slice() {
+        return Ok(("cam.job", job_params(only)?));
+    }
+    let mut call = json!({"title": "Job"});
+    let mut each = Vec::with_capacity(setups.len());
+    for (n, operations) in setups.iter().enumerate() {
+        let mut one = job_params(operations).map_err(|e| format!("{}: {e}", held_name(n)))?;
+        if let Some(one) = one.as_object_mut() {
+            one.remove("title");
+            for shared in ["stock", "dialect"] {
+                if let Some(v) = one.remove(shared) {
+                    call[shared] = v;
+                }
+            }
+        }
+        each.push(one);
+    }
+    call["setups"] = Value::Array(each);
+    Ok(("cam.setups", call))
+}
+
+fn held_name(held: usize) -> String {
+    torno_ui_text::format("ui.cam.held_n", &[("n", &(held + 1).to_string())])
+}
+
+/// The `cam.job` call for `operations`, whose setup is the first one's (they share it).
+fn job_params(operations: &[Fields]) -> Result<Value, String> {
+    let mut job = json!({"title": "Job"});
+    let mut calls = Vec::with_capacity(operations.len());
+    for (i, op) in operations.iter().enumerate() {
+        let mut call = op.params().map_err(|e| format!("{}. {}: {e}", i + 1, op.label()))?;
+        // The name is a comment in the program, which a control reads in Latin letters.
+        if op.label().chars().all(|c| c <= '\u{ff}') {
+            call["name"] = json!(op.label());
+        }
+        if let Some(call) = call.as_object_mut() {
+            call.remove("path");
+            for shared in ["setup", "stock", "dialect"] {
+                if let Some(v) = call.remove(shared) {
+                    job[shared] = v;
+                }
+            }
+        }
+        calls.push(call);
+    }
+    job["operations"] = Value::Array(calls);
+    Ok(job)
+}
+
 /// Open the window with its defaults, or bring it to `operation` when it is open.
 pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     let fresh = app.cam_panel.is_none();
@@ -456,20 +979,28 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     if fresh {
         refresh_library(app, &mut panel);
     }
+    follow_design(app, &mut panel);
     refresh_design(app, &mut panel);
     // A face selected before the button was pressed is what the operation is for.
     if panel.offered.is_some() && panel.fields.operation_name() != "slot" {
         take_face(app, &mut panel);
     }
-    recompute(app, &mut panel);
+    work_out(app, &mut panel);
+    work_out_job(app, &mut panel);
     app.cam_panel = Some(panel);
 }
 
-/// The one flat face selected in the design that faces up, as its body and the point picked.
+/// The one flat face selected in the design, as its body and the point picked.
 fn selected_face(app: &SolveApp) -> Option<(String, Vec3)> {
     let [torno_engine::Sel::Face { body, index, point }] = app.session.selection.as_slice() else { return None };
-    let (_, normal) = crate::dialogs::planar_face(&app.session, body, *index)?;
-    (normal.z > 1.0 - 1e-9).then(|| (body.clone(), *point))
+    crate::dialogs::planar_face(&app.session, body, *index)?;
+    Some((body.clone(), *point))
+}
+
+/// The side of the part that is up in an answer, as the program names it (`Y-`), when the part is
+/// not as it was modelled.
+fn way_up(answer: &Value) -> Option<String> {
+    torno_engine::cmd::cam_frame::way_up(&answer["frame"])
 }
 
 /// Takes the outline from the face selected in the design, and the depth too when there is one to
@@ -507,14 +1038,84 @@ fn refresh_design(app: &SolveApp, panel: &mut CamPanel) {
     };
 }
 
-fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
-    if panel.result.as_ref().is_some_and(|(k, _)| *k == panel.fields) {
+/// Works the operation out again when something in it changed. Until the answer is in, the window
+/// goes on showing the last one, says so and offers none of it to be saved.
+fn work_out(app: &SolveApp, panel: &mut CamPanel) {
+    if panel.current() {
+        panel.later.stop();
         return;
     }
-    let id = format!("cam.{}", panel.fields.operation_name());
-    let result = panel.fields.params().and_then(|p| app.session.execute(&id, &p).map_err(|e| e.to_string()));
-    panel.drawn = result.as_ref().map(Drawn::of).unwrap_or_default();
-    panel.result = Some((panel.fields.clone(), result));
+    let worked = match panel.fields.params() {
+        Ok(params) => {
+            let id = format!("cam.{}", panel.fields.operation_name());
+            panel.later.answer(panel.fields.clone(), ask(app, id, params))
+        }
+        Err(e) => {
+            panel.later.stop();
+            Some(Worked::of(Err(e)))
+        }
+    };
+    if let Some(Worked { result, drawn, lines }) = worked {
+        (panel.drawn, panel.lines) = (drawn, lines.into_iter().next().unwrap_or_default());
+        panel.result = Some((panel.fields.clone(), result));
+    }
+}
+
+/// A command of the engine to be run beside the window, on a copy of the design.
+fn ask(app: &SolveApp, id: String, params: Value) -> impl FnOnce() -> Worked + Send + 'static {
+    let mut design = app.session.scratch();
+    move || Worked::of(design.execute(&id, &params).map_err(|e| e.to_string()))
+}
+
+/// Works the job out again when it shows and something in it changed.
+fn work_out_job(app: &SolveApp, panel: &mut CamPanel) {
+    if !panel.shows_job() {
+        panel.job.later.stop();
+        return;
+    }
+    let key = (panel.job.asked(&panel.fields), app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr());
+    if panel.job.result.as_ref().is_some_and(|(k, _)| *k == key) {
+        panel.job.later.stop();
+        return;
+    }
+    let worked = match job_call(&key.0) {
+        Ok((id, params)) => panel.job.later.answer(key.clone(), ask(app, id.into(), params)),
+        Err(e) => {
+            panel.job.later.stop();
+            Some(Worked::of(Err(e)))
+        }
+    };
+    if let Some(Worked { result, lines, .. }) = worked {
+        panel.job.lines = lines;
+        panel.job.result = Some((key, result));
+    }
+}
+
+impl CamPanel {
+    /// Whether the numbers, or the program, on show are the job's: on its own tab, and on the last
+    /// one when that is what was chosen there. A new setup has none yet.
+    fn shows_job(&self) -> bool {
+        self.fields.held < self.job.count() && (self.page == JOB_TAB || (self.page == CODE_TAB && self.job.whole == 1))
+    }
+
+    /// Whether the operation's answer is the one of the fields as they are now.
+    fn current(&self) -> bool {
+        self.result.as_ref().is_some_and(|(k, _)| *k == self.fields)
+    }
+
+    /// How long the answer that should be on show has been worked out for, while it is not in.
+    fn waiting(&self) -> Option<std::time::Duration> {
+        if self.shows_job() { self.job.later.waiting() } else { self.later.waiting() }
+    }
+
+    /// The answer on show, or why there is none: of the job, that of the setup on show.
+    fn shown(&self) -> Option<Result<&Value, &String>> {
+        if !self.shows_job() {
+            return self.result.as_ref().map(|r| r.1.as_ref());
+        }
+        let result = self.job.result.as_ref()?.1.as_ref();
+        Some(result.map(|v| v["setups"].as_array().map_or(v, |all| all.get(self.fields.held).unwrap_or(&Value::Null))))
+    }
 }
 
 /// A number as typed back into a field: no trailing zeros.
@@ -662,7 +1263,7 @@ fn duration(seconds: f64) -> String {
     format!("{}:{:02}", total / 60, total % 60)
 }
 
-fn save(app: &mut SolveApp, name: &'static str, ext: &'static str, text: String) {
+fn save(app: &mut SolveApp, name: &str, ext: &'static str, text: String) {
     app.pick_save(name, &[ext], move |app, path| {
         let Some(path) = path else { return };
         if let Err(e) = std::fs::write(&path, text.as_bytes()) {
@@ -674,7 +1275,14 @@ fn save(app: &mut SolveApp, name: &'static str, ext: &'static str, text: String)
 
 /// The setup sheet's text for the current answer, or why there is none.
 fn sheet_text(app: &mut SolveApp, panel: &CamPanel) -> Result<String, String> {
-    let Some((_, Ok(answer))) = &panel.result else { return Err(torno_ui_text::tr("ui.cam.no_toolpath").to_string()) };
+    if panel.shows_job() {
+        // One sheet for every setup: the operator turns the part between them.
+        let text = panel.job.result.as_ref().and_then(|(_, r)| r.as_ref().ok()).and_then(|v| v["sheet"].as_str());
+        return text.map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string());
+    }
+    let Some((_, Ok(answer))) = panel.result.as_ref().filter(|_| panel.current()) else {
+        return Err(torno_ui_text::tr("ui.cam.no_toolpath").to_string());
+    };
     let call = panel.fields.sheet(answer)?;
     let sheet = app.session.execute("cam.setup_sheet", &call).map_err(|e| e.to_string())?;
     sheet["text"].as_str().map(str::to_string).ok_or_else(|| torno_ui_text::tr("ui.cam.no_toolpath").to_string())
@@ -688,18 +1296,77 @@ fn form(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked: &mu
         0 => operation_tab(ui, panel, asked),
         1 => tool_tab(ui, panel, asked),
         2 => cut_tab(ui, &mut panel.fields),
-        3 => job_tab(ui, &mut panel.fields),
+        JOB_TAB => job_tab(ui, panel, asked),
         _ => code_tab(ui, ctx, panel, asked),
     }
 }
 
-fn job_tab(ui: &mut egui::Ui, f: &mut Fields) {
-    ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
-    ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
-    ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
+/// Which way of holding the part is on show; the choice after the last is a new one.
+fn setup_choice(ui: &mut egui::Ui, panel: &mut CamPanel, new: bool) {
+    let count = panel.job.count();
+    let mut names: Vec<String> = (1..=count).map(|n| n.to_string()).collect();
+    if new && count < MAX_SETUPS || panel.fields.held >= count {
+        names.push(torno_ui_text::tr("ui.cam.held_new").to_string());
+    }
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut held = panel.fields.held;
+    ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.held"), "cam_held", &mut held, &names);
+    panel.job.turn_to(&mut panel.fields, held);
+}
+
+fn job_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
+    // What the whole job shares, then what each way of holding the part has of its own.
+    let f = &mut panel.fields;
     ui_kit::text_row(ui, torno_ui_text::tr_label("Stock size"), &mut f.stock, torno_ui_text::tr("ui.cam.hint_stock"));
     let dialects: Vec<&str> = ["ISO (Fanuc, LinuxCNC)", "GRBL"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
     ui_kit::choice_row(ui, torno_ui_text::tr_label("G-code"), "cam_dialect", &mut f.dialect, &dialects);
+    if panel.job.count() > 0 {
+        setup_choice(ui, panel, true);
+    }
+    let f = &mut panel.fields;
+    ui_kit::choice_row(ui, torno_ui_text::tr_label("Work offset"), "cam_wcs", &mut f.wcs, &WCS);
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Machine minimum"), &mut f.travel_min, "x,y,z");
+    ui_kit::text_row(ui, torno_ui_text::tr_label("Machine maximum"), &mut f.travel_max, "x,y,z");
+    job_rows(ui, panel, asked);
+}
+
+/// The operations of the setup on show in the order they are cut, each with its tool and what can be
+/// done with it.
+fn job_rows(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
+    let (job, held) = (&panel.job, panel.fields.held);
+    if job.unreadable {
+        ui_kit::text(ui, torno_ui_text::tr("ui.cam.job_unreadable"), ui_kit::Text::Error("cam_job_unreadable"));
+    }
+    if held >= job.count() {
+        return;
+    }
+    ui_kit::section_heading(ui, "Operations");
+    let answered = panel.shown().and_then(Result::ok);
+    let first = job.operations.iter().take_while(|op| op.held < held).count();
+    for (n, op) in job.operations.iter().skip(first).take_while(|op| op.held == held).enumerate() {
+        let i = first + n;
+        let name = format!("{}. {}", n + 1, op.label());
+        let number = answered.and_then(|v| v["operations"][n]["number"].as_u64()).map(|n| format!("T{n}, ")).unwrap_or_default();
+        ui_kit::row(ui, &name, |ui| {
+            ui.push_id(("cam_job_row", i), |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let last = job.operations.get(i + 1).is_none_or(|next| next.held != held);
+                if ui_kit::compact_button(ui, ui_kit::MOVE_UP, "Move up", n > 0, false).clicked() {
+                    asked.job = Some(JobEdit::Swap(i.saturating_sub(1)));
+                }
+                if ui_kit::compact_button(ui, ui_kit::MOVE_DOWN, "Move down", !last, false).clicked() {
+                    asked.job = Some(JobEdit::Swap(i));
+                }
+                if ui_kit::icon_action(ui, torno_ui_text::tr_label("Edit"), "edit", job.editing != Some(i), false).clicked() {
+                    asked.job = Some(JobEdit::Open(i));
+                }
+                if ui_kit::bin_button(ui, "Remove").clicked() {
+                    asked.job = Some(JobEdit::Remove(i));
+                }
+                ui_kit::text(ui, &format!("{number}{} mm", op.diameter.trim()), ui_kit::Text::Cell);
+            });
+        });
+    }
 }
 
 fn cut_tab(ui: &mut egui::Ui, f: &mut Fields) {
@@ -749,6 +1416,7 @@ fn tool_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     ] {
         ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
     }
+    ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.tool_number"), &mut f.number, torno_ui_text::tr("ui.cam.hint_number"));
     if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Suggest feeds and speeds"), "settings", true, false).clicked() {
         asked.suggest = true;
     }
@@ -785,6 +1453,7 @@ fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
     if f.sketch.is_some() {
         ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.sketch_profile"), &mut f.profile, "0");
+        ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.from_behind"), &mut f.from_behind);
     }
     if f.face.is_some() && matches!(f.operation_name(), "drill" | "bore") {
         ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.face_hole, torno_ui_text::tr("ui.cam.face_hint"));
@@ -851,48 +1520,107 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
 }
 
 /// The program, with what can be done with it. Why there is none stands with the numbers below.
-fn code_tab(ui: &mut egui::Ui, ctx: &egui::Context, panel: &CamPanel, asked: &mut Asked) {
-    let Some((_, Ok(v))) = &panel.result else { return };
+fn code_tab(ui: &mut egui::Ui, ctx: &egui::Context, panel: &mut CamPanel, asked: &mut Asked) {
+    if !panel.job.operations.is_empty() {
+        // Its own id: the page tabs above are the same control and would share its clicks.
+        ui.push_id("cam_job_scope", |ui| ui_kit::segmented(ui, &mut panel.job.whole, &["This operation", "Whole job"], Default::default()));
+        if panel.job.whole == 1 && panel.job.count() > 1 {
+            setup_choice(ui, panel, false);
+        }
+    }
+    computing_row(ui, panel);
+    let Some(Ok(v)) = panel.shown() else { return };
     let code = v["gcode"].as_str().unwrap_or_default();
+    let of_setup = panel.job.lines.get(if panel.job.lines.len() > 1 { panel.fields.held } else { 0 });
+    let starts: &[usize] = if panel.shows_job() { of_setup.map_or(&[], Vec::as_slice) } else { &panel.lines };
     let height = ui_kit::row_height() * CODE_ROWS;
-    egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show(ui, |ui| {
-        ui_kit::text(ui, code, ui_kit::Text::MonoNote("cam_gcode"));
+    // Only the lines in view are laid out: a program can have a million.
+    let row = ui.painter().layout_no_wrap("G".into(), egui::FontId::monospace(Tokens::get().font_small), Tokens::get().form_dim).size().y;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show_rows(ui, row, starts.len(), |ui, range| {
+            ui_kit::text(ui, lines(code, starts, range), ui_kit::Text::MonoNote("cam_gcode"));
+        });
     });
+    // What it says is for what was typed before.
+    let ready = panel.waiting().is_none();
     ui.horizontal_wrapped(|ui| {
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy G-code"), "copy", ready, false).clicked() {
             ctx.copy_text(code.to_string());
         }
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", true, false).clicked() {
-            asked.save_code = Some(code.to_string());
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save G-code"), "save", ready, false).clicked() {
+            let name = if panel.shows_job() && panel.job.count() > 1 { format!("setup-{}.nc", panel.fields.held + 1) } else { "toolpath.nc".into() };
+            asked.save_code = Some((name, code.to_string()));
         }
     });
     ui.horizontal_wrapped(|ui| {
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Copy setup sheet"), "copy", ready, false).clicked() {
             asked.copy_sheet = true;
         }
-        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", true, false).clicked() {
+        if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Save setup sheet"), "save", ready, false).clicked() {
             asked.save_sheet = true;
         }
     });
 }
 
+/// Says that what is on show is still being worked out again, and for how long.
+fn computing_row(ui: &mut egui::Ui, panel: &CamPanel) {
+    if let Some(time) = panel.waiting() {
+        let said = torno_ui_text::format("dialog.computing", &[("seconds", &time.as_secs().to_string())]);
+        ui_kit::text(ui, &said, ui_kit::Text::Note("cam_computing"));
+    }
+}
+
 /// The toolpath's numbers and the simulation, or why there is no toolpath.
-fn answer(ui: &mut egui::Ui, panel: &CamPanel) {
-    ui_kit::section_heading(ui, "Toolpath");
-    match &panel.result {
+fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
+    let of_job = panel.shows_job();
+    let several = of_job && panel.job.count() > 1;
+    let setup = held_name(panel.fields.held);
+    ui_kit::section_heading(
+        ui,
+        if several {
+            &setup
+        } else if of_job {
+            "Whole job"
+        } else {
+            "Toolpath"
+        },
+    );
+    computing_row(ui, panel);
+    match panel.shown() {
         None => {}
-        Some((_, Err(e))) => {
+        Some(Err(e)) => {
             ui_kit::text(ui, e, ui_kit::Text::Error("cam_error"));
         }
-        Some((_, Ok(v))) => {
+        Some(Ok(v)) => {
+            if let Some(up) = way_up(v) {
+                ui_kit::row(ui, torno_ui_text::tr("ui.cam.way_up"), |ui| ui_kit::text(ui, &up, ui_kit::Text::Cell));
+            }
             let moves = v["moves"].as_u64().map_or_else(|| "-".to_string(), |m| m.to_string());
             ui_kit::row(ui, torno_ui_text::tr_label("Moves"), |ui| ui_kit::text(ui, &moves, ui_kit::Text::Cell));
             let cutting = stat(v, "cutting_length_mm", "mm", 0);
             ui_kit::row(ui, torno_ui_text::tr_label("Cutting length"), |ui| ui_kit::text(ui, &cutting, ui_kit::Text::Cell));
             let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
             ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
+            if let Some(changes) = v["tool_changes"].as_u64() {
+                ui_kit::row(ui, torno_ui_text::tr("ui.cam.tool_changes"), |ui| ui_kit::text(ui, &changes.to_string(), ui_kit::Text::Cell));
+            }
+            // Where the part stands in a later setup: what the ones before it left of the block.
+            if let Some((bottom, top)) = v["simulation"]["material"]["bottom"].as_f64().zip(v["simulation"]["material"]["top"].as_f64())
+                && panel.fields.held > 0
+            {
+                let from = format!("Z{bottom:.1} \u{2013} Z{top:.1}");
+                ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_material"), |ui| ui_kit::text(ui, &from, ui_kit::Text::Cell));
+            }
             simulation_rows(ui, &v["simulation"]);
         }
+    }
+    let ready = panel.current() && matches!(panel.result, Some((_, Ok(_))));
+    let (label, icon) = if panel.job.editing.is_some() { ("ui.cam.job_update", "save") } else { ("ui.cam.job_add", "plus") };
+    if (!of_job || panel.job.editing.is_some())
+        && ui_kit::icon_label_button(ui, torno_ui_text::tr(label), icon, ready && !panel.job.unreadable, false).clicked()
+    {
+        asked.job_put = true;
     }
 }
 
@@ -931,7 +1659,8 @@ pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewp
 /// What the buttons of the window asked for during one frame.
 #[derive(Default)]
 struct Asked {
-    save_code: Option<String>,
+    /// The file's name and its text.
+    save_code: Option<(String, String)>,
     copy_sheet: bool,
     save_sheet: bool,
     suggest: bool,
@@ -939,6 +1668,9 @@ struct Asked {
     lib_picked: bool,
     lib_save: bool,
     lib_delete: bool,
+    /// Put the operation on show in the job, or change one that is there.
+    job_put: bool,
+    job: Option<JobEdit>,
 }
 
 /// Draw the window when it is open. Called once per frame.
@@ -946,6 +1678,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let Some(mut panel) = app.cam_panel.take() else { return };
     let title = torno_ui_text::tr_label("Toolpath");
     let mut asked = Asked::default();
+    // An undo or another design since the last frame.
+    follow_design(app, &mut panel);
     // Beside the design, not over it: the path is drawn there while the fields are typed.
     let (pivot, at) = crate::shell::floating_editor_anchor(app, ctx);
     let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
@@ -956,11 +1690,12 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         .show(ctx, true, |ui| {
             form(ui, ctx, &mut panel, &mut asked);
             // The program's own tab needs the room; why there is none shows everywhere.
-            if panel.page != TABS.len() - 1 || !matches!(panel.result, Some((_, Ok(_)))) {
-                answer(ui, &panel);
+            if panel.page != CODE_TAB || !matches!(panel.shown(), Some(Ok(_))) {
+                answer(ui, &panel, &mut asked);
             }
         });
     if closed || action != ui_kit::Action::None {
+        keep_setup(app, &mut panel);
         return;
     }
     if asked.lib_picked {
@@ -975,11 +1710,25 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if asked.suggest {
         suggest(app, &mut panel);
     }
+    if asked.job_put {
+        put_in_job(app, &mut panel);
+    }
+    if let Some(edit) = asked.job {
+        edit_job(app, &mut panel, edit);
+    }
+    if !ctx.egui_wants_keyboard_input() {
+        keep_setup(app, &mut panel);
+    }
+    follow_design(app, &mut panel);
     refresh_design(app, &mut panel);
     if asked.take_face {
         take_face(app, &mut panel);
     }
-    recompute(app, &mut panel);
+    work_out(app, &mut panel);
+    work_out_job(app, &mut panel);
+    if panel.later.waiting().is_some() || panel.job.later.waiting().is_some() {
+        ctx.request_repaint_after(std::time::Duration::from_millis(30));
+    }
     if asked.copy_sheet || asked.save_sheet {
         match sheet_text(app, &panel) {
             Ok(text) if asked.copy_sheet => ctx.copy_text(text),
@@ -988,14 +1737,124 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         }
     }
     app.cam_panel = Some(panel);
-    if let Some(code) = asked.save_code {
-        save(app, "toolpath.nc", "nc", code);
+    if let Some((name, code)) = asked.save_code {
+        save(app, &name, "nc", code);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Works the operation out as the window does, waiting for the answer.
+    fn recompute(app: &mut SolveApp, panel: &mut CamPanel) {
+        until(|| {
+            work_out(app, panel);
+            panel.later.waiting().is_none()
+        });
+    }
+
+    fn recompute_job(app: &mut SolveApp, panel: &mut CamPanel) {
+        until(|| {
+            work_out_job(app, panel);
+            panel.job.later.waiting().is_none()
+        });
+    }
+
+    fn until(mut done: impl FnMut() -> bool) {
+        for _ in 0..12_000 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("no answer in a minute");
+    }
+
+    /// Opens the window and waits for its answers.
+    fn open(app: &mut SolveApp, operation: Option<usize>) {
+        super::open(app, operation);
+        settle(app);
+    }
+
+    /// Waits for the answers the open window is working out.
+    fn settle(app: &mut SolveApp) {
+        let mut panel = app.cam_panel.take().unwrap();
+        recompute(app, &mut panel);
+        recompute_job(app, &mut panel);
+        app.cam_panel = Some(panel);
+    }
+
+    /// Many seconds of simulation in a test build.
+    fn long_job(fields: &mut Fields) {
+        for (field, value) in [
+            (&mut fields.width, "900"),
+            (&mut fields.height, "900"),
+            (&mut fields.stock, "900,900,60"),
+            (&mut fields.depth, "50"),
+            (&mut fields.step_down, "1"),
+        ] {
+            *field = value.into();
+        }
+    }
+
+    #[test]
+    fn a_long_answer_leaves_the_window_free_and_a_change_replaces_it() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        let before = panel.result.clone().unwrap().1.unwrap()["moves"].clone();
+        long_job(&mut panel.fields);
+        let asked = std::time::Instant::now();
+        work_out(&h.app, &mut panel);
+        assert!(asked.elapsed() < std::time::Duration::from_secs(2), "{:?}", asked.elapsed());
+        assert!(panel.waiting().is_some());
+        // The last answer stays on show, and nothing of it can be taken for the new one.
+        assert_eq!(panel.shown().unwrap().unwrap()["moves"], before);
+        assert!(!panel.current() && sheet_text(&mut h.app, &panel).is_err());
+        h.app.cam_panel = Some(panel);
+        h.frames(2);
+        assert!(h.app.cam_panel.as_ref().unwrap().waiting().is_some(), "still at it");
+        let mut panel = h.app.cam_panel.take().unwrap();
+        panel.fields = Fields { depth: "1".into(), ..Fields::default() };
+        let asked = std::time::Instant::now();
+        recompute(&mut h.app, &mut panel);
+        assert!(asked.elapsed() < std::time::Duration::from_secs(20), "it did not wait for the long one: {:?}", asked.elapsed());
+        assert!(panel.current() && panel.result.clone().unwrap().1.unwrap()["min_z"] == json!(-1.0));
+    }
+
+    #[test]
+    fn a_long_program_lays_out_only_the_lines_in_view() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        open(&mut h.app, Some(2));
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        panel.page = CODE_TAB;
+        let code: String = (0..50_000).map(|i| format!("X{i}\n")).collect();
+        panel.lines = line_starts(&code);
+        let Some((_, Ok(v))) = &mut panel.result else { panic!("no answer") };
+        v["gcode"] = json!(code);
+        h.ctx = egui::Context::default();
+        crate::fonts::setup_bundled_fonts(&h.ctx);
+        // The first frame only measures the window.
+        let (mut laid, mut found) = (0, false);
+        for _ in 0..3 {
+            let input =
+                egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1500., 1000.))), ..Default::default() };
+            let mut output = h.ctx.run_ui(input, |ui| show(&mut h.app, ui.ctx()));
+            output.textures_delta.clear();
+            (laid, found) = (0, false);
+            for shape in output.shapes {
+                if let egui::Shape::Text(text) = shape.shape {
+                    laid += text.galley.text().len();
+                    found |= text.galley.text().starts_with("X0\nX1\n");
+                }
+            }
+        }
+        assert!(found, "the program's first lines show");
+        assert!(laid < 4_000, "{laid} characters for a few lines");
+    }
 
     #[test]
     fn the_defaults_make_a_pocket() {
@@ -1190,10 +2049,74 @@ mod tests {
             .unwrap();
         refresh_design(&h.app, &mut panel);
         assert_ne!(panel.fields.design, key);
-        // A face that points sideways is not offered.
-        let side = facing(&h, |_, normal| normal.x > 0.9);
-        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index: side, point: Vec3::new(60.0, 5.0, 5.0) }];
+        // Only a round face has nothing to give.
+        let faces = h.app.session.world_state().unwrap().body("Part").unwrap().body.face_count();
+        let round = (0..faces).find(|i| crate::dialogs::planar_face(&h.app.session, "Part", *i).is_none()).unwrap();
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index: round, point: Vec3::new(28.0, 20.0, 5.0) }];
         assert_eq!(selected_face(&h.app), None);
+    }
+
+    #[test]
+    fn a_side_of_the_part_is_milled_with_the_path_drawn_on_it_and_the_window_says_which_way_is_up() {
+        let mut h = crate::scenario::Harness::new();
+        pocketed(&mut h);
+        let index = facing(&h, |_, normal| normal.x > 0.9);
+        let point = Vec3::new(60.0, 5.0, 5.0);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        open(&mut h.app, Some(0));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert_eq!(panel.fields.face, Some(("Part".to_string(), point)));
+        // The side is the part's outermost there, so the depth is still the typed one.
+        panel.fields.depth = "1".into();
+        panel.fields.stock = "40,20,60".into();
+        recompute(&mut h.app, &mut panel);
+        let cuts: Vec<Vec3> = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| r.1.clone()).collect();
+        let low = cuts.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+        assert!((low - 59.0).abs() < 1e-6, "1 mm into the side at x 60: {low}");
+        let mid = |f: fn(&Vec3) -> f64| {
+            let (a, b) = cuts.iter().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+            (a + b) / 2.0
+        };
+        assert!((mid(|p| p.y) - 20.0).abs() < 0.5 && (mid(|p| p.z) - 10.0).abs() < 0.5, "over the 40 x 20 side");
+        // The typed stock lies round the part, not beside it.
+        let answer = panel.result.clone().unwrap().1.unwrap();
+        assert!((answer["simulation"]["removed_mm3"].as_f64().unwrap() - 800.0).abs() < 1.0, "{}", answer["simulation"]);
+        assert_eq!(way_up(&answer).as_deref(), Some("X+"));
+        let sheet = h.app.session.execute("cam.setup_sheet", &panel.fields.sheet(&answer).unwrap()).unwrap();
+        assert!(sheet["text"].as_str().unwrap().contains("Part turned: Z+ is its X+"), "{sheet}");
+        // As it was modelled there is nothing to say.
+        panel.fields.face = None;
+        panel.fields.depth = "1".into();
+        recompute(&mut h.app, &mut panel);
+        assert_eq!(way_up(&panel.result.clone().unwrap().1.unwrap()), None);
+    }
+
+    #[test]
+    fn a_sketch_can_be_milled_from_behind() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let sk = run(&mut h, "sketch.create", json!({"plane": "XZ", "name": "Front"}))["sketch"].as_u64().unwrap();
+        run(&mut h, "sketch.line", json!({"points": [[0, 0], [60, 0], [60, 20], [0, 20]], "closed": true}));
+        run(&mut h, "sketch.finish", json!({}));
+        let mut panel = CamPanel::default();
+        panel.fields.sketch = Some(sk);
+        let reach = |h: &mut crate::scenario::Harness, panel: &mut CamPanel| {
+            refresh_design(&h.app, panel);
+            recompute(&mut h.app, panel);
+            let cuts = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1);
+            cuts.map(|p| p.y).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)))
+        };
+        // 4 mm deep from each side; a cut starts above the sketch, so the other end is no depth.
+        let (low, _) = reach(&mut h, &mut panel);
+        assert!((low + 4.0).abs() < 1e-9, "the XZ plane faces +Y: {low}");
+        panel.fields.from_behind = true;
+        let (_, high) = reach(&mut h, &mut panel);
+        assert!((high - 4.0).abs() < 1e-9, "{high}");
+        assert_eq!(restored_fields(&stored_fields(&panel.fields)).map(|f| f.from_behind), Some(true));
+        // It says nothing of a typed shape.
+        panel.fields.sketch = None;
+        assert!(panel.fields.params().unwrap().get("from_behind").is_none());
     }
 
     #[test]
@@ -1250,6 +2173,333 @@ mod tests {
         recompute(&mut h.app, &mut panel);
         let text = sheet_text(&mut h.app, &panel).unwrap();
         assert!(text.contains("80 x 60 x 12") && text.contains("G54") && text.contains("6 mm"), "{text}");
+    }
+
+    /// A pocket with a 6 mm mill, then a hole with a 4 mm drill, both in the job.
+    fn two_in_a_job(h: &mut crate::scenario::Harness) {
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        panel.fields.stock = "80,60,12".into();
+        put_in_job(&mut h.app, &mut panel);
+        panel.fields.operation = OPERATIONS.iter().position(|o| *o == "drill").unwrap();
+        (panel.fields.diameter, panel.fields.holes, panel.fields.depth) = ("4".into(), "10,10".into(), "8".into());
+        put_in_job(&mut h.app, &mut panel);
+        panel.page = JOB_TAB;
+        h.app.cam_panel = Some(panel);
+        open(&mut h.app, None);
+    }
+
+    fn job_answer(h: &crate::scenario::Harness) -> Value {
+        h.app.cam_panel.as_ref().unwrap().shown().unwrap().unwrap().clone()
+    }
+
+    #[test]
+    fn operations_added_to_the_job_become_one_program_with_a_tool_change() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let v = job_answer(&h);
+        assert_eq!((v["tool_changes"].as_u64(), v["operations"].as_array().map(Vec::len)), (Some(1), Some(2)), "{v}");
+        let code = v["gcode"].as_str().unwrap();
+        assert!(code.contains("T1 M6") && code.contains("T2 M6") && code.contains("G43 H2"), "{code}");
+        assert!(v["simulation"]["removed_mm3"].as_f64().unwrap() > 0.0, "{v}");
+        let panel = h.app.cam_panel.take().unwrap();
+        let sheet = sheet_text(&mut h.app, &panel);
+        assert!(sheet.unwrap().contains("Tool T2, 4 mm"));
+    }
+
+    #[test]
+    fn the_job_shares_one_setup_and_its_operations_can_be_moved_changed_and_removed() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        // The offset chosen now is the whole job's, whatever it was when each one was added.
+        panel.fields.wcs = 2;
+        recompute_job(&mut h.app, &mut panel);
+        let code = panel.shown().unwrap().unwrap()["gcode"].as_str().unwrap().to_string();
+        assert!(code.contains("\nG56\n") && !code.contains("G54"), "{code}");
+        // Open the drill, move it first and change its depth in place.
+        panel.job.apply(JobEdit::Open(1), &mut panel.fields);
+        assert_eq!((panel.fields.operation_name(), panel.fields.wcs, panel.job.editing), ("drill", 2, Some(1)));
+        panel.job.apply(JobEdit::Swap(0), &mut panel.fields);
+        assert_eq!(panel.job.editing, Some(0));
+        panel.fields.depth = "9".into();
+        panel.job.put(&mut panel.fields);
+        assert_eq!((panel.job.operations.len(), panel.job.editing), (2, None));
+        let kinds: Vec<(&str, &str)> = panel.job.operations.iter().map(|o| (o.operation_name(), o.depth.as_str())).collect();
+        assert_eq!(kinds, [("drill", "9"), ("pocket", "4")]);
+        // What is wrong with one of them says which.
+        panel.job.operations[1].feed = "fast".into();
+        recompute_job(&mut h.app, &mut panel);
+        assert!(panel.shown().unwrap().unwrap_err().starts_with("2. "));
+        panel.job.apply(JobEdit::Remove(1), &mut panel.fields);
+        panel.job.apply(JobEdit::Remove(7), &mut panel.fields);
+        panel.job.apply(JobEdit::Swap(0), &mut panel.fields);
+        recompute_job(&mut h.app, &mut panel);
+        assert_eq!(panel.shown().unwrap().unwrap()["tool_changes"], json!(0));
+        // With none left the tab shows the operation's own numbers again.
+        panel.job.apply(JobEdit::Remove(0), &mut panel.fields);
+        assert!(!panel.shows_job() && panel.shown().is_some());
+    }
+
+    #[test]
+    fn the_job_is_saved_in_the_designs_file_and_undone_with_it() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let count = |h: &crate::scenario::Harness| h.app.cam_panel.as_ref().unwrap().job.operations.len();
+        let path = std::env::temp_dir().join(format!("torno-cam-job-{}.sc", std::process::id()));
+        h.app.session.execute("file.save", &json!({"path": path})).unwrap();
+        let mut again = crate::scenario::Harness::new();
+        again.app.home.open = false;
+        again.app.session.execute("doc.open", &json!({"path": path})).unwrap();
+        let _ = std::fs::remove_file(&path);
+        open(&mut again.app, None);
+        assert_eq!(count(&again), 2, "the job came back with the file");
+        let kinds: Vec<&str> = again.app.cam_panel.as_ref().unwrap().job.operations.iter().map(Fields::operation_name).collect();
+        assert_eq!(kinds, ["pocket", "drill"]);
+        again.app.cam_panel.as_mut().unwrap().page = JOB_TAB;
+        open(&mut again.app, None);
+        assert_eq!(job_answer(&again), job_answer(&h));
+        // A setup changed in the form is saved with the job.
+        let mut panel = again.app.cam_panel.take().unwrap();
+        assert_eq!(panel.fields.stock, "80,60,12");
+        panel.fields.wcs = 2;
+        keep_setup(&mut again.app, &mut panel);
+        again.app.cam_panel = None;
+        open(&mut again.app, None);
+        assert_eq!(again.app.cam_panel.as_ref().unwrap().fields.wcs, 2);
+        // A long job still fits where it is saved.
+        let mut panel = again.app.cam_panel.take().unwrap();
+        for _ in 0..60 {
+            put_in_job(&mut again.app, &mut panel);
+        }
+        assert_eq!(panel.job.operations.len(), 62, "{:?}", again.app.status);
+        // Each change to the job is one step of the design's history.
+        h.app.session.execute("edit.undo", &json!({})).unwrap();
+        open(&mut h.app, None);
+        assert_eq!(count(&h), 1);
+    }
+
+    /// Puts an operation read from the face of "Part" at `point` in the job, as its button does.
+    fn add_from(h: &mut crate::scenario::Harness, facing_it: impl Fn(Vec3, Vec3) -> bool, point: Vec3) {
+        let index = facing(h, facing_it);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        h.app.cam_panel.as_mut().unwrap().fields.depth = "2".into();
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        put_in_job(&mut h.app, &mut panel);
+        h.app.cam_panel = Some(panel);
+    }
+
+    /// The top's pocket, the right side, the top again: two setups, the first with two operations.
+    fn two_setups(h: &mut crate::scenario::Harness) {
+        pocketed(h);
+        open(&mut h.app, Some(2));
+        h.app.cam_panel.as_mut().unwrap().fields.stock = "40,20,60".into();
+        add_from(h, |_, n| n.x > 0.9, Vec3::new(60., 5., 5.));
+        let top = |at: Vec3, n: Vec3| n.z > 0.9 && at.z > 19.9;
+        add_from(h, top, Vec3::new(2., 2., 20.));
+        add_from(h, |_, n| n.x > 0.9, Vec3::new(60., 5., 5.));
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        panel.page = JOB_TAB;
+        open(&mut h.app, None);
+    }
+
+    fn helds(panel: &CamPanel) -> Vec<usize> {
+        panel.job.operations.iter().map(|op| op.held).collect()
+    }
+
+    #[test]
+    fn a_face_on_another_side_goes_in_a_setup_of_its_own_with_its_own_program() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_setups(&mut h);
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        // The third one is on the first one's side, and went back to it.
+        assert_eq!((helds(panel), panel.fields.held), (vec![0, 0, 1], 0));
+        assert_eq!(panel.shown().unwrap().unwrap()["operations"].as_array().map(Vec::len), Some(2));
+        let first = panel.shown().unwrap().unwrap()["frame"]["z"].clone();
+        // Each has its own work offset and reach.
+        panel.job.turn_to(&mut panel.fields, 1);
+        assert_eq!((panel.fields.wcs, panel.fields.stock.as_str()), (0, "40,20,60"));
+        panel.fields.wcs = 1;
+        settle(&mut h.app);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        let second = panel.shown().unwrap().unwrap().clone();
+        assert_eq!((first, second["frame"]["z"].clone()), (json!([1.0, 0.0, 0.0]), json!([0.0, 0.0, 1.0])));
+        assert!(second["gcode"].as_str().unwrap().contains("\nG55\n"), "{}", second["gcode"]);
+        assert!(second["simulation"]["material"]["top"].is_number(), "{}", second["simulation"]);
+        assert_eq!(panel.job.lines.len(), 2);
+        let sheet = sheet_text(&mut h.app, &panel).unwrap();
+        assert!(sheet.contains("setup 1 of 2") && sheet.contains("setup 2 of 2") && sheet.contains("G55"), "{sheet}");
+        panel.job.turn_to(&mut panel.fields, 0);
+        assert_eq!(panel.fields.wcs, 0);
+        assert!(panel.shown().unwrap().unwrap()["gcode"].as_str().unwrap().contains("\nG54\n"));
+
+        // They are kept in the design, and come back with it.
+        keep_setup(&mut h.app, &mut panel);
+        let mut again = CamPanel::default();
+        follow_design(&mut h.app, &mut again);
+        assert_eq!((helds(&again), again.fields.held, again.fields.wcs), (vec![0, 0, 1], 0, 0));
+        assert_eq!(again.job.asked(&again.fields), panel.job.asked(&panel.fields));
+        again.job.turn_to(&mut again.fields, 1);
+        assert_eq!(again.fields.wcs, 1);
+    }
+
+    #[test]
+    fn a_job_of_one_setup_is_saved_as_before() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let kept = h.app.session.execute("document.metadata", &json!({})).unwrap()["metadata"][JOB_KEY].clone();
+        // An older Torno reads this; one it could not read would have a key it does not know.
+        assert!(kept.get("setups").is_none() && kept["operations"].as_array().unwrap().iter().all(|op| op.get("held").is_none()), "{kept}");
+    }
+
+    #[test]
+    fn setups_are_added_changed_and_closed_up() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        panel.fields.wcs = 3;
+        // The choice after the last one is a new setup; until it has an operation the numbers on show
+        // are the operation's own.
+        panel.job.turn_to(&mut panel.fields, 1);
+        assert_eq!((panel.fields.held, panel.fields.wcs, panel.shows_job()), (1, 0, false));
+        panel.fields.wcs = 4;
+        put_in_job(&mut h.app, &mut panel);
+        panel.job.turn_to(&mut panel.fields, 9);
+        assert_eq!(panel.fields.held, 2, "no further than a new one");
+        panel.fields.wcs = 5;
+        put_in_job(&mut h.app, &mut panel);
+        let offsets = |panel: &CamPanel| panel.job.asked(&panel.fields).iter().map(|op| (op.held, op.wcs)).collect::<Vec<_>>();
+        assert_eq!(offsets(&panel), [(0, 3), (0, 3), (1, 4), (2, 5)]);
+        // An operation moves within its setup only.
+        panel.job.apply(JobEdit::Swap(1), &mut panel.fields);
+        assert_eq!(panel.job.operations.iter().map(Fields::operation_name).collect::<Vec<_>>(), ["pocket", "drill", "drill", "drill"]);
+        // Opened and put in another setup it is cut last there, and the one it left is closed up.
+        panel.job.apply(JobEdit::Open(2), &mut panel.fields);
+        assert_eq!((panel.fields.held, panel.fields.wcs), (1, 4));
+        panel.job.turn_to(&mut panel.fields, 0);
+        panel.fields.depth = "7".into();
+        panel.job.put(&mut panel.fields);
+        assert_eq!(offsets(&panel), [(0, 3), (0, 3), (0, 3), (1, 5)]);
+        assert_eq!((panel.job.operations[2].depth.as_str(), panel.fields.held, panel.fields.wcs), ("7", 0, 3));
+        // Removing the last operation of the setup on show turns to the one that is left.
+        panel.job.turn_to(&mut panel.fields, 1);
+        panel.job.apply(JobEdit::Remove(3), &mut panel.fields);
+        assert_eq!((offsets(&panel), panel.fields.held, panel.fields.wcs), (vec![(0, 3); 3], 0, 3));
+        // Emptying a setup before the one on show does not take its offset away.
+        panel.job.turn_to(&mut panel.fields, 1);
+        panel.fields.wcs = 2;
+        panel.job.put(&mut panel.fields);
+        for _ in 0..3 {
+            panel.job.apply(JobEdit::Remove(0), &mut panel.fields);
+        }
+        assert_eq!((offsets(&panel), panel.fields.held, panel.fields.wcs), (vec![(0, 2)], 0, 2));
+        // What is wrong says in which setup.
+        panel.job.turn_to(&mut panel.fields, 1);
+        panel.job.put(&mut panel.fields);
+        panel.job.operations[1].feed = "fast".into();
+        recompute_job(&mut h.app, &mut panel);
+        let e = panel.shown().unwrap().unwrap_err();
+        assert!(e.starts_with("Setup 2: 1. "), "{e}");
+    }
+
+    #[test]
+    fn a_saved_job_the_window_cannot_read_is_left_as_it_is() {
+        for saved in [
+            json!({"version": 2, "operations": []}),
+            json!({"version": 1, "operations": [{"operation": "turning"}]}),
+            json!({"version": 1, "operations": [{"operation": "pocket", "wcs": 99}]}),
+            json!({"version": 1, "setup": {}, "operations": [{"operation": "pocket", "held": 1}]}),
+            json!({"version": 1, "setup": {}, "setups": [{}], "operations": [{"operation": "pocket"}]}),
+            json!({"version": 1, "setup": {}, "setups": [{"reach": 1}], "operations": [{"operation": "pocket"}, {"operation": "pocket", "held": 1}]}),
+        ] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.home.open = false;
+            h.app.session.execute("document.metadata.set", &json!({"key": "dev.danielmiguelt.torno.cam", "value": saved})).unwrap();
+            open(&mut h.app, Some(2));
+            let mut panel = h.app.cam_panel.take().unwrap();
+            assert!(panel.job.unreadable && panel.job.operations.is_empty(), "{saved}");
+            put_in_job(&mut h.app, &mut panel);
+            assert!(panel.job.operations.is_empty(), "{saved}");
+            let kept = h.app.session.execute("document.metadata", &json!({})).unwrap();
+            assert_eq!(kept["metadata"]["dev.danielmiguelt.torno.cam"], saved);
+        }
+    }
+
+    #[test]
+    fn a_job_is_not_written_into_another_design() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        // Another design comes up before the window has followed it.
+        h.app.session = torno_engine::Session::default();
+        panel.fields.wcs = 2;
+        keep_setup(&mut h.app, &mut panel);
+        put_in_job(&mut h.app, &mut panel);
+        let other = h.app.session.execute("document.metadata", &json!({})).unwrap();
+        let saved = &other["metadata"]["dev.danielmiguelt.torno.cam"];
+        // The new design takes the operation on show, and nothing of the other design's job.
+        assert_eq!(saved["operations"].as_array().map(Vec::len), Some(1), "{saved}");
+    }
+
+    #[test]
+    fn a_job_outlives_the_window_and_stays_with_its_design() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_in_a_job(&mut h);
+        let count = |h: &crate::scenario::Harness| h.app.cam_panel.as_ref().unwrap().job.operations.len();
+        h.app.cam_panel = None;
+        open(&mut h.app, None);
+        assert_eq!(count(&h), 2, "closing the window keeps the job");
+        // Another design has a job of its own; the first one's waits for it.
+        let first = std::mem::replace(&mut h.app.session, torno_engine::Session::default());
+        open(&mut h.app, None);
+        assert_eq!(count(&h), 0);
+        h.app.session = first;
+        open(&mut h.app, None);
+        assert_eq!(count(&h), 2);
+    }
+
+    /// The window's page tabs and the choice between one operation and the job are both segmented
+    /// controls; with the same id egui paints a warning over them and they share clicks.
+    #[test]
+    fn the_job_pages_give_no_widget_the_same_id_twice() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.ctx.options_mut(|options| options.warn_on_id_clash = true);
+        two_in_a_job(&mut h);
+        for page in [JOB_TAB, CODE_TAB] {
+            h.app.cam_panel.as_mut().unwrap().page = page;
+            h.frames(4);
+            let warnings: Vec<String> = h
+                .shapes
+                .iter()
+                .filter_map(|clipped| match &clipped.shape {
+                    egui::Shape::Text(text) if text.galley.text().contains("use of widget ID") => Some(text.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+            assert!(warnings.is_empty(), "page {page}: {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn the_tool_number_reaches_the_program_and_a_bad_one_says_so() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let mut panel = CamPanel::default();
+        panel.fields.number = "7".into();
+        recompute(&mut h.app, &mut panel);
+        assert!(panel.result.clone().unwrap().1.unwrap()["gcode"].as_str().unwrap().contains("T7 M6"));
+        panel.fields.number = "x".into();
+        assert!(panel.fields.params().unwrap_err().contains("Tool number"));
     }
 
     #[test]
@@ -1382,12 +2632,23 @@ mod tests {
                 ("library", Some("cam.pocket")),
                 ("sketch", Some("cam.pocket")),
                 ("face", Some("cam.pocket")),
+                ("side", Some("cam.pocket")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
                 ("code", Some("cam.pocket")),
                 ("spanish", Some("cam.pocket")),
+                ("job", Some("cam.pocket")),
+                ("job-code", Some("cam.pocket")),
+                ("computing", Some("cam.pocket")),
+                ("setups", Some("cam.pocket")),
+                ("setups-code", Some("cam.pocket")),
+                ("setups-spanish", Some("cam.pocket")),
             ] {
+                // One picture at a time while its part of the window is worked on.
+                if std::env::var("TORNO_CAM_EVIDENCE_ONLY").is_ok_and(|only| !name.contains(&only)) {
+                    continue;
+                }
                 let mut h = crate::scenario::Harness::new();
                 h.app.home.open = false;
                 h.app.ui.dark = dark;
@@ -1396,13 +2657,18 @@ mod tests {
                 if let Some(id) = button {
                     h.step(&json!({"start": id})).unwrap();
                 }
-                if name == "spanish" {
+                if name.ends_with("spanish") {
                     // Longer words than the English ones: the tabs must still fit.
                     h.app.preferences.language = "es".into();
                 }
                 if name == "simulation" {
                     // A stock makes the window show what the program would take off.
                     h.app.cam_panel.as_mut().unwrap().fields.stock = "80,60,12".into();
+                    settle(&mut h.app);
+                }
+                if name == "computing" {
+                    // Values that take many seconds, just typed over the ones on show.
+                    long_job(&mut h.app.cam_panel.as_mut().unwrap().fields);
                 }
                 if name == "library" {
                     // Two saved tools, the first chosen: the Tool group as a shop would see it.
@@ -1420,6 +2686,22 @@ mod tests {
                     pick_tool(&mut panel);
                     panel.page = 1;
                     h.app.cam_panel = Some(panel);
+                }
+                if name.starts_with("job") {
+                    two_in_a_job(&mut h);
+                    let mut panel = h.app.cam_panel.take().unwrap();
+                    panel.fields = Fields { operation: 4, diameter: "10".into(), stock: panel.fields.stock.clone(), ..Fields::default() };
+                    panel.job.put(&mut panel.fields);
+                    panel.page = if name == "job" { JOB_TAB } else { CODE_TAB };
+                    h.app.cam_panel = Some(panel);
+                    open(&mut h.app, None);
+                }
+                if name.starts_with("setups") {
+                    two_setups(&mut h);
+                    let panel = h.app.cam_panel.as_mut().unwrap();
+                    panel.job.turn_to(&mut panel.fields, 1);
+                    panel.page = if name == "setups-code" { CODE_TAB } else { JOB_TAB };
+                    settle(&mut h.app);
                 }
                 if name == "tap" {
                     let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
@@ -1450,6 +2732,15 @@ mod tests {
                     h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(12., 12., 12.) }];
                     open(&mut h.app, Some(2));
                 }
+                if name == "side" {
+                    // The part's right side picked: it is milled with that side up.
+                    pocketed(&mut h);
+                    let index = facing(&h, |_, normal| normal.x > 0.9);
+                    h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(60., 5., 5.) }];
+                    let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
+                    (f.stock, f.depth) = ("40,20,60".into(), "2".into());
+                    open(&mut h.app, Some(2));
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
@@ -1457,7 +2748,7 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if matches!(name, "preview" | "face") && frame == 4 {
+                    if (matches!(name, "preview" | "face" | "side") || name.starts_with("setups")) && frame == 4 {
                         h.app.run("view.fit", json!({})).unwrap();
                     }
                     let mut output = h.ctx.run_ui(

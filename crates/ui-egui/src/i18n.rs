@@ -104,8 +104,7 @@ fn row_name(label: &str, name: bool) -> String {
 pub trait LocaleNames {
     /// A name someone gave (a body, sketch, component, …): shown as typed, even when it matches
     /// a UI label ("Fillet", "Boss"); only the default names are translated. A right-to-left name
-    /// is given in display order like a catalog message (see [`torno_ui_text::bidi`]), so a
-    /// multi-word Hebrew or Arabic name reads from the right like the interface's own labels (#10471).
+    /// stays in reading order like a catalog message: Nodalia UI lays it out from the right (#10471).
     fn given_name(self, text: &str) -> String;
     /// Evaluation errors stay English for scripts; the empty Cut/Intersect hint that names
     /// another component, a feature's request to reselect a reference it lost, and an open
@@ -134,7 +133,7 @@ fn default_name(locale: Locale, text: &str) -> Option<String> {
 
 impl LocaleNames for Locale {
     fn given_name(self, text: &str) -> String {
-        default_name(self, text).unwrap_or_else(|| torno_ui_text::bidi::visual(text).into_owned())
+        default_name(self, text).unwrap_or_else(|| text.to_owned())
     }
 
     fn diagnostic(self, text: &str) -> String {
@@ -498,26 +497,25 @@ mod tests {
             let pending: BTreeMap<String, Messages> = serde_json::from_str(&std::fs::read_to_string(entry.path()).unwrap()).unwrap();
             for (locale, messages) in pending {
                 for (id, text) in messages {
-                    // The catalogs hand right-to-left text out in display order (`torno_ui_text::bidi`);
-                    // pending files hold it in reading order, as the catalogs do (#7527).
-                    assert_eq!(Locale::for_language(&locale).text(&id), torno_ui_text::bidi::visual_template(&text), "{locale}: {id}");
+                    // The catalogs isolate the placeholders of right-to-left messages (`torno_ui_text::bidi`).
+                    assert_eq!(Locale::for_language(&locale).text(&id), torno_ui_text::bidi::isolated_template(&text), "{locale}: {id}");
                 }
             }
         }
     }
 
-    /// A name someone gave is shown in display order, like a catalog message: a multi-word
-    /// Hebrew name must read from the right, not with its words backwards (#10471).
+    /// A name someone gave stays in reading order, like a catalog message: Nodalia UI draws a
+    /// multi-word Hebrew name from the right, and reordering it here would reverse it (#10471).
     #[test]
-    fn given_names_are_shown_in_display_order() {
+    fn given_names_stay_in_reading_order() {
         install();
         let _language = scope("he");
-        assert_eq!(tr_name("לוח עליון קטן"), "קטן עליון לוח");
+        assert_eq!(tr_name("לוח עליון קטן"), "לוח עליון קטן");
         assert_eq!(tr_name("לוח"), "לוח", "one word is shown as it is");
         assert_eq!(tr_name("Top plate"), "Top plate", "Latin is shown as it is");
         assert_eq!(tr_name("Body2"), tr("browser.body_name").replace("{number}", "2"), "default names stay translated");
         let _arabic = scope("ar");
-        assert_eq!(tr_name("لوحة علوية صغيرة"), "صغيرة علوية لوحة");
+        assert_eq!(tr_name("لوحة علوية صغيرة"), "لوحة علوية صغيرة");
     }
 
     #[test]
@@ -588,9 +586,10 @@ mod tests {
         let message = torno_engine::doc::DocError::reselect("F4:side:c1#1|F4:top").in_feature("Fillet {2}").to_string();
         assert_eq!(Locale::for_language("en").diagnostic(&message), message);
         for language in ["ar", "de", "he", "ja", "ko", "zh"] {
-            let translated = Locale::for_language(language).diagnostic(&message);
+            // Right-to-left messages isolate their values; the isolates have no glyph.
+            let translated = Locale::for_language(language).diagnostic(&message).replace(['\u{2068}', '\u{2069}'], "");
             assert_ne!(translated, message, "{language}");
-            // Right-to-left text comes back in display order, so only what it holds is checked.
+            // Where the values stand depends on the language, so only what it holds is checked.
             assert!(translated.contains("Fillet {2}") && translated.contains("`F4:side:c1#1|F4:top`"), "{language}: {translated}");
         }
     }
@@ -1379,14 +1378,11 @@ mod tests {
         assert_eq!(pt.label("NonExistentKey"), "NonExistentKey");
     }
 
-    /// Hebrew is stored in reading order; egui reverses each run of Hebrew letters but places
-    /// the runs of a line left to right, so every message comes back with its words, numbers,
-    /// units and placeholders in display order and brackets mirrored (#3457).
-    /// Arabic goes through the same right-to-left path as Hebrew: its words, numbers, units and
-    /// placeholders come back in display order, and each Arabic word's letters stay in reading
-    /// order for the shaper, which joins and reverses them.
+    /// Hebrew comes back as the catalogs store it: Nodalia UI places its words, numbers, units and
+    /// placeholders and mirrors its brackets (#3457).
+    /// Arabic takes the same path, and the shaper joins its letters.
     #[test]
-    fn arabic_catalog_is_registered_and_comes_back_in_display_order() {
+    fn arabic_catalog_is_registered_and_comes_back_in_reading_order() {
         install();
         let ar = Locale::for_language("ar");
         assert!(is_supported("ar"));
@@ -1394,24 +1390,20 @@ mod tests {
         assert_eq!(ar.display_name(), "العربية");
         assert_eq!(ar.text("ui.preferences"), "التفضيلات");
         assert_eq!(ar.label("Extrude"), "بثق");
-        // Two words: the second is drawn first, on the left.
-        assert_eq!(ar.text("ui.new_design"), "جديد تصميم");
-        assert_eq!(ar.dynamic("Units: mm"), "mm :الوحدات");
-        assert_eq!(ar.dynamic("Sketch1"), "1 رسم");
+        assert_eq!(ar.text("ui.new_design"), "تصميم جديد");
+        assert_eq!(ar.dynamic("Units: mm"), "الوحدات: \u{2068}mm\u{2069}");
+        assert_eq!(ar.dynamic("Sketch1"), "رسم \u{2068}1\u{2069}");
         let saved = ar.format("document.save_changes", &[("name", "Bracket")]);
-        assert!(saved.starts_with("؟Bracket "), "{saved}");
+        assert!(saved.ends_with("\u{2068}Bracket\u{2069}؟"), "{saved}");
         let english: Messages = serde_json::from_str(ENGLISH.source).unwrap();
         for id in english.keys() {
             let text = ar.text(id);
-            assert!(
-                !text.chars().any(|c| matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')),
-                "{id}: {text:?}"
-            );
+            assert!(!text.chars().any(|c| matches!(c, '\u{202A}'..='\u{202E}')), "{id}: {text:?}");
         }
     }
 
     #[test]
-    fn hebrew_catalog_is_registered_and_comes_back_in_display_order() {
+    fn hebrew_catalog_is_registered_and_comes_back_in_reading_order() {
         install();
         let he = Locale::for_language("he");
         assert!(is_supported("he"));
@@ -1419,20 +1411,17 @@ mod tests {
         assert_eq!(he.display_name(), "עברית");
         assert_eq!(he.text("ui.preferences"), "העדפות");
         assert_eq!(he.label("Extrude"), "שליפה");
-        assert_eq!(he.dynamic("Sketch1"), "1סקיצה");
-        assert_eq!(he.dynamic("Units: mm"), "mm :יחידות");
-        assert_eq!(he.dynamic("Parameters (5)"), "(5) פרמטרים");
-        assert_eq!(he.format("document.save_changes", &[("name", "My {design}")]), "?My {design}ב־ השינויים את לשמור");
+        assert_eq!(he.dynamic("Sketch1"), "סקיצה\u{2068}1\u{2069}");
+        assert_eq!(he.dynamic("Units: mm"), "יחידות: \u{2068}mm\u{2069}");
+        assert_eq!(he.dynamic("Parameters (5)"), "פרמטרים (\u{2068}5\u{2069})");
+        assert_eq!(he.format("document.save_changes", &[("name", "My {design}")]), "לשמור את השינויים ב־\u{2068}My {design}\u{2069}?");
         assert_eq!(he.given_name("Sketch of bracket"), "Sketch of bracket");
         assert_eq!(he.label("NonExistentKey"), "NonExistentKey");
-        // No directional control characters reach egui, which would draw them as boxes.
+        // Marks and isolates are laid out without a glyph; the old embeddings and overrides have no use here.
         let english: Messages = serde_json::from_str(ENGLISH.source).unwrap();
         for id in english.keys() {
             let text = he.text(id);
-            assert!(
-                !text.chars().any(|c| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')),
-                "{id}: {text:?}"
-            );
+            assert!(!text.chars().any(|c| matches!(c, '\u{202A}'..='\u{202E}')), "{id}: {text:?}");
         }
     }
 

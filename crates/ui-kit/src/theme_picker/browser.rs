@@ -112,7 +112,13 @@ impl Strip {
         }
         offset = offset.clamp(0.0, self.end);
         let area = ScrollArea::horizontal().id_salt(self.id).auto_shrink([false, true]);
-        let area = area.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden).horizontal_scroll_offset(offset);
+        let mut area = area.scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
+        // Given only when it moves: an offset given every frame would cancel the area's own
+        // scrolling, such as to the card a settings search opens.
+        let left_at = self.id.with("left_at");
+        if ui.data(|d| d.get_temp::<f32>(left_at)).is_none_or(|last| (last - offset).abs() > 0.1) {
+            area = area.horizontal_scroll_offset(offset);
+        }
         // An upright turn of the wheel is for the page; `settle` takes the others.
         let area = area.scroll_source(ScrollSource { mouse_wheel: false, ..Default::default() });
         let area = area.max_width(self.width).max_height(self.card.y + 2.0 * self.pad);
@@ -124,6 +130,7 @@ impl Strip {
             }
         });
         let drawn = shown.state.clamped_offset().x;
+        ui.data_mut(|d| d.insert_temp(left_at, drawn));
         let view = shown.inner_rect;
         offset = self.settle(ui, view, drawn);
         // A page is the cards that show whole, and never less than one (#11434).

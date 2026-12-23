@@ -398,21 +398,21 @@ fn a_steeper_cutter_goes_deeper_for_the_same_width_and_a_small_one_is_refused() 
 #[test]
 fn the_program_names_its_work_offset_and_refuses_what_the_machine_cannot_reach() {
     let tp = contour(&tool(), &cut(2.0), &rect(20.0, 20.0), Side::On).unwrap();
-    let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 55, travel: None }).unwrap();
+    let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 55, travel: None, ..Setup::default() }).unwrap();
     assert!(g.contains("\nG55\n"), "{g}");
     assert!(post("p", &tool(), &tp, 5.0, Dialect::Iso).contains("\nG54\n"));
-    let small = Setup { wcs: 54, travel: Some(Travel { min: [0.0, 0.0, -10.0], max: [15.0, 100.0, 10.0] }) };
+    let small = Setup { wcs: 54, travel: Some(Travel { min: [0.0, 0.0, -10.0], max: [15.0, 100.0, 10.0] }), ..Setup::default() };
     let e = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &small).unwrap_err();
     assert!(e.to_string().contains('X'), "{e}");
-    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 60, travel: None }).is_err());
-    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 53, travel: None }).is_err());
+    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 60, travel: None, ..Setup::default() }).is_err());
+    assert!(post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &Setup { wcs: 53, travel: None, ..Setup::default() }).is_err());
     // An arc's bulge counts, not only its end points.
     let t = Tool { diameter: 6.0, ..tool() };
     let bored = bore(&t, &cut(2.0), [10.0, 10.0], 10.0).unwrap();
-    let tight = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 11.5, 10.0] }) };
+    let tight = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 11.5, 10.0] }), ..Setup::default() };
     let e = post_with("b", &t, &bored, 5.0, Dialect::Iso, &tight).unwrap_err();
     assert!(e.to_string().contains('Y'), "only the arc's bulge leaves the box: {e}");
-    let roomy = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 12.5, 10.0] }) };
+    let roomy = Setup { wcs: 54, travel: Some(Travel { min: [7.0, 0.0, -10.0], max: [13.0, 12.5, 10.0] }), ..Setup::default() };
     assert!(post_with("b", &t, &bored, 5.0, Dialect::Iso, &roomy).is_ok());
 }
 
@@ -437,12 +437,19 @@ fn feeds_and_speeds_start_from_surface_speed_and_chip_load() {
 
 #[test]
 fn the_setup_sheet_lists_the_job_and_the_operations() {
-    let line = SheetLine { name: "Pocket (1)".to_string(), tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
-    let s = setup_sheet("Bracket", &Setup { wcs: 54, travel: None }, Some([80.0, 60.0, 12.0]), std::slice::from_ref(&line));
+    let line = SheetLine { name: "Pocket (1)".to_string(), number: None, tool: tool(), depth: 4.0, length_mm: 321.0, seconds: 75.0 };
+    let s = setup_sheet(
+        "Bracket",
+        &Setup { wcs: 54, travel: None, ..Setup::default() },
+        Some(Block::Whole([80.0, 60.0, 12.0])),
+        std::slice::from_ref(&line),
+    );
     for want in ["Bracket", "G54", "80 x 60 x 12", "Pocket (1)", "6 mm", "8000", "800", "1 min 15 s", "321"] {
         assert!(s.contains(want), "missing `{want}` in\n{s}");
     }
     assert!(!s.contains("NaN"));
+    let left = setup_sheet("Bracket", &Setup::default(), Some(Block::Left { bottom: -38.0, top: 2.5 }), &[]);
+    assert!(left.contains("Stock: what the setups before this one left, from Z-38 to Z2.5\n"), "{left}");
     let empty = setup_sheet("Nothing", &Setup::default(), None, &[]);
     assert!(empty.contains("No operations"));
 }
@@ -978,4 +985,208 @@ fn the_runs_drawn_are_the_path_without_a_gap() {
     let (runs, short) = paths[0].runs(10);
     assert!(short && runs.iter().map(|r| r.points.len()).sum::<usize>() <= 10 + runs.len());
     assert_eq!(Toolpath::default().runs(10), (Vec::new(), false));
+}
+
+/// A pocket with one tool, two holes with another and a contour with the first again.
+fn job() -> [(Tool, u32, Toolpath, f64); 3] {
+    let drill_tool = Tool { diameter: 4.0, feed: 200.0, plunge_feed: 100.0, spindle_rpm: 3000.0 };
+    [
+        (tool(), 1, pocket(&tool(), &cut(4.0), &rect(40.0, 30.0), &[]).unwrap(), 5.0),
+        (drill_tool, 7, drill_cycles(&drill_tool, &Cut { safe_z: 8.0, ..cut(6.0) }, &[[5.0, 5.0], [35.0, 25.0]], 2.0).unwrap(), 8.0),
+        (tool(), 1, contour(&tool(), &cut(2.0), &rect(40.0, 30.0), Side::Outside).unwrap(), 5.0),
+    ]
+}
+
+fn steps(job: &[(Tool, u32, Toolpath, f64)]) -> Vec<Step<'_>> {
+    job.iter().map(|(tool, number, path, safe_z)| Step { name: "op", tool, number: *number, path, safe_z: *safe_z }).collect()
+}
+
+#[test]
+fn a_program_of_several_operations_changes_tools_with_the_spindle_stopped_and_the_offset_on() {
+    let job = job();
+    let g = program("Part", &steps(&job), Dialect::Iso, &Setup { wcs: 55, travel: None, ..Setup::default() }).unwrap();
+    let lines: Vec<&str> = g.lines().collect();
+    let changes: Vec<usize> = (0..lines.len()).filter(|i| lines[*i].contains(" M6")).collect();
+    assert_eq!(changes.iter().map(|i| lines[*i].split(' ').next().unwrap()).collect::<Vec<_>>(), ["T1", "T7", "T1"]);
+    for (n, i) in changes.iter().enumerate() {
+        // Stopped since the last cut, started again after the change, and down under the new offset
+        // at the height that clears every operation.
+        assert!(n == 0 || lines[..*i].iter().rev().find(|l| l.contains("M3") || **l == "M5") == Some(&"M5"), "{g}");
+        assert!(lines[i + 1].starts_with('S') && lines[i + 1].ends_with("M3"), "{g}");
+        assert_eq!(lines[i + 2], format!("G0 G43 H{} Z8", &lines[*i][1..2]), "{g}");
+    }
+    assert_eq!(g.matches("M30").count(), 1);
+    assert_eq!(g.matches("G55").count(), 1);
+    // The moves are the three operations' own, one after the other, joined at the clear height.
+    let alone: Vec<Vec<[f64; 3]>> = job.iter().map(|(t, _, p, z)| replay(&post("op", t, p, *z, Dialect::Iso))).collect();
+    let whole = replay(&g);
+    let low = |points: &[[f64; 3]]| points.iter().filter(|p| p[2] < 0.0).copied().collect::<Vec<_>>();
+    assert_eq!(low(&whole), alone.iter().flat_map(|p| low(p)).collect::<Vec<_>>());
+    for w in whole.windows(2) {
+        let sideways = (w[0][0] - w[1][0]).hypot(w[0][1] - w[1][1]) > 45.0;
+        assert!(!sideways || w[0][2] >= 5.0, "{w:?}");
+    }
+}
+
+#[test]
+fn operations_that_share_a_tool_need_no_change_and_grbl_takes_only_those() {
+    let mut job = job();
+    job[1] = (Tool { spindle_rpm: 6000.0, ..tool() }, 1, contour(&tool(), &cut(2.0), &rect(20.0, 10.0), Side::On).unwrap(), 5.0);
+    let g = program("Part", &steps(&job), Dialect::Iso, &Setup::default()).unwrap();
+    assert_eq!((g.matches(" M6").count(), g.matches("M5\n").count()), (1, 1), "{g}");
+    // Another speed is written even though the tool stays.
+    assert_eq!(g.matches("S6000 M3").count(), 1);
+    assert_eq!(g.matches("S8000 M3").count(), 2);
+    let hobby = program("Part", &steps(&job), Dialect::Grbl, &Setup::default()).unwrap();
+    assert!(!hobby.contains("M6") && !hobby.contains("G43") && hobby.trim_end().ends_with("M2"), "{hobby}");
+    let refused = program("Part", &steps(&self::job()), Dialect::Grbl, &Setup::default()).unwrap_err().to_string();
+    assert!(refused.contains("Operation 2") && refused.contains("one program per tool"), "{refused}");
+}
+
+#[test]
+fn a_program_that_cannot_run_names_the_operation() {
+    let job = job();
+    let good = steps(&job);
+    let refused = |change: &dyn Fn(&mut Vec<Step<'_>>), setup: &Setup, why: &str| {
+        let mut s = good.clone();
+        change(&mut s);
+        let e = program("Part", &s, Dialect::Iso, setup).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+    };
+    let any = Setup::default();
+    refused(&|s| s.clear(), &any, "no operations");
+    refused(&|s| *s = vec![s[0]; MAX_STEPS + 1], &any, "at most 200");
+    refused(&|s| s[1].number = 0, &any, "Operation 2 (op): the tool number");
+    refused(&|s| s[1].number = 1, &any, "T1 is 4 mm across here and 6 mm before");
+    refused(&|s| s[2].safe_z = f64::NAN, &any, "Operation 3 (op): the safe height");
+    let shallow = Setup { wcs: 54, travel: Some(Travel { min: [-50.0, -50.0, -5.0], max: [100.0, 100.0, 50.0] }), ..Setup::default() };
+    refused(&|_| {}, &shallow, "Operation 2 (op): The program reaches Z -6");
+}
+
+#[test]
+fn a_turned_part_is_named_in_the_program_and_on_the_sheet() {
+    let of = |up: [f64; 3], x: [f64; 3]| Setup { turned: Some(Turned { up, x }), ..Setup::default() };
+    let tp = drill(&tool(), &cut(4.0), &[[1.0, 1.0]], 2.0).unwrap();
+    for (setup, said) in [
+        (of([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]), "Part turned: Z+ is its Y-, X+ is its X+"),
+        (of([0.0, 0.0, -1.0], [1.0, 0.0, 0.0]), "Part turned: Z+ is its Z-, X+ is its X+"),
+        (of([0.6, 0.0, 0.8], [0.0, -1.0, 0.0]), "Part turned: Z+ is its 0.6 0 0.8, X+ is its Y-"),
+    ] {
+        let g = post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &setup).unwrap();
+        assert!(g.contains(&format!("\n({said})\n")), "{g}");
+        let sheet = setup_sheet("Bracket", &setup, None, &[]);
+        assert!(sheet.contains(&format!("\n{said}\n")), "{sheet}");
+    }
+    // As it was modelled there is nothing to say.
+    let upright = of([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    assert!(!post_with("p", &tool(), &tp, 5.0, Dialect::Iso, &upright).unwrap().contains("turned"));
+    assert!(!setup_sheet("Bracket", &upright, None, &[]).contains("turned"));
+}
+
+#[test]
+fn a_simulation_nobody_waits_for_is_given_up() {
+    // One long cut: it is given up in the middle of the move, not at its end.
+    let moves = vec![Move::Rapid([0.0, 15.0, 5.0]), Move::Feed([0.0, 15.0, -1.0], 300.0), Move::Feed([50.0, 15.0, -1.0], 800.0)];
+    let path = Toolpath { moves };
+    let asked = std::cell::Cell::new(0);
+    let wanted = || {
+        asked.set(asked.get() + 1);
+        asked.get() < 3
+    };
+    let mut sim = Simulation::new(&block(), 0.05).unwrap();
+    assert_eq!(sim.run_while(&flat6(), &path, &wanted), Err(CamError::Stopped));
+    assert_eq!(asked.get(), 3);
+    let cut = sim.height_at(1.0, 15.0).unwrap() < 0.0;
+    assert!(cut && sim.height_at(49.0, 15.0) == Some(0.0), "half cut");
+}
+
+/// The program's axes with the part as it was modelled, z 0 at `z0`.
+fn upright_at(z0: f64) -> Placement {
+    Placement { origin: [0.0, 0.0, z0], x: [1.0, 0.0, 0.0], y: [0.0, 1.0, 0.0], z: [0.0, 0.0, 1.0] }
+}
+
+/// The same part rolled over about its X, z 0 at the height `z0` of the part.
+fn underside_at(z0: f64) -> Placement {
+    Placement { origin: [0.0, 0.0, z0], x: [1.0, 0.0, 0.0], y: [0.0, -1.0, 0.0], z: [0.0, 0.0, -1.0] }
+}
+
+fn kept(sim: &Simulation) -> std::sync::Arc<Simulation> {
+    std::sync::Arc::new(sim.clone())
+}
+
+fn square_pocket(depth: f64, y: [f64; 2]) -> Toolpath {
+    let cut = Cut { depth, step_down: 2.0, safe_z: 5.0, stepover: 0.4 };
+    pocket(&tool(), &cut, &[[10.0, y[0]], [40.0, y[0]], [40.0, y[1]], [10.0, y[1]]], &[]).unwrap()
+}
+
+#[test]
+fn a_part_turned_over_starts_from_what_the_first_setup_left() {
+    // 50 x 30 x 20 block, its top at 20 in the part; 12 mm out of the top.
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.5).unwrap();
+    let top = first.run(&flat6(), &square_pocket(12.0, [5.0, 25.0])).unwrap();
+    // Turned over with z 0 at the part's underside, the block runs from y -30 to 0.
+    let mut second = Simulation::after(&[(upright_at(20.0), kept(&first))], &underside_at(0.0), 0.5, &|| true).unwrap();
+    assert_eq!(second.height_at(2.0, -15.0), Some(0.0), "the underside is whole");
+    assert_eq!(second.height_at(25.0, -15.0), Some(0.0), "also under the pocket");
+    // The same pocket from below, 12 mm deep, meets the first after 8 mm: the last 4 mm are air.
+    let below = second.run(&flat6(), &square_pocket(12.0, [-25.0, -5.0])).unwrap();
+    assert!((below.removed_mm3 / top.removed_mm3 - 8.0 / 12.0).abs() < 0.01, "{} of {}", below.removed_mm3, top.removed_mm3);
+    assert_eq!((below.rapid_in_material, below.below_stock), (0, false));
+    assert_eq!(second.height_at(25.0, -15.0), Some(-20.0), "nothing is left there, down to the table");
+}
+
+#[test]
+fn a_setup_from_the_side_sees_the_steps_the_others_cut() {
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.5).unwrap();
+    // A step 6 mm deep along the edge x = 50, from x = 40 (facing starts a tool's width before).
+    let cut = Cut { depth: 6.0, step_down: 3.0, safe_z: 5.0, stepover: 0.4 };
+    first.run(&flat6(), &facing(&tool(), &cut, [46.0, -5.0, 60.0, 35.0]).unwrap()).unwrap();
+    let floor = first.height_at(47.0, 15.0).unwrap();
+    assert_eq!(floor, -6.0);
+    // X+ up: the program's x is the part's y, its y the part's z, z 0 at x = 50.
+    let side = Placement { origin: [50.0, 0.0, 0.0], x: [0.0, 1.0, 0.0], y: [0.0, 0.0, 1.0], z: [1.0, 0.0, 0.0] };
+    let left = Simulation::after(&[(upright_at(20.0), kept(&first))], &side, 0.5, &|| true).unwrap();
+    assert_eq!(left.height_at(15.0, 7.0), Some(0.0), "below the step the side is where it was");
+    let back = left.height_at(15.0, 17.0).unwrap();
+    assert!((back + 10.0).abs() <= 0.5, "above it the side is 10 mm further in: {back}");
+}
+
+#[test]
+fn a_block_taller_than_the_part_stands_above_zero_when_it_is_turned_over() {
+    // 22 mm of block for a part 20 high: 2 mm more under it.
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 22.0 }, 0.5).unwrap();
+    first.run(&flat6(), &square_pocket(4.0, [5.0, 25.0])).unwrap();
+    let mut second = Simulation::after(&[(upright_at(20.0), kept(&first))], &underside_at(0.0), 0.5, &|| true).unwrap();
+    assert_eq!(second.height_at(25.0, -15.0), Some(2.0));
+    // A rapid 1 mm over the part's underside runs through those 2 mm.
+    let path = Toolpath { moves: vec![Move::Rapid([-10.0, -15.0, 1.0]), Move::Rapid([25.0, -15.0, 1.0])] };
+    let crash = second.run(&flat6(), &path).unwrap();
+    assert!(crash.rapid_in_material > 0 && crash.removed_mm3 > 0.0, "{crash:?}");
+    // What is under it now is the pocket's rim, so the table is at -20 and a cut below that reaches it.
+    let through = Toolpath { moves: vec![Move::Rapid([5.0, -2.0, 5.0]), Move::Feed([5.0, -2.0, -20.5], 100.0)] };
+    assert!(second.run(&flat6(), &through).unwrap().below_stock);
+}
+
+#[test]
+fn the_table_is_where_the_material_left_ends() {
+    // The whole top is taken down 3 mm: turned over, the part rests 3 mm higher.
+    let mut first = Simulation::new(&Stock { min: [0.0, 0.0], max: [50.0, 30.0], thickness: 20.0 }, 0.5).unwrap();
+    let cut = Cut { depth: 3.0, step_down: 3.0, safe_z: 5.0, stepover: 0.4 };
+    first.run(&flat6(), &facing(&tool(), &cut, [0.0, 0.0, 50.0, 30.0]).unwrap()).unwrap();
+    let second = || Simulation::after(&[(upright_at(20.0), kept(&first))], &underside_at(0.0), 0.5, &|| true).unwrap();
+    let hole = |z: f64| Toolpath { moves: vec![Move::Rapid([25.0, -15.0, 5.0]), Move::Feed([25.0, -15.0, z], 100.0)] };
+    assert!(!second().run(&flat6(), &hole(-17.0)).unwrap().below_stock);
+    assert!(second().run(&flat6(), &hole(-17.5)).unwrap().below_stock);
+}
+
+#[test]
+fn what_is_left_after_setups_that_make_no_sense_is_refused() {
+    let first = Simulation::new(&block(), 1.0).unwrap();
+    assert!(Simulation::after(&[], &upright_at(0.0), 1.0, &|| true).is_err());
+    let crooked = Placement { x: [1.0, 0.5, 0.0], ..upright_at(0.0) };
+    assert!(Simulation::after(&[(crooked, kept(&first))], &upright_at(0.0), 1.0, &|| true).is_err());
+    let nowhere = Placement { origin: [f64::NAN, 0.0, 0.0], ..upright_at(0.0) };
+    assert!(Simulation::after(&[(upright_at(0.0), kept(&first))], &nowhere, 1.0, &|| true).is_err());
+    assert!(Simulation::after(&[(upright_at(0.0), kept(&first))], &upright_at(0.0), 0.0, &|| true).is_err());
+    assert_eq!(Simulation::after(&[(upright_at(0.0), kept(&first))], &upright_at(0.0), 1.0, &|| false).unwrap_err(), CamError::Stopped);
 }

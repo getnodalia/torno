@@ -3,9 +3,10 @@
 //! application bar, and what its buttons ask for.
 //!
 //! The bar belongs to one of three arrangements ([`WindowButtons`]): the desktop draws a title bar
-//! of its own, macOS lays its traffic lights over ours, or Torno draws the Nodalia controls
-//! ([`nodalia_theme::window_controls`]) on the side the desktop keeps them. [`edges`] has the
-//! resize border and [`input`] the presses the system takes from the app.
+//! of its own, macOS lays its traffic lights over ours, or Torno draws the buttons: the Nodalia
+//! controls ([`nodalia_theme::window_controls`]) on the side the desktop keeps them, and on
+//! Windows that system's own style (`nodalia-caption`), whose Maximize offers the snap layouts.
+//! [`edges`] has the resize border and [`input`] the presses the system takes from the app.
 
 use egui::{Id, PointerButton, Rect, Sense, Ui, UiBuilder, ViewportBuilder, ViewportCommand};
 use nodalia_theme::titlebar::{Insets, Placement, Side, system_side};
@@ -92,6 +93,8 @@ pub enum WindowButtons {
     Lights,
     /// In the bar, drawn by Torno.
     Nodalia(Side),
+    /// Windows-style buttons at the bar's right end.
+    Windows,
 }
 
 impl WindowButtons {
@@ -99,6 +102,7 @@ impl WindowButtons {
     /// under macOS's title bar (`under_lights`).
     pub fn of(own_frame: bool, under_lights: bool) -> Self {
         match (own_frame, under_lights) {
+            (true, _) if nodalia_caption::WANTED => Self::Windows,
             (true, _) => Self::Nodalia(system_side()),
             (false, true) => Self::Lights,
             (false, false) => Self::Outside,
@@ -111,6 +115,7 @@ impl WindowButtons {
             Self::Outside => Insets::default(),
             Self::Lights => Placement { owner: nodalia_theme::titlebar::Owner::System, side: Side::Left }.insets(true),
             Self::Nodalia(side) => Placement::nodalia(side).insets(false),
+            Self::Windows => Insets { right: nodalia_caption::WIDTH, ..Insets::default() },
         }
     }
 
@@ -126,6 +131,7 @@ impl WindowButtons {
         contents(ui, free);
         match self {
             Self::Nodalia(side) => controls(ui, bar, side),
+            Self::Windows => windows_captions(ui, bar),
             _ => None,
         }
     }
@@ -168,6 +174,19 @@ fn controls(ui: &mut Ui, bar: Rect, side: Side) -> Option<WindowAction> {
     };
     let scope = ui.new_child(UiBuilder::new().scope_id(controls_scope()).max_rect(at));
     window_controls::show_on(&scope, at, side, &torno_theme::ndl::palette(dark), mode, focused, maximized, labels).map(WindowAction::from)
+}
+
+fn windows_captions(ui: &Ui, bar: Rect) -> Option<WindowAction> {
+    let text = |id: &str| torno_ui_text::tr_label(id).to_string();
+    let (minimize, maximize, restore, close) = (text("Minimize"), text("Maximize"), text("Restore"), text("Close"));
+    let labels = nodalia_caption::Labels { minimize: &minimize, maximize: &maximize, restore: &restore, close: &close };
+    match nodalia_caption::show(ui, bar, labels)? {
+        ViewportCommand::Minimized(_) => Some(WindowAction::Minimize),
+        ViewportCommand::Maximized(true) => Some(WindowAction::Maximize),
+        ViewportCommand::Maximized(false) => Some(WindowAction::Restore),
+        ViewportCommand::Close => Some(WindowAction::Close),
+        _ => None,
+    }
 }
 
 /// The rects of the Nodalia controls drawn last frame, in the order minimize, maximize, close.
