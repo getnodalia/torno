@@ -212,6 +212,8 @@ pub struct Detection {
     pub found: Vec<Found>,
     /// Known agents not found.
     pub missing: Vec<Missing>,
+    /// The provider chosen in another Nodalia app.
+    pub suite: Option<super::suite::Shared>,
     pub took_ms: u64,
 }
 

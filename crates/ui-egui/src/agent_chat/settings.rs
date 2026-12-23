@@ -242,9 +242,9 @@ pub(super) fn poll_listing(app: &mut SolveApp, ctx: &egui::Context) {
         state.listing = None;
     }
     let Some((key, agent)) = state.card_listing.take() else { return };
-    let secrets = app.services.secrets.clone().filter(|_| key.2);
-    start_listing(app, ctx, key, move || match secrets {
-        Some(secrets) => secrets.get(&agent).map_err(|e| trf("ui.ai_keychain_error", &[("error", &e)])),
+    let store = agents::key_store(app, &agent).filter(|_| key.2);
+    start_listing(app, ctx, key, move || match store {
+        Some((secrets, account)) => secrets.get(&account).map_err(|e| trf("ui.ai_keychain_error", &[("error", &e)])),
         None => Ok(None),
     });
 }
@@ -424,6 +424,17 @@ pub(super) fn choose_preset(s: &mut AddState, protocol: Protocol, index: usize) 
     s.list_again = true;
     s.insecure_http_url = None;
     s.confirm_insecure_http = None;
+}
+
+/// The key kept for agent `id`, for its card's Test.
+#[cfg(not(target_arch = "wasm32"))]
+fn stored_key(app: &SolveApp, id: &str) -> Option<String> {
+    agents::key_store(app, id).and_then(|(secrets, account)| secrets.get(&account).ok().flatten())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn stored_key(app: &SolveApp, id: &str) -> Option<String> {
+    app.services.secrets.as_ref().and_then(|s| s.get(id).ok().flatten())
 }
 
 /// Run a connection test in the background (it starts the agent briefly, or asks the endpoint
@@ -1047,7 +1058,7 @@ fn agents_section(app: &mut SolveApp, ui: &mut egui::Ui) {
         });
     });
     if let Some(e) = test {
-        let key = if e.key { app.services.secrets.as_ref().and_then(|s| s.get(&e.id).ok().flatten()) } else { None };
+        let key = if e.key { stored_key(app, &e.id) } else { None };
         let started = start_test(app, &e, key);
         app.agent_chat.settings.tests.insert(e.id.clone(), started);
     }
@@ -1148,7 +1159,7 @@ pub fn dialog(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let found: Vec<agents::Entry> = agents::entries(app).into_iter().filter(|e| e.found).collect();
+    let found: Vec<agents::Entry> = agents::entries(app).into_iter().filter(|e| e.found && !e.kind.is_api()).collect();
     #[cfg(target_arch = "wasm32")]
     let found: Vec<agents::Entry> = Vec::new();
     let has_keychain = app.services.secrets.is_some();
@@ -2578,5 +2589,45 @@ mod card_tests {
         assert_eq!(model(&h).as_deref(), Some("vendor/own"));
         assert_eq!(h.app.preferences.agent_models.get("api-1").map(String::as_str), Some("vendor/own"));
         assert_eq!(seen.lock().unwrap().len(), 1, "listed once");
+    }
+
+    /// The provider chosen in another Nodalia app has a card like any endpoint: its key is read
+    /// from the shared keychain service under the provider's account, its model can be changed for
+    /// Torno alone, and there is nothing to edit or remove.
+    #[test]
+    fn the_shared_provider_has_a_card_and_uses_the_shared_key() {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        h.app.preferences.ai_features = true;
+        let shared = Arc::new(MemoryKeys::default());
+        shared.set("mistral", "not-a-real-key").unwrap();
+        h.app.services.secrets = Some(Arc::new(MemoryKeys::default()));
+        h.app.services.suite_secrets = Some(shared.clone());
+        let dir = std::env::temp_dir().join(format!("torno-suite-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("assistant.json"), r#"{"provider":"mistral","models":{"mistral":"local"}}"#).unwrap();
+        let read = || super::super::suite::detect(&dir, shared.as_ref());
+        h.app.agent_chat.detection = Some(super::super::discover::Detection { suite: read(), ..Default::default() });
+        // Torno's own file wins over the shared one.
+        std::fs::write(dir.join("assistant-torno.json"), r#"{"enabled":false}"#).unwrap();
+        assert_eq!(read(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let seen = listing_http(&mut h);
+        assert_eq!(agents::current(&h.app).map(|e| (e.id, e.model)), Some(("nodalia".into(), "local".into())));
+        h.step(&json!({"call":"ui.prefs","params":{"open":"AI"}})).unwrap();
+        h.frames(4);
+        reveal_card_action(&mut h, "prefs:ai_model:nodalia").unwrap();
+        assert!(torno_ui_registry::handle_at("prefs:ai_edit:nodalia").is_none());
+        assert!(torno_ui_registry::handle_at("prefs:ai_remove:nodalia").is_none());
+        h.step(&json!({"click":{"handle":"prefs:ai_model:nodalia"}})).unwrap();
+        list_settled(&mut h);
+        assert_eq!(*seen.lock().unwrap(), [("https://api.mistral.ai/v1/models".to_string(), true)], "asked with the shared key");
+        h.step(&json!({"click":{"handle":"prefs:ai_model:nodalia:vendor/big"}})).unwrap();
+        h.frames(3);
+        assert_eq!(agents::current(&h.app).map(|e| e.model).as_deref(), Some("vendor/big"));
+        assert!(h.app.preferences.agents.is_empty(), "nothing is added to the person's own agents");
+        assert_eq!(stored_key(&h.app, "nodalia").as_deref(), Some("not-a-real-key"));
+        assert_eq!(stored_key(&h.app, "api-1"), None);
     }
 }

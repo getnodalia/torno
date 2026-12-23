@@ -891,6 +891,8 @@ fn services(cc: &eframe::CreationContext<'_>, folder: &DialogFolder) -> Services
         browser_files: None,
         agent_http: Some(std::sync::Arc::new(agent_http)),
         secrets: Some(std::sync::Arc::new(Keychain("Torno agent chat"))),
+        suite_dir: torno_ui_egui::agent_chat::suite::default_dir(),
+        suite_secrets: Some(std::sync::Arc::new(Keychain(torno_ui_egui::agent_chat::suite::KEYCHAIN_SERVICE))),
         tickets_http: Some(std::sync::Arc::new(tickets_http)),
         ticket_secrets: Some(std::sync::Arc::new(Keychain("Torno tickets"))),
         show_in_folder: Some(Box::new(|path| {
@@ -969,7 +971,8 @@ fn easyprint_upload(name: &str, bytes: Vec<u8>, done: std::sync::mpsc::Sender<Re
 }
 
 /// Secrets in the system keychain: API keys (service "Torno agent chat", one entry per
-/// agent) and the ticket server's sign-in (service "Torno tickets").
+/// agent), the ticket server's sign-in (service "Torno tickets") and, only read, the keys the
+/// Nodalia apps share (`agent_chat::suite`).
 struct Keychain(&'static str);
 
 #[cfg(not(target_os = "macos"))]
