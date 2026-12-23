@@ -183,17 +183,12 @@ Japanese face is fetched too, and the desktop falls back to the system Hangul fo
 
 ## Right-to-left text
 
-egui 0.36 shapes each run of one font with harfrust, so a run of Hebrew letters is drawn right to
-left, but it has no bidirectional layout: the runs of a line (words, spaces, numbers, punctuation)
-are placed left to right in the order they are stored. A Hebrew sentence stored in reading order
-would show its words in the wrong order and its punctuation on the wrong side. `crate::bidi` runs
-the Unicode Bidirectional Algorithm (the `unicode-bidi` crate, UAX #9) over every message of a
-catalog that has right-to-left text, once, when the catalog is first used, and `Locale::text`
-returns the order egui needs: the runs of the line in display order, brackets inside
-right-to-left text mirrored, and the letters of each Hebrew run left in reading order for the
-shaper to reverse. Each line is its own paragraph and takes its direction from its first strong
-letter, so English fallback text is unchanged. `hebrew_messages_land_on_screen_in_display_order`
-lays messages out with a real Hebrew font and checks where the glyphs land.
+Nodalia UI lays every paragraph out with the Unicode Bidirectional Algorithm (UAX #9): it takes the
+direction from the first strong letter, places words, numbers and punctuation, mirrors brackets, and
+puts an ellipsis at the end the line is read to. So catalogs, names and labels stay in reading order
+all the way to the screen, and nothing in Torno reorders them; doing it twice would draw them
+backwards. `hebrew_messages_land_on_screen_in_display_order` lays messages out with a real Hebrew
+font and checks where the glyphs land.
 
 Arabic takes the same path. Its letters join, which the shaper does from the font's own tables, so
 each Arabic word is one run: the Arabic font comes after the Latin interface font, which keeps the
@@ -203,24 +198,20 @@ KACST One or DejaVu Sans on Linux; `NotoSansArabic-Regular.ttf` in `NODALIA_FONT
 messages with Western digits, which keep their left-to-right order inside the sentence.
 `arabic_messages_land_on_screen_in_display_order` checks the word order on screen.
 
-Placeholders are kept whole where they stand, so `format` substitutes values into the
-display-order text and a value keeps the order it has: a number, a file name, a label that is
-already in display order. Translators write normal Hebrew in reading order; they never add
+Placeholders of a right-to-left message are put in a first strong isolate
+(`torno_ui_text::bidi::isolated_template`), so a value substituted by `format` keeps its own order and
+a Latin name at the start of a sentence does not turn the sentence left to right.
+Translators write normal Hebrew in reading order; they never add
 directional marks. When a prefix letter joins a Latin word or a placeholder, use the maqaf
 (`ב־{name}`, `ל־STEP`), which is a Hebrew letter to the algorithm, not an ASCII hyphen.
 
-This relies on Hebrew letters and the spaces and punctuation between them coming from different
-fonts (the bundled IBM Plex Sans has no Hebrew), which is how the default fonts are set up; an
-interface font that covers both Hebrew and Latin puts a whole line in one run and can reverse it.
-What this does not do yet: the layout is not mirrored (the browser stays on the left, labels stay
-left-aligned), and a message egui wraps onto several lines keeps the order of the whole string, so
-its lines read bottom to top. Names people type in Hebrew are shown as stored. The desktop host
+What this does not do yet: the layout is not mirrored (the browser stays on the left). The desktop host
 appends a system Hebrew font (Arial Hebrew or SF Hebrew on macOS, Segoe UI or Arial on Windows,
 Noto Sans Hebrew or DejaVu Sans on Linux); the web build has no Hebrew font yet, so a Hebrew
 interface shows empty boxes there.
 
 The current messages support named substitution, not locale-specific plural selection,
-number/date formatting, right-to-left layout mirroring, or shaping for joining scripts such as Arabic. Add those capabilities when
+number/date formatting or right-to-left layout mirroring. Add those capabilities when
 introducing messages or languages that need them; use an established message formatter for
 plural rules instead of adding language branches to panels. The catalogs cover the UI surfaces
 introduced by this PR, not every engine error or every newer command dialog.

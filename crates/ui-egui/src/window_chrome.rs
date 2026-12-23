@@ -4,8 +4,9 @@
 //!
 //! The OS window frame is kept. On macOS the OS title bar is hidden and the content extends under
 //! it, with room left for the traffic lights ([`TRAFFIC_LIGHTS`]). On Windows and Linux an app
-//! can drop the OS decorations (Torno does on Linux only): then empty space in the bar drags the window and a double-click
-//! there maximizes or restores it, NDL's round caption buttons at the far right minimize, maximize/restore and
+//! can drop the OS decorations: then empty space in the bar drags the window and a double-click
+//! there maximizes or restores it, caption buttons at the far right (NDL's round ones, or
+//! Windows-style ones on Windows) minimize, maximize/restore and
 //! close, and thin invisible zones along the window's edges resize it. Dragging uses the OS's own
 //! move loop, so Windows snapping (to the screen edges and corners) works as with a native title
 //! bar.
@@ -40,7 +41,7 @@ pub const CONTROL: f32 = 28.0;
 /// How far the controls sit in from the window's right edge, shared out across the three.
 pub const CONTROL_MARGIN: f32 = 6.0;
 /// The three caption buttons together.
-pub const WIDTH: f32 = 3.0 * BUTTON_WIDTH;
+pub const WIDTH: f32 = if nodalia_caption::WANTED { nodalia_caption::WIDTH } else { 3.0 * BUTTON_WIDTH };
 /// Room for the macOS traffic lights at the bar's left end: nodalia-design's measure, the same in
 /// every Nodalia app.
 pub const TRAFFIC_LIGHTS: f32 = nodalia_theme::titlebar::MAC_LIGHTS;
@@ -128,7 +129,7 @@ pub fn toggle_maximize(ctx: &egui::Context) {
 /// Whether the desktop keeps its window buttons at the left end of the bar: some Linux desktops
 /// do (GNOME's `button-layout`, KDE's titlebar buttons; `NODALIA_WINDOW_BUTTONS=left` forces it).
 pub fn system_captions_left() -> bool {
-    nodalia_theme::titlebar::system_side() == nodalia_theme::titlebar::Side::Left
+    !nodalia_caption::WANTED && nodalia_theme::titlebar::system_side() == nodalia_theme::titlebar::Side::Left
 }
 
 /// How the window's title bar behaves: which of the OS's controls share the bar.
@@ -367,12 +368,30 @@ pub fn reapply_cursor_on_return(ctx: &egui::Context, raw: &egui::RawInput) {
     }
 }
 
+/// Windows-style caption buttons at the right end of `bar` (`nodalia-caption`).
+fn windows_captions(ui: &Ui, bar: Rect) -> Option<WindowAction> {
+    let text = |id: &str| torno_ui_text::tr_label(id).to_string();
+    let (minimize, maximize, restore, close) = (text("Minimize"), text("Maximize"), text("Restore"), text("Close"));
+    let labels = nodalia_caption::Labels { minimize: &minimize, maximize: &maximize, restore: &restore, close: &close };
+    match nodalia_caption::show(ui, bar, labels)? {
+        ViewportCommand::Minimized(_) => Some(WindowAction::Minimize),
+        ViewportCommand::Maximized(true) => Some(WindowAction::Maximize),
+        ViewportCommand::Maximized(false) => Some(WindowAction::Restore),
+        ViewportCommand::Close => Some(WindowAction::Close),
+        _ => None,
+    }
+}
+
 /// Minimize, Maximize/Restore and Close at the right end of `bar` (at the left end, close first,
 /// when `left`): the Nodalia Design Language's
 /// three round controls, each a 28 pt disc on its own. Under the pointer minimise takes an amber
 /// tint, maximise a cyan one and close turns coral, with NDL's own glyphs. The one clicked, as the
-/// action for the app to run. Only Linux draws them: macOS and Windows keep their native controls.
+/// action for the app to run. Windows gets Windows-style ones instead, whose Maximize offers the
+/// snap layouts; macOS keeps its native controls.
 pub fn caption_buttons(ui: &mut Ui, bar: Rect, left: bool) -> Option<WindowAction> {
+    if nodalia_caption::WANTED {
+        return windows_captions(ui, bar);
+    }
     let max = maximized(ui.ctx());
     let dark = torno_theme::is_dark();
     let p = torno_theme::ndl::palette(dark);

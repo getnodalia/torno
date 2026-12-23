@@ -1541,6 +1541,16 @@ mod tests {
         assert!(native_cache::source_trusted("0123abc", false));
     }
 
+    /// A build from a git checkout knows its evaluation source. Without it no saved model is trusted and
+    /// every open computes the design again, which nothing else reports (tests trust "unknown").
+    #[test]
+    fn a_checkout_stamps_its_evaluation_source() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        if root.join(".git").exists() && crate::SOURCE_COMMIT != "unknown" {
+            assert_ne!(env!("TORNO_EVALUATION_SOURCE"), "unknown", "crates/io/build.rs reads something this commit does not have");
+        }
+    }
+
     /// The model cache is keyed by the source of the crates a model is computed from (#7168):
     /// each one `doc` is built from must be in it, or an update that changed one would open
     /// designs with the model the code before it computed.
