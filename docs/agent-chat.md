@@ -257,6 +257,24 @@ why and gives its install command; reinstall it until `--version` works in a ter
 press **Refresh**. A check that runs out of time is not counted as a failure. **Test** starts an agent briefly, asks it for a
 session and ends it again.
 
+### The provider you already use in Nodalia
+
+If another Nodalia app (Letra, Celdas, Forja, …) already has an AI provider set up, Torno offers it
+as one more agent, with the provider's name and "· Nodalia", without asking for the key again. The
+apps share the choice in `nodalia/assistant.json`, in your configuration folder, and the key in the
+system keychain under the service `Nodalia Assistant`. A file named `assistant-torno.json` beside
+it wins, for Torno alone.
+
+- It appears only when it can answer: the assistant is turned on there, and the provider's key is in
+  the keychain (Ollama and other servers of your own may go without one). If you have just set it
+  up, press **Refresh**.
+- It comes after the agents found on your computer and the ones you added, so it never replaces
+  the agent you already use. **Default** makes it the one a new conversation starts with.
+- A model picked in Torno is kept for Torno and does not change the other apps. A provider
+  shared without a model needs one before the first message: pick it in the chat or on its card.
+- Torno only reads the shared settings and key. Change or remove them in the app where you set
+  them up, or in Nodalia Launcher.
+
 ### XAI Grok
 
 Install **Grok Build** and run `grok login` in a terminal to sign in with your Grok account.
@@ -520,7 +538,8 @@ a coding agent as a program on your computer and talks to it over its standard i
 output. What the agent sends to its own service, under your account and that service's terms,
 is between you and that service, exactly as when you use the agent in a terminal. Torno
 never sees, stores or passes on a coding agent's password, token or key. An endpoint's key is
-kept in the system keychain and sent only to that endpoint. Torno's own connection to the
+kept in the system keychain and sent only to that endpoint. A key shared by the Nodalia apps is
+read from the keychain only to look whether it is there and to talk to its own provider. Torno's own connection to the
 agent's tools uses a random per-launch token in a file only you can read, which never passes
 through the agent.
 

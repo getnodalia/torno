@@ -39,6 +39,8 @@ mod pills;
 mod process;
 mod select_all;
 pub mod settings;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod suite;
 pub mod summary;
 mod times;
 
@@ -1236,7 +1238,7 @@ pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
     };
     // An API agent's key comes from the keychain for this connection only.
     let key = if entry.kind.is_api() && entry.key {
-        match app.services.secrets.as_ref().map(|s| s.get(&entry.id)) {
+        match agents::key_store(app, &entry.id).map(|(s, account)| s.get(&account)) {
             Some(Ok(k)) => k,
             Some(Err(e)) => {
                 app.agent_chat.notice(trf("ui.ai_keychain_error", &[("error", &e)]), true);
@@ -2442,6 +2444,7 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
             app.agent_chat.login_results.remove(found.id);
             app.agent_chat.settings.tests.remove(found.id);
         }
+        app.agent_chat.settings.tests.remove(suite::ID);
         app.agent_chat.detection = Some(d);
         app.agent_chat.detecting = None;
     }
@@ -2533,8 +2536,10 @@ pub fn refresh(app: &mut SolveApp, ctx: &egui::Context) {
     }
     let (tx, rx) = std::sync::mpsc::channel();
     let ctx = ctx.clone();
+    let shared = app.services.suite_dir.clone().zip(app.services.suite_secrets.clone());
     std::thread::spawn(move || {
-        let _ = tx.send(discover::detect());
+        let suite = shared.and_then(|(dir, secrets)| suite::detect(&dir, secrets.as_ref()));
+        let _ = tx.send(discover::Detection { suite, ..discover::detect() });
         ctx.request_repaint();
     });
     app.agent_chat.detecting = Some(rx);
@@ -3037,6 +3042,7 @@ pub fn status(app: &SolveApp) -> Value {
         json!({
             "found": d.found.iter().map(|f| json!({"id": f.id, "name": f.name, "argv": f.argv, "version": f.version, "login": f.login.id(), "problem": f.problem})).collect::<Vec<_>>(),
             "missing": d.missing.iter().map(|m| json!({"id": m.id, "install": m.install})).collect::<Vec<_>>(),
+            "suite": d.suite.as_ref().map(|s| json!({"id": suite::ID, "provider": s.account, "base_url": s.base_url, "model": s.model, "key": s.key})),
             "ms": d.took_ms,
         })
     });

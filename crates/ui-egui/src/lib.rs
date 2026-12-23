@@ -577,6 +577,11 @@ pub struct Services {
     pub agent_http: Option<agent_chat::backend::HttpFn>,
     /// The system keychain, for API agents' keys; None: keys can't be stored.
     pub secrets: Option<std::sync::Arc<dyn agent_chat::backend::Secrets>>,
+    /// The folder of the settings the Nodalia apps share, to offer the provider chosen in another
+    /// one (`agent_chat::suite`); None: not offered.
+    pub suite_dir: Option<std::path::PathBuf>,
+    /// The keychain service the Nodalia apps share, only ever read.
+    pub suite_secrets: Option<std::sync::Arc<dyn agent_chat::backend::Secrets>>,
     /// Upload a model to EasyPrint (Printables' slicer in the browser) and answer with the address
     /// to open (`easyprint_ui`); None: this host can't, and the menu doesn't offer it.
     pub easyprint_upload: Option<easyprint_ui::Upload>,
