@@ -1409,7 +1409,7 @@ fn window_pages_have_shared_metrics_callbacks_and_a_pinned_left_footer_action() 
         let nav = registry::rect_of("dialog:pages").unwrap();
         let header = registry::rect_of("dialog:header").unwrap();
         let footer = registry::rect_of("dialog:footer").unwrap();
-        assert_eq!(nav.width(), 188.0);
+        assert_eq!(nav.width(), 220.0, "the page list of every Engineering app's Preferences");
         assert_eq!(header.height(), 40.0);
         assert_eq!(footer.height(), 48.0);
         assert_eq!(nav.top(), header.bottom(), "no body inset around navigation");
@@ -1507,7 +1507,9 @@ fn page_window_is_as_opaque_as_every_other_window_in_both_themes() {
         assert_eq!(plain, t.dialog_body, "{dark}: a plain window is the opaque dialog body");
         let page = window_fill(true);
         assert_eq!(page.a(), 255, "{dark}: the Preferences page window lets nothing show through");
-        assert_eq!(page, plain, "{dark}: the page window has the same fill as every other window");
+        let look = nodalia_theme::engineering::Look::new(torno_theme::ndl::palette(dark));
+        let island = nodalia_theme::engineering::island(&look);
+        assert_eq!(page, island.fill, "{dark}: the page window is the island of the Engineering suite");
     }
     torno_theme::set_dark(previous);
 }

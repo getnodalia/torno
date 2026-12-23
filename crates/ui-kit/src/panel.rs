@@ -4,6 +4,8 @@ use crate::BackingTooltipExt as _;
 use egui::{Ui, vec2};
 use torno_theme::Tokens;
 
+/// The page list's width in the Preferences of every Engineering app.
+const WINDOW_PAGES_WIDTH: f32 = 220.0;
 const WINDOW_PAGES_NARROW_WIDTH: f32 = 150.0;
 const WINDOW_PAGES_NARROW_AT: f32 = 700.0;
 
@@ -52,17 +54,21 @@ fn header_actions(
 ) {
     let t = Tokens::get();
     let (rect, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), header_height()), egui::Sense::hover());
+    // The page window's heading is its title alone, on the island, as in the rest of the suite.
+    let plain = actions.is_some() && closeable;
     // Shared card chrome: 12 pt left inset, 19 pt icon, 8 pt gap and 26 pt close target.
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(rect.left() + t.space_12 + t.form_icon_size / 2.0, rect.center().y),
         vec2(t.form_icon_size, t.form_icon_size),
     );
-    if icon.0.is_empty() {
-        ui.painter().circle_filled(icon_rect.center(), t.space_3, torno_theme::TabAccent::current(ui.ctx()).ink);
-    } else if let Some(ink) = icon.1 {
-        crate::icons::paint_ink(ui.painter(), icon_rect, icon.0, ink);
-    } else {
-        crate::icons::paint_icon(ui.painter(), icon_rect, icon.0, 1.0);
+    if !plain {
+        if icon.0.is_empty() {
+            ui.painter().circle_filled(icon_rect.center(), t.space_3, torno_theme::TabAccent::current(ui.ctx()).ink);
+        } else if let Some(ink) = icon.1 {
+            crate::icons::paint_ink(ui.painter(), icon_rect, icon.0, ink);
+        } else {
+            crate::icons::paint_icon(ui.painter(), icon_rect, icon.0, 1.0);
+        }
     }
     let close_rect = egui::Rect::from_center_size(
         egui::pos2((rect.right() - t.space_8 - t.form_close_size / 2.0).max(rect.left()), rect.center().y),
@@ -104,13 +110,15 @@ fn header_actions(
     } else {
         rect.right() - t.space_8
     };
-    let left = (icon_rect.right() + t.space_8).min(right);
+    let left = if plain { rect.left() + t.space_16 } else { icon_rect.right() + t.space_8 }.min(right);
     let title_rect = egui::Rect::from_min_max(egui::pos2(left, rect.top()), egui::pos2(right.max(left), rect.bottom()));
     paint_text(ui, title_rect, title, crate::type_face::semibold(if icon.0.is_empty() { t.font_label } else { t.font_heading }), t.form_ink, false);
     let title_response = ui.interact(title_rect, ui.make_persistent_id("title_text"), egui::Sense::hover());
     title_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), title));
     torno_ui_registry::publish_rect("dialog:header", rect);
-    t.secondary_hline(ui.painter(), rect.x_range(), rect.bottom(), t.dialog_rule);
+    if !plain {
+        t.secondary_hline(ui.painter(), rect.x_range(), rect.bottom(), t.dialog_rule);
+    }
 }
 
 /// Where a feature panel's OK, Cancel and Apply sit (Preferences › Interface › Dialog buttons,
@@ -1386,7 +1394,10 @@ impl<'a> Window<'a> {
     pub(super) fn surface(&self, ctx: &egui::Context, modal: bool, add: impl FnOnce(&mut Ui) -> (bool, super::Action)) -> (bool, super::Action) {
         let frame = if self.page_chrome {
             // A system window covers what is behind it, like every other window (#9078).
-            super::Container::menu_frame().inner_margin(0).fill(Tokens::get().dialog_body)
+            // It is the island every Engineering app draws its Preferences on.
+            let look = nodalia_theme::engineering::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()));
+            let island = nodalia_theme::engineering::island(&look);
+            super::Container::menu_frame().inner_margin(0).fill(island.fill).corner_radius(island.corner_radius)
         } else {
             Panel::card_frame(ctx)
         };
@@ -1500,12 +1511,8 @@ fn page_list_sized<S>(
     let height = (dimension(ui.ctx().content_rect().height()) - t.form_header_height - t.form_footer_height - t.space_24 * 3.0)
         .clamp(0.0, t.control_height * rows + header_band);
     let (body, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), height), egui::Sense::hover());
-    let width =
-        if body.width() + 2.0 * 1.0 < WINDOW_PAGES_NARROW_AT { WINDOW_PAGES_NARROW_WIDTH } else { t.form_label_width * 2.0 + t.space_24 * 2.0 }
-            .min(body.width());
+    let width = if body.width() + 2.0 * 1.0 < WINDOW_PAGES_NARROW_AT { WINDOW_PAGES_NARROW_WIDTH } else { WINDOW_PAGES_WIDTH }.min(body.width());
     let nav = egui::Rect::from_min_size(body.min, vec2(width, body.height()));
-    ui.painter().rect_filled(nav, 0.0, t.dialog_footer);
-    t.secondary_vline(ui.painter(), nav.right(), nav.y_range(), t.dialog_rule);
     torno_ui_registry::publish_rect("dialog:pages", nav);
     *selected = (*selected).min(pages.len().saturating_sub(1));
     let nav_inner = if sidebar_footer.is_some() {
