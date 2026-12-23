@@ -4543,15 +4543,15 @@ mod ribbon_label_tests {
                             // epaint adds zero-width glyphs to right-to-left rows, so their text
                             // is not the source text: check the lines the galley is built from.
                             let lines = ribbon::button_lines(&painter, label, width);
-                            let first = lines[0].strip_prefix('…').unwrap_or(&lines[0]);
-                            assert!(label.ends_with(first), "{}: {label} -> {lines:?}", command.id);
+                            let first = lines[0].strip_suffix('…').unwrap_or(&lines[0]);
+                            assert!(label.starts_with(first), "{}: {label} -> {lines:?}", command.id);
                             if let [first, second] = lines.as_slice()
-                                && !first.starts_with('…')
-                                && !second.starts_with('…')
+                                && !first.ends_with('…')
+                                && !second.ends_with('…')
                             {
                                 // Both lines whole: they split the label at a space or after a slash.
                                 assert!(
-                                    *label == format!("{second} {first}") || *label == format!("{second}{first}"),
+                                    *label == format!("{first} {second}") || *label == format!("{first}{second}"),
                                     "{}: {label} -> {lines:?}",
                                     command.id
                                 );
@@ -4609,15 +4609,14 @@ mod ribbon_label_tests {
             let lines = ribbon::button_lines(&painter, "長い日本語のラベル 続き", 50.0);
             assert_eq!(lines.len(), 2);
             assert!(lines[0].ends_with('…'));
-            // Hebrew comes in display order (`torno_ui_text::bidi::visual`): the reader starts at the right end,
-            // so "סקיצה חדשה" (New Sketch, stored as "חדשה סקיצה") puts סקיצה on the first line.
-            let label = torno_ui_text::bidi::visual("סקיצה חדשה").into_owned();
+            // Hebrew breaks like any other text: the words read first stand on the first line.
+            let label = "סקיצה חדשה";
             let width = ribbon::label_width(&painter, "סקיצה").max(ribbon::label_width(&painter, "חדשה")) + 1.0;
-            assert!(ribbon::label_width(&painter, &label) > width);
-            assert_eq!(ribbon::button_lines(&painter, &label, width), vec!["סקיצה", "חדשה"]);
-            let lines = ribbon::button_lines(&painter, &torno_ui_text::bidi::visual("אחת שתיים שלוש ארבע חמש"), 50.0);
+            assert!(ribbon::label_width(&painter, label) > width);
+            assert_eq!(ribbon::button_lines(&painter, label, width), vec!["סקיצה", "חדשה"]);
+            let lines = ribbon::button_lines(&painter, "אחת שתיים שלוש ארבע חמש", 50.0);
             assert_eq!(lines.len(), 2);
-            assert!(lines[1].starts_with('…'), "{lines:?}");
+            assert!(lines[1].ends_with('…'), "{lines:?}");
         });
         output.textures_delta.clear();
         // Japanese is measured with the bundled Japanese face, as a Japanese UI draws it: without it

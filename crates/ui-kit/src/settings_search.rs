@@ -580,13 +580,7 @@ fn text_hit(ui: &Ui, text: &str) -> bool {
 }
 
 fn text_matches(query: &str, text: &str) -> bool {
-    // A right-to-left label reaches here in display order (see `Catalog::shown`), while the query
-    // is typed in reading order: compare the query in display order too, so a multi-word Hebrew
-    // or Arabic label is found as it is typed (#10471; #7532 fixed only the test's half).
-    setting_score(query, text) > 0
-        || setting_score(&torno_ui_text::bidi::visual(query), text) > 0
-        || english_hit(query, text)
-        || keywords(text).iter().any(|word| setting_score(query, word) > 0)
+    setting_score(query, text) > 0 || english_hit(query, text) || keywords(text).iter().any(|word| setting_score(query, word) > 0)
 }
 
 /// Prefix, the start of a word, or a run of at least three characters. Scattered letters are not

@@ -795,20 +795,13 @@ copied into Torno.
 | Directory | Source | Licence | Changes |
 |---|---|---|---|
 
-## Vendored renderer compatibility fix
+## Interface engine
 
-`vendor/egui` is egui 0.37.0 from https://github.com/emilk/egui, added whole with
-`git subtree` (MIT OR Apache-2.0; both original licence texts are included). It is a third-party
-project Torno depends on, kept as upstream has it, with its own licences, images (as Git LFS
-pointers, never downloaded) and fonts. The egui-wgpu crate in it carries the
-compatibility fix below (`vendor/README.md` lists every change).
-Torno's narrow patch selects a safe 1x MSAA path on the chosen OpenGL adapter
-and shares that effective count with the surface attachments and CAD callbacks.
-Vulkan, DirectX 12, Metal and WebGPU retain their requested multisampling.
-A frame whose meshes the GPU refuses to stage (device lost or out of memory) is
-skipped with a warning instead of panicking (#1469).
-Paint callbacks are prepared only after a drawable is acquired, so a skipped
-surface frame cannot strand cached meshes without their GPU initialization.
+egui 0.37.0 and winit 0.30.13 come from [getnodalia/nodalia-ui](https://github.com/getnodalia/nodalia-ui), pinned
+by commit in `Cargo.toml` (egui: MIT OR Apache-2.0, Emil Ernerfeldt and the egui contributors; winit:
+Apache-2.0, the winit contributors). That repository's `NOTICE`, `PATCHES.md` and `winit/PATCHES.md` list
+the changes and their authors. The graphics, pointer and window changes Torno's code carried in its own copies
+now live there.
 
 ## Runtime studio lighting mathematics
 

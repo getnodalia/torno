@@ -401,8 +401,8 @@ pub fn panel_host_preview(ui: &egui::Ui, bounds: egui::Rect, valid: bool, reason
 }
 
 /// Paint identity on the existing preview layer without allocating a widget or
-/// registering an input/occlusion footprint. Titles are already in display order;
-/// never automatically wrap or reorder them. Oversized text clips to the badge.
+/// registering an input/occlusion footprint. Titles are in reading order;
+/// never automatically wrap them. Oversized text clips to the badge.
 pub fn panel_host_drag_title(ui: &egui::Ui, title: &str, at: egui::Pos2, domain: egui::Rect, rtl: bool) {
     let clip = ui.clip_rect().intersect(domain);
     if !clip.is_finite() || !clip.is_positive() || !at.is_finite() || !clip.contains(at) {
