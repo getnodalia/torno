@@ -9,7 +9,7 @@ use super::shape::Span;
 use crate::curve::{Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, nearest_periodic};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
 /// One side of one face: a directed curve with the face on its left, seen from outside.
@@ -32,6 +32,8 @@ pub(super) struct Side {
 pub(super) struct Sheet {
     pub points: Vec<Point3>,
     pub sides: Vec<Side>,
+    /// The sides of every face, in the order they were made.
+    of: Vec<Vec<usize>>,
     tol: f64,
 }
 
@@ -61,7 +63,19 @@ impl Sheet {
             s.mate = *side_of.get(&uses.mates[u]).ok_or_else(|| BrepError::topology("a side of the result has no neighbour"))?;
         }
         let points = (0..scene.pool.len()).map(|i| scene.pool.at(i)).collect();
-        Ok(Sheet { points, sides, tol: scene.tol })
+        let mut of = vec![Vec::new(); faces.len()];
+        for (i, s) in sides.iter().enumerate() {
+            of[s.face].push(i);
+        }
+        Ok(Sheet { points, sides, of, tol: scene.tol })
+    }
+
+    /// Add a side, and return its number.
+    pub fn push(&mut self, side: Side) -> usize {
+        let number = self.sides.len();
+        self.of[side.face].push(number);
+        self.sides.push(side);
+        number
     }
 
     /// For every side, the vertex it starts at. The sides that start at one point share a vertex only
@@ -77,16 +91,12 @@ impl Sheet {
 
     /// The boundaries of a face, as cycles of sides.
     pub fn rings(&self, face: usize) -> Vec<Vec<usize>> {
-        let mut done = vec![false; self.sides.len()];
+        let mut done = HashSet::new();
         let mut out = Vec::new();
-        for start in 0..self.sides.len() {
-            if !self.sides[start].alive || self.sides[start].face != face {
-                continue;
-            }
+        for &start in self.of[face].iter().filter(|&&i| self.sides[i].alive) {
             let mut ring = Vec::new();
             let mut i = start;
-            while !done[i] {
-                done[i] = true;
+            while done.insert(i) {
                 ring.push(i);
                 i = self.sides[i].next;
             }
@@ -224,7 +234,7 @@ impl Sheet {
             }
             s.next = k2;
             let after = second.next;
-            self.sides.push(second);
+            self.push(second);
             self.sides[after].prev = k2;
         }
         i2

@@ -369,7 +369,7 @@ fn insert(sheet: &mut Sheet, face: usize, meridians: &Meridians, side: Vec3, mut
         let span = meridians.span(side, (v0, sheet.points[p0]), (v1, sheet.points[p1]))?;
         let (up, down) = (sheet.sides.len(), sheet.sides.len() + 1);
         for (forward, from, to, mate) in [(true, p0, p1, down), (false, p1, p0, up)] {
-            sheet.sides.push(Side { face, span: span.clone(), forward, from, to, next: 0, prev: 0, mate, alive: true });
+            sheet.push(Side { face, span: span.clone(), forward, from, to, next: 0, prev: 0, mate, alive: true });
         }
         let mut link = |a: usize, b: usize| (sheet.sides[a].next, sheet.sides[b].prev) = (b, a);
         match over {

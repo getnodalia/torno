@@ -46,7 +46,8 @@
 //!   unsupported as soon as faces on them are near each other: cylinders with crossing axes, a sphere
 //!   or a cone off the axis of a cylinder or cone, a plane that cuts a cone in a parabola or
 //!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis. Torus and NURBS faces are refused.
-//! * An operand that does not pass [`Brep::validate`] is refused.
+//! * An operand that does not pass [`Brep::validate`] is refused. A result of this function has passed it and is not
+//!   checked again, unless it was changed or the tolerance is another.
 //! * An empty result (nothing in common, or everything cut away) is an error, because a `Brep`
 //!   without a solid is not valid.
 //! * Decisions compare distances with the linear tolerance. Features near that size (gaps, steps
@@ -62,6 +63,7 @@ mod apart;
 mod arcs;
 mod assemble;
 mod cells;
+mod index;
 mod record;
 mod scene;
 mod seam;
@@ -99,10 +101,11 @@ pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<Bre
     if faces.is_empty() {
         return Err(BrepError::degenerate("the result of the operation is empty"));
     }
-    let out = assemble::assemble(&scene, &faces, sheet::Sheet::new(&scene, &arcs, &faces, &uses)?)?;
+    let mut out = assemble::assemble(&scene, &faces, sheet::Sheet::new(&scene, &arcs, &faces, &uses)?)?;
     let report = out.validate(tol);
     if !report.is_valid() {
         return Err(BrepError::topology(format!("the boolean result is not a valid solid:\n{report}")));
     }
+    out.mark_valid(tol);
     Ok(out)
 }

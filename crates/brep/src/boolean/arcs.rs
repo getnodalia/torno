@@ -3,6 +3,7 @@
 //! that share nothing but their end points.
 
 use super::apart::apart;
+use super::index::Tree;
 use super::record::Record;
 use super::scene::{Border, Face, Scene};
 use super::shape::Span;
@@ -11,7 +12,7 @@ use crate::error::{BrepError, Result};
 use crate::intersect::{SurfaceIntersection, intersect};
 use crate::surface::Surface;
 use crate::tol::Tolerance;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::f64::consts::TAU;
 
 /// Surfaces and curves that come within this part of the tolerance touch: they meet at one point or along one
@@ -53,11 +54,12 @@ pub(super) type Layouts = Vec<BTreeSet<usize>>;
 pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
     add_contacts(scene)?;
     let meetings = meetings(scene)?;
-    let on = points_on_faces(scene)?;
+    let points = scene.pool.tree();
+    let on = points_on_faces(scene, &points)?;
     let mut arcs = Arcs::default();
     let mut layouts: Layouts = vec![BTreeSet::new(); scene.records.len()];
     for border in scene.operands.iter().flat_map(|o| &o.borders) {
-        for arc in cut_border(scene, border)? {
+        for arc in cut_border(scene, &points, border)? {
             let i = arcs.add(arc, scene.tol);
             for r in border.records {
                 layouts[r].insert(i);
@@ -103,35 +105,35 @@ struct Meeting {
 /// curves of one pair cross, are added to the pool.
 fn meetings(scene: &mut Scene) -> Result<Vec<Meeting>> {
     let within = Tolerance { linear: TOUCH * scene.tol, ..Tolerance::DEFAULT };
+    // For each two surfaces, whether the first operand has the face on the one with the smaller number, or the second has.
+    let mut near: BTreeMap<(usize, usize), [bool; 2]> = BTreeMap::new();
+    for f in scene.operands[0].faces.iter() {
+        for g in scene.operands[1].faces.near(&f.bounds, scene.tol).filter(|g| g.record != f.record) {
+            let pair = (f.record.min(g.record), f.record.max(g.record));
+            let side = usize::from(f.record > g.record);
+            if near.get(&pair).is_none_or(|known| !known[side]) && may_meet(scene, f, g) {
+                near.entry(pair).or_default()[side] = true;
+            }
+        }
+    }
     let mut out = Vec::new();
-    for r in 0..scene.records.len() {
-        for s in r + 1..scene.records.len() {
-            let mut sides = Vec::new();
-            for (one, other) in [(0, 1), (1, 0)] {
-                let faces = |k: usize, record: usize| scene.operands[k].faces.iter().filter(move |f| f.record == record);
-                if faces(one, r).any(|f| faces(other, s).any(|g| may_meet(scene, f, g))) {
-                    sides.push((one, other));
-                }
+    for ((r, s), known) in near {
+        let sides: Vec<(usize, usize)> = [(0, 1), (1, 0)].into_iter().zip(known).filter(|x| x.1).map(|x| x.0).collect();
+        match intersect(&scene.records[r].surface, &scene.records[s].surface, &within)? {
+            SurfaceIntersection::Empty => {}
+            // Nothing is cut there, but it is a bad place to ask what is on either side.
+            SurfaceIntersection::Point(p) => {
+                scene.pool.add(p);
             }
-            if sides.is_empty() {
-                continue;
+            SurfaceIntersection::Coincident => {
+                return Err(BrepError::unsupported("two faces that are nearly, but not exactly, on one surface"));
             }
-            match intersect(&scene.records[r].surface, &scene.records[s].surface, &within)? {
-                SurfaceIntersection::Empty => {}
-                // Nothing is cut there, but it is a bad place to ask what is on either side.
-                SurfaceIntersection::Point(p) => {
+            SurfaceIntersection::Branches(b) => {
+                let curves: Vec<Curve> = b.into_iter().map(|b| b.curve).collect();
+                for p in crossing_ellipses(&curves, scene.tol) {
                     scene.pool.add(p);
                 }
-                SurfaceIntersection::Coincident => {
-                    return Err(BrepError::unsupported("two faces that are nearly, but not exactly, on one surface"));
-                }
-                SurfaceIntersection::Branches(b) => {
-                    let curves: Vec<Curve> = b.into_iter().map(|b| b.curve).collect();
-                    for p in crossing_ellipses(&curves, scene.tol) {
-                        scene.pool.add(p);
-                    }
-                    out.push(Meeting { r, s, sides, curves });
-                }
+                out.push(Meeting { r, s, sides, curves });
             }
         }
     }
@@ -160,12 +162,14 @@ fn add_contacts(scene: &mut Scene) -> Result<()> {
     let tol = scene.tol;
     let mut found = Vec::new();
     for border in scene.operands.iter().flat_map(|o| &o.borders) {
-        for (r, record) in scene.records.iter().enumerate() {
-            let near: Vec<&Face> =
-                scene.operands.iter().flat_map(|o| &o.faces).filter(|f| f.record == r && f.bounds.near(&border.bounds, tol)).collect();
-            if border.records.contains(&r) || near.is_empty() {
-                continue;
+        let mut near: BTreeMap<usize, Vec<&Face>> = BTreeMap::new();
+        for f in scene.operands.iter().flat_map(|o| o.faces.near(&border.bounds, tol)) {
+            if !border.records.contains(&f.record) {
+                near.entry(f.record).or_default().push(f);
             }
+        }
+        for (r, near) in near {
+            let record = &scene.records[r];
             for t in border.span.contacts(&record.surface, TOUCH * tol, tol).unwrap_or_default() {
                 let p = border.span.point(t);
                 for f in &near {
@@ -186,7 +190,7 @@ fn add_contacts(scene: &mut Scene) -> Result<()> {
         let tip = record.frame().origin;
         if matches!(record.surface, crate::surface::Surface::Cone(_)) {
             let mut used = false;
-            for f in scene.operands.iter().flat_map(|o| &o.faces).filter(|f| f.record == r) {
+            for f in scene.operands.iter().flat_map(|o| o.faces.on(r)) {
                 used |= f.touches(record, tip, tol)?;
             }
             if used {
@@ -200,11 +204,11 @@ fn add_contacts(scene: &mut Scene) -> Result<()> {
 /// For each operand and surface, the points on its faces there, their sides included.
 type OnFaces = [Vec<Vec<usize>>; 2];
 
-fn points_on_faces(scene: &Scene) -> Result<OnFaces> {
+fn points_on_faces(scene: &Scene, points: &Tree) -> Result<OnFaces> {
     let mut out: OnFaces = [vec![Vec::new(); scene.records.len()], vec![Vec::new(); scene.records.len()]];
     for (lists, operand) in out.iter_mut().zip(&scene.operands) {
-        for f in &operand.faces {
-            for i in 0..scene.pool.len() {
+        for f in operand.faces.iter() {
+            for i in points.near(&f.bounds, scene.tol) {
                 if f.touches(&scene.records[f.record], scene.pool.at(i), scene.tol)? {
                     lists[f.record].push(i);
                 }
@@ -219,13 +223,12 @@ fn points_on_faces(scene: &Scene) -> Result<OnFaces> {
 }
 
 /// The edge cut at every point that lies on it.
-fn cut_border(scene: &Scene, border: &Border) -> Result<Vec<Arc>> {
+fn cut_border(scene: &Scene, points: &Tree, border: &Border) -> Result<Vec<Arc>> {
     let [a, b] = border.ends;
     let mut stops = vec![(border.span.t0, a)];
-    for i in 0..scene.pool.len() {
-        let p = scene.pool.at(i);
-        if i != a && i != b && border.bounds.near_point(p, scene.tol) {
-            let (t, d) = border.span.closest(p);
+    for i in points.near(&border.bounds, scene.tol) {
+        if i != a && i != b {
+            let (t, d) = border.span.closest(scene.pool.at(i));
             if d <= scene.tol && t > border.span.t0 && t < border.span.t1 {
                 stops.push((t, i));
             }
@@ -263,7 +266,8 @@ fn cut_branch(scene: &mut Scene, curve: &Curve, sides: [(usize, usize); 2], on: 
         Span { curve: curve.clone(), t0: f64::NEG_INFINITY, t1: f64::INFINITY }
     };
     let mut stops: Vec<(f64, usize)> = Vec::new();
-    for &i in on[one][r].iter().filter(|i| on[other][s].binary_search(i).is_ok()) {
+    let (few, many) = if on[one][r].len() <= on[other][s].len() { (&on[one][r], &on[other][s]) } else { (&on[other][s], &on[one][r]) };
+    for &i in few.iter().filter(|i| many.binary_search(i).is_ok()) {
         let (t, d) = whole.closest(scene.pool.at(i));
         if d <= tol {
             stops.push((t, i));
@@ -275,7 +279,7 @@ fn cut_branch(scene: &mut Scene, curve: &Curve, sides: [(usize, usize); 2], on: 
         for (k, record) in sides {
             let on: &Record = &scene.records[record];
             let mut hit = false;
-            for f in scene.operands[k].faces.iter().filter(|f| f.record == record) {
+            for f in scene.operands[k].faces.on(record) {
                 hit |= f.touches(on, p, tol)?;
             }
             if !hit {
