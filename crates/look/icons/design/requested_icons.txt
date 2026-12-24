@@ -96,7 +96,6 @@ decal	false
 delete	false
 delete_face	false
 dimension	false
-dots	false
 draft	false
 draft_analysis	false
 drawing_align_annotations	false
@@ -279,6 +278,7 @@ scale	false
 screw	false
 section	false
 select	false
+select_sketch	false
 settings	false
 sheet	false
 sheet_rules	false
