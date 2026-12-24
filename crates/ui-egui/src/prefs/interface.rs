@@ -17,8 +17,11 @@ pub(super) fn appearance(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
         // The web build installs no icon to choose.
         if nodalia_app_icon::installed(ui.ctx()) {
             let language = torno_ui_text::language();
-            ui_kit::settings_section(ui, "app_icon", nodalia_app_icon::texts(language).title, |ui| {
-                nodalia_app_icon::preferences(ui, language);
+            let title = nodalia_app_icon::texts(language).title;
+            ui_kit::settings_section(ui, "app_icon", title, |ui| {
+                if ui_kit::settings_search::visible(ui, &[title]) {
+                    nodalia_app_icon::preferences(ui, language);
+                }
             });
         }
         ui_kit::settings_section(ui, "viewport_logo", app.tr("prefs.appearance.viewport_logo"), |ui| {

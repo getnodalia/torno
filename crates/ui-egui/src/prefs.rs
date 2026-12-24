@@ -13869,6 +13869,22 @@ mod settings_search_tests {
     }
 
     #[test]
+    fn the_app_icon_chooser_is_found_in_a_search_and_only_then() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        // Showing it in the system may fail here; the chooser is there all the same.
+        let _ = nodalia_app_icon::Chooser::load(&nodalia_app_icon::apps::TORNO, None).install(&h.ctx);
+        h.call("ui.prefs", serde_json::json!({"language":"en","open":"Appearance"}));
+        let title = nodalia_app_icon::texts("en").title;
+        for (query, found) in [(title, true), ("Interface scale", false)] {
+            h.app.prefs_window.shell.filter = query.into();
+            h.frames(5);
+            let (_, _, hits) = nav(&h.ctx);
+            assert_eq!(hits.iter().filter(|hit| hit.label == title).count(), usize::from(found), "{query}");
+        }
+    }
+
+    #[test]
     fn appearance_controls_keep_one_search_result_and_their_page() {
         use egui::accesskit::Role;
         for width in [520, 1600] {
