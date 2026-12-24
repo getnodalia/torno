@@ -41,6 +41,9 @@ c_smooth	false
 c_symmetry	false
 c_tangent	false
 cam	false
+cam_parallel	false
+cam_rough	false
+cam_waterline	false
 camera	false
 canvas	false
 capture	false
@@ -247,13 +250,7 @@ point_vertex	false
 polygon	false
 polygon_circumscribed	false
 polygon_edge	false
-prefs_design	false
-prefs_layout	false
-prefs_mouse3d	false
-prefs_navigation	false
 prefs_plugins	false
-prefs_sketch	false
-prefs_tools	false
 presspull	false
 print_face	false
 project	false
