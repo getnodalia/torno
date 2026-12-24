@@ -374,7 +374,7 @@ fn navigation_board_metrics_and_state_colors_are_shared_in_both_themes() {
     assert_eq!((NAV_STAGE_HEIGHT, NAV_STAGE_INSET, NAV_TILE_HEIGHT, NAV_TILE_ADD), (96.0, 12.0, 32.0, 22.0));
     assert_eq!(
         (NAV_MARKER_HEIGHT, NAV_GHOST_OPACITY, NAV_TILE_DRAG_OPACITY, NAV_IDLE_OPACITY, NAV_FADE_SECONDS, NAV_TOOLTIP_DELAY),
-        (24.0, 0.7, 0.55, 0.45, 0.12, 0.8)
+        (24.0, 0.7, 0.55, 0.85, 0.12, 0.8)
     );
     for (dark, tokens) in [(false, torno_theme::Tokens::light()), (true, torno_theme::Tokens::dark())] {
         let _theme = torno_theme::scoped_tokens(tokens);
@@ -391,7 +391,7 @@ fn navigation_board_metrics_and_state_colors_are_shared_in_both_themes() {
         assert_eq!(frame.shadow, Container::menu_frame().shadow, "navigation inherits the shared popup elevation");
     }
     assert_eq!((NAV_POPUP_WIDTH, NAV_CONTEXT_WIDTH, NAV_MORE_WIDTH, NAV_POPUP_GAP), (248.0, 232.0, 208.0, 8.0));
-    for (idle, opacity) in [(NavigationIdle::Always, 1.0), (NavigationIdle::Fade, 0.45), (NavigationIdle::Hide, 0.0)] {
+    for (idle, opacity) in [(NavigationIdle::Always, 1.0), (NavigationIdle::Fade, 0.85), (NavigationIdle::Hide, 0.0)] {
         assert_eq!(navigation_opacity(idle, false), opacity);
         assert_eq!(navigation_opacity(idle, true), 1.0);
     }

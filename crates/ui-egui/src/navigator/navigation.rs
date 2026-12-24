@@ -29,7 +29,7 @@ pub const NAV_LABEL_PADDING: f32 = 10.0;
 pub const NAV_FOCUS_WIDTH: f32 = 2.0;
 pub const NAV_FOCUS_OFFSET: f32 = 1.0;
 /// How strongly the bar shows while the pointer is elsewhere, and a slot this canvas lacks.
-pub const NAV_IDLE_OPACITY: f32 = 0.45;
+pub const NAV_IDLE_OPACITY: f32 = 0.85;
 pub const NAV_HIDDEN_OPACITY: f32 = 0.4;
 pub const NAV_FADE_SECONDS: f32 = 0.12;
 /// WCAG small-text contrast for an active slot on its fill.
