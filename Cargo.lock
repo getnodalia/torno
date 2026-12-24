@@ -6844,6 +6844,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "torno-ui-kit-next"
+version = "0.8.0"
+dependencies = [
+ "egui",
+ "image",
+ "log",
+ "nodalia-theme",
+ "quick-xml",
+ "serde",
+ "tiny-skia",
+ "torno-theme",
+ "torno-ui-registry",
+ "torno-ui-text",
+ "web-time",
+]
+
+[[package]]
 name = "torno-ui-registry"
 version = "0.8.0"
 dependencies = [

@@ -1,0 +1,30 @@
+[package]
+name = "torno-ui-kit-next"
+description = "Torno's UI kit written anew on Nodalia Design: the crate that replaces torno-ui-kit, package by package"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# The kit's test fixtures (test context and catalog, headless frames, a CPU rasteriser).
+test-support = ["dep:image"]
+
+[dependencies]
+torno-theme = { workspace = true }
+nodalia-theme = { workspace = true }
+torno-ui-registry = { workspace = true }
+torno-ui-text = { workspace = true }
+egui = { workspace = true }
+serde = { workspace = true }
+log = { workspace = true }
+web-time = { workspace = true }
+quick-xml = { workspace = true }
+tiny-skia = { workspace = true }
+image = { workspace = true, optional = true }
+
+[dev-dependencies]
+image = { workspace = true }
