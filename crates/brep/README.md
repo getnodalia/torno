@@ -78,6 +78,14 @@ tolerance on the cases tested. It does not mean proved.
 | Tessellation volume and area | the exact values above | within `1.5 · chord / radius` relative (`3.0` for sphere and torus); measured about `4e-3` at chord `1e-2` on a sphere of radius 1 |
 | Tessellation deviation from the surface | triangle centroids and edge midpoints projected with `Surface::closest_point` | at most `0.83–0.99` of the requested chord on the tested solids, **at sampled points only** |
 
+## Scoreboard: Torno's kernel ladder
+
+`tests/ladder.rs` builds tiers 01 and 02 of [the kernel ladder](../../docs/kernel-ladder.md) with this
+crate alone and grades them as the ladder does. The current kernel passes all 31; this crate passes 5
+(box, cylinder, cone, frustum, torus). It makes a sphere with two faces where the ladder wants one,
+and passes no boolean case yet: they need coplanar and touching faces, curved faces or faces with
+holes. The test's list of passing cases only grows.
+
 ## What does not exist, or is limited
 
 - **Booleans only for planar solids in general position.** `boolean::boolean` does union,
