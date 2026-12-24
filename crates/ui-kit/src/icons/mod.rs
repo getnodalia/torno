@@ -136,10 +136,13 @@ enum Mirror {
 fn paint_with_ink(p: &Painter, r: Rect, name: &str, dark: Option<bool>, opacity: f32, ink: Option<Color32>, mirror: Mirror) {
     let ctx = p.ctx();
     if let Some(ndl) = ndl_equivalent(name, mirror) {
+        // A caller's own ink (the application bar, a chevron) draws the whole icon in it: the
+        // theme's accent is only for icons that follow the theme.
+        let own_ink = ink.is_some();
         let dark = dark.unwrap_or_else(|| ctx.global_style().visuals.dark_mode);
         let ink = ink.unwrap_or_else(|| torno_theme::ndl::c(torno_theme::ndl::palette(dark).text_primary));
         let ink = ink.gamma_multiply(opacity.clamp(0.0, 1.0));
-        let accent = torno_theme::Tokens::get().accent;
+        let accent = if own_ink { ink } else { torno_theme::Tokens::get().accent };
         nodalia_theme::icons::suite::paint_color_tool(p, r, ndl, ink, accent);
         return;
     }
