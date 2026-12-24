@@ -83,8 +83,9 @@ fn plane_integrals(p: &Profile2) -> [f64; 3] {
     for k in 1..4 {
         let f = 4f64.powi(k);
         for i in 0..4 - k as usize {
-            for j in 0..3 {
-                rows[i][j] = (f * rows[i + 1][j] - rows[i][j]) / (f - 1.0);
+            let finer = rows[i + 1];
+            for (x, y) in rows[i].iter_mut().zip(finer) {
+                *x = (f * y - *x) / (f - 1.0);
             }
         }
     }
@@ -219,7 +220,7 @@ fn middle_section(b: &Brep, frame: &Frame, z: f64) -> f64 {
     let mut area = 0.0;
     for f in b.face_ids() {
         let face = b.face(f).unwrap();
-        let edges: Vec<_> = b.loop_(face.outer).unwrap().coedges.iter().map(|&c| b.coedge(c).unwrap().clone()).collect();
+        let edges: Vec<_> = b.loop_(face.outer).unwrap().coedges.iter().map(|&c| *b.coedge(c).unwrap()).collect();
         // The sides are bounded by the edge below, a line up, the edge above and a line down; the ends lie flat.
         if edges.len() != 4 || matches!(&face.surface, Surface::Plane(p) if p.frame.z.dot(frame.z).abs() > 1.0 - 1.0e-9) {
             continue;
