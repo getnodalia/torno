@@ -2593,6 +2593,8 @@ mod tests {
             if done(app) {
                 break;
             }
+            // The send runs on its own thread: give it time, or a loaded machine runs out of frames.
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
         opened
     }

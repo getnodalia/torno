@@ -16,17 +16,22 @@
 //!   is closed through the pole, a vertical run up to the pole, a horizontal run across, and a
 //!   vertical run back. Which pole of a sphere is decided by the loop's direction and the face's
 //!   sense (the face lies to the left of its boundary);
-//! * anything else is refused: a loop that winds the wrong way round a cylinder or torus, or
-//!   passes through a pole, cannot be represented and says so.
+//! * **through a pole**: a loop with a sample at a pole arrives there on one meridian and leaves
+//!   on another. In the plane that is a horizontal run along the pole's line, whose direction
+//!   follows from the face lying to the left of its boundary. A whole sphere is the extreme case:
+//!   its boundary goes up one meridian and back down the same one, and unwraps to a rectangle;
+//! * anything else is refused: a loop that winds the wrong way round a cylinder or torus cannot
+//!   be represented and says so.
 
 use crate::error::{BrepError, Result};
 use crate::math::Vec2;
 use crate::robust::{Sign, orient2d};
 use crate::surface::Surface;
+use crate::tol::Tolerance;
 use crate::topology::{Brep, LoopId};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
-/// How near (in parameter units) a loop sample may come to a pole before it is refused.
+/// How near (in parameter units) a loop sample may come to a pole without being at it.
 const POLE_REFUSAL: f64 = 1e-7;
 /// How close to a whole turn the winding of a pole loop must be.
 const WINDING_TOLERANCE: f64 = 1e-6;
@@ -43,12 +48,20 @@ pub struct PoleClosure {
 /// A loop in parameter space.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoopUv {
-    /// The unwrapped sample points, first point not repeated.
+    /// The unwrapped sample points, first point not repeated. A sample at a pole is here twice in a
+    /// row, with the longitude the loop arrives at and the one it leaves at. The first point is the
+    /// first sample that is not at a pole.
     pub points: Vec<Vec2>,
+    /// For every point, the index of the sample it comes from.
+    pub source: Vec<usize>,
     pub closure: Option<PoleClosure>,
 }
 
 impl LoopUv {
+    /// The runs along a pole: where each one starts and ends.
+    pub fn pole_runs(&self) -> impl Iterator<Item = (Vec2, Vec2)> {
+        self.points.windows(2).zip(self.source.windows(2)).filter(|(_, s)| s[0] == s[1]).map(|(p, _)| (p[0], p[1]))
+    }
     /// The closed polygon: the points, followed by the pole detour when there is one.
     pub fn polygon(&self) -> Vec<Vec2> {
         let mut poly = self.points.clone();
@@ -78,27 +91,68 @@ pub fn polygon_area(poly: &[Vec2]) -> f64 {
 
 /// Unwrap the 3D points of a loop (in traversal order, the first point not repeated at the end)
 /// into the parameter plane of `surface`. `same_sense` is the face's sense, used to pick the
-/// pole of a sphere.
+/// pole of a sphere and the way round a pole the loop passes through.
 pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool) -> Result<LoopUv> {
     if pts.len() < 2 {
         return Err(BrepError::degenerate("a loop needs at least two sample points"));
     }
     let singular = surface.singular_v();
     let (period_u, period_v) = surface.periods();
-    let mut uv: Vec<Vec2> = Vec::with_capacity(pts.len());
-    for p in pts {
-        let next = surface.parameters(*p, uv.last().copied())?;
-        if singular.iter().any(|&vs| (next.y - vs).abs() < POLE_REFUSAL) {
-            return Err(BrepError::unsupported("a boundary passes through a pole of its surface (sphere pole or cone apex)"));
-        }
-        uv.push(next);
+    // Which samples are a pole.
+    let mut poles: Vec<Option<f64>> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        poles.push(pole_at(surface, &singular, p)?);
     }
-    let first = uv[0];
-    let first_unwrapped = surface.parameters(pts[0], uv.last().copied())?;
+    // Start at a sample that has a longitude.
+    let Some(start) = poles.iter().position(Option::is_none) else {
+        return Err(BrepError::unsupported("a boundary has no sample off the poles of its surface"));
+    };
+    let n = pts.len();
+    let first = surface.parameters(pts[start], None)?;
+    let mut uv: Vec<Vec2> = vec![first];
+    let mut source: Vec<usize> = vec![start];
+    let mut last = first;
+    // The pole just reached, and the sample it was reached with.
+    let mut at_pole: Option<(f64, usize)> = None;
+    let mut passed: Vec<f64> = Vec::new();
+    for k in 1..=n {
+        let i = (start + k) % n;
+        if let Some(vp) = poles[i] {
+            if at_pole.is_some() {
+                return Err(BrepError::unsupported("two boundary samples in a row are at a pole of the surface"));
+            }
+            at_pole = Some((vp, i));
+            continue;
+        }
+        let mut next = surface.parameters(pts[i], Some(last))?;
+        if let Some((vp, at)) = at_pole.take() {
+            let below = last.y < vp;
+            if (next.y < vp) != below {
+                return Err(BrepError::unsupported("a boundary passes through the apex to the other side of its cone"));
+            }
+            // The face is on the left of its boundary (seen in (u, v), on the right when the sense is reversed), so the
+            // way along the pole is known; how far is known up to a turn. Leaving where it came means all the way round.
+            let way = if below == same_sense { -1.0 } else { 1.0 };
+            let mut turn = ((next.x - last.x) * way).rem_euclid(TAU);
+            if turn < WINDING_TOLERANCE || turn > TAU - WINDING_TOLERANCE {
+                turn = TAU;
+            }
+            next.x = last.x + way * turn;
+            uv.extend([Vec2::new(last.x, vp), Vec2::new(next.x, vp)]);
+            source.extend([at, at]);
+            passed.push(vp);
+        }
+        last = next;
+        if k < n {
+            uv.push(next);
+            source.push(i);
+        }
+    }
+    let first_unwrapped = last;
     let net = first_unwrapped - first;
     let scale_ok = |x: f64| x.abs() < WINDING_TOLERANCE;
     if scale_ok(net.x) && scale_ok(net.y) {
-        return Ok(LoopUv { points: uv, closure: None });
+        return Ok(LoopUv { points: uv, source, closure: None });
     }
     let winds_u = period_u.is_some_and(|per| scale_ok(net.x.abs() - per)) && scale_ok(net.y);
     if winds_u && !singular.is_empty() {
@@ -109,13 +163,34 @@ pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool)
             }
             _ => singular[0],
         };
-        return Ok(LoopUv { points: uv, closure: Some(PoleClosure { first_unwrapped, v_pole }) });
+        if passed.contains(&v_pole) {
+            return Err(BrepError::topology("a loop passes through a pole of its surface and also goes round it"));
+        }
+        return Ok(LoopUv { points: uv, source, closure: Some(PoleClosure { first_unwrapped, v_pole }) });
     }
     let _ = period_v;
     Err(BrepError::topology(format!(
         "a loop does not close in the parameter plane (it advances by ({:.6}, {:.6}) around the surface): a face on a periodic surface needs seam edges",
         net.x, net.y
     )))
+}
+
+/// The `v` of the pole that `p` is at, if it is at one. A point so near a pole that its longitude
+/// is not to be trusted, but not at it, is refused.
+fn pole_at(surface: &Surface, singular: &[f64], p: crate::math::Point3) -> Result<Option<f64>> {
+    if singular.is_empty() {
+        return Ok(None);
+    }
+    let v = surface.parameters(p, None)?.y;
+    for &vs in singular {
+        if surface.point(0.0, vs).distance(p) <= Tolerance::DEFAULT.linear {
+            return Ok(Some(vs));
+        }
+        if (v - vs).abs() < POLE_REFUSAL {
+            return Err(BrepError::unsupported("a boundary passes next to a pole of its surface (sphere pole or cone apex)"));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `p` is inside the polygons taken together under the even-odd rule: an exact test (the
@@ -186,6 +261,7 @@ mod tests {
     use super::*;
     use crate::math::{Frame, Vec3};
     use crate::surface::{Cone, Cylinder, Plane, Sphere};
+    use std::f64::consts::PI;
 
     fn circle_pts(r: f64, z: f64, n: usize, ccw: bool) -> Vec<Vec3> {
         (0..n)
@@ -265,11 +341,43 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_through_a_pole_is_refused() {
+    fn a_loop_through_a_pole_runs_along_it_on_the_side_of_the_face() {
         let s = Surface::Sphere(Sphere::new(Frame::WORLD, 1.0).unwrap());
-        let pts = vec![Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)];
-        assert!(matches!(loop_uv(&s, &pts, true), Err(BrepError::Unsupported(_))));
-        assert!(loop_uv(&s, &pts[..1], true).is_err());
+        // An octant: the pole takes a quarter turn.
+        let pts = [Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)];
+        let octant = loop_uv(&s, &pts, true).unwrap();
+        assert!(octant.closure.is_none());
+        assert_eq!(octant.source, [1, 2, 0, 0]);
+        assert!((octant.signed_area() - FRAC_PI_2 * FRAC_PI_2).abs() < 1e-12);
+        // The same loop as the boundary of an inward face: everything but the octant, round the south pole.
+        let rest = loop_uv(&s, &pts, false).unwrap();
+        assert!((rest.closure.unwrap().v_pole + FRAC_PI_2).abs() < 1e-15);
+        assert!((rest.signed_area() + 2.0 * PI * PI - FRAC_PI_2 * FRAC_PI_2).abs() < 1e-12, "{}", rest.signed_area());
+        // Up a meridian and back down it: the whole sphere, either way out.
+        let meridian = [Vec3::new(0.0, 0.0, -1.0), Vec3::X, Vec3::Z, Vec3::X];
+        for (sense, sign) in [(true, 1.0), (false, -1.0)] {
+            let whole = loop_uv(&s, &meridian, sense).unwrap();
+            assert!((whole.signed_area() - sign * TAU * PI).abs() < 1e-12, "{}", whole.signed_area());
+            assert_eq!(whole.pole_runs().count(), 2);
+        }
+    }
+
+    #[test]
+    fn loops_that_cannot_be_unwrapped_at_a_pole_are_refused() {
+        let s = Surface::Sphere(Sphere::new(Frame::WORLD, 1000.0).unwrap());
+        let (north, x, y) = (Vec3::new(0.0, 0.0, 1000.0), Vec3::new(1000.0, 0.0, 0.0), Vec3::new(0.0, 1000.0, 0.0));
+        assert!(loop_uv(&s, &[north], true).is_err());
+        assert!(matches!(loop_uv(&s, &[north, -north], true), Err(BrepError::Unsupported(_))));
+        assert!(matches!(loop_uv(&s, &[north, north, x, y], true), Err(BrepError::Unsupported(_))));
+        // 0.01 micrometres is at the pole; 0.05 mm at this radius is a longitude to be trusted; between them, neither.
+        for (off, fine) in [(1e-8, true), (5e-5, false), (5e-3, true)] {
+            assert_eq!(loop_uv(&s, &[north + Vec3::X * off, x, y], true).is_ok(), fine, "{off}");
+        }
+        let cone = Surface::Cone(Cone::new(Frame::WORLD, 0.5).unwrap());
+        let through = [Vec3::ZERO, Vec3::new(0.5f64.tan(), 0.0, 1.0), Vec3::new(0.0, 0.5f64.tan(), 1.0)];
+        assert!(loop_uv(&cone, &through, false).is_ok());
+        let both = [Vec3::ZERO, through[1], -through[2]];
+        assert!(loop_uv(&cone, &both, true).is_err());
     }
 
     #[test]

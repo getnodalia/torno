@@ -1,31 +1,24 @@
 # torno-theme
 
-The token contract every UI component draws with. A component reads its colours and sizes from
-`Tokens::get()` and its tab colours from `TabAccent::current(ctx)`; with nothing set, it draws with
-Torno's built-in dark tokens. The crate holds no data files and knows no theme-file format, so a
-component vendored into another app draws with that app's tokens and needs no theme files, built-in
-themes or icon artwork.
+The colours and sizes Torno's interface draws with, and the theme state a host sets.
 
-Torno's theme system (theme files, their options, the built-in themes and the per-tab surface
-fades) stays in the app: it resolves `Tokens` and hands them to this crate.
+- `Tokens`: every colour and metric. `Tokens::get()` is the palette to paint with.
+- `ColorVision`: modes that move state colours apart for protan, deutan and tritan vision.
+- `Borders`, `Bevel`: what a theme file may override.
+- `TabTable`, `TabAccent`: the accent of each ribbon tab.
+- `apply`: installs the tokens into egui.
+- `ndl`: Nodalia Design's engineering palette with Torno's accent.
 
-## API
+Appearance values come from Nodalia Design (`nodalia-theme`). The exceptions are the axis and
+sketch colours shared with `torno-engine`, `icon_strokes`, which belong to the icon set, the
+blueprint paper, which is the blue of the built-in Blueprint theme file, and the width of a form's
+label column, for which Nodalia Design has no value narrow enough.
 
-| Item | What it is |
-|---|---|
-| `Tokens` | Every colour and size the UI draws with; `Tokens::light()` and `Tokens::dark()` are Torno's values, written in code |
-| `Tokens::get()`, `Tokens::view()` | The tokens to draw with now (the window's, and those drawn straight onto the 3D view) |
-| `set_dark`, `set_vision`, `set_viewport_dark`, `set_viewport_background`, `set_logo_accent` | The thread's theme state, which the host sets every frame |
-| `set_custom`, `custom`, `scoped_tokens`, `scoped_panel_tokens` | A host's own palette in place of the built-in one, for the thread or for a scope |
-| `ColorVision` | Colour vision modes: a second set of values for the colours that carry a meaning |
-| `TabAccent`, `AccentRamp`, `TabTable`, `TabStyle` | A tab's selection colours, published per egui context. The theme defines the accent ramps; the host lists its tabs in a `TabTable` with the ramp and icon accent of each, and installs it (`install_tabs`, `installed_tabs`) for theme files keyed by tab name |
-| `set_published`, `PublishedTab`, `Environment`, `Surfaces`, `Fade` | A frame's per-tab palettes, as a host's theme system resolves and fades them |
-| `apply(ctx)` | egui's visuals and spacing from the tokens |
-| `contrast_ratio`, `composite`, `panel_surface_fill`, ... | WCAG contrast checks on token pairs |
-| `icon_strokes` | The primary strokes the tokens share with Torno's icon artwork |
+State is per UI thread, except the tab table (set once per process) and the current tab accent
+(kept in each `egui::Context`).
 
-## Licence
+```bash
+cargo test -p torno-theme
+```
 
-This crate is part of Torno's brand and interface, under the Torno Brand and Interface
-Licence ([LICENSE](LICENSE)). Use it as part of Torno; using it in another program or product
-needs the maintainers' written permission first.
+Licensed under MIT OR Apache-2.0.

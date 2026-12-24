@@ -3381,7 +3381,9 @@ fn a_press_at_the_edge_without_a_drag_towards_it_scrolls_nothing() {
                     && text.galley.text().starts_with("Bill of materials")
                     && clipped.clip_rect.intersects(egui::Rect::from_min_size(text.pos, text.galley.size()))
                 {
-                    let line = text.galley.rows.iter().map(|r| r.rect().translate(text.pos.to_vec2())).find(|r| r.top() >= clipped.clip_rect.top());
+                    // egui's cursor rect reaches 1.5 past its row, so a row closer to the edge counts as cut off.
+                    let line =
+                        text.galley.rows.iter().map(|r| r.rect().translate(text.pos.to_vec2())).find(|r| r.top() - 1.5 >= clipped.clip_rect.top());
                     found = Some((text.pos.y, clipped.clip_rect, line.expect("a line wholly in view")));
                 }
             });

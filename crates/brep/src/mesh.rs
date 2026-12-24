@@ -39,21 +39,25 @@ impl Mesh {
         self.triangles.iter().filter_map(|&t| self.corners(t)).map(|(a, b, c)| 0.5 * (b - a).cross(c - a).norm()).sum()
     }
 
-    /// The signed enclosed volume (positive when the triangles face outward), by the divergence theorem.
+    /// The signed enclosed volume (positive when the triangles face outward), by the divergence
+    /// theorem about the first vertex, so that a small mesh far from the origin loses no digits.
     pub fn volume(&self) -> f64 {
-        self.triangles.iter().filter_map(|&t| self.corners(t)).map(|(a, b, c)| a.dot(b.cross(c)) / 6.0).sum()
+        let Some(&o) = self.vertices.first() else { return 0.0 };
+        self.triangles.iter().filter_map(|&t| self.corners(t)).map(|(a, b, c)| (a - o).dot((b - o).cross(c - o)) / 6.0).sum()
     }
 
     /// The centroid of the enclosed volume (`None` for a mesh enclosing no volume).
     pub fn centroid(&self) -> Option<Vec3> {
+        let o = *self.vertices.first()?;
         let mut moment = Vec3::ZERO;
         let mut volume = 0.0;
         for (a, b, c) in self.triangles.iter().filter_map(|&t| self.corners(t)) {
+            let (a, b, c) = (a - o, b - o, c - o);
             let v = a.dot(b.cross(c)) / 6.0;
             volume += v;
             moment += (a + b + c) * (v / 4.0);
         }
-        (volume.abs() > 1.0e-300).then(|| moment / volume)
+        (volume.abs() > 1.0e-300).then(|| o + moment / volume)
     }
 
     /// Check that every directed edge occurs once and its opposite once.

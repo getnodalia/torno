@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Booleans on planar solids in general position: volumes against closed forms, validity,
-//! watertight meshes, and the refusals.
+//! Booleans on planar solids: volumes against closed forms, clipping and cell counting (coplanar,
+//! touching and chained cases included), validity, watertight meshes, and the refusals.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
@@ -18,7 +18,7 @@ fn boxed(x: f64, y: f64, z: f64, dx: f64, dy: f64, dz: f64) -> Brep {
 }
 
 fn volume(b: &Brep) -> f64 {
-    solid_properties(b, b.solid_ids().next().unwrap()).unwrap().volume
+    b.solid_ids().map(|s| solid_properties(b, s).unwrap().volume).sum()
 }
 
 fn check(b: &Brep, what: &str) {
@@ -115,15 +115,13 @@ fn a_turned_prism_against_a_box_matches_polygon_clipping() {
 }
 
 #[test]
-fn separate_solids_and_refused_operands_are_errors() {
+fn empty_results_and_curved_operands_are_errors() {
     let a = boxed(0.0, 0.0, 0.0, 2.0, 2.0, 2.0);
     let far = boxed(10.0, 10.0, 10.0, 2.0, 2.0, 2.0);
-    // Disjoint: the intersection is empty, which is not a solid.
-    assert!(boolean(&a, &far, BooleanOp::Intersection, &T).is_err());
-    // Coplanar faces are a degenerate class this step refuses.
-    let flush = boxed(1.0, 1.0, 0.0, 2.0, 2.0, 2.0);
-    assert!(matches!(boolean(&a, &flush, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
-    // Curved faces and faces with holes are refused.
+    // Nothing in common, everything cut away, or only a face in common: no solid.
+    assert!(matches!(boolean(&a, &far, BooleanOp::Intersection, &T), Err(BrepError::Degenerate(_))));
+    assert!(matches!(boolean(&a, &a, BooleanOp::Difference, &T), Err(BrepError::Degenerate(_))));
+    assert!(matches!(boolean(&a, &boxed(2.0, 0.0, 0.0, 2.0, 2.0, 2.0), BooleanOp::Intersection, &T), Err(BrepError::Degenerate(_))));
     let can = cylinder(&Frame::WORLD, 1.0, 2.0, &T).unwrap();
     assert!(matches!(boolean(&a, &can, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
     let holed = extrude(
@@ -134,6 +132,81 @@ fn separate_solids_and_refused_operands_are_errors() {
     )
     .unwrap();
     assert!(matches!(boolean(&a, &holed, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
+    // An operand without a solid is refused, not read as empty space.
+    assert!(matches!(boolean(&a, &Brep::new(), BooleanOp::Union, &T), Err(BrepError::Invalid(_))));
+}
+
+fn counts(b: &Brep) -> (usize, usize, usize, usize) {
+    (b.solid_count(), b.face_count(), b.edge_count(), b.vertex_count())
+}
+
+#[test]
+fn flush_faces_merge_whichever_way_they_look() {
+    let a = boxed(0.0, 0.0, 0.0, 2.0, 2.0, 2.0);
+    // Same orientation: tops and bottoms are one plane each.
+    let r = boolean(&a, &boxed(1.0, 1.0, 0.0, 2.0, 2.0, 2.0), BooleanOp::Union, &T).unwrap();
+    check(&r, "flush union");
+    assert_eq!(counts(&r), (1, 10, 24, 16));
+    assert!((volume(&r) - 14.0).abs() < 1e-12);
+    // Opposite orientation: the shared wall disappears.
+    let r = boolean(&a, &boxed(2.0, 0.0, 0.0, 3.0, 2.0, 2.0), BooleanOp::Union, &T).unwrap();
+    check(&r, "end to end");
+    assert_eq!(counts(&r), (1, 6, 12, 8));
+    // A solid with itself is itself.
+    for op in [BooleanOp::Union, BooleanOp::Intersection] {
+        assert_eq!(counts(&boolean(&a, &a, op, &T).unwrap()), (1, 6, 12, 8));
+    }
+}
+
+#[test]
+fn pieces_that_only_touch_are_separate_solids() {
+    let a = boxed(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+    for (what, b) in [("apart", [3.0, 3.0, 3.0]), ("a corner", [1.0, 1.0, 1.0]), ("an edge", [1.0, 1.0, 0.0])] {
+        let r = boolean(&a, &boxed(b[0], b[1], b[2], 1.0, 1.0, 1.0), BooleanOp::Union, &T).unwrap();
+        check(&r, what);
+        assert_eq!(counts(&r), (2, 12, 24, 16), "{what}");
+    }
+    // A slot through the whole stock leaves two solids.
+    let r = boolean(&boxed(0.0, 0.0, 0.0, 9.0, 3.0, 3.0), &boxed(3.0, -1.0, 0.0, 3.0, 5.0, 3.0), BooleanOp::Difference, &T).unwrap();
+    check(&r, "two halves");
+    assert_eq!(counts(&r), (2, 12, 24, 16));
+}
+
+#[test]
+fn a_solid_that_touches_itself_along_an_edge_is_one_valid_solid() {
+    // Two cubes that share an edge, held together by a plate over both: the edge is there twice.
+    let two = boolean(&boxed(0.0, 0.0, 0.0, 1.0, 1.0, 1.0), &boxed(1.0, 1.0, 0.0, 1.0, 1.0, 1.0), BooleanOp::Union, &T).unwrap();
+    let r = boolean(&two, &boxed(0.0, 0.0, 1.0, 2.0, 2.0, 1.0), BooleanOp::Union, &T).unwrap();
+    check(&r, "touching legs");
+    assert_eq!(r.solid_count(), 1);
+    assert!((volume(&r) - 6.0).abs() < 1e-12);
+    // With a plate below too, both ends of the edge are inside the part's own surface.
+    let r = boolean(&r, &boxed(0.0, 0.0, -1.0, 2.0, 2.0, 1.0), BooleanOp::Union, &T).unwrap();
+    check(&r, "touching pillars");
+    assert_eq!(r.solid_count(), 1);
+    assert!((volume(&r) - 10.0).abs() < 1e-12);
+}
+
+#[test]
+fn cavities_islands_and_holes_are_built_and_used_again() {
+    let stock = boxed(0.0, 0.0, 0.0, 9.0, 9.0, 9.0);
+    let hollow = boolean(&stock, &boxed(1.0, 1.0, 1.0, 7.0, 7.0, 7.0), BooleanOp::Difference, &T).unwrap();
+    check(&hollow, "hollow");
+    assert_eq!((hollow.solid_count(), hollow.shell_count(), hollow.face_count()), (1, 2, 12));
+    // An island in the cavity, itself hollow.
+    let island = boolean(&boxed(3.0, 3.0, 3.0, 3.0, 3.0, 3.0), &boxed(4.0, 4.0, 4.0, 1.0, 1.0, 1.0), BooleanOp::Difference, &T).unwrap();
+    let nested = boolean(&hollow, &island, BooleanOp::Union, &T).unwrap();
+    check(&nested, "nested");
+    assert_eq!((nested.solid_count(), nested.shell_count()), (2, 4));
+    assert!((volume(&nested) - (729.0 - 343.0 + 27.0 - 1.0)).abs() < 1e-9);
+    // A square hole down through everything, then a bar put back through it.
+    let drilled = boolean(&nested, &boxed(4.0, 4.0, -1.0, 1.0, 1.0, 11.0), BooleanOp::Difference, &T).unwrap();
+    check(&drilled, "drilled");
+    assert!((volume(&drilled) - (729.0 - 343.0 + 27.0 - 1.0 - 4.0)).abs() < 1e-9);
+    let barred = boolean(&drilled, &boxed(4.0, 4.0, 0.0, 1.0, 1.0, 9.0), BooleanOp::Union, &T).unwrap();
+    check(&barred, "barred");
+    assert_eq!(barred.solid_count(), 1);
+    assert!((volume(&barred) - (729.0 - 343.0 + 27.0 + 4.0)).abs() < 1e-9);
 }
 
 #[test]
@@ -170,13 +243,511 @@ fn random_turned_boxes_match_polygon_clipping_and_failures_are_errors_not_wrong_
                     );
                     checked += 1;
                 }
-                Err(_) => {
-                    // Refusals are only the results that are not one connected piece: a disjoint
-                    // union, an empty intersection, a difference that cuts the stock in two.
+                Err(e) => {
+                    // The only refusal is the empty result of solids that have nothing in common.
+                    assert!(expected < 1e-6, "{op:?} refused: {e}");
                     refused += 1;
                 }
             }
         }
     }
-    assert!(checked >= 60, "only {checked} results checked ({refused} refused)");
+    assert!(checked >= 100, "only {checked} results checked ({refused} refused)");
+}
+
+/// xorshift, so that every run tests the same configurations.
+struct Rng(u64);
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        ((self.0 >> 11) % n as u64) as usize
+    }
+}
+
+const OPS: [BooleanOp; 3] = [BooleanOp::Union, BooleanOp::Intersection, BooleanOp::Difference];
+
+fn combine(op: BooleanOp, a: bool, b: bool) -> bool {
+    match op {
+        BooleanOp::Union => a || b,
+        BooleanOp::Intersection => a && b,
+        BooleanOp::Difference => a && !b,
+    }
+}
+
+/// How the integer grid of a test sits in space.
+#[derive(Clone, Copy)]
+struct Placement {
+    frame: Frame,
+    unit: f64,
+}
+
+/// The world, a grid whose steps are not representable, and two turned and shifted ones.
+fn placements() -> Vec<Placement> {
+    let turned = |o: Vec3, z: Vec3, x: Vec3| Frame::new(o, z, Some(x)).unwrap();
+    vec![
+        Placement { frame: Frame::WORLD, unit: 1.0 },
+        Placement { frame: Frame { origin: Vec3::new(0.3, -0.7, 1.1), ..Frame::WORLD }, unit: 0.1 },
+        Placement { frame: turned(Vec3::new(12.7, -3.1, 41.9), Vec3::new(0.3, -0.5, 0.8), Vec3::new(1.0, 0.2, 0.1)), unit: 7.3 },
+        Placement { frame: turned(Vec3::new(-800.0, 1500.0, 333.3), Vec3::new(-0.61, 0.17, -0.4), Vec3::new(0.0, 1.0, 0.33)), unit: 1.0 / 3.0 },
+    ]
+}
+
+const N: usize = 6;
+
+/// The unit cells of an `N`-cube, filled or not: the independent account of what a result is.
+#[derive(Clone)]
+struct Cells(Vec<bool>);
+
+impl Cells {
+    fn block(lo: [usize; 3], hi: [usize; 3]) -> Cells {
+        let inside = |c: [usize; 3]| (0..3).all(|k| lo[k] <= c[k] && c[k] < hi[k]);
+        Cells((0..N * N * N).map(|i| inside([i % N, i / N % N, i / (N * N)])).collect())
+    }
+    fn op(&self, o: &Cells, op: BooleanOp) -> Cells {
+        Cells(self.0.iter().zip(&o.0).map(|(&a, &b)| combine(op, a, b)).collect())
+    }
+    /// Whether the cell is filled; everything outside the grid is empty.
+    fn at(&self, c: [i64; 3]) -> bool {
+        c.iter().all(|&x| (0..N as i64).contains(&x)) && self.0[c[0] as usize + N * (c[1] as usize + N * c[2] as usize)]
+    }
+    fn volume(&self) -> usize {
+        self.0.iter().filter(|&&f| f).count()
+    }
+    /// Every cell of the grid and a margin of one.
+    fn all() -> impl Iterator<Item = [i64; 3]> {
+        let r = || -1..=N as i64;
+        r().flat_map(move |z| r().flat_map(move |y| r().map(move |x| [x, y, z])))
+    }
+    fn step(c: [i64; 3], k: usize, d: i64) -> [i64; 3] {
+        let mut n = c;
+        n[k] += d;
+        n
+    }
+    fn area(&self) -> usize {
+        Cells::all().map(|c| (0..3).filter(|&k| self.at(c) != self.at(Cells::step(c, k, 1))).count()).sum()
+    }
+    /// The number of pieces of filled (or empty) cells joined through whole cell faces.
+    fn pieces(&self, filled: bool) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        let mut n = 0;
+        for start in Cells::all().filter(|&c| self.at(c) == filled) {
+            if !seen.insert(start) {
+                continue;
+            }
+            n += 1;
+            let mut stack = vec![start];
+            while let Some(c) = stack.pop() {
+                for k in 0..3 {
+                    for d in [-1, 1] {
+                        let m = Cells::step(c, k, d);
+                        if m.iter().all(|x| (-1..=N as i64).contains(x)) && self.at(m) == filled && seen.insert(m) {
+                            stack.push(m);
+                        }
+                    }
+                }
+            }
+        }
+        n
+    }
+    /// The number of flat faces: patches of the boundary joined through cell edges in one plane, facing one way.
+    fn faces(&self) -> usize {
+        let mut n = 0;
+        for k in 0..3 {
+            let patch = |c: [i64; 3]| (self.at(c), self.at(Cells::step(c, k, 1)));
+            let mut seen = std::collections::HashSet::new();
+            for start in Cells::all().filter(|&c| patch(c).0 != patch(c).1) {
+                if !seen.insert(start) {
+                    continue;
+                }
+                n += 1;
+                let mut stack = vec![start];
+                while let Some(c) = stack.pop() {
+                    for j in (0..3).filter(|&j| j != k) {
+                        for d in [-1, 1] {
+                            let m = Cells::step(c, j, d);
+                            if patch(m) == patch(c) && seen.insert(m) {
+                                stack.push(m);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        n
+    }
+    /// The number of corners, or nothing when the boundary touches itself at an edge or a point
+    /// (then how it is split into faces and vertices is a matter of convention).
+    fn vertices(&self) -> Option<usize> {
+        let mut n = 0;
+        for c in Cells::all() {
+            // The eight cells around the far corner of `c`.
+            let around: Vec<bool> = (0..8).map(|i| self.at([c[0] + (i & 1), c[1] + (i >> 1 & 1), c[2] + (i >> 2)])).collect();
+            for filled in [false, true] {
+                let Some(start) = (0..8).find(|&i| around[i] == filled) else { continue };
+                let mut reached = 1u32 << start;
+                for _ in 0..8 {
+                    for (i, &full) in around.iter().enumerate() {
+                        if full == filled && (0..3).any(|k| reached >> (i ^ (1 << k)) & 1 == 1) {
+                            reached |= 1 << i;
+                        }
+                    }
+                }
+                if (0..8).any(|i| around[i] == filled && reached >> i & 1 == 0) {
+                    return None;
+                }
+            }
+            if (0..3).all(|k| (0..8usize).any(|i| around[i] != around[i ^ (1 << k)])) {
+                n += 1;
+            }
+        }
+        Some(n)
+    }
+}
+
+/// The box between two grid points, built from a corner chosen by `turn` with the axes that start there.
+fn grid_box(p: &Placement, lo: [usize; 3], hi: [usize; 3], turn: usize) -> Brep {
+    let f = &p.frame;
+    let size = |k: usize| (hi[k] - lo[k]) as f64 * p.unit;
+    let (l, h) = (lo.map(|x| x as f64 * p.unit), hi.map(|x| x as f64 * p.unit));
+    // Turned half a turn about one axis, or a third of a turn about the diagonal.
+    let (corner, x, y, d) = match turn {
+        0 => ([l[0], l[1], l[2]], f.x, f.y, [size(0), size(1), size(2)]),
+        1 => ([h[0], h[1], l[2]], -f.x, -f.y, [size(0), size(1), size(2)]),
+        2 => ([l[0], h[1], h[2]], f.x, -f.y, [size(0), size(1), size(2)]),
+        _ => ([l[0], l[1], l[2]], f.y, f.z, [size(1), size(2), size(0)]),
+    };
+    let origin = f.to_world(Vec3::new(corner[0], corner[1], corner[2]));
+    cuboid(&Frame::from_xy(origin, x, y).unwrap(), d[0], d[1], d[2], &T).unwrap()
+}
+
+fn random_block(rng: &mut Rng) -> ([usize; 3], [usize; 3]) {
+    let (mut lo, mut hi) = ([0; 3], [0; 3]);
+    for k in 0..3 {
+        let a = rng.below(N);
+        let b = a + 1 + rng.below(N - a);
+        (lo[k], hi[k]) = (a, b);
+    }
+    (lo, hi)
+}
+
+/// Validity, watertightness, volume and area of a result, and of its mesh.
+fn check_measures(r: &Brep, volume: f64, area: f64, what: &dyn Fn() -> String) {
+    let report = r.validate(&T);
+    assert!(report.is_valid(), "{}:\n{report}", what());
+    let (v, a) = r.solid_ids().map(|s| solid_properties(r, s).unwrap()).fold((0.0, 0.0), |(v, a), p| (v + p.volume, a + p.area));
+    assert!((v - volume).abs() < 1e-7 * volume, "{}: volume {v}, want {volume}", what());
+    assert!((a - area).abs() < 1e-7 * area, "{}: area {a}, want {area}", what());
+    let mesh = tessellate(r, 0.01).unwrap_or_else(|e| panic!("{}: {e}", what()));
+    assert!(mesh.check().is_watertight(), "{}: {:?}", what(), mesh.check());
+    assert!((mesh.volume() - volume).abs() < 1e-7 * volume, "{}: mesh volume {}, want {volume}", what(), mesh.volume());
+    assert!((mesh.area() - area).abs() < 1e-7 * area, "{}: mesh area {}, want {area}", what(), mesh.area());
+}
+
+/// Check a result against its cells: measures, the number of solids and voids, and (when the
+/// boundary does not touch itself) the number of faces and vertices.
+fn check_cells(r: &Brep, cells: &Cells, unit: f64, what: &dyn Fn() -> String) -> bool {
+    check_measures(r, cells.volume() as f64 * unit.powi(3), cells.area() as f64 * unit * unit, what);
+    assert_eq!(r.solid_count(), cells.pieces(true), "{}: solids", what());
+    match cells.vertices() {
+        Some(v) => {
+            assert_eq!(r.shell_count() + 1, cells.pieces(true) + cells.pieces(false), "{}: shells", what());
+            assert_eq!((r.face_count(), r.vertex_count()), (cells.faces(), v), "{}: faces and vertices", what());
+            false
+        }
+        None => {
+            assert!(r.face_count() >= cells.faces(), "{}: faces", what());
+            true
+        }
+    }
+}
+
+#[test]
+fn random_integer_boxes_in_chains_match_cell_counting() {
+    let mut rng = Rng(0x5DEE_CE66_D1CE_4E5B);
+    let (mut checked, mut touching, mut empty) = (0, 0, 0);
+    for round in 0..400 {
+        for p in placements() {
+            let (lo, hi) = random_block(&mut rng);
+            let mut log = format!("round {round}: {lo:?}-{hi:?}");
+            let mut cells = Cells::block(lo, hi);
+            let mut solid = grid_box(&p, lo, hi, rng.below(4));
+            for _ in 0..5 {
+                // Mostly unions and differences: intersections empty a chain quickly.
+                let op = OPS[[0, 0, 0, 1, 2, 2, 2][rng.below(7)]];
+                let (lo, hi) = random_block(&mut rng);
+                let tool = grid_box(&p, lo, hi, rng.below(4));
+                let next = cells.op(&Cells::block(lo, hi), op);
+                let before = std::mem::take(&mut log);
+                log = format!("{before}, {op:?} {lo:?}-{hi:?}");
+                match boolean(&solid, &tool, op, &T) {
+                    Ok(r) => {
+                        touching += usize::from(check_cells(&r, &next, p.unit, &|| log.clone()));
+                        checked += 1;
+                        (solid, cells) = (r, next);
+                    }
+                    Err(BrepError::Degenerate(_)) if next.volume() == 0 => {
+                        empty += 1;
+                        log = before;
+                    }
+                    Err(e) => panic!("{log}: refused: {e}"),
+                }
+            }
+        }
+    }
+    println!("{checked} results checked ({touching} of them touch themselves), {empty} empty, none refused");
+    assert!(checked > 7000 && touching > 500);
+}
+
+#[test]
+fn random_cell_soups_with_many_contacts_combine_exactly() {
+    // Both operands are unions of small boxes, so they have several solids, holes, voids and contacts.
+    let mut rng = Rng(0x1234_5678_9ABC_DEF1);
+    let (mut checked, mut touching) = (0, 0);
+    for round in 0..60 {
+        for p in placements() {
+            let mut soup = || {
+                let mut cells = Cells(vec![false; N * N * N]);
+                let mut solid: Option<Brep> = None;
+                for _ in 0..7 {
+                    let lo = [rng.below(4), rng.below(4), rng.below(4)];
+                    let hi = lo.map(|x| x + 1 + rng.below(2));
+                    let block = grid_box(&p, lo, hi, rng.below(4));
+                    cells = cells.op(&Cells::block(lo, hi), BooleanOp::Union);
+                    solid = Some(match solid {
+                        Some(s) => boolean(&s, &block, BooleanOp::Union, &T).unwrap(),
+                        None => block,
+                    });
+                }
+                (solid.unwrap(), cells)
+            };
+            let ((a, ca), (b, cb)) = (soup(), soup());
+            for op in OPS {
+                let want = ca.op(&cb, op);
+                match boolean(&a, &b, op, &T) {
+                    Ok(r) => {
+                        touching += usize::from(check_cells(&r, &want, p.unit, &|| format!("round {round} {op:?}")));
+                        checked += 1;
+                    }
+                    Err(e) => assert_eq!(want.volume(), 0, "round {round} {op:?} refused: {e}"),
+                }
+            }
+        }
+    }
+    println!("{checked} results checked ({touching} of them touch themselves), none refused");
+    assert!(checked > 600);
+}
+
+/// A right-angled wedge on the grid: half of a square block, cut along a diagonal of the square.
+#[derive(Clone, Copy, Debug)]
+struct Wedge {
+    lo: [i64; 3],
+    side: i64,
+    length: i64,
+    /// The axis the triangle is extruded along; the triangle is in the next two axes.
+    axis: usize,
+    /// Which corner of the square has the right angle.
+    corner: usize,
+}
+
+impl Wedge {
+    fn triangle(&self) -> [(i64, i64); 3] {
+        let (a, b, s) = (self.lo[(self.axis + 1) % 3], self.lo[(self.axis + 2) % 3], self.side);
+        let square = [(a, b), (a + s, b), (a + s, b + s), (a, b + s)];
+        [square[self.corner], square[(self.corner + 1) % 4], square[(self.corner + 3) % 4]]
+    }
+    fn contains(&self, p: [f64; 3]) -> bool {
+        let q = (p[(self.axis + 1) % 3], p[(self.axis + 2) % 3]);
+        let t = self.triangle().map(|(x, y)| (x as f64, y as f64));
+        let left = |i: usize| {
+            let (a, b) = (t[i], t[(i + 1) % 3]);
+            (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0) > 0.0
+        };
+        let along = p[self.axis] - self.lo[self.axis] as f64;
+        (0.0..self.length as f64).contains(&along) && left(0) && left(1) && left(2)
+    }
+    fn build(&self, p: &Placement) -> Brep {
+        let axes = [p.frame.x, p.frame.y, p.frame.z];
+        let origin = p.frame.origin + axes[self.axis] * (self.lo[self.axis] as f64 * p.unit);
+        let frame = Frame::from_xy(origin, axes[(self.axis + 1) % 3], axes[(self.axis + 2) % 3]).unwrap();
+        let points = self.triangle().map(|(x, y)| Vec2::new(x as f64 * p.unit, y as f64 * p.unit));
+        extrude(&Profile::new(Profile2::polygon(&points).unwrap()), &frame, self.length as f64 * p.unit, &T).unwrap()
+    }
+}
+
+/// Points in the middle of the 24 equal tetrahedra into which the diagonal planes cut every unit cell.
+fn tetrahedra() -> Vec<[f64; 3]> {
+    let mut out = Vec::new();
+    for i in 0..(N * N * N) {
+        let c = [i % N, i / N % N, i / (N * N)].map(|x| x as f64 + 0.5);
+        for (a, b) in [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)] {
+            for (s, t) in [(0.4, 0.2), (0.4, -0.2), (-0.4, 0.2), (-0.4, -0.2)] {
+                let mut p = c;
+                p[a] += s;
+                p[b] += t;
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn random_wedges_with_diagonal_faces_match_cell_counting() {
+    let mut rng = Rng(0x0DDB_1A5E_5BAD_5EED);
+    let points = tetrahedra();
+    let (mut checked, mut empty) = (0, 0);
+    for round in 0..150 {
+        for p in placements() {
+            let mut wedge = || {
+                let (side, length) = (1 + rng.below(4), 1 + rng.below(5));
+                let axis = rng.below(3);
+                let mut lo = [0; 3];
+                for (k, slot) in lo.iter_mut().enumerate() {
+                    *slot = rng.below(N + 1 - if k == axis { length } else { side }) as i64;
+                }
+                (Wedge { lo, side: side as i64, length: length as i64, axis, corner: rng.below(4) }, rng.below(5))
+            };
+            let (first, _) = wedge();
+            let mut log = format!("round {round}: {first:?}");
+            let mut solid = first.build(&p);
+            let mut filled: Vec<bool> = points.iter().map(|&q| first.contains(q)).collect();
+            for _ in 0..4 {
+                let (tool, pick) = wedge();
+                let op = OPS[[0, 0, 1, 2, 2][pick]];
+                let next: Vec<bool> = filled.iter().zip(&points).map(|(&f, &q)| combine(op, f, tool.contains(q))).collect();
+                let volume = next.iter().filter(|&&f| f).count() as f64 / 24.0 * p.unit.powi(3);
+                match boolean(&solid, &tool.build(&p), op, &T) {
+                    Ok(r) => {
+                        log = format!("{log}, {op:?} {tool:?}");
+                        let area = r.solid_ids().map(|s| solid_properties(&r, s).unwrap().area).sum();
+                        check_measures(&r, volume, area, &|| log.clone());
+                        checked += 1;
+                        (solid, filled) = (r, next);
+                    }
+                    Err(BrepError::Degenerate(_)) if volume == 0.0 => empty += 1,
+                    Err(e) => panic!("{log}, {op:?} {tool:?}: refused: {e}"),
+                }
+            }
+        }
+    }
+    println!("{checked} results checked, {empty} empty, none refused");
+    assert!(checked > 1800);
+}
+
+/// A box turned any way in space: its frame and size.
+struct Turned {
+    frame: Frame,
+    size: [f64; 3],
+}
+
+impl Turned {
+    fn build(&self) -> Brep {
+        cuboid(&self.frame, self.size[0], self.size[1], self.size[2], &T).unwrap()
+    }
+    /// The six faces, counter-clockwise seen from outside, each with its outward normal.
+    fn faces(&self) -> Vec<(Vec<Vec3>, Vec3)> {
+        let f = &self.frame;
+        let axes = [f.x, f.y, f.z];
+        let mut out = Vec::new();
+        for k in 0..3 {
+            let (u, v) = (axes[(k + 1) % 3] * self.size[(k + 1) % 3], axes[(k + 2) % 3] * self.size[(k + 2) % 3]);
+            let far = f.origin + axes[k] * self.size[k];
+            out.push((vec![far, far + u, far + u + v, far + v], axes[k]));
+            out.push((vec![f.origin, f.origin + v, f.origin + u + v, f.origin + u], -axes[k]));
+        }
+        out
+    }
+}
+
+/// The volume two turned boxes have in common: the faces of each clipped by the half-spaces of the other.
+fn common_volume(a: &Turned, b: &Turned) -> f64 {
+    let mut six = 0.0;
+    for (one, other) in [(a, b), (b, a)] {
+        for (mut poly, _) in one.faces() {
+            for (face, normal) in other.faces() {
+                let height = |p: Vec3| (p - face[0]).dot(normal);
+                let mut next = Vec::new();
+                for i in 0..poly.len() {
+                    let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+                    let (hp, hq) = (height(p), height(q));
+                    if hp <= 0.0 {
+                        next.push(p);
+                    }
+                    if (hp <= 0.0) != (hq <= 0.0) {
+                        next.push(p.lerp(q, hp / (hp - hq)));
+                    }
+                }
+                poly = next;
+            }
+            for i in 2..poly.len() {
+                six += poly[0].dot(poly[i - 1].cross(poly[i]));
+            }
+        }
+    }
+    six / 6.0
+}
+
+#[test]
+fn boxes_turned_any_way_match_clipping_by_half_spaces() {
+    let mut rng = Rng(0xFEED_5EED_1357_2468);
+    let (mut checked, mut empty) = (0, 0);
+    for round in 0..400 {
+        let mut unit = |lo: f64, hi: f64| lo + (hi - lo) * rng.below(1 << 30) as f64 / (1u64 << 30) as f64;
+        let mut turned = || {
+            let z = Vec3::new(unit(-1.0, 1.0), unit(-1.0, 1.0), unit(-1.0, 1.0));
+            let frame = Frame::new(Vec3::new(unit(-2.0, 2.0), unit(-2.0, 2.0), unit(-2.0, 2.0)), z, None).unwrap().rotated_about_z(unit(0.0, 6.0));
+            Turned { frame, size: [unit(1.0, 5.0), unit(1.0, 5.0), unit(1.0, 5.0)] }
+        };
+        let (a, b) = (turned(), turned());
+        let common = common_volume(&a, &b);
+        let (va, vb) = (a.size.iter().product::<f64>(), b.size.iter().product::<f64>());
+        for (op, want) in [(BooleanOp::Union, va + vb - common), (BooleanOp::Intersection, common), (BooleanOp::Difference, va - common)] {
+            match boolean(&a.build(), &b.build(), op, &T) {
+                Ok(r) => {
+                    check(&r, "turned boxes");
+                    assert!((volume(&r) - want).abs() < 1e-9 * (va + vb), "round {round} {op:?}: volume {} vs {want}", volume(&r));
+                    checked += 1;
+                }
+                Err(BrepError::Degenerate(_)) if want < 1e-9 => empty += 1,
+                Err(e) => panic!("round {round} {op:?}: refused: {e}"),
+            }
+        }
+    }
+    println!("{checked} results checked, {empty} empty, none refused");
+    assert!(checked > 900);
+}
+
+#[test]
+fn boxes_almost_on_the_grid_are_right_or_refused() {
+    // Offsets below, at and above the linear tolerance (1e-6), where "the same point" is decided.
+    let mut rng = Rng(0xABCD_EF01_2345_6789);
+    for size in [1e-12, 1e-9, 1e-7, 4e-7, 1e-6, 2e-6, 5e-6, 1e-5, 1e-3] {
+        let (mut right, mut refused, mut empty) = (0, 0, 0);
+        for round in 0..150 {
+            let p = placements()[[0, 2][round % 2]];
+            let mut off = || Vec3::new(rng.below(3) as f64 - 1.0, rng.below(3) as f64 - 1.0, rng.below(3) as f64 - 1.0) * size;
+            let shifted = Placement { frame: Frame { origin: p.frame.origin + off(), ..p.frame }, unit: p.unit };
+            let ((lo, hi), (lo2, hi2)) = (random_block(&mut rng), random_block(&mut rng));
+            for op in OPS {
+                let want = Cells::block(lo, hi).op(&Cells::block(lo2, hi2), op).volume() as f64 * p.unit.powi(3);
+                match boolean(&grid_box(&p, lo, hi, rng.below(4)), &grid_box(&shifted, lo2, hi2, rng.below(4)), op, &T) {
+                    Ok(r) => {
+                        check(&r, "almost on the grid");
+                        // The shift moves faces of at most 6 x 6 units each.
+                        let slack = 6.0 * 36.0 * p.unit * p.unit * (size + 2e-6);
+                        assert!((volume(&r) - want).abs() <= slack, "{size:e} round {round} {op:?}: {} vs {want}", volume(&r));
+                        right += 1;
+                    }
+                    Err(BrepError::Degenerate(_)) if want == 0.0 => empty += 1,
+                    Err(e) => {
+                        // Refusing is allowed only where the offset is about the tolerance itself.
+                        assert!((9e-7..9e-6).contains(&size), "{size:e} round {round} {op:?}: {e}");
+                        refused += 1;
+                    }
+                }
+            }
+        }
+        println!("offset {size:e}: {right} right, {empty} empty, {refused} refused");
+    }
 }

@@ -13,7 +13,8 @@
 //!   axis make planes (disks, or annuli), parallel ones cylinders, inclined ones cones, arcs
 //!   about a centre on the axis spheres and arcs about an off-axis centre ring tori. A piece
 //!   that touches the axis at one end becomes a face whose single loop is the circle at the
-//!   other end (the axis point is a pole of the surface, not a vertex); any other piece gets a
+//!   other end (the axis point is a pole of the surface, not a vertex); an arc from
+//!   axis to axis is a whole sphere, one face with a seam between two pole vertices; any other piece gets a
 //!   seam edge. Segments lying on the axis make no face.
 //!
 //! Limits (each is a clear [`BrepError`], never a panic): partial revolutions, profiles crossing
@@ -26,7 +27,7 @@ use crate::profile::{Piece, PieceKind, Profile, Profile2, Seg, reverse_loop, sig
 use crate::surface::{Cone, Cylinder, Plane, Sphere, Surface, Torus};
 use crate::tol::Tolerance;
 use crate::topology::{Brep, EdgeId, LoopId, VertexId};
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// Largest extent accepted for a constructor's dimensions.
 const MAX_DIM: f64 = 1.0e6;
@@ -173,7 +174,8 @@ pub fn cone(frame: &Frame, r0: f64, r1: f64, height: f64, tol: &Tolerance) -> Re
     revolve(&Profile2::polygon(&pts)?, frame, tol)
 }
 
-/// A sphere centred on the frame's origin.
+/// A sphere centred on the frame's origin: one face, bounded by a meridian run up and back down (its
+/// seam, in the frame's `xz` plane), with a vertex at each pole.
 pub fn sphere(frame: &Frame, radius: f64, tol: &Tolerance) -> Result<Brep> {
     let r = dimension(radius, "sphere radius")?;
     let profile =
@@ -224,22 +226,6 @@ pub fn revolve(profile: &Profile2, frame: &Frame, tol: &Tolerance) -> Result<Bre
             return Err(BrepError::Topology("the profile crosses the axis of revolution".into()));
         }
     }
-    // An arc between two axis points is cut in two at its middle so that each half has an off-axis end.
-    let mut split: Vec<Piece> = Vec::with_capacity(pieces.len() + 2);
-    for p in pieces {
-        if let PieceKind::Arc { center, radius, a0, sweep } = p.kind
-            && !p.is_full_circle()
-            && on_axis(p.from)
-            && on_axis(p.to)
-        {
-            let mid = p.at(0.5);
-            split.push(Piece { from: p.from, to: mid, kind: PieceKind::Arc { center, radius, a0, sweep: sweep / 2.0 } });
-            split.push(Piece { from: mid, to: p.to, kind: PieceKind::Arc { center, radius, a0: a0 + sweep / 2.0, sweep: sweep / 2.0 } });
-            continue;
-        }
-        split.push(p);
-    }
-    let pieces = split;
     let n = pieces.len();
     let mut brep = Brep::new();
     // One vertex and one circle edge per profile point off the axis.
@@ -306,7 +292,14 @@ pub fn revolve(profile: &Profile2, frame: &Frame, tol: &Tolerance) -> Result<Bre
             }
         };
         let Swept { surface, same_sense } = swept;
-        let boundary = if a_on || b_on {
+        let boundary = if let (true, true, PieceKind::Arc { center, radius, .. }) = (a_on, b_on, p.kind) {
+            // Pole to pole: a whole sphere, whose only edge is a meridian used up and down.
+            let pole = |v: f64| world(frame, 0.0, 0.0, center.y + v);
+            let (south, north) = (brep.add_vertex(pole(-radius))?, brep.add_vertex(pole(radius))?);
+            let meridian = Circle::new(Frame::from_xy(pole(0.0), frame.x, frame.z)?, radius)?;
+            let seam = brep.add_edge(Curve::Circle(meridian), -FRAC_PI_2, FRAC_PI_2, south, north)?;
+            brep.add_loop(&[(seam, false), (seam, true)])?
+        } else if a_on || b_on {
             // One end on the axis: the circle at the other end is the whole boundary.
             let off = if a_on { circles[j] } else { circles[i] };
             let c = off.ok_or_else(|| BrepError::Topology("a piece has no circle at its off-axis end".into()))?;

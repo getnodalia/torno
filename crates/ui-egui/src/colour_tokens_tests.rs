@@ -12,8 +12,8 @@ fn rgb(c: Rgb) -> Color32 {
     Color32::from_rgb(c.0, c.1, c.2)
 }
 
-/// The new tokens hold exactly the values that were drawn in place before they were tokens, so
-/// with no colour vision mode on, nothing on screen changes.
+/// The tokens the engine also draws with hold exactly its values, and the other colours that
+/// carry a meaning are pinned, so that with no colour vision mode on none changes by accident.
 #[test]
 fn moved_colours_keep_the_values_they_were_drawn_with() {
     for t in [Tokens::light(), Tokens::dark()] {
@@ -22,21 +22,24 @@ fn moved_colours_keep_the_values_they_were_drawn_with() {
         assert_eq!(t.sketch_construction, rgb(colors::SKETCH_CONSTRUCTION));
         assert_eq!(t.sketch_centerline, rgb(colors::SKETCH_CENTERLINE));
         assert_eq!(t.axes(), [rgb(colors::AXIS_X), rgb(colors::AXIS_Y), rgb(colors::AXIS_Z)]);
-        assert_eq!(t.interference, Color32::from_rgb(235, 45, 40));
         // The shader's former literals, bit for bit.
         assert_eq!(t.analysis.draft, [[0.20, 0.75, 0.30], [0.95, 0.80, 0.15], [0.85, 0.22, 0.20]]);
         assert_eq!(t.analysis.access, [[0.20, 0.75, 0.30], [0.85, 0.22, 0.20]]);
         assert_eq!(t.analysis.curvature, [[0.08, 0.12, 0.45], [0.53, 0.51, 0.425], [0.98, 0.90, 0.40]]);
         assert!(!t.analysis.hatch);
-        assert_eq!(t.logo, [Color32::from_rgb(96, 158, 236), Color32::from_rgb(58, 136, 238), Color32::from_rgb(55, 108, 197)]);
-        assert_eq!(t.icons.marker_halo, Color32::from_black_alpha(150));
-        assert_eq!(t.icons.agent, Color32::from_rgb(168, 85, 247));
         assert_eq!(t.figure_white, Color32::WHITE);
         assert_eq!(t.figure_black, Color32::BLACK);
     }
     let (l, d) = (Tokens::light(), Tokens::dark());
-    assert_eq!((l.bend_up, l.bend_down), (Color32::from_rgb(30, 140, 50), Color32::from_rgb(200, 90, 20)));
-    assert_eq!((d.bend_up, d.bend_down), (Color32::from_rgb(110, 200, 120), Color32::from_rgb(240, 150, 80)));
+    // These follow Nodalia Design, so they differ between the two themes.
+    let rgb8 = Color32::from_rgb;
+    assert_eq!((l.interference, d.interference), (rgb8(161, 42, 34), rgb8(255, 154, 144)));
+    assert_eq!(l.logo, [rgb8(210, 177, 55), rgb8(139, 115, 25), rgb8(89, 73, 14)]);
+    assert_eq!(d.logo, [rgb8(247, 241, 219), rgb8(210, 177, 55), rgb8(139, 115, 25)]);
+    assert_eq!((l.icons.marker_halo, d.icons.marker_halo), (rgb8(255, 255, 255), rgb8(21, 23, 30)));
+    assert_eq!((l.icons.agent, d.icons.agent), (rgb8(216, 28, 160), rgb8(249, 146, 207)));
+    assert_eq!((l.bend_up, l.bend_down), (rgb8(35, 108, 249), rgb8(122, 79, 0)));
+    assert_eq!((d.bend_up, d.bend_down), (rgb8(143, 180, 248), rgb8(242, 193, 78)));
 }
 
 /// The solid colours of the lines and outlines in a frame (not fills, not missing strokes).
