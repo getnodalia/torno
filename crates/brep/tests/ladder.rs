@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 and 02 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 03 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -52,6 +52,12 @@ const PASSING: &[&str] = &[
     "02-booleans/023-lips-1e-4-off-the-walls-joined",
     "02-booleans/024-wall-halves-merged-into-a-flange",
     "02-booleans/025-flush-chord-layers-joined",
+    "03-analytic-profiles/001-extrude-rect-with-arc-end",
+    "03-analytic-profiles/002-extrude-annulus",
+    "03-analytic-profiles/004-revolve-full-off-axis",
+    "03-analytic-profiles/005-revolve-touching-axis-hemisphere",
+    "03-analytic-profiles/008-extrude-slot",
+    "03-analytic-profiles/009-part-boss-and-slot",
 ];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
@@ -213,6 +219,37 @@ fn flush_chord_layers() -> Bodies {
     one(join(&top, &lower))
 }
 
+/// A plain extrusion of one loop from the XY plane.
+fn prism(outer: Profile2, height: f64) -> Bodies {
+    one(build::extrude(&Profile::new(outer), &Frame::WORLD, height, &tol()))
+}
+
+/// A slot: two half circles of radius `r` about `(x0, y)` and `(x1, y)` and the two lines between them.
+fn slot(x0: f64, x1: f64, y: f64, r: f64) -> Profile2 {
+    Profile2 {
+        start: Vec2::new(x0, y - r),
+        segs: vec![
+            Seg::Line { to: Vec2::new(x1, y - r) },
+            Seg::Arc { center: Vec2::new(x1, y), sweep: PI },
+            Seg::Line { to: Vec2::new(x0, y + r) },
+            Seg::Arc { center: Vec2::new(x0, y), sweep: PI },
+        ],
+    }
+}
+
+/// An operation the case needs and this crate does not have.
+fn missing(what: &str) -> Bodies {
+    Err(BrepError::Unsupported(what.to_string()))
+}
+
+fn boss_and_slot() -> Bodies {
+    let part = join(&stock()?, &boxed([0.0, 30.0, 20.0], 60.0, 10.0, 15.0)?)?;
+    let section = poly(&[(0.0, 20.0), (8.0, 20.0), (8.0, 30.0), (0.0, 30.0)])?;
+    let boss = build::revolve(&section, &at(15.0, 15.0, 0.0), &tol())?;
+    let tool = build::extrude(&Profile::new(slot(35.0, 50.0, 10.0, 4.0)), &Frame::WORLD, 20.0, &tol())?;
+    one(cut(&join(&part, &boss)?, &tool))
+}
+
 fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
     vec![
         ("01-primitives/001-box", e(1, 48000.0).area(8800.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || one(stock())),
@@ -295,6 +332,45 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             one(join(&hub, &build::extrude(&ring(30.0, 18.0)?, &at(0.0, 0.0, 6.0), 5.0, &tol())?))
         }),
         ("02-booleans/025-flush-chord-layers-joined", e(1, 24_340.935_804_077), flush_chord_layers),
+        ("03-analytic-profiles/001-extrude-rect-with-arc-end", e(1, 60_566.370_614_359).area(10_513.274_122_872).faces(6), || {
+            let outline = Profile2 {
+                start: Vec2::new(60.0, 0.0),
+                segs: vec![
+                    Seg::Arc { center: Vec2::new(60.0, 20.0), sweep: PI },
+                    Seg::Line { to: Vec2::new(0.0, 40.0) },
+                    Seg::Line { to: Vec2::new(0.0, 0.0) },
+                    Seg::Line { to: Vec2::new(60.0, 0.0) },
+                ],
+            };
+            prism(outline, 20.0)
+        }),
+        ("03-analytic-profiles/002-extrude-annulus", e(1, 14_137.166_941_154).area(4_712.388_980_385).faces(4), || {
+            one(build::extrude(&ring(20.0, 10.0)?, &Frame::WORLD, 15.0, &tol()))
+        }),
+        ("03-analytic-profiles/003-extrude-tapered-circle", e(1, 5_247.894_567_706).faces(3), || missing("tapered extrude")),
+        ("03-analytic-profiles/004-revolve-full-off-axis", e(1, 28_274.333_882_308).area(7_539.822_368_616).faces(4), || {
+            one(build::revolve(&poly(&[(10.0, 0.0), (20.0, 0.0), (20.0, 30.0), (10.0, 30.0)])?, &Frame::WORLD, &tol()))
+        }),
+        ("03-analytic-profiles/005-revolve-touching-axis-hemisphere", e(1, 16_755.160_819_146).area(3_769.911_184_308).faces(2), || {
+            let quarter = Profile2 {
+                start: Vec2::new(0.0, 20.0),
+                segs: vec![
+                    Seg::Line { to: Vec2::new(0.0, 0.0) },
+                    Seg::Line { to: Vec2::new(20.0, 0.0) },
+                    Seg::Arc { center: Vec2::ZERO, sweep: PI / 2.0 },
+                ],
+            };
+            one(build::revolve(&quarter, &Frame::WORLD, &tol()))
+        }),
+        ("03-analytic-profiles/006-revolve-partial-90", e(1, 2_356.194_490_192).faces(6), || missing("partial revolve")),
+        ("03-analytic-profiles/007-revolve-180-touching-axis", e(1, 7_068.583_470_577).area(2_249.336_143_135).faces(4), || {
+            missing("partial revolve")
+        }),
+        ("03-analytic-profiles/008-extrude-slot", e(1, 11_141.592_653_59).area(3_656.637_061_436).faces(6), || {
+            prism(slot(0.0, 40.0, 0.0, 10.0), 10.0)
+        }),
+        ("03-analytic-profiles/009-part-boss-and-slot", e(1, 55_605.309_649_149).faces(14), boss_and_slot),
+        ("03-analytic-profiles/010-revolve-horn-torus-270", e(1, 28_932.176_098_892), || missing("partial revolve")),
     ]
 }
 
@@ -357,7 +433,7 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
 }
 
 #[test]
-fn ladder_tiers_01_and_02() {
+fn ladder_tiers_01_to_03() {
     let mut passed = Vec::new();
     let cases = cases();
     for (id, want, build) in &cases {

@@ -121,11 +121,13 @@ tolerance on the cases tested. It does not mean proved.
 
 ## Scoreboard: Torno's kernel ladder
 
-`tests/ladder.rs` builds tiers 01 and 02 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 31, and so does this crate:
+`tests/ladder.rs` builds tiers 01 to 03 of [the kernel ladder](../../docs/kernel-ladder.md) with this
+crate alone and grades them as the ladder does. The current kernel passes all 41; this crate passes 37.
+The four it fails need a tapered extrusion (one case) and a partial revolve (three):
 
 - 01-primitives: all six (box, cylinder, cone, frustum, sphere, torus).
 - 02-booleans: all 25, among them tangent cylinders and gaps and overlaps of `1e-6 mm`.
+- 03-analytic-profiles: 6 of 10.
 
 31 cases are few: they say that these cases work and not that booleans are finished.
 
