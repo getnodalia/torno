@@ -2,7 +2,7 @@
 //! The tokens Torno's interface draws with, and the theme state a host sets.
 //!
 //! Appearance comes from Nodalia Design (`nodalia-theme`) with Torno's accent; the README names the
-//! two exceptions. State is per UI thread; see [`Tokens::get`] for the order in which it is applied.
+//! exceptions. State is per UI thread; see [`Tokens::get`] for the order in which it is applied.
 
 mod adjust;
 mod apply;

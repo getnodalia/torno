@@ -37,7 +37,7 @@ impl Tokens {
             let held = response.is_pointer_button_down_on()
                 || (response.has_focus() && ui.input(|input| input.key_down(Key::Space) || input.key_down(Key::Enter)));
             let pressed = response.enabled() && held;
-            bevel.paint(ui.painter(), response.rect.shrink(border_width::THIN), self.control_radius, selected || pressed, response.enabled());
+            bevel.paint(ui.painter(), response.rect, self.control_radius, selected || pressed, response.enabled());
         }
     }
 
@@ -103,13 +103,14 @@ impl Tokens {
         if radius > 0.0 { radius + outset } else { 0.0 }
     }
 
-    /// The soft shadow of floating shell surfaces, from NDL's overlay elevation.
+    /// The soft shadow of floating shell surfaces: NDL's overlay elevation at half its size, so
+    /// it stays beside small floating controls and does not spill out of what holds them.
     pub fn shell_shadow(self) -> egui::Shadow {
         let shadow = ndl::palette(luminance(self.panel) < DARK_PANEL_LUMINANCE).elevation_overlay;
         egui::Shadow {
-            offset: [shadow.offset_x as i8, shadow.offset_y as i8],
-            blur: shadow.blur as u8,
-            spread: shadow.spread.max(0.0) as u8,
+            offset: [(shadow.offset_x / 2.0) as i8, (shadow.offset_y / 2.0) as i8],
+            blur: (shadow.blur / 2.0) as u8,
+            spread: (shadow.spread / 2.0).max(0.0) as u8,
             color: for_egui::color(shadow.color),
         }
     }
