@@ -25,7 +25,8 @@ truck.
 | `math` | `Vec3`, `Vec2`, `Mat3`, `Frame`, `Transform`; units mm and radians, Z up |
 | `robust` | Exact `orient2d`, `orient3d`, `incircle` (floating-point filter, then expansion arithmetic) |
 | `quad` | Gauss–Legendre quadrature with nodes computed at run time |
-| `nurbs` | NURBS curves and surfaces: Cox–de Boor evaluation, derivatives, knot insertion, validated on construction |
+| `bernstein` | Polynomials in Bernstein form and all of their zeros in `[0, 1]` |
+| `nurbs` | NURBS curves and surfaces: Cox–de Boor evaluation, derivatives, knot insertion, validated on construction; Bézier curves, exact arcs, splines through points (natural and closed), reversal and parts; the nearest of all points; exact area under planar curves; proofs that planar curves keep apart; extruded, ruled and revolved surfaces and their parameter curves |
 | `curve` | Line, circle, ellipse, the space curve of `quartic`, NURBS curve: points, derivatives, closest point, sampling |
 | `quartic` | The curve of degree four in which two cylinders, or a cylinder and a sphere, meet: a smooth closed-form parametrisation with all its derivatives |
 | `surface` | Plane, cylinder, cone, sphere, torus (also one that reaches its axis), NURBS surface: points, partials, normals, inverse parametrisation, closest point |
@@ -94,7 +95,7 @@ their distances from its axis overlap. So a hole drilled down inside a drafted b
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-217 tests: 96 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+227 tests: 99 unit tests, 7 in `tests/nurbs.rs`, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -113,6 +114,8 @@ tolerance on the cases tested. It does not mean proved.
 | Extrusions with a draft angle (`tests/taper.rs`) | the area of an offset outline is a square function of the offset, integrated exactly in the test: 11 outlines (circles, polygons, rounded and filleted ones, slots, with and without holes) at tapers from −16° to 70° in three frames, 174 solids; 1,500 random polygons, each built with the right volume and area and a top outline that does not cross itself, or refused | volume `1e-10`, area `1e-9` relative (random polygons `1e-8`) |
 | Drafted solids as operands of booleans | point membership as above: blocks, rounded blocks and rods at ±0.5°, ±5° and ±20° against boxes, cylinders and a drafted hole, 137 pairs, none refused; a plate with a drafted rounded pocket and a drafted boss in closed form; 240 random upright and tilted solids in and around a drafted rod, 91 answered and 149 refused as unsupported, none wrong | as above; the plate `1e-11` |
 | Euler characteristic and genus of every constructor | by hand (sphere V=2 E=1 F=1; torus V=1 E=2 F=1, genus 1) | exact |
+| NURBS curves and surfaces (`tests/nurbs.rs`) | Bézier polynomials written out; arcs against their circle, length and sector; splines through random points: value, slope and curvature on both sides of every point; extruded, ruled and revolved circles and arcs against the cylinder, cone, sphere and torus | `1e-11` mm and better |
+| Nearest point of a curve | the circle's closed form; 20,000 samples of random splines and Bézier curves of degree seven never nearer | `1e-11 mm` |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
 | Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
 | Booleans of planar solids | seeded random integer boxes, chained (each result is the next operand), in four placements (two of them turned, two far from the origin or scaled), five operations each: volume, area, number of solids and shells, and (where the boundary does not touch itself) faces and vertices against unit-cell counting, 7,129 results; dense random cell clusters with many contacts, 714 results; right-angled wedges with diagonal faces, 2,075 results; boxes turned at random against clipping by half-spaces, 974 results; plus closed-form cases for flush, touching, hollow and pierced solids. Every result is `validate`-clean with a watertight mesh; none of these was refused (an empty result is an error and is counted apart) | volume and area within `1e-7` relative against cells, volume within `1e-9` relative against clipping |
@@ -226,7 +229,7 @@ exists yet.
 | Quadrature | experimental | |
 | Curves (line, circle, ellipse, `quartic`) | experimental | |
 | Surfaces (plane, cylinder, cone, sphere, torus) | experimental | |
-| NURBS curve and surface | experimental | evaluation and knot insertion only; no fitting, no intersection |
+| NURBS curve and surface | experimental | evaluation, construction from arcs, points and other curves, parts, nearest point; degrees are not raised, nothing is approximated, no intersection |
 | Topology arena | experimental | |
 | Validity checker | experimental | defect tests are synthetic; never run on a foreign model |
 | Constructors | experimental | closed-form agreement on primitives only |

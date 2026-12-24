@@ -9,7 +9,7 @@
 //! * [`Quartic`]: where two cylinders, or a cylinder and a sphere, cross (see [`crate::quartic`]);
 //! * [`NurbsCurve`]: its knot domain.
 //!
-//! Closest-point projection is closed form for the line and the circle, and a bracketed Newton
+//! Closest-point projection is closed form for the line and the circle, the zeros of a polynomial for NURBS, and a bracketed Newton
 //! iteration seeded from a dense sampling for the others (see
 //! [`Curve::closest_point`] for what is promised).
 
@@ -168,6 +168,7 @@ impl Curve {
     /// The closest point of the curve to `p` among parameters in `[t0, t1]`.
     ///
     /// * Line and circle: closed form (exact to rounding).
+    /// * NURBS: the nearest of all minima, each a zero of a polynomial ([`NurbsCurve::nearest`]).
     /// * The others: the parameter range is sampled densely, every local minimum of the
     ///   sampled distance (and both ends) is refined by a bracketed Newton iteration on
     ///   `(P(t) − p)·P'(t) = 0`, and the best is returned. This finds the global minimum unless two
@@ -197,7 +198,8 @@ impl Curve {
                 }
                 Ok(make(arc_clamp(local.y.atan2(local.x), t0, t1, |t| self.point(t).distance(p)), true))
             }
-            Curve::Ellipse(_) | Curve::Quartic(_) | Curve::Nurbs(_) => self.closest_numeric(p, t0, t1),
+            Curve::Nurbs(n) => Ok(make(n.nearest(p, t0, t1).clamp(t0, t1), true)),
+            Curve::Ellipse(_) | Curve::Quartic(_) => self.closest_numeric(p, t0, t1),
         }
     }
 
@@ -211,10 +213,7 @@ impl Curve {
             return Ok(make(t0, true));
         }
         let full = self.period().is_some_and(|per| range >= per - 1e-12);
-        let seeds: usize = match self {
-            Curve::Nurbs(n) => (24 * n.control_points().len()).clamp(128, 8192),
-            _ => 256,
-        };
+        let seeds: usize = 256;
         let mut ts: Vec<f64> = (0..=seeds).map(|i| t0 + range * i as f64 / seeds as f64).collect();
         if let Curve::Quartic(q) = self {
             ts.extend(q.marks(t0, t1));

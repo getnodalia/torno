@@ -6,9 +6,18 @@
 //! and the quotient rule for derivatives, and Boehm's single knot insertion. The structures
 //! validate their invariants on construction (knot count, order, positive weights, finite
 //! numbers), so evaluation inside the parameter domain cannot index out of range.
+//!
+//! [`mod@bezier`] has the polynomial pieces of a curve and what is exact on them (nearest point, area, meeting
+//! curves); the constructors of curves and surfaces are in `make`.
 
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec3};
+use std::sync::Arc;
+
+pub mod bezier;
+mod make;
+
+use bezier::Bezier;
 
 /// Highest degree accepted.
 pub const MAX_DEGREE: usize = 16;
@@ -154,6 +163,7 @@ pub struct NurbsCurve {
     points: Vec<Point3>,
     weights: Vec<f64>,
     domain: (f64, f64),
+    pieces: Arc<[Bezier]>,
 }
 
 impl NurbsCurve {
@@ -169,7 +179,8 @@ impl NurbsCurve {
         if points.iter().any(|p| !p.is_finite()) {
             return Err(BrepError::non_finite("NURBS curve: control point"));
         }
-        Ok(NurbsCurve { degree, knots, points, weights, domain })
+        let pieces = NurbsCurve::cut_at_knots(degree, &knots, &points, &weights).into();
+        Ok(NurbsCurve { degree, knots, points, weights, domain, pieces })
     }
 
     /// A clamped uniform curve through the given control points' hull (non-rational).
