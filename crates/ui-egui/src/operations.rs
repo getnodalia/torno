@@ -549,14 +549,14 @@ pub(crate) fn show(app: &mut SolveApp, ui: &egui::Ui, view: Rect) {
     let painter = ui.painter().clone();
     let (pad, gap) = (t.space_4, t.space_3);
     // In the bottom-right corner, above the frame-rate readout, beside the panes over the view
-    // and above the navigation bar where they meet.
+    // and clear of the navigation bar where they meet.
     let n = app.operations.shown.len() as f32;
     let height = 2.0 * pad + n * ROW + (n - 1.0).max(0.0) * gap;
     let bottom = app.frame_rate.top.filter(|top| top.is_finite() && *top > view.top()).map_or(view.bottom() - MARGIN, |top| top - 6.0);
     let at = Rect::from_min_max(pos2(view.right() - MARGIN - WIDTH, bottom - height), pos2(view.right() - MARGIN, bottom));
     let mut column = crate::frame_rate::beside_panes(at, view, &crate::shell::covered_rects(app));
-    if let Some(nav) = app.viewport.layout.as_ref().map(|l| l.navigation).filter(|n| n.is_positive() && n.intersects(column.expand(4.0))) {
-        column = column.translate(vec2(0.0, nav.top() - 6.0 - column.bottom()));
+    if let Some(nav) = app.viewport.layout.as_ref().map(|l| l.navigation) {
+        column = crate::frame_rate::clear_of_controls(column, nav);
     }
     let bottom = column.bottom();
     // Each row slides to its place: the rows above one that went move down into its place.

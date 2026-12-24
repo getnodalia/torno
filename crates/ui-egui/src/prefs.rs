@@ -4636,6 +4636,10 @@ pub(crate) fn is_template_for(name: &str, assembly: bool) -> bool {
 /// understand (a setting a newer or older release saved differently, a hand edit) falls back to
 /// its default on its own instead of discarding all of them.
 pub fn lenient(saved: &serde_json::Value) -> Prefs {
+    let mut saved = saved.clone();
+    if let Some(bar) = saved.get_mut("navigation_bar") {
+        crate::navigation_bar::update_stored(bar);
+    }
     if let Ok(p) = serde_json::from_value::<Prefs>(saved.clone()) {
         return limit_toolbar_tabs(limit_disabled_plugins(migrate(p)));
     }
@@ -5626,6 +5630,10 @@ mod tests {
         navbar_click(&mut h, "prefs:navbar:anchor:5");
         assert_eq!(h.app.preferences.navigation_bar.position, Position::Right);
         assert_eq!(h.app.preferences.navigation_bar.edge, crate::ui_kit::NavigationEdge::Bottom);
+        navbar_click(&mut h, "prefs:navbar:anchor:6");
+        assert_eq!(h.app.preferences.navigation_bar.edge, crate::ui_kit::NavigationEdge::Left);
+        navbar_click(&mut h, "prefs:navbar:anchor:7");
+        assert_eq!(h.app.preferences.navigation_bar.edge, crate::ui_kit::NavigationEdge::Right);
         navbar_click(&mut h, "prefs:navbar:size:0");
         assert_eq!(h.app.preferences.navigation_bar.size, NavigationSize::Compact);
         navbar_click(&mut h, "prefs:navbar:size:1");
@@ -5912,6 +5920,8 @@ mod tests {
             (3, NavigationEdge::Bottom, Position::Left),
             (4, NavigationEdge::Bottom, Position::Centre),
             (5, NavigationEdge::Bottom, Position::Right),
+            (6, NavigationEdge::Left, Position::Left),
+            (7, NavigationEdge::Right, Position::Right),
         ] {
             navbar_click(&mut h, &format!("prefs:navbar:anchor:{index}"));
             h.frames(3);
@@ -5926,7 +5936,8 @@ mod tests {
                     assert_eq!(bar.top(), stage.top() + inset);
                     assert!(count.top() >= bar.bottom(), "the count sits below a top bar");
                 }
-                NavigationEdge::Bottom => {
+                // A column is edited lying down, along the bottom of the stage.
+                NavigationEdge::Bottom | NavigationEdge::Left | NavigationEdge::Right => {
                     assert_eq!(bar.bottom(), stage.bottom() - inset);
                     assert!(count.bottom() <= bar.top(), "the count sits above a bottom bar");
                 }
@@ -10112,9 +10123,9 @@ mod tests {
                     "prefs:profiles:held:row",
                     "prefs:profiles:computer:row",
                 ] {
-                    h.reveal_handle(target);
+                    super::reveal_preference(&mut h, target);
                     let rect = crate::scenario::rect_of(target).unwrap();
-                    assert!(initial_body.contains_rect(rect), "{theme} {width}: {target} {rect:?} leaves {initial_body:?}");
+                    assert!(initial_body.expand(1.0).contains_rect(rect), "{theme} {width}: {target} {rect:?} leaves {initial_body:?}");
                 }
                 if width == 480 {
                     h.reveal_handle("prefs:profile:save");

@@ -1,7 +1,7 @@
 //! The bar component driven with plain data, no app: what each click returns.
 use super::super::{NavigationEdge, NavigationIdle, NavigationKind};
 use super::*;
-use egui::{Event, PointerButton, RawInput};
+use egui::{Event, PointerButton, RawInput, pos2, vec2};
 
 fn slot(index: usize, id: &'static str, kind: NavigationKind, x: f32) -> SlotView<'static> {
     SlotView {
@@ -150,4 +150,18 @@ fn the_context_menus_return_customise_hide_reset_and_remove_with_the_slot_index(
     let folded = torno_ui_registry::rect_of("nav:slot:view").expect("More is open").center();
     rig.click_with(folded, PointerButton::Secondary);
     assert_eq!(rig.click_target("nav:context:remove"), Some(NavAction::Context(ContextItem::Remove(3))), "a folded slot too");
+}
+
+#[test]
+fn a_button_under_the_pointer_shows_its_name_until_its_menu_is_open() {
+    let rig = Rig::new();
+    let named = |rig: &Rig| rig.ctx.memory(|memory| memory.areas().visible_layer_ids().iter().any(|layer| layer.order == egui::Order::Tooltip));
+    let rest = |rig: &Rig| (0..120).for_each(|_| drop(rig.frame(Vec::new())));
+    let styles = pos2(147.0, 317.0);
+    rig.frame(vec![Event::PointerMoved(styles)]);
+    rest(&rig);
+    assert!(named(&rig), "a rested pointer names the button");
+    rig.click(styles);
+    rest(&rig);
+    assert!(rig.drawn("test:wire") && !named(&rig), "the name would cover the menu's rows");
 }

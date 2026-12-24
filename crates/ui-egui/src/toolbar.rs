@@ -5,8 +5,10 @@ use crate::ui_kit::{self, Container, Edge, Surface};
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, pos2, vec2};
 use serde_json::{Value, json};
 
+#[cfg(test)]
+use crate::bar_layout;
 use crate::ribbon::{self, BUTTON_MIN_WIDTH, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
-use crate::{SolveApp, bar_layout, icons};
+use crate::{SolveApp, icons};
 use torno_theme::Tokens;
 
 pub use crate::workspace::TABS;
@@ -82,7 +84,7 @@ fn ribbon_shows_pressed(app: &SolveApp, id: &str) -> bool {
 pub(crate) const PILL_HEIGHT: f32 = 22.0;
 
 /// An application-bar pill for something on offer (Update) at the right of `span` (the bar's free
-/// space): accent-filled (outlined on the bar when `quiet`, for a notice such as Managed by), with `icon` and the first of `labels` that fits (the icon alone when
+/// space): accent-filled (a quiet fill when `quiet`, for a notice such as Managed by), with `icon` and the first of `labels` that fits (the icon alone when
 /// none does or `labeled` is false). Every label but the last also leaves `keep` points of the
 /// span free (for the document tabs). None when even the icon doesn't fit: it never covers the
 /// bar's other buttons. `handle` names it for scenarios.
@@ -120,7 +122,8 @@ pub(crate) fn offer_pill(
     if hot {
         ui.painter().rect_filled(rect, radius, t.app_bar_hover_button);
     } else if quiet {
-        ui.painter().rect_stroke(rect, radius, Stroke::new(1.0, t.app_bar_separator), egui::StrokeKind::Inside);
+        // A shade off the bar, with no outline.
+        ui.painter().rect_filled(rect, radius, t.app_bar_hover_button.gamma_multiply(0.6));
     } else {
         ui.painter().rect_filled(rect, radius, t.accent);
     }
@@ -283,6 +286,18 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
                 // The document browser's toggle sits beside the assistant.
                 crate::library::title_toggle(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
+                left -= 36.0;
+                // An organization's policy says so in what the tabs leave free, never over them.
+                let tabs_end = out
+                    .targets
+                    .iter()
+                    .filter(|(a, t)| *a != TitleAction::Search && t.right() <= search.left())
+                    .map(|(_, t)| t.right())
+                    .fold(content.left(), f32::max);
+                let free = Rect::from_x_y_ranges((tabs_end + 8.0)..=(left - 4.0), r.y_range());
+                if free.is_positive() {
+                    crate::policy::badge(app, ui, free, true);
+                }
             }
             let rect_of = |a: TitleAction| out.targets.iter().find(|(x, _)| *x == a).map(|(_, r)| *r);
             match out.action {

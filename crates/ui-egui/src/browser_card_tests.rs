@@ -486,7 +486,11 @@ fn selected_row_paints_tab_soft_fill_and_accent_text_in_both_layouts() {
                     row_rect = crate::ui_kit::tree_row(ui, egui::Id::unique("selected-row"), &row).rect.unwrap();
                 });
                 assert_eq!(row_rect.height(), 26.0);
-                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == row_rect && r.fill == accent.soft)));
+                assert!(
+                    out.shapes
+                        .iter()
+                        .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == row_rect.shrink2(vec2(0.0, 0.5)) && r.fill == accent.soft))
+                );
                 assert!(
                     out.shapes
                         .iter()

@@ -210,12 +210,7 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
         }
     }
     if t.borders.bevel.is_none() {
-        ui.painter().rect_stroke(
-            rect,
-            t.control_radius,
-            t.control_border_stroke(if options.len() == 1 && states.first() == Some(&true) { t.form_primary } else { t.control_border }),
-            egui::StrokeKind::Inside,
-        );
+        ui.painter().rect_stroke(rect, t.control_radius, t.control_border_stroke(t.control_border), egui::StrokeKind::Inside);
     }
     torno_ui_registry::publish_target_as(&format!("dialog:{}", label(ui)), &format!("dialog:segments:{}", label(ui)), rect);
     clicked
@@ -480,7 +475,7 @@ pub fn choice_chip(ui: &mut Ui, key: &str, text: &str, selected: bool) -> egui::
             vec2(width.min(dimension(ui.max_rect().width())), t.space_24 - t.space_2),
             egui::Button::selectable(selected, egui::RichText::new(text).font(font).color(if selected { t.selected_ink } else { t.form_ink }))
                 .fill(if selected { t.selected_bg } else { t.control_fill })
-                .stroke(egui::Stroke::new(1.0, if selected { t.form_primary } else { t.control_border }))
+                .stroke(t.control_border_stroke(t.control_border))
                 .corner_radius(t.radius_xl),
         );
         super::settings_search::remember(ui, text, response.rect);

@@ -18,7 +18,6 @@ fn bar(steps: usize, marker: usize) -> Bar<'static> {
         drag_accent: torno_theme::TabAccent::for_ramp(&torno_theme::Tokens::get(), torno_theme::AccentRamp::Sketch),
         marker,
         steps,
-        floating: false,
         reorder: true,
         handles: HANDLES,
     }
@@ -314,43 +313,47 @@ fn painted(output: &egui::FullOutput) -> (Vec<egui::epaint::RectShape>, Vec<egui
 }
 
 #[test]
-fn a_steps_state_reaches_its_chip_and_the_floating_card_dots_the_last_done_step() {
+fn a_steps_state_reaches_its_chip() {
     let t = Ink::get();
     let mut rig = Rig::new(&["A", "B", "C", "D"], 4);
-    let done = StepState { last_done: true, ..StepState::default() };
-    rig.marks = vec![
-        (StepState::default(), false),
-        (StepState { highlighted: true, ..StepState::default() }, false),
-        (StepState { rolled_back: true, ..StepState::default() }, false),
-        (done, true),
-    ];
+    let lit = StepState { highlighted: true, ..StepState::default() };
+    rig.marks = vec![(StepState::default(), false), (lit, false), (StepState { rolled_back: true, ..lit }, false), (StepState::default(), true)];
     rig.frame(Vec::new());
     let (_, output) = rig.output(Vec::new(), Modifiers::NONE);
-    let (rects, circles) = painted(&output);
+    let (rects, _) = painted(&output);
     let chip = |label: &str| {
-        let centre = rig.at(&format!("test:{label}"));
-        let rect = Rect::from_center_size(centre, vec2(28.0, 28.0));
+        let rect = Rect::from_center_size(rig.at(&format!("test:{label}")), vec2(28.0, 28.0));
         rects.iter().find(|r| r.rect == rect).cloned().unwrap_or_else(|| panic!("{label}'s chip is painted"))
     };
     let (plain, lit, rolled, failed) = (chip("A"), chip("B"), chip("C"), chip("D"));
-    assert_eq!(plain.fill, t.timeline_item);
+    assert_eq!((plain.fill, plain.stroke.width), (egui::Color32::TRANSPARENT, 0.0), "at rest a step is only its icon");
     assert_eq!((lit.fill, lit.stroke.width), (t.hover, 0.0), "highlighted: lit as though hovered, without an outline");
-    assert!(rolled.fill.a() < plain.fill.a(), "rolled back: faded");
+    assert!(rolled.fill.a() < lit.fill.a() && rolled.fill.a() > 0, "rolled back: faded");
     assert_eq!((failed.fill, failed.stroke.color), (t.form_error_fill, t.form_error), "an error marks the chip");
-    let dot = |rig: &Rig| {
-        let d = rig.at("test:D");
-        let at = pos2(d.x, d.y + 14.0 + t.space_3);
+}
+
+#[test]
+fn the_rail_runs_under_the_steps_lit_up_to_the_markers_knob() {
+    for marker in 0..=3 {
+        let rig = Rig::new(&["A", "B", "C"], marker);
+        rig.frame(Vec::new());
         let (_, output) = rig.output(Vec::new(), Modifiers::NONE);
-        painted(&output).1.iter().any(|c| c.center == at && c.fill == rig.bar.accent.color)
-    };
-    assert!(!circles.iter().any(|c| c.fill == rig.bar.accent.color && c.radius == t.space_2), "a docked bar draws no dot");
-    assert!(!dot(&rig));
-    rig.bar.floating = true;
-    rig.frame(Vec::new());
-    assert!(dot(&rig), "the floating card dots the last step before the marker");
-    rig.marks[3] = (StepState::default(), true);
-    rig.frame(Vec::new());
-    assert!(!dot(&rig), "only that step");
+        let knob = super::super::history_knob(torno_ui_registry::rect_of("test:marker").expect("the marker is drawn"), false);
+        let mut rail = Vec::new();
+        for clipped in &output.shapes {
+            crate::ui_kit::test_support::each_shape(&clipped.shape, &mut |shape| {
+                if let egui::Shape::LineSegment { points, stroke } = shape
+                    && points.iter().all(|p| p.y == knob.y)
+                {
+                    rail.push((points[0].x, points[1].x, stroke.color));
+                }
+            });
+        }
+        let [(whole_from, whole_to, _), (lit_from, lit_to, lit)] = rail[..] else { panic!("the rail and its lit part: {rail:?}") };
+        assert_eq!((lit_from, lit_to, lit), (whole_from, knob.x, rig.bar.accent.color), "marker {marker}");
+        assert!(whole_to >= rig.at("test:C").x + 14.0, "it reaches past the last step");
+        assert!(rig.at("test:A").y + 14.0 < knob.y, "the chips stand over it");
+    }
 }
 
 /// `n` steps named S0, S1…: 40 of them run well past the 700-point strip.
@@ -496,7 +499,7 @@ fn a_focused_or_dragged_step_out_of_view_stays_alive_and_an_open_popup_keeps_eve
     rig.ctx.memory_mut(|m| m.surrender_focus(s31));
     assert_eq!(alive(&rig), plain, "the focus gone, it is left out again");
     // S35 (id 36) is being dragged.
-    let drag_id = scope.with("tl_drag");
+    let drag_id = scope.with("history_drag");
     rig.ctx.data_mut(|d| d.insert_temp(drag_id, Drag::Step(36)));
     let dragged = alive(&rig);
     assert!(dragged.contains(&"S35") && !dragged.contains(&"S34"), "{dragged:?}");

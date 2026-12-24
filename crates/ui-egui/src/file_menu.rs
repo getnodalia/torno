@@ -49,7 +49,8 @@ pub struct FileMenuOut {
     pub close: bool,
 }
 
-fn look() -> eng::Look {
+/// NDL's look for the theme in use.
+pub fn look() -> eng::Look {
     eng::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()))
 }
 
@@ -134,7 +135,7 @@ mod tests {
         };
         let mut out = FileMenuOut::default();
         let mut output = ctx.run_ui(input, |ui| {
-            out = show(ui.ctx(), rows, pos2(100.0, HEIGHT), egui::Id::new("test_file_menu"), false);
+            out = show(ui.ctx(), rows, pos2(100.0, HEIGHT), egui::Id::unique("test_file_menu"), false);
         });
         output.textures_delta.clear();
         let texts = output
@@ -160,7 +161,7 @@ mod tests {
         let height = 360.0;
         frame(&ctx, &rows, height, 0.0, Vec::new());
         frame(&ctx, &rows, height, 0.1, Vec::new());
-        let menu = ctx.memory(|m| m.area_rect(egui::Id::new("test_file_menu"))).expect("the menu is laid out");
+        let menu = ctx.memory(|m| m.area_rect(egui::Id::unique("test_file_menu"))).expect("the menu is laid out");
         assert!(menu.bottom() <= height, "the menu ends at {} inside a {height} high window", menu.bottom());
         let shown = |texts: &[(String, Pos2)], text: &str| texts.iter().any(|(t, p)| t == text && menu.contains(*p));
         let over = menu.center();

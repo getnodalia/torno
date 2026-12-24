@@ -593,10 +593,13 @@ fn a_computing_batch_says_its_step() {
     let (step, command) = label.split_once(" · ").expect(&label);
     assert!(["1/3", "2/3", "3/3"].contains(&step), "{label}");
     assert!(!command.is_empty() && !command.contains('.'), "the toolbar's name, not the id: {label}");
-    // Centred on the navigation bar and above it, clear of the window's own toasts.
+    // Centred at the foot of the view, beside the column of 3D controls and clear of the window's
+    // own toasts.
     let chip = crate::scenario::rect_of("agent:chip").expect("the chip is drawn");
-    let nav = h.app.viewport.layout.as_ref().expect("laid out").navigation;
-    assert!((chip.center().x - nav.center().x).abs() < 1.0 && chip.bottom() < nav.top(), "{chip:?} not centred above {nav:?}");
+    let layout = h.app.viewport.layout.as_ref().expect("laid out");
+    let view = crate::shell::content_rect(&h.app, layout.viewport);
+    assert!((chip.center().x - view.center().x).abs() < 1.0 && view.contains_rect(chip), "{chip:?} not centred in {view:?}");
+    assert!(!chip.intersects(layout.navigation), "{chip:?} over {:?}", layout.navigation);
     for toast in ["toast", "toast:computing"].into_iter().filter_map(crate::scenario::rect_of) {
         assert!(!chip.intersects(toast), "{chip:?} over {toast:?}");
     }

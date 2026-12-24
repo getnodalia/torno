@@ -126,6 +126,7 @@ pub(super) fn configurations_rows(
                             ui_kit::text(ui, name, ui_kit::Text::NameCell(true));
                         },
                     );
+                    ui.add_space(torno_theme::Tokens::get().space_8);
                     if active {
                         ui_kit::active_pill(ui);
                         if v.get("matches").and_then(Value::as_bool) == Some(false) {

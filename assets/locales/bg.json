@@ -1483,7 +1483,7 @@
   "navbar.custom.icon_value": "Icon and value",
   "navbar.custom.icons": "Icons",
   "navbar.custom.idle": "When idle",
-  "navbar.custom.intro": "Choose the controls on the bar at the bottom of the 3D view, and in what order. Drag a slot to move it, or drag it off the bar to remove it.",
+  "navbar.custom.intro": "Choose the controls on the bar of the 3D view, and in what order. Drag a slot to move it, or drag it off the bar to remove it.",
   "navbar.custom.labels": "Icons and labels",
   "navbar.custom.left": "Move left",
   "navbar.custom.position": "Position",

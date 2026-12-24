@@ -5674,7 +5674,12 @@ fn render_workspace_canvas_controls_and_fit_respect_panels_and_shots_in_both_lay
         let free = crate::shell::content_rect(&h.app, h.app.viewport.rect.unwrap());
         let layout = h.app.viewport.layout.as_ref().unwrap();
         assert!(free.contains_rect(layout.navigation), "{free:?} {layout:?}");
-        assert!((layout.navigation.right() - (free.right() - crate::ui_kit::NAV_EDGE)).abs() < 1.0);
+        // A column down the right side, clear of the panels there.
+        let usable = crate::shell::host_usable(&h.app).unwrap();
+        let bar = layout.navigation;
+        assert!(bar.height() > bar.width() && bar.center().x > free.center().x, "{bar:?} {free:?}");
+        let beside = crate::panel_runtime::logical_rect(bar.expand(crate::ui_kit::NAV_EDGE - 1.5));
+        assert!(usable.contains_rect(beside), "{bar:?} {usable:?}");
         assert_product_fits_canvas(&h.app);
     }
 }

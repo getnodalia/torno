@@ -6,7 +6,7 @@
 use crate::SolveApp;
 use crate::ui_kit::{Container, Surface};
 use egui::{Id, Key, Rect, Sense, vec2};
-use nodalia_theme::engineering::TitleAction;
+use nodalia_theme::engineering::{TitleAction, menu};
 
 /// The longest name a design takes (as `component.rename` accepts).
 const MAX_NAME: usize = 128;
@@ -27,7 +27,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
             torno_ui_registry::publish_target(&format!("tab:close:{i}"), *close);
             area.set_right(close.left());
         }
-        let resp = ui.interact(area, ui.id().with(("design_tab", i)), Sense::click());
+        let resp = ui.interact(area, ui.scope_id().with(("design_tab", i)), Sense::click());
         // A middle click closes the tab, over its × as well.
         let middle = ui.input(|input| {
             input.pointer.button_clicked(egui::PointerButton::Middle) && input.pointer.interact_pos().is_some_and(|at| rect.contains(at))
@@ -44,13 +44,15 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect
             }
         }
         Container::new(ui.ctx(), Surface::Popup).context_menu(&resp).show(|ui| {
+            let look = crate::file_menu::look();
+            menu::style(&look)(ui.style_mut());
             for (id, label, shortcut, needs_others) in [
                 ("ui.closeTab", "Close", "Ctrl+W", false),
                 ("ui.closeOtherTabs", "Close Other Tabs", "", true),
                 ("ui.closeAllTabs", "Close All Tabs", "", false),
             ] {
-                let _ = shortcut;
-                let row = ui.add_enabled(!needs_others || count > 1, egui::Button::new(torno_ui_text::tr_label(label)));
+                let row =
+                    menu::item(ui, &look, &menu::Item::new(torno_ui_text::tr_label(label)).shortcut(shortcut).enabled(!needs_others || count > 1));
                 torno_ui_registry::publish_target(&format!("tab_menu:{id}"), row.rect);
                 if row.clicked() {
                     chosen = Some(Chosen::Menu(i, id));
@@ -84,11 +86,10 @@ enum Chosen {
 /// The field a design is renamed in, over the selected tab: Enter or a click elsewhere keeps the
 /// name, Escape gives it up, and a refused name keeps the field open with the name selected.
 fn rename_field(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, Rect)], info: &[(String, bool)]) {
-    let Some(mut editing) = app
-        .menu
-        .rename
-        .take()
-        .filter(|r| r.session == app.session.uid && r.inline && matches!(r.what, crate::context_menu::RenameWhat::Component(0)))
+    // Only the tab's own rename is taken: the browser's and the history's stay where they are.
+    let session = app.session.uid;
+    let Some(mut editing) =
+        app.menu.rename.take_if(|r| r.session == session && r.inline && matches!(r.what, crate::context_menu::RenameWhat::Component(0)))
     else {
         return;
     };
@@ -96,10 +97,10 @@ fn rename_field(app: &mut SolveApp, ui: &mut egui::Ui, targets: &[(TitleAction, 
     let Some(tab) = targets.iter().find_map(|(a, r)| (*a == TitleAction::Document(selected)).then_some(*r)) else {
         return;
     };
-    let id = Id::new("design_tab_rename");
+    let id = Id::unique("design_tab_rename");
     let width = ui.painter().layout_no_wrap(editing.text.clone(), egui::FontId::proportional(14.0), egui::Color32::PLACEHOLDER).size().x + 28.0;
     let rect = Rect::from_min_size(tab.min, vec2(width.max(tab.width()), tab.height())).shrink2(vec2(4.0, 5.0));
-    let out = ui.put(rect, egui::TextEdit::singleline(&mut editing.text).id(id).char_limit(MAX_NAME).desired_width(rect.width()));
+    let out = ui.put(rect, |ui: &mut egui::Ui| crate::ui_kit::bounded_cell_editor(ui, id, &mut editing.text, "", false, MAX_NAME));
     torno_ui_registry::publish_rect("tab:rename", out.rect);
     if !editing.focused {
         out.request_focus();

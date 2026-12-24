@@ -495,7 +495,14 @@ impl<'a> Grid<'a> {
                     super::add_column_button(ui, |ui| source.add_column(ui));
                     return true;
                 }
-                source.header(ui, index)
+                if source.header(ui, index) {
+                    return true;
+                }
+                // A typed cell's text sits inside its field: the heading lines up with it.
+                if columns.get(index).is_some_and(|c| c.kind.types()) {
+                    ui.add_space(Tokens::get().form_inset);
+                }
+                false
             };
             match resize {
                 Some(key) => table.headers_resizable(ui, key, header),
@@ -761,7 +768,7 @@ fn draw_cell<S: GridSource>(
     };
     if drawn.is_none() {
         let inset = t.form_inset;
-        if kind.types() {
+        if kind.types() && response.hovered() {
             ui.painter().rect_filled(rect.shrink2(vec2(0.0, (rect.height() - t.control_height).max(0.0) / 2.0)), t.control_radius, t.input_fill());
         }
         let ink = if error {

@@ -14,7 +14,7 @@ fn navigation_sample(ui: &mut Ui, size: NavigationSize) {
     let menu_width = metrics.icon + NAV_MENU_LEFT + NAV_MENU_RIGHT + NAV_MENU_GAP + NAV_CHEVRON;
     let (rect, _) =
         ui.allocate_exact_size(vec2(2.0 * metrics.button + menu_width + 2.0 * NAV_GAP + 2.0 * inset, metrics.height()), egui::Sense::hover());
-    navigation_surface(ui, rect, size, true);
+    navigation_surface(ui, rect, size);
     let mut x = rect.left() + inset;
     for (id, icon, kind, selected, width) in [
         ("pan", "pan", NavigationKind::Tool, true, metrics.button),

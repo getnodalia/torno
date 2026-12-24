@@ -1177,7 +1177,7 @@ pub(crate) fn play_labels() -> crate::ui_kit::PlayLabels<'static> {
 }
 
 /// The bar as Torno describes it; the strip sets the marker's slot and the step count.
-fn bar(app: &SolveApp, floating: bool) -> history_bar::Bar<'static> {
+fn bar(app: &SolveApp) -> history_bar::Bar<'static> {
     let t = Tokens::get();
     history_bar::Bar {
         marker_tip: torno_ui_text::tr("ui.history_marker_tip"),
@@ -1185,7 +1185,6 @@ fn bar(app: &SolveApp, floating: bool) -> history_bar::Bar<'static> {
         drag_accent: crate::workspace::tab_accent(&t, "SKETCH"),
         marker: 0,
         steps: 0,
-        floating,
         reorder: true,
         handles: BAR_HANDLES,
     }
@@ -1206,7 +1205,7 @@ fn timeline_strip(app: &mut SolveApp, ui: &mut egui::Ui, floating: bool, x: f32)
     let p = ui.painter().clone();
     let n = app.session.doc.features.len();
     let marker = app.session.doc.marker.unwrap_or(n);
-    let mut bar = bar(app, floating);
+    let mut bar = bar(app);
     // The feature under the cursor (viewport, browser, or timeline) or picked in the viewport.
     let from_view = from_view(app);
     // Long runs of one component's features show as one chip (`timeline_fold`). The bar shows the
@@ -1229,7 +1228,7 @@ fn timeline_strip(app: &mut SolveApp, ui: &mut egui::Ui, floating: bool, x: f32)
     let strip_rect = Rect::from_min_max(pos2(x, r.top()), r.right_bottom());
     let rows = BarRows::cached(app, ui);
     let out = {
-        let mut steps = BarSteps { app: &mut *app, history: &history, strip: &strip, rows: &rows, reveal, marker, marker_view };
+        let mut steps = BarSteps { app: &mut *app, history: &history, strip: &strip, rows: &rows, reveal, marker_view };
         history_bar::strip(ui, &bar, r, strip_rect, ("history_strip", history.within), &mut steps)
     };
     crate::semantic_content::set_timeline_feature_hover(app, out.hovered);
@@ -1301,8 +1300,7 @@ struct BarSteps<'a> {
     rows: &'a BarRows,
     /// The slot to scroll into view, until it is.
     reveal: Option<usize>,
-    /// The marker's design position, and its slot among the features shown.
-    marker: usize,
+    /// The marker's slot among the features shown.
     marker_view: usize,
 }
 
@@ -1382,7 +1380,6 @@ impl history_bar::Contents for BarSteps<'_> {
                     highlighted: strip.from_view.contains(&Some(*id)),
                     rolled_back: rolled,
                     suppressed: *suppressed,
-                    last_done: at + 1 == self.marker,
                 },
                 error: res.is_some_and(|r| r.error.is_some()),
                 warning: res.is_some_and(has_warning),
@@ -2150,7 +2147,7 @@ mod tests {
     /// places: scrolled into view, the last one is drawn where its handle says.
     #[test]
     fn a_long_timeline_paints_only_the_chips_in_view() {
-        let mut h = Harness::new();
+        let mut h = Harness::with_docked_history();
         for i in 0..200 {
             h.app.run("sketch.create", json!({"plane": "XY", "name": format!("S{i}")})).unwrap();
             h.app.run("sketch.finish", json!({})).unwrap();
@@ -2294,7 +2291,7 @@ mod tests {
     /// deep. The bar's groups are on. Returns the harness, editing the root again, and the
     /// components' ids by name.
     fn rig_with_arm_and_leg(arm: usize) -> (Harness, std::collections::HashMap<&'static str, u64>) {
-        let mut h = Harness::new();
+        let mut h = Harness::with_docked_history();
         assert_eq!(h.call("ui.prefs", json!({"history_bar_groups": true}))["ok"], true);
         h.app.run("sketch.create", json!({"plane": "XY", "name": "Root sketch"})).unwrap();
         h.app.run("sketch.finish", json!({})).unwrap();
@@ -3235,7 +3232,7 @@ mod tests {
     }
 
     #[test]
-    fn history_strip_body_accents_the_last_done_chip_and_marker() {
+    fn history_strip_lights_its_rail_up_to_the_marker() {
         let mut h = two_boxes(false);
         h.app.ui.tab = "SURFACE".into();
         let t = torno_theme::Tokens::get();
@@ -3267,21 +3264,30 @@ mod tests {
                     .collect();
                 assert_eq!(chips.len(), 2);
                 for (i, chip) in chips.iter().enumerate() {
+                    // A step at rest has no ground of its own; the selection tints it, fainter
+                    // past the marker.
                     let opacity = if i >= marker_index { 0.42 } else { 1.0 };
-                    let fill = if selected == Some(i) { accent.soft } else { t.timeline_item };
+                    let fill = if selected == Some(i) { accent.soft } else { egui::Color32::TRANSPARENT };
                     assert_eq!(chip.fill, fill.gamma_multiply(opacity), "marker={marker_position:?}, selected={selected:?}, chip={i}");
                     // NDL: a healthy chip is a flat surface with no outline (#99).
                     assert_eq!(chip.stroke.width, 0.0, "marker={marker_position:?}, selected={selected:?}, chip={i}");
-                    let dot_center = egui::pos2(chip.rect.center().x, chip.rect.bottom() + t.space_3);
-                    let has_dot = out.shapes.iter().any(|s| {
-                        matches!(&s.shape, egui::Shape::Circle(c)
-                        if c.center == dot_center && c.radius == t.space_2 && c.fill == accent.color && c.stroke == egui::Stroke::NONE)
-                    });
-                    assert_eq!(has_dot, marker_index > 0 && i == marker_index - 1);
                 }
                 let marker = crate::scenario::rect_of("history:marker").unwrap();
-                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c)
-                    if marker.contains(c.center) && c.fill == t.timeline && c.stroke == egui::Stroke::new(t.space_2, accent.color))));
+                let knob = crate::ui_kit::history_knob(marker, false);
+                assert!(out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.center == knob && c.fill == accent.color)));
+                // The rail runs through the knob, lit up to it.
+                let lit: Vec<_> = out
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::LineSegment { points, stroke } if points[0].y == knob.y && points[1].y == knob.y => {
+                            Some((points[1].x, stroke.color))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(lit.len(), 2, "the rail and its lit part");
+                assert!(lit.contains(&(knob.x, accent.color)), "marker={marker_position:?}: lit up to the marker, not past it");
             }
         }
     }
@@ -3861,12 +3867,13 @@ mod tests {
         assert_a_warm_frame_matches_the_first(&mut boxes(&["Alpha", "Beta", "Gamma", "Delta"]), true, "four boxes");
 
         // Most steps out of view.
-        let mut h = Harness::new();
+        let mut h = Harness::with_docked_history();
         for i in 0..120 {
             h.app.run("sketch.create", json!({"plane": "XY", "name": format!("S{i}")})).unwrap();
             h.app.run("sketch.finish", json!({})).unwrap();
         }
-        h.frames(4);
+        // The strip's scroll bar has faded in by then: it is no part of what the rows paint.
+        h.frames(40);
         let width = h.app.shell.history.unwrap().right();
         assert!(crate::scenario::handle_at("timeline:S119").unwrap().x > width, "the last steps are out of view");
         assert_a_warm_frame_matches_the_first(&mut h, true, "a long history");

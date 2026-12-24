@@ -140,34 +140,87 @@ fn row_hover_paints_under_every_interactive_child_and_respects_clip_and_enabled(
 }
 
 #[test]
-fn add_prompt_is_short_rounded_and_uses_a_hand_cursor() {
+fn add_prompt_is_flat_until_pointed_at_and_uses_a_hand_cursor() {
     let ctx = crate::test_support::context();
     let mut draw = |ui: &mut Ui| {
+        ui.set_width(280.0);
         table_custom(ui, "prompt", &[Column::new("Name", 1.0).flex()], "Empty", |ui, table| {
             table.headers(ui, |_, _| false);
             table.add_prompt(ui, "Add configuration", "Add configuration");
         });
     };
-    harness::frame(&ctx, vec![], &mut draw);
+    let mut fills = |events: Vec<egui::Event>| {
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| crate::scope(ui, &mut draw));
+        output.textures_delta.clear();
+        let rect = registry::rect_of("dialog:table:prompt:add").unwrap();
+        let painted = output.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == rect && r.fill != Color32::TRANSPARENT));
+        let outlined = output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == rect && r.stroke.width > 0.0));
+        assert!(!outlined);
+        painted.count()
+    };
+    fills(vec![]);
+    assert_eq!(fills(vec![]), 0, "a flat line under the rows");
     let rect = registry::rect_of("dialog:table:prompt:add").unwrap();
-    assert_eq!(rect.height(), row_height() - Tokens::get().space_4);
-    assert_eq!(harness::frame_cursor(&ctx, rect.center(), &mut draw), egui::CursorIcon::PointingHand);
-    let idle = crate::test_support::context();
-    let mut output = idle.run_ui(egui::RawInput::default(), |ui| {
-        ui.set_width(280.0);
-        crate::scope(ui, draw);
-    });
-    output.textures_delta.clear();
-    // A filled surface with no outline, like every NDL button.
-    let rect = registry::rect_of("dialog:table:prompt:add").unwrap();
-    let solid = output.shapes.iter().flat_map(|s| match &s.shape {
-        egui::Shape::Vec(shapes) => shapes.as_slice(),
-        shape => std::slice::from_ref(shape),
-    });
-    let solid = solid
-        .filter(|s| matches!(s, egui::Shape::Rect(r) if r.rect == rect && r.stroke.width == 0.0 && r.fill != egui::Color32::TRANSPARENT))
-        .count();
-    assert_eq!(solid, 1);
+    assert_eq!(rect.height(), row_height());
+    fills(vec![egui::Event::PointerMoved(rect.center())]);
+    assert_eq!(fills(vec![egui::Event::PointerMoved(rect.center())]), 1, "filled under the pointer");
+    assert_eq!(harness::frame_cursor(&ctx, rect.center(), &mut draw), CursorIcon::PointingHand);
+}
+
+/// A field in a table is flat text at rest; its box comes with the pointer or the keyboard. The
+/// same field in a form always shows its box.
+#[test]
+fn a_cells_field_shows_its_box_only_when_pointed_at_or_edited() {
+    let ctx = crate::test_support::context();
+    let field = Id::unique("cell under test");
+    let boxed = |in_table: bool, at: egui::Pos2| {
+        let mut rect = Rect::NOTHING;
+        let mut shown = false;
+        for _ in 0..3 {
+            let mut output = ctx.run_ui(egui::RawInput { events: vec![egui::Event::PointerMoved(at)], ..Default::default() }, |ui| {
+                crate::scope(ui, |ui| {
+                    ui.set_width(280.0);
+                    if in_table {
+                        table_custom(ui, "quiet", &[Column::new("Name", 1.0).flex()], "Empty", |ui, table| {
+                            table.row(ui, "row", false, |row| {
+                                rect = row.cell(|ui| crate::cell_editor(ui, field, &mut "10 mm".into(), "", false).rect)
+                            });
+                        });
+                    } else {
+                        rect = crate::cell_editor(ui, field, &mut "10 mm".into(), "", false).rect;
+                    }
+                });
+            });
+            output.textures_delta.clear();
+            let fill = Tokens::get().input_fill();
+            shown = output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == fill && r.rect.intersect(rect).area() > rect.area() * 0.9));
+        }
+        (shown, rect)
+    };
+    let away = pos2(700.0, 500.0);
+    assert!(boxed(false, away).0, "a form's field keeps its box");
+    let (shown, rect) = boxed(true, away);
+    assert!(!shown, "a resting cell is flat");
+    assert!(boxed(true, rect.center()).0, "pointed at, it is a field");
+    ctx.memory_mut(|m| m.request_focus(field));
+    assert!(boxed(true, away).0, "edited, it is a field");
+}
+
+#[test]
+fn free_width_goes_by_share_and_no_column_drops_below_its_own_width() {
+    assert_eq!(solve_widths(&[10.0, 10.0, 10.0], &[1.0, 2.0, 1.0], 400.0), [100.0, 200.0, 100.0]);
+    // A fixed column keeps its width and the hungry one its own; the last takes the rest.
+    assert_eq!(solve_widths(&[50.0, 200.0, 10.0], &[0.0, 1.0, 1.0], 300.0), [50.0, 200.0, 50.0]);
+    // Too narrow for everyone: own widths, and the table scrolls.
+    assert_eq!(solve_widths(&[80.0, 90.0], &[1.0, 1.0], 20.0), [80.0, 90.0]);
+    assert!(solve_widths(&[], &[], 100.0).is_empty());
+    let mut widths = vec![33.3; 9];
+    snap_widths(&mut widths, 1.25);
+    let total: f32 = widths.iter().sum();
+    assert!((total - 299.7).abs() <= 0.5 / 1.25 + 0.001, "{total}");
 }
 
 #[test]

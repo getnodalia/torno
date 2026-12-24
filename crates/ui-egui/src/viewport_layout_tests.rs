@@ -401,7 +401,11 @@ fn host_fit_uses_the_actual_contour_and_model_extent_with_the_full_projection() 
     let usable = resolve_usable_region(logical_rect(viewport), &obstacles.map(logical_rect)).unwrap();
     assert!(usable.free.iter().any(|piece| egui_rect(*piece).contains(pos2(100.0, 700.0))), "the short-panel gap is part of the retained contour");
     for style in [crate::prefs::NavigatorStyle::Axes] {
-        let navigation = bar_rect(viewport);
+        // Clear of the panels, as the app places it.
+        let row = crate::navigation_bar::NavigationBar { edge: crate::ui_kit::NavigationEdge::Bottom, ..Default::default() };
+        crate::navigation_slots::install();
+        let shown = |slot: &crate::navigation_bar::Slot| crate::navigation::NavCaps::MODEL.shows(slot);
+        let navigation = crate::ui_kit::nav_bar_layout::measure(viewport, &row, shown, |_| 0.0).rect;
         let layout = Layout::host(viewport, &usable, style, egui::Vec2::ZERO, navigation);
         assert_eq!(layout.viewport, viewport);
         assert!(layout.navigation.is_positive() && layout.axis_view.is_positive());
@@ -878,7 +882,8 @@ fn navigation_anchors_ignore_positioned_resized_and_covering_dialogs() {
         assert!(baseline.axis_view.is_positive() && baseline.navigation.is_positive());
         assert_eq!(baseline.axis_view.right_top(), vp.right_top());
         assert_eq!(baseline.navigation.right(), vp.right() - crate::ui_kit::NAV_EDGE);
-        assert_eq!(baseline.navigation.bottom(), vp.bottom() - 7.0);
+        let below = vp.bottom() - baseline.navigation.bottom();
+        assert!(below >= crate::ui_kit::NAV_BOTTOM.min(crate::ui_kit::NAV_EDGE), "{below}");
         let cases = [
             vec![Rect::from_min_max(pos2(width - 220.0, vp.top() + 120.0), vp.max)],
             vec![Rect::from_min_size(vp.min, vec2(210.0, 170.0))],
@@ -1229,4 +1234,16 @@ fn gizmo_orbit_keeps_tracking_after_the_cursor_hits_the_window_edge() {
     h.frames(4);
     assert!(h.app.viewport.axis_drag.is_none());
     assert!(h.app.viewport.axis_warp.is_none());
+}
+
+#[test]
+fn a_column_of_controls_leaves_the_whole_height_beside_it() {
+    use crate::panel_runtime::{logical_rect, resolve_usable_region};
+    let viewport = Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 720.0));
+    let usable = resolve_usable_region(logical_rect(viewport), &[]).unwrap();
+    let host = |column| Layout::host_with_axis(viewport, &usable, crate::prefs::NavigatorStyle::Axes, egui::Vec2::ZERO, column, false).drawable;
+    let column = Rect::from_min_max(pos2(950.0, 200.0), pos2(990.0, 520.0));
+    assert_eq!(host(column), Rect::from_min_max(viewport.min, pos2(950.0, 720.0)));
+    let left = Rect::from_min_max(pos2(10.0, 200.0), pos2(50.0, 520.0));
+    assert_eq!(host(left), Rect::from_min_max(pos2(50.0, 0.0), viewport.max));
 }

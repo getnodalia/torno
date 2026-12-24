@@ -1,4 +1,5 @@
-//! Measured single-row navigation bar. Commands own all view changes.
+//! The 3D controls of Torno's view: where they go, what each slot shows and what it runs.
+//! Commands own all view changes.
 use crate::nav_bar::{self, Bar, BarLabels, ContextItem, Menu, MenuEntry, MenuRow, NavAction, SlotView};
 use crate::navigation::NavCaps;
 use crate::navigation_bar::{self, MenuDisplay, NavigationBar, Slot};
@@ -48,68 +49,53 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
     let caps = canvas_caps(app);
     let has_sheet = crate::drawing_workspace::active(app) && crate::drawing_sheet_page::active_sheet(app).is_some();
     let shown = |slot: &Slot| caps.shows(slot) && (slot.id != SHEET_ZOOM || has_sheet);
-    let mut bar = measure(content, &prefs, shown, label_width);
-    let Some(_) = app.universal_panel_frame() else {
-        return bar;
-    };
-    if !bar.rect.is_positive() {
+    let mut bar = measure(content, &prefs, &shown, &label_width);
+    if app.universal_panel_frame().is_none() || !bar.rect.is_positive() {
         return bar;
     }
     let Ok(region) = crate::shell::host_usable(app) else {
-        bar.rect = Rect::NOTHING;
-        bar.slots.clear();
-        bar.more = Rect::NOTHING;
+        bar.clear();
         return bar;
     };
-    let preferred = bar.rect.center();
-    let place = |bar: &BarLayout| {
-        region.place_footprint(
-            torno_engine::panels::Size { width: bar.rect.width(), height: bar.rect.height() },
-            torno_engine::panels::Point { x: preferred.x, y: preferred.y },
-            t.space_4,
-        )
+    // The bar where the panels leave its whole outline free, as near as possible to where it
+    // would be without them.
+    let place = |bar: BarLayout| {
+        let (size, at) = (bar.rect.size(), bar.rect.center());
+        let size = torno_engine::panels::Size { width: size.x, height: size.y };
+        let at = torno_engine::panels::Point { x: at.x, y: at.y };
+        // A column beside a panel keeps the distance it has from the view's edge, if there is room.
+        let apart = if bar.edge.is_side() { ui_kit::NAV_EDGE - 1.0 } else { t.space_4 };
+        let free = region.place_footprint(size, at, apart).or_else(|| region.place_footprint(size, at, t.space_4))?;
+        Some(bar.moved_to(crate::panel_runtime::egui_rect(free).min))
     };
-    let mut location = place(&bar);
-    if location.is_none() {
-        // Keep the existing value/label/More policy when a full row cannot fit.
-        // Measure a smaller row, then validate its complete footprint against
-        // the contour rather than anchoring it to a fictitious central strip.
-        let width = region
-            .free
-            .iter()
-            .filter(|bounds| bounds.size.height >= bar.rect.height() + 2.0 * t.space_4)
-            .map(|bounds| (bounds.size.width - 2.0 * t.space_4).max(0.0))
-            .max_by(f32::total_cmp)
-            .unwrap_or(0.0);
-        bar = measure(Rect::from_min_size(content.min, vec2(width, content.height())), &prefs, shown, label_width);
-        if bar.rect.is_positive() {
-            location = place(&bar);
+    let measured = |content: Rect, prefs: &NavigationBar| Some(measure(content, prefs, &shown, &label_width)).filter(|bar| bar.rect.is_positive());
+    // The most room `along` the bar in a free piece at least `across` deep.
+    let longest = |across: f32, side: bool| {
+        let pieces = region.free.iter().map(|piece| (piece.size.width - 2.0 * t.space_4, piece.size.height - 2.0 * t.space_4));
+        let along = pieces.map(|(w, h)| if side { (h, w) } else { (w, h) }).filter(|(_, deep)| *deep >= across);
+        along.map(|(long, _)| long.max(0.0)).fold(0.0, f32::max)
+    };
+    let metrics = ui_kit::NavigationMetrics::for_size(prefs.size);
+    if let Some(placed) = place(bar.clone()) {
+        return placed;
+    }
+    if bar.edge.is_side() {
+        // A shorter column, and then a row along the bottom.
+        let content = ui_kit::nav_bar_layout::content_for_column(content, bar.edge, longest(metrics.height(), true));
+        if let Some(placed) = measured(content, &prefs).filter(|shorter| shorter.edge == bar.edge).and_then(&place) {
+            return placed;
         }
     }
-    if location.is_none() {
-        // A minimal More row may span adjacent sweep slabs even when no single
-        // free piece is tall enough. Validate that measured footprint directly.
-        let metrics = ui_kit::NavigationMetrics::for_size(app.preferences.navigation_bar.size);
-        let width = metrics.button + 2.0 * (ui_kit::NAV_BORDER + ui_kit::NAV_PADDING + ui_kit::NAV_EDGE);
-        bar = measure(Rect::from_min_size(content.min, vec2(width, content.height())), &prefs, shown, label_width);
-        if bar.rect.is_positive() {
-            location = place(&bar);
+    let row = if bar.edge.is_side() { NavigationBar { edge: NavigationEdge::Bottom, ..prefs.clone().into_owned() } } else { prefs.into_owned() };
+    // More alone may still fit across two free pieces that are each too small for it.
+    let least = metrics.height() + 2.0 * ui_kit::NAV_EDGE;
+    for width in [content.width(), longest(metrics.height(), false) + 2.0 * ui_kit::NAV_EDGE, least] {
+        let content = Rect::from_min_size(content.min, vec2(width.min(content.width()), content.height()));
+        if let Some(placed) = measured(content, &row).and_then(&place) {
+            return placed;
         }
     }
-    if let Some(location) = location {
-        let delta = crate::panel_runtime::egui_rect(location).min - bar.rect.min;
-        bar.rect = bar.rect.translate(delta);
-        for (_, rect) in &mut bar.slots {
-            *rect = rect.translate(delta);
-        }
-        if bar.more.is_positive() {
-            bar.more = bar.more.translate(delta);
-        }
-    } else {
-        bar.rect = Rect::NOTHING;
-        bar.slots.clear();
-        bar.more = Rect::NOTHING;
-    }
+    bar.clear();
     bar
 }
 
@@ -236,7 +222,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
     let mut bar = Bar {
         rect: measured.rect,
         size: prefs.size,
-        edge: prefs.edge,
+        edge: measured.edge,
         idle: prefs.idle,
         active,
         slots: slot_views(app, &measured, None),
@@ -344,7 +330,7 @@ pub(crate) fn paint_row(
         view.selected |= editing.is_none() && open == view.id;
     }
     // The settings' preview keeps its tips above, wherever the bar sits in the view.
-    let edge = if editing.is_some() { NavigationEdge::Bottom } else { app.preferences.navigation_bar.edge };
+    let edge = if editing.is_some() { NavigationEdge::Bottom } else { bar.edge };
     let responses = nav_bar::paint_slots(ui, bar.rect, app.preferences.navigation_bar.size, edge, &views, editing.map(|(selected, _, _)| selected));
     views.iter().zip(responses).filter_map(|(view, response)| Some((view.index, navigation_bar::find(view.id)?, response))).collect()
 }
@@ -520,7 +506,8 @@ mod tests {
         let ctx = crate::fonts::test_context();
         let app = crate::SolveApp::new(Default::default(), Default::default());
         let content = Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 200.0));
-        let bar = measure(content, &app.preferences.navigation_bar, |slot| NavCaps::MODEL.shows(slot), |_| 0.0);
+        let prefs = NavigationBar { edge: NavigationEdge::Bottom, ..app.preferences.navigation_bar.clone() };
+        let bar = measure(content, &prefs, |slot| NavCaps::MODEL.shows(slot), |_| 0.0);
         let paint = |editing| {
             crate::test_support::frame(&ctx, egui::RawInput::default(), |ui| {
                 crate::navigation_bar_view::paint_row(&app, ui, &bar, "", editing);
@@ -528,45 +515,10 @@ mod tests {
         };
         let live = paint(None);
         let preview = paint(Some((None, NavCaps::MODEL, false)));
+        // An unselected editor adds nothing to the bar: what is arranged is what the view shows.
         assert_eq!(live.shapes.len(), preview.shapes.len());
         for (live, preview) in live.shapes.iter().zip(&preview.shapes) {
-            assert_eq!(live.clip_rect, preview.clip_rect);
-            if let (egui::Shape::Rect(live), egui::Shape::Rect(preview)) = (&live.shape, &preview.shape)
-                && live.fill != preview.fill
-            {
-                assert_eq!(live.fill, torno_theme::Tokens::get().dialog_body.gamma_multiply(0.97));
-                assert_eq!(preview.fill, torno_theme::Tokens::get().dialog_body);
-                let mut opaque = live.clone();
-                opaque.fill = preview.fill;
-                assert_eq!(&opaque, preview, "only the board's opaque editing surface differs");
-            } else if let (egui::Shape::Mesh(live), egui::Shape::Mesh(preview)) = (&live.shape, &preview.shape)
-                && live != preview
-            {
-                let first = live.vertices.first().unwrap().pos;
-                assert!(bar.slots.iter().any(|(slot, rect)| slot.kind == NavigationKind::Menu && rect.contains(first)));
-                let delta = preview.vertices.first().unwrap().pos - first;
-                assert_eq!(delta.y, 0.0);
-                assert_eq!(delta.x.abs(), crate::ui_kit::NAV_BORDER, "editing menus include their CSS transparent border");
-                let mut shifted = live.as_ref().clone();
-                for vertex in &mut shifted.vertices {
-                    vertex.pos += delta;
-                }
-                assert_eq!(&shifted, preview.as_ref(), "menu padding changes no artwork, colour, UVs or other geometry");
-            } else if live.shape != preview.shape {
-                // NDL's vector chevrons (strokes and their round caps) move the same way and
-                // change nothing else.
-                let centre = live.shape.visual_bounding_rect().center();
-                assert!(bar.slots.iter().any(|(slot, rect)| slot.kind == NavigationKind::Menu && rect.contains(centre)), "{centre:?}");
-                let border = crate::ui_kit::NAV_BORDER;
-                let moved = [-border, border].into_iter().any(|dx| {
-                    let mut shifted = live.shape.clone();
-                    shifted.translate(vec2(dx, 0.0));
-                    shifted == preview.shape
-                });
-                assert!(moved, "editing menus include their CSS transparent border, and nothing else changes: {live:?} vs {preview:?}");
-            } else {
-                assert_eq!(live, preview, "slot painting is identical in both callers");
-            }
+            assert_eq!(live, preview, "both callers paint the bar alike");
         }
     }
 

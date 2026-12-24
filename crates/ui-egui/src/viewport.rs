@@ -7400,13 +7400,13 @@ fn agent_chip(app: &mut SolveApp, ui: &egui::Ui, view: Rect, taken: &[Rect]) -> 
         let galley = painter.layout_no_wrap(format!("{label} · {computing}"), FontId::proportional(t.font_label), t.text);
         let stop = painter.layout_no_wrap(torno_ui_text::tr("ui.agent_chat_stop").to_string(), FontId::proportional(t.font_label), t.text);
         let size = vec2(galley.size().x + stop.size().x + 54.0, galley.size().y.max(stop.size().y) + 8.0);
-        // Above the navigation bar while it sits on the bottom edge; a bar on top leaves the bottom free.
+        // Above the navigation bar while it lies along the bottom; anywhere else it leaves the bottom free.
         let nav = app
             .viewport
             .layout
             .as_ref()
             .map(|l| l.navigation)
-            .filter(|n| n.is_positive() && n.is_finite() && app.preferences.navigation_bar.edge == crate::ui_kit::NavigationEdge::Bottom);
+            .filter(|n| n.is_positive() && n.is_finite() && n.width() >= n.height() && n.center().y > view.center().y);
         let (x, bottom) = nav.map_or((view.center().x, view.bottom() - t.space_8), |n| (n.center().x, n.top() - t.space_8));
         let x = x.clamp(view.left() + size.x * 0.5, (view.right() - size.x * 0.5).max(view.left() + size.x * 0.5));
         let mut r = Rect::from_min_size(pos2(x - size.x * 0.5, bottom - size.y), size);
@@ -7722,10 +7722,17 @@ pub(crate) fn corner_free(view: Rect, obstacles: &[Rect]) -> Rect {
     for right in rights {
         let left = (right - width).max(view.left());
         let column = Rect::from_min_max(pos2(left, view.top()), pos2(right, view.bottom()));
-        let free = crate::viewport_layout::free_rect(column, obstacles).shrink(t.space_8);
         // A strip of full width but a line high would hide the toast, so it does not fit.
-        let tall = free.height() >= min_height;
-        let fits = tall && free.width() >= TOAST_WIDTH - 0.5;
+        let fitting = |free: Rect| (free.width() >= TOAST_WIDTH - 0.5 && free.height() >= min_height, free.height() >= min_height);
+        let mut free = crate::viewport_layout::free_rect(column, obstacles).shrink(t.space_8);
+        // The roomiest place may be a narrow one beside something small (the 3D controls down the
+        // side), while the foot of the column, under everything, still takes a whole toast.
+        let under = obstacles.iter().filter(|o| o.intersect(column).is_positive()).map(|o| o.bottom()).fold(column.top(), f32::max);
+        let foot = Rect::from_min_max(pos2(left, under.min(column.bottom())), column.max).shrink(t.space_8);
+        if !fitting(free).0 && fitting(foot).0 {
+            free = foot;
+        }
+        let (fits, tall) = fitting(free);
         let better =
             (fits, tall) > (best_fits, best_tall) || ((fits, tall) == (best_fits, best_tall) && (!best.is_positive() || free.width() > best.width()));
         if better {

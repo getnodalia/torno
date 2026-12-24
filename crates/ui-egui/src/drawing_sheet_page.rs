@@ -347,12 +347,18 @@ fn framed(canvas: Rect, area: Rect, size: Vec2, true_size: f64) -> (Vec2, f64) {
 fn free_area(app: &SolveApp, canvas: Rect) -> Rect {
     let area = crate::shell::workspace_content(app, crate::shell::content_rect(app, canvas));
     // Nor the navigation bar: Fit sheet puts the paper above it (below it when the bar is at the
-    // top), as the design's layout board does. The compass's corner stays free: the sheet has none.
+    // top, beside it when it is a column), as the design's layout board does. The compass's corner stays free: the sheet has none.
     let Some(bar) = app.viewport.layout.as_ref().map(|l| l.navigation).filter(|r| r.is_positive() && r.intersects(area)) else {
         return area;
     };
     let mut free = area;
-    if bar.center().y > area.center().y {
+    if bar.height() > bar.width() {
+        if bar.center().x > area.center().x {
+            free.max.x = free.max.x.min(bar.left());
+        } else {
+            free.min.x = free.min.x.max(bar.right());
+        }
+    } else if bar.center().y > area.center().y {
         free.max.y = free.max.y.min(bar.top());
     } else {
         free.min.y = free.min.y.max(bar.bottom());

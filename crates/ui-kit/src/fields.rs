@@ -1367,7 +1367,13 @@ fn cell_editor_frame(ui: &mut Ui, id: egui::Id, value: &mut String, hint: &str, 
         .id(id)
         .hint_text(torno_ui_text::tr_label(hint))
         .font(if frame { egui::FontId::monospace(t.font_label) } else { egui::FontId::proportional(t.font_label) })
-        .background_color(if invalid { t.form_error_fill } else { t.input_fill() })
+        .background_color(if invalid {
+            t.form_error_fill
+        } else if super::table::field_box_shown(ui, id, egui::Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), row_height()))) {
+            t.input_fill()
+        } else {
+            egui::Color32::TRANSPARENT
+        })
         .text_color(if invalid { t.form_error } else { t.form_ink })
         .clip_text(true);
     let editor = if invalid {

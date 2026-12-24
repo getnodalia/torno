@@ -1,379 +1,376 @@
-//! Dense editable tables. Geometry and typography share the form label-column tokens.
+//! Tables in the Nodalia Design Language: a filled heading band, flat rows split by hairlines,
+//! and fields that show their box only under the pointer or while they are edited.
+//!
+//! A table is a horizontal scroller around rows of one height. [`solve_widths`] decides the
+//! columns, [`Table`] draws the band and the rows, and the caller fills the cells.
 use super::metrics::*;
-use crate::BackingTooltipExt as _;
-use crate::{Container, Surface};
-use egui::{Response, Ui, vec2};
+use crate::{BackingTooltipExt as _, Container, Surface, icons, type_face};
+use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, pos2, vec2};
+use std::cmp::Ordering;
 use torno_theme::Tokens;
+use torno_ui_registry as registry;
+use torno_ui_text::tr_label;
 
-/// A column's minimum width is a multiple of the measured form label column.
+/// Set on the stack of a table cell: a field in it is flat until it is pointed at or edited.
+pub(super) const CELL: &str = "torno_table_cell";
+
+/// How strongly the heading band stands off the surface under it.
+const BAND_TINT: f32 = 0.06;
+
+/// The narrowest a column can be dragged.
+const NARROWEST: f32 = 24.0;
+
+/// More dragged widths than this are not remembered.
+const MOST_DRAGGED: usize = 64;
+
+/// One column: its heading and how its width is found.
 pub struct Column<'a> {
     label: &'a str,
-    width: f32,
-    min_content_width: f32,
-    icon_only: bool,
-    flexible: bool,
-    /// A width the user dragged the column to; it replaces the automatic width and stops sharing.
-    manual: Option<f32>,
+    /// A multiple of the form's label column, or the share of the free width when `flex`.
+    weight: f32,
+    floor: f32,
+    heading: bool,
+    flex: bool,
+    dragged: Option<f32>,
 }
 
 impl<'a> Column<'a> {
     pub fn new(label: &'a str, width: f32) -> Self {
-        Self { label, width, min_content_width: 0.0, icon_only: false, flexible: false, manual: None }
+        Column { label, weight: dimension(width), floor: 0.0, heading: true, flex: false, dragged: None }
     }
 
-    /// Hold the column at a width the user chose by dragging its header divider.
-    pub fn manual_width(mut self, width: Option<f32>) -> Self {
-        self.manual = width.filter(|w| w.is_finite() && *w > 0.0);
-        self
+    /// The width a person dragged the column to, which stands in for the automatic one.
+    pub fn manual_width(self, width: Option<f32>) -> Self {
+        Column { dragged: width.filter(|w| w.is_finite() && *w > 0.0).map(|w| w.max(NARROWEST)), ..self }
     }
 
-    /// Whether this column still takes a share of the remaining width: flexible and not dragged.
-    fn shares(&self) -> bool {
-        self.flexible && self.manual.is_none()
+    /// Take a share of the width the other columns leave, in proportion to this column's width.
+    pub fn flex(self) -> Self {
+        Column { flex: true, ..self }
     }
 
-    /// Share the remaining visible table width using this column's width as its weight.
-    /// Explicit minimums keep editors usable and allow horizontal scrolling on small cards.
-    pub fn flex(mut self) -> Self {
-        self.flexible = true;
-        self
+    /// No heading is drawn; the label still names the column for automation.
+    pub fn icon_only(self) -> Self {
+        Column { heading: false, ..self }
     }
 
-    /// Retain the column identity for automation without a visible action heading.
-    pub fn icon_only(mut self) -> Self {
-        self.icon_only = true;
-        self
+    /// Never narrower than this; a table that cannot fit then scrolls sideways.
+    pub fn min_content_width(self, width: f32) -> Self {
+        Column { floor: dimension(width), ..self }
     }
 
-    /// Keep enough room for the measured cell controls, even in a narrow scrolling card.
-    pub fn min_content_width(mut self, width: f32) -> Self {
-        self.min_content_width = dimension(width);
-        self
+    /// The column's own width, before any free width is shared out.
+    fn own_width(&self, ui: &Ui) -> f32 {
+        if let Some(dragged) = self.dragged {
+            return dragged;
+        }
+        if self.flex || !self.heading {
+            return self.floor.max(row_height());
+        }
+        self.floor.max(label_width(ui, self.label)).max(header_column(ui, self.label) * self.weight)
+    }
+
+    fn share(&self) -> f32 {
+        if self.flex && self.dragged.is_none() { self.weight } else { 0.0 }
     }
 }
 
-pub struct Table<'a> {
-    columns: &'a [Column<'a>],
-    widths: Vec<f32>,
-    id: String,
-    rows: usize,
-    empty: String,
-    empty_shown: bool,
-    reveal: Option<egui::Rect>,
-}
-
-/// Table grid with caller-supplied header actions through Table::headers.
-/// Custom cells own their actions; all body rows share the same widths and metrics.
-pub fn table_custom<R>(ui: &mut Ui, id: &str, columns: &[Column<'_>], empty: &str, add: impl FnOnce(&mut Ui, &mut Table<'_>) -> R) -> R {
-    let mut reveal = None;
-    let output = egui::ScrollArea::horizontal().id_salt(("table", id)).content_margin(egui::Margin::ZERO).auto_shrink([false, true]).show_viewport(
-        ui,
-        |ui, viewport| {
-            // ScrollArea snaps its content rect. Measure here, after that rounding and any
-            // enclosing list margins, and never allocate more than the actual viewport.
-            let ppp = ui.ctx().pixels_per_point().max(0.5);
-            let available = (dimension(ui.available_width()).min(viewport.width()) * ppp).floor() / ppp;
-            let mut table = Table {
-                columns,
-                widths: column_widths(ui, columns, available),
-                id: id.to_owned(),
-                rows: 0,
-                empty: empty.to_owned(),
-                empty_shown: false,
-                reveal: None,
-            };
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let result = add(ui, &mut table);
-            if table.rows == 0 && !table.empty_shown {
-                super::text(ui, empty, super::Text::Note(id));
-            }
-            reveal = table.reveal;
-            result
-        },
-    );
-    torno_ui_registry::publish_rect(&format!("dialog:table:{id}:viewport"), output.inner_rect);
-    torno_ui_registry::publish_count(&format!("dialog:table:{id}:content_width"), f64::from(output.content_size.x));
-    // The nested horizontal ScrollArea consumes vertical scroll targets too. Request the
-    // reveal here so it reaches the card's vertical scroller, only after an explicit action.
-    if let Some(rect) = reveal {
-        ui.scroll_to_rect(rect, None);
-    }
-    output.inner
-}
-
-/// The narrowest a user can drag a column.
-const MANUAL_MIN_WIDTH: f32 = 24.0;
-
-/// Each column's width in points for a table `available` points wide: dragged columns keep their
-/// width, fixed columns measure their heading and controls, and flexible columns share the rest by
-/// weight, each frozen at its minimum before the others divide what remains.
-fn column_widths(ui: &Ui, columns: &[Column<'_>], available: f32) -> Vec<f32> {
-    let t = Tokens::get();
-    let mut widths: Vec<_> = columns
-        .iter()
-        .map(|c| {
-            if let Some(manual) = c.manual {
-                dimension(manual).max(MANUAL_MIN_WIDTH)
-            } else if c.flexible || c.icon_only {
-                c.min_content_width.max(t.control_height)
-            } else {
-                (header_column(ui, c.label) * dimension(c.width)).max(label_width(ui, c.label)).max(c.min_content_width)
-            }
-        })
-        .collect();
-    let fixed: f32 = columns.iter().zip(&widths).filter(|(c, _)| !c.shares()).map(|(_, w)| *w).sum();
-    let mut remaining = (available - fixed - t.space_8 * (columns.len().saturating_sub(1) + 2) as f32).max(0.0);
-    let mut sharing: Vec<_> = columns.iter().map(|c| c.shares() && dimension(c.width) > 0.0).collect();
-    // Freeze columns at their control minimum before sharing the remaining width. The bounded
-    // passes also keep a hostile design with many columns from creating an unbounded loop.
-    for _ in 0..columns.len().min(64) {
-        let weight: f32 = columns.iter().zip(&sharing).filter(|(_, share)| **share).map(|(c, _)| dimension(c.width)).sum();
-        if weight <= 0.0 {
-            break;
+/// Share `free` points out among columns, given each one's own width and share (0 for a fixed
+/// column). A column whose share would be narrower than its own width keeps its own width; the
+/// rest divide what is left.
+fn solve_widths(own: &[f32], share: &[f32], free: f32) -> Vec<f32> {
+    let mut widths = own.to_vec();
+    let mut order: Vec<usize> = (0..own.len()).filter(|i| share.get(*i).is_some_and(|s| *s > 0.0)).collect();
+    let at = |list: &[f32], i: usize| list.get(i).copied().unwrap_or(0.0);
+    let fixed: f32 = (0..own.len()).filter(|i| !order.contains(i)).map(|i| at(own, i)).sum();
+    let mut room = (free - fixed).max(0.0);
+    let mut shares: f32 = order.iter().map(|i| at(share, *i)).sum();
+    // The hungriest column for its share first: once one fits its share, all the others do.
+    order.sort_by(|a, b| (at(own, *b) / at(share, *b)).total_cmp(&(at(own, *a) / at(share, *a))));
+    for i in order {
+        let fair = room * at(share, i) / shares.max(f32::MIN_POSITIVE);
+        let width = fair.max(at(own, i));
+        if let Some(slot) = widths.get_mut(i) {
+            *slot = width;
         }
-        let available = remaining;
-        let mut frozen = false;
-        for ((column, width), share) in columns.iter().zip(&mut widths).zip(&mut sharing) {
-            if *share && *width > available * dimension(column.width) / weight {
-                *share = false;
-                remaining = (remaining - *width).max(0.0);
-                frozen = true;
-            }
-        }
-        if !frozen {
-            for ((column, width), share) in columns.iter().zip(&mut widths).zip(&sharing) {
-                if *share {
-                    *width = remaining * dimension(column.width) / weight;
-                }
-            }
-            break;
-        }
-    }
-    // Round cumulative column edges, not each width independently: independent rounding
-    // can add a pixel to an otherwise exactly fitting grid and create a scrollbar.
-    let ppp = ui.ctx().pixels_per_point().max(0.5);
-    let mut edge = 0.0;
-    let mut rounded_edge = 0.0;
-    for width in &mut widths {
-        edge += *width;
-        let next = (edge * ppp).round() / ppp;
-        *width = next - rounded_edge;
-        rounded_edge = next;
+        room = (room - width).max(0.0);
+        shares -= at(share, i);
     }
     widths
 }
 
+/// Move every column edge onto a pixel, so the sum never grows past the width it was given.
+fn snap_widths(widths: &mut [f32], ppp: f32) {
+    let (mut exact, mut snapped) = (0.0_f32, 0.0_f32);
+    for width in widths {
+        exact += *width;
+        let edge = (exact * ppp).round() / ppp;
+        *width = edge - snapped;
+        snapped = edge;
+    }
+}
+
+fn pixels(ui: &Ui) -> f32 {
+    ui.ctx().pixels_per_point().max(0.5)
+}
+
+pub struct Table<'a> {
+    id: &'a str,
+    columns: &'a [Column<'a>],
+    widths: Vec<f32>,
+    empty: &'a str,
+    /// Rows so far, built or skipped.
+    rows: usize,
+    said_empty: bool,
+    reveal: Option<Rect>,
+}
+
+/// Draw a table named `id`; `add` draws its headings and rows. `empty` shows when it adds none.
+pub fn table_custom<R>(ui: &mut Ui, id: &str, columns: &[Column<'_>], empty: &str, add: impl FnOnce(&mut Ui, &mut Table<'_>) -> R) -> R {
+    let scroller = egui::ScrollArea::horizontal().id_salt(("table", id)).content_margin(egui::Margin::ZERO).auto_shrink([false, true]);
+    let output = scroller.show_viewport(ui, |ui, viewport| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        // The scroller rounds its content rect: measure inside it, whole pixels only, or a table
+        // that fits would still get a scroll bar.
+        let ppp = pixels(ui);
+        let room = (dimension(ui.available_width()).min(viewport.width()) * ppp).floor() / ppp;
+        let gaps = Tokens::get().space_8 * (columns.len() + 1) as f32;
+        let own: Vec<f32> = columns.iter().map(|c| c.own_width(ui)).collect();
+        let share: Vec<f32> = columns.iter().map(Column::share).collect();
+        let mut widths = solve_widths(&own, &share, room - gaps);
+        snap_widths(&mut widths, ppp);
+        let mut table = Table { id, columns, widths, empty, rows: 0, said_empty: false, reveal: None };
+        let result = add(ui, &mut table);
+        table.say_empty(ui);
+        (result, table.reveal)
+    });
+    registry::publish_rect(&format!("dialog:table:{id}:viewport"), output.inner_rect);
+    registry::publish_count(&format!("dialog:table:{id}:content_width"), f64::from(output.content_size.x));
+    let (result, reveal) = output.inner;
+    // Asked for out here: inside, the sideways scroller would swallow it before the card's own.
+    if let Some(rect) = reveal {
+        ui.scroll_to_rect(rect, None);
+    }
+    result
+}
+
 impl Table<'_> {
-    /// Reveal a newly inserted row through the enclosing card's vertical scroller.
-    pub fn reveal_row(&mut self, rect: egui::Rect) {
+    fn width(&self) -> f32 {
+        self.widths.iter().sum::<f32>() + Tokens::get().space_8 * (self.widths.len() + 1) as f32
+    }
+
+    /// The rect of each column within `row`.
+    fn cells(&self, ui: &Ui, row: Rect) -> Vec<Rect> {
+        let gap = Tokens::get().space_8;
+        let ppp = pixels(ui);
+        let mut left = (row.left() * ppp).round() / ppp + gap;
+        let mut cells = Vec::with_capacity(self.widths.len());
+        for width in &self.widths {
+            cells.push(Rect::from_min_size(pos2(left, row.top()), vec2(*width, row.height())));
+            left += width + gap;
+        }
+        cells
+    }
+
+    fn say_empty(&mut self, ui: &mut Ui) {
+        if self.rows == 0 && !self.said_empty {
+            super::text(ui, self.empty, super::Text::Note(self.id));
+            self.said_empty = true;
+        }
+    }
+
+    /// Bring a new row into view in the card around the table.
+    pub fn reveal_row(&mut self, rect: Rect) {
         self.reveal = Some(rect);
     }
 
+    /// The heading band. `header` draws a heading of its own and returns true, or leaves the label.
     pub fn headers(&self, ui: &mut Ui, header: impl FnMut(&mut Ui, usize) -> bool) {
-        self.headers_impl(ui, None, header);
+        self.band(ui, None, header);
     }
 
-    /// Headers with a draggable divider after each column. A drag stores that column's width
-    /// under `key` (egui persisted memory, shared by every table using the key so sections stay
-    /// lined up); a double-click returns the column to its automatic width.
-    pub fn headers_resizable(&self, ui: &mut Ui, key: egui::Id, header: impl FnMut(&mut Ui, usize) -> bool) {
-        self.headers_impl(ui, Some(key), header);
+    /// [`Table::headers`] with a grip between columns: drag it for a width, double-click it for the
+    /// automatic one. The widths persist under `key`, and tables with the same key share them.
+    pub fn headers_resizable(&self, ui: &mut Ui, key: Id, header: impl FnMut(&mut Ui, usize) -> bool) {
+        self.band(ui, Some(key), header);
     }
 
-    /// The heading row shared by `headers` and `headers_resizable`: one clipped cell per column,
-    /// `header` drawing a custom heading or the label, and a divider between columns when `resize`
-    /// names the key their dragged widths are stored under.
-    fn headers_impl(&self, ui: &mut Ui, resize: Option<egui::Id>, mut header: impl FnMut(&mut Ui, usize) -> bool) {
+    fn band(&self, ui: &mut Ui, resize: Option<Id>, mut header: impl FnMut(&mut Ui, usize) -> bool) {
         let t = Tokens::get();
-        let width = self.width();
-        let (rect, _) = ui.allocate_exact_size(vec2(width, row_height()), egui::Sense::hover());
-        let ppp = ui.ctx().pixels_per_point().max(0.5);
-        let mut left = (rect.left() * ppp).round() / ppp + t.space_8;
-        let mut dividers = Vec::new();
-        for (index, (column, width)) in self.columns.iter().zip(&self.widths).enumerate() {
-            let cell = egui::Rect::from_min_size(egui::pos2(left, rect.top()), vec2(*width, rect.height()));
-            ui.scope_builder(
-                egui::UiBuilder::new().id_salt((&self.id, "header", index)).max_rect(cell).layout(egui::Layout::left_to_right(egui::Align::Center)),
-                |ui| {
-                    ui.set_clip_rect(ui.clip_rect().intersect(cell));
-                    if !header(ui, index) && !column.icon_only {
-                        header_label(ui, column.label);
-                    }
-                },
-            );
-            torno_ui_registry::publish_rect(&format!("dialog:column:{}:{}", self.id, column.label), cell);
-            if index + 1 < self.columns.len() {
-                dividers.push((index, cell.right() + t.space_8 * 0.5));
-            }
-            left = cell.right() + t.space_8;
-        }
-        ui.painter().hline(rect.x_range(), rect.bottom(), t.tertiary_border(t.dialog_rule));
-        if let Some(key) = resize {
-            for (index, x) in dividers {
-                self.column_divider(ui, key, index, x, rect);
-            }
-        }
-        ui.advance_cursor_after_rect(rect);
-    }
-
-    /// One header divider: drag to set the column's width, double-click for its automatic width.
-    fn column_divider(&self, ui: &mut Ui, key: egui::Id, index: usize, x: f32, row: egui::Rect) {
-        let t = Tokens::get();
-        let grip = egui::Rect::from_x_y_ranges(x - t.space_4..=x + t.space_4, row.y_range());
-        let response = ui
-            .interact(grip, ui.make_persistent_id((&self.id, "column_divider", index)), egui::Sense::click_and_drag())
-            .on_hover_cursor(egui::CursorIcon::ResizeColumn);
-        torno_ui_registry::publish_target(&format!("dialog:column_divider:{}:{index}", self.id), grip);
-        if response.hovered() || response.dragged() {
-            let inset = row.height() * 0.25;
-            ui.painter().vline(x, row.top() + inset..=row.bottom() - inset, t.control_border_stroke(t.control_border));
-        }
-        let current = self.widths.get(index).copied().unwrap_or(0.0);
-        let chosen = if response.double_clicked() {
-            Some(None)
-        } else if response.dragged() {
-            let delta = response.drag_delta().x;
-            (delta.is_finite() && delta != 0.0).then(|| Some((current + delta).max(MANUAL_MIN_WIDTH)))
-        } else {
-            None
-        };
-        if let Some(chosen) = chosen {
-            let count = self.columns.len().min(64);
-            ui.ctx().data_mut(|m| {
-                let mut stored: Vec<Option<f32>> = m.get_persisted(key).unwrap_or_default();
-                stored.resize(count, None);
-                if let Some(slot) = stored.get_mut(index) {
-                    *slot = chosen;
+        let (band, _) = ui.allocate_exact_size(vec2(self.width(), row_height()), Sense::hover());
+        ui.painter().rect_filled(band, t.control_radius, t.form_ink.gamma_multiply(BAND_TINT));
+        let cells = self.cells(ui, band);
+        for (index, (column, cell)) in self.columns.iter().zip(&cells).enumerate() {
+            let place = UiBuilder::new().id_salt((self.id, "heading", index)).max_rect(*cell).layout(Layout::left_to_right(Align::Center));
+            ui.scope_builder(place, |ui| {
+                ui.shrink_clip_rect(*cell);
+                if !header(ui, index) && column.heading {
+                    heading(ui, column.label);
                 }
-                m.insert_persisted(key, stored);
             });
-            ui.ctx().request_repaint();
+            registry::publish_rect(&format!("dialog:column:{}:{}", self.id, column.label), *cell);
         }
+        if let Some(key) = resize {
+            for (index, cell) in cells.iter().enumerate().take(cells.len().saturating_sub(1)) {
+                self.grip(ui, key, index, *cell);
+            }
+        }
+        ui.advance_cursor_after_rect(band);
     }
 
-    fn width(&self) -> f32 {
-        self.widths.iter().sum::<f32>() + Tokens::get().space_8 * (self.widths.len().saturating_sub(1) + 2) as f32
+    /// The grip after column `index`, whose heading is `cell`.
+    fn grip(&self, ui: &mut Ui, key: Id, index: usize, cell: Rect) {
+        let t = Tokens::get();
+        let x = cell.right() + t.space_8 / 2.0;
+        let grip = Rect::from_x_y_ranges(x - t.space_4..=x + t.space_4, cell.y_range());
+        let response = ui.interact(grip, ui.make_persistent_id((self.id, "grip", index)), Sense::click_and_drag());
+        let response = response.on_hover_cursor(CursorIcon::ResizeColumn);
+        registry::publish_target(&format!("dialog:column_divider:{}:{index}", self.id), grip);
+        if response.hovered() || response.dragged() {
+            let ink = if response.dragged() { t.accent } else { t.form_dim };
+            let bar = Rect::from_center_size(grip.center(), vec2(t.space_2, cell.height() * 0.5));
+            ui.painter().rect_filled(bar, t.space_2 / 2.0, ink);
+        }
+        let moved = response.drag_delta().x;
+        let width = if response.double_clicked() {
+            None
+        } else if response.dragged() && moved.is_finite() && moved != 0.0 {
+            Some((cell.width() + moved).max(NARROWEST))
+        } else {
+            return;
+        };
+        let count = self.columns.len().min(MOST_DRAGGED);
+        ui.data_mut(|data| {
+            let kept = data.get_persisted_mut_or_default::<Vec<Option<f32>>>(key);
+            kept.resize(count, None);
+            if let Some(slot) = kept.get_mut(index) {
+                *slot = width;
+            }
+        });
+        ui.ctx().request_repaint();
     }
 
-    /// A selectable row with independently interactive cells and actions.
+    /// A row named `key`, whose cells `add` fills in column order.
     pub fn row(&mut self, ui: &mut Ui, key: &str, selected: bool, add: impl FnOnce(&mut TableRow<'_>)) -> Response {
         self.row_visible(ui, key, selected, true, add)
     }
 
-    /// Keep off-screen rows' space without building their cells. Force active drafts to stay live.
+    /// [`Table::row`], but off screen it only keeps its place, unless `force` (an edit in progress).
     pub fn row_visible(&mut self, ui: &mut Ui, key: &str, selected: bool, force: bool, add: impl FnOnce(&mut TableRow<'_>)) -> Response {
-        let response = self.row_content(ui, key, selected, force, add);
+        let t = Tokens::get();
+        let first = self.rows == 0;
         self.rows += 1;
-        response
-    }
-
-    /// Keep the space of `count` rows that are not built (off screen in a virtualized grid), and
-    /// count them as rows, so the table does not say it is empty.
-    pub fn skip_rows(&mut self, ui: &mut Ui, count: usize) {
-        if count > 0 {
-            ui.allocate_space(vec2(0.0, super::table_row_height() * count as f32));
-            self.rows += count;
-        }
-    }
-
-    /// The last, slim button line. Clicking asks the owner to insert a regular draft row. It is
-    /// drawn as a normal button (solid border, body ink, hover highlight), not a placeholder.
-    pub fn add_prompt(&mut self, ui: &mut Ui, label: &str, tooltip: &str) -> Response {
-        let t = Tokens::get();
-        if self.rows == 0 && !self.empty_shown {
-            super::text(ui, &self.empty, super::Text::Note(&self.id));
-            self.empty_shown = true;
-        }
-        let (rect, response) = ui.allocate_exact_size(vec2(self.width(), row_height() - t.space_4), egui::Sense::click());
-        paint_icon_button(ui, rect, &response, torno_ui_text::tr_label(label), false);
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), torno_ui_text::tr_label(label)));
-        torno_ui_registry::publish_handle(&format!("dialog:table:{}:add", self.id), rect.center());
-        torno_ui_registry::publish_rect(&format!("dialog:table:{}:add", self.id), rect);
-        response.on_hover_cursor(egui::CursorIcon::PointingHand).backing_on_hover_text(torno_ui_text::tr_label(tooltip))
-    }
-
-    fn row_content(&self, ui: &mut Ui, key: &str, selected: bool, force: bool, add: impl FnOnce(&mut TableRow<'_>)) -> Response {
-        let t = Tokens::get();
-        let (rect, response) = ui.allocate_exact_size(vec2(self.width(), super::table_row_height()), egui::Sense::click());
+        let (rect, response) = ui.allocate_exact_size(vec2(self.width(), table_row_height()), Sense::click());
         if !force && !ui.is_rect_visible(rect) {
             return response;
         }
-        if selected || (ui.is_enabled() && ui.rect_contains_pointer(rect)) {
-            ui.painter().rect_filled(rect, t.control_radius, if selected { t.selected_bg } else { t.hover });
+        if selected {
+            ui.painter().rect_filled(rect, t.control_radius, t.selected_bg);
+        } else if ui.is_enabled() && ui.rect_contains_pointer(rect) {
+            ui.painter().rect_filled(rect, t.control_radius, t.hover);
         }
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, key));
-        torno_ui_registry::publish_rect(&format!("dialog:table:{}:{key}", self.id), rect);
-        let ppp = ui.ctx().pixels_per_point().max(0.5);
-        let left = (rect.left() * ppp).round() / ppp + t.space_8;
-        ui.push_id((&self.id, key), |ui| {
-            add(&mut TableRow {
-                ui,
-                widths: &self.widths,
-                columns: self.columns,
-                rect,
-                column: 0,
-                left,
-                id: format!("dialog:table:{}:{key}", self.id),
-            });
-        });
+        if !first {
+            ui.painter().hline(rect.x_range().shrink(t.space_8), rect.top(), egui::Stroke::new(1.0, t.dialog_rule));
+        }
+        response.widget_info(|| WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, key));
+        let name = format!("dialog:table:{}:{key}", self.id);
+        registry::publish_rect(&name, rect);
+        let cells = self.cells(ui, rect);
+        ui.push_id((self.id, key), |ui| add(&mut TableRow { ui, name, columns: self.columns, cells, next: 0 }));
         ui.advance_cursor_after_rect(rect);
         response
+    }
+
+    /// Keep the place of `count` rows a long table does not build.
+    pub fn skip_rows(&mut self, ui: &mut Ui, count: usize) {
+        self.rows += count;
+        if count > 0 {
+            ui.allocate_space(vec2(0.0, count as f32 * table_row_height()));
+        }
+    }
+
+    /// The line under the last row that asks for a new one: a plus and a label in the accent, with
+    /// a fill only under the pointer.
+    pub fn add_prompt(&mut self, ui: &mut Ui, label: &str, tooltip: &str) -> Response {
+        let t = Tokens::get();
+        self.say_empty(ui);
+        let (rect, response) = ui.allocate_exact_size(vec2(self.width(), row_height()), Sense::click());
+        let label = tr_label(label);
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, t.control_radius, t.hover);
+        }
+        plus_label(ui, rect.left() + t.space_8, rect, label, t.form_primary);
+        response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+        let name = format!("dialog:table:{}:add", self.id);
+        registry::publish_handle(&name, rect.center());
+        registry::publish_rect(&name, rect);
+        response.on_hover_cursor(CursorIcon::PointingHand).backing_on_hover_text(tr_label(tooltip))
     }
 }
 
 pub struct TableRow<'a> {
     ui: &'a mut Ui,
-    widths: &'a [f32],
+    name: String,
     columns: &'a [Column<'a>],
-    rect: egui::Rect,
-    column: usize,
-    left: f32,
-    id: String,
+    cells: Vec<Rect>,
+    next: usize,
 }
 
 impl TableRow<'_> {
-    /// Place an inline field, text, choice or row actions in the next clipped cell.
+    /// The next cell, clipped to its column. A cell past the last column has no room and is not seen.
     pub fn cell<R>(&mut self, add: impl FnOnce(&mut Ui) -> R) -> R {
-        let width = self.widths.get(self.column).copied().unwrap_or(0.0);
-        let label = self.columns.get(self.column).map_or("", |c| c.label);
-        let rect = egui::Rect::from_min_size(egui::pos2(self.left, self.rect.top()), vec2(width, self.rect.height()));
-        torno_ui_registry::publish_rect(&format!("{}:cell:{label}", self.id), rect);
-        self.column += 1;
-        self.left += width + Tokens::get().space_8;
-        self.ui
-            .scope_builder(
-                egui::UiBuilder::new()
-                    .id_salt(self.column)
-                    .max_rect(rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .ui_stack_info(egui::UiStackInfo::default().with_tag_value(super::layout::LABEL, label.to_owned())),
-                |ui| {
-                    ui.set_clip_rect(ui.clip_rect().intersect(rect));
-                    ui.spacing_mut().text_edit_width = width;
-                    add(ui)
-                },
-            )
-            .inner
+        let index = self.next;
+        self.next += 1;
+        let label = self.columns.get(index).map_or("", |c| c.label);
+        let rect = self.cells.get(index).copied().unwrap_or_else(|| {
+            let end = self.cells.last().map_or(self.ui.max_rect().right_top(), Rect::right_top);
+            Rect::from_min_size(end, vec2(0.0, table_row_height()))
+        });
+        registry::publish_rect(&format!("{}:cell:{label}", self.name), rect);
+        let tags = egui::UiStackInfo::default().with_tag(CELL).with_tag_value(super::layout::LABEL, label.to_owned());
+        let place = UiBuilder::new().id_salt(("cell", index)).max_rect(rect).layout(Layout::left_to_right(Align::Center)).ui_stack_info(tags);
+        let shown = self.ui.scope_builder(place, |ui| {
+            ui.shrink_clip_rect(rect);
+            ui.spacing_mut().text_edit_width = rect.width();
+            add(ui)
+        });
+        shown.inner
     }
 }
 
-/// Clipped row name beside compact actions. Tokens: control_height and scope font/spacing.
+/// Whether a field drawn in `ui` over `rect` shows its box: always in a form, and in a table only
+/// under the pointer or while it has the keyboard.
+pub(super) fn field_box_shown(ui: &Ui, field: Id, rect: Rect) -> bool {
+    !ui.stack().iter().any(|node| node.tags().contains(CELL))
+        || ui.memory(|m| m.has_focus(field))
+        || (ui.is_enabled() && ui.rect_contains_pointer(rect))
+}
+
+/// A plus and a label from `left`, centred on `rect`'s height.
+fn plus_label(ui: &Ui, left: f32, rect: Rect, label: &str, ink: Color32) {
+    let t = Tokens::get();
+    let icon = Rect::from_center_size(pos2(left + t.space_14 / 2.0, rect.center().y), egui::Vec2::splat(t.space_14));
+    icons::paint_ink(ui.painter(), icon, "plus", ink);
+    let text = Rect::from_min_max(pos2(icon.right() + t.space_6, rect.top()), rect.max);
+    super::text::paint_text(ui, text, label, type_face::semibold(t.font_label), ink, false);
+}
+
+/// A column's heading, cut with its full text in the tooltip.
+fn heading(ui: &mut Ui, label: &str) {
+    let t = Tokens::get();
+    let label = tr_label(label);
+    let text = egui::RichText::new(label).font(type_face::semibold(t.font_small)).color(t.form_dim);
+    ui.add(egui::Label::new(text).truncate()).backing_on_hover_text(label);
+}
+
+/// A row's name, then its actions.
 pub fn label_actions(ui: &mut Ui, text: &str, add: impl FnOnce(&mut Ui)) {
-    let width = dimension(ui.available_width());
-    ui.allocate_ui_with_layout(vec2(width * LABEL_ACTIONS_SHARE, row_height()), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-        super::text(ui, text, super::Text::Cell);
-    });
+    let name = vec2(dimension(ui.available_width()) * LABEL_ACTIONS_SHARE, row_height());
+    ui.allocate_ui_with_layout(name, Layout::left_to_right(Align::Center), |ui| super::text(ui, text, super::Text::Cell));
     add(ui);
 }
 
-/// Table heading text. Tokens: font_small, form_dim.
-fn header_label(ui: &mut Ui, label: &str) {
-    let t = Tokens::get();
-    ui.add(egui::Label::new(egui::RichText::new(torno_ui_text::tr_label(label)).size(t.font_small).strong().color(t.form_dim)).truncate())
-        .backing_on_hover_text(torno_ui_text::tr_label(label));
-}
-
-/// How a table orders its rows by one column. `Listed` keeps the order the owner gave them.
+/// The order of a table's rows by one column; `Listed` is the owner's own order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Sort {
     #[default]
@@ -383,175 +380,171 @@ pub enum Sort {
 }
 
 impl Sort {
-    /// A click on the header steps ascending, descending, then back to the listed order.
+    /// What a click on the heading changes to.
     pub fn next(self) -> Self {
         match self {
-            Sort::Listed => Sort::Ascending,
-            Sort::Ascending => Sort::Descending,
-            Sort::Descending => Sort::Listed,
+            Self::Listed => Self::Ascending,
+            Self::Ascending => Self::Descending,
+            Self::Descending => Self::Listed,
         }
     }
 
-    /// Order `items` by `key` in natural order (stable: equal names keep their listed order).
+    /// Sort `items` by the name `key` gives ([`natural_cmp`]); equal names stay as they were.
     pub fn apply<T>(self, items: &mut [T], key: impl Fn(&T) -> &str) {
-        match self {
-            Sort::Listed => {}
-            Sort::Ascending => items.sort_by(|a, b| natural_cmp(key(a), key(b))),
-            Sort::Descending => items.sort_by(|a, b| natural_cmp(key(b), key(a))),
+        if self != Self::Listed {
+            items.sort_by(|a, b| {
+                let order = natural_cmp(key(a), key(b));
+                if self == Self::Descending { order.reverse() } else { order }
+            });
         }
     }
 }
 
-/// Natural order for names: runs of digits compare by value ("d2" before "d10"), letters
-/// ignore case ("Alpha" between "a" and "b"); exact ties fall back to the plain comparison.
-pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
-    while let (Some(&p), Some(&q)) = (x.peek(), y.peek()) {
+/// The digits `text` starts with and the rest of it.
+fn split_number(text: &str) -> (&str, &str) {
+    text.split_at(text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len()))
+}
+
+/// Compare names as people read them: "d2" before "d10", and "alpha" beside "Alpha". Names that
+/// read the same fall back to their bytes, so the order is always total.
+pub fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (mut left, mut right) = (a, b);
+    loop {
+        let (Some(p), Some(q)) = (left.chars().next(), right.chars().next()) else {
+            return left.len().cmp(&right.len()).then_with(|| a.cmp(b));
+        };
         let order = if p.is_ascii_digit() && q.is_ascii_digit() {
-            let run = |it: &mut std::iter::Peekable<std::str::Chars<'_>>| {
-                let mut digits = String::new();
-                while let Some(c) = it.next_if(char::is_ascii_digit) {
-                    digits.push(c);
-                }
-                digits
-            };
-            let (m, n) = (run(&mut x), run(&mut y));
-            let (m_value, n_value) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
-            // Compare the values by length then digits, so no run can overflow an integer;
-            // "01" sorts after "1".
-            m_value.len().cmp(&n_value.len()).then_with(|| m_value.cmp(n_value)).then_with(|| m.len().cmp(&n.len()))
+            let ((m, after_m), (n, after_n)) = (split_number(left), split_number(right));
+            (left, right) = (after_m, after_n);
+            // As text, so a number of any length compares without overflowing: without its leading
+            // zeros the longer one is larger. "1" goes before "01".
+            let (value_m, value_n) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
+            (value_m.len(), value_m, m.len()).cmp(&(value_n.len(), value_n, n.len()))
         } else {
-            x.next();
-            y.next();
+            left = left.get(p.len_utf8()..).unwrap_or("");
+            right = right.get(q.len_utf8()..).unwrap_or("");
             p.to_lowercase().cmp(q.to_lowercase())
         };
-        if order != Ordering::Equal {
+        if order.is_ne() {
             return order;
         }
     }
-    x.next().is_some().cmp(&y.next().is_some()).then_with(|| a.cmp(b))
 }
 
-/// A header that sorts the table by its column. Clicking steps through [`Sort::next`]; the
-/// chevron shows the current direction (up for ascending), and none when rows are as listed.
-/// Tokens: control_radius, hover, space_4/14, font_small, form_dim/primary.
+/// A heading that sorts by its column: each click takes the next [`Sort`], and a chevron points
+/// the way the rows run.
 pub fn sort_header(ui: &mut Ui, label: &str, sort: &mut Sort) -> Response {
     let t = Tokens::get();
     let rect = ui.max_rect();
-    let response = ui.allocate_rect(rect, egui::Sense::click());
-    if response.hovered() {
-        ui.painter().rect_filled(rect, t.control_radius, t.hover);
-    }
-    let text = torno_ui_text::tr_label(label);
-    let font = crate::type_face::semibold(t.font_small);
-    let width = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), t.form_dim).size().x.ceil();
-    let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2((rect.left() + width).min(rect.right() - t.space_14 - t.space_4), rect.bottom()));
-    super::text::paint_text(ui, text_rect, text, font, t.form_dim, false);
-    let icon =
-        egui::Rect::from_center_size(egui::pos2(text_rect.right() + t.space_4 + t.space_14 * 0.5, rect.center().y), vec2(t.space_14, t.space_14));
-    match *sort {
-        Sort::Ascending => crate::icons::paint_ink_flipped(ui.painter(), icon, "chevron", t.form_primary),
-        Sort::Descending => crate::icons::paint_ink(ui.painter(), icon, "chevron", t.form_primary),
-        Sort::Listed if response.hovered() => crate::icons::paint_ink(ui.painter(), icon, "chevron", t.form_dim.gamma_multiply(0.5)),
-        Sort::Listed => {}
-    }
+    let response = ui.allocate_rect(rect, Sense::click());
     if response.clicked() {
         *sort = sort.next();
     }
+    let label = tr_label(label);
+    let sorted = *sort != Sort::Listed;
+    let ink = if sorted || response.hovered() { t.form_ink } else { t.form_dim };
+    let font = type_face::semibold(t.font_small);
+    let wide = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), ink).size().x.ceil();
+    let room = (rect.width() - t.space_14 - t.space_4).max(0.0);
+    let text = Rect::from_min_size(rect.min, vec2(wide.min(room), rect.height()));
+    super::text::paint_text(ui, text, label, font, ink, false);
+    let chevron = Align2::LEFT_CENTER.anchor_size(pos2(text.right() + t.space_4, rect.center().y), egui::Vec2::splat(t.space_14));
     let tip = match *sort {
-        Sort::Listed => "Sort A to Z",
-        Sort::Ascending => "Sort Z to A",
-        Sort::Descending => "Back to the original order",
+        Sort::Ascending => {
+            icons::paint_ink_flipped(ui.painter(), chevron, "chevron", t.form_primary);
+            "Sort Z to A"
+        }
+        Sort::Descending => {
+            icons::paint_ink(ui.painter(), chevron, "chevron", t.form_primary);
+            "Back to the original order"
+        }
+        Sort::Listed => {
+            if response.hovered() {
+                icons::paint_ink(ui.painter(), chevron, "chevron", t.form_dim);
+            }
+            "Sort A to Z"
+        }
     };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));
-    response.on_hover_cursor(egui::CursorIcon::PointingHand).backing_on_hover_text(torno_ui_text::tr_label(tip))
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    response.on_hover_cursor(CursorIcon::PointingHand).backing_on_hover_text(tr_label(tip))
 }
 
-/// Column removal appears inside the hovered header only. Keeps the former × button handle.
+/// A heading whose column can be removed: under the pointer it shows a ×. True when that is clicked.
 pub fn removable_header(ui: &mut Ui, label: &str) -> bool {
     let t = Tokens::get();
     let rect = ui.max_rect();
-    let hovered = ui.rect_contains_pointer(rect);
-    if hovered {
-        ui.painter().rect_filled(rect, t.control_radius, t.dialog_footer);
-    }
-    let button = egui::Rect::from_center_size(egui::pos2(rect.right() - t.space_10, rect.center().y), vec2(t.space_10 * 2.0, t.space_10 * 2.0));
-    let text_rect = egui::Rect::from_min_max(rect.min, egui::pos2(if hovered { button.left() } else { rect.right() }, rect.bottom()));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| header_label(ui, label));
-    if !hovered {
+    // The cells below are fields: line up with their text.
+    ui.add_space(t.form_inset);
+    if !ui.rect_contains_pointer(rect) {
+        heading(ui, label);
         return false;
     }
-    let response = super::actions::icon_button_colored(ui, button, "close", "Remove the column", Some(t.form_error));
-    torno_ui_registry::publish_handle(&format!("dialog:button:{label}:×"), button.center());
-    torno_ui_registry::publish_rect(&format!("dialog:button:{label}:×"), button);
+    let side = rect.height().min(t.space_10 * 2.0);
+    let remove = Align2::RIGHT_CENTER.anchor_size(rect.right_center(), egui::Vec2::splat(side));
+    let text = rect.with_min_x(rect.left() + t.form_inset).with_max_x(remove.left());
+    ui.scope_builder(UiBuilder::new().max_rect(text), |ui| heading(ui, label));
+    let response = super::actions::icon_button_colored(ui, remove, "close", "Remove the column", Some(t.form_error));
+    let name = format!("dialog:button:{label}:×");
+    registry::publish_handle(&name, remove.center());
+    registry::publish_rect(&name, remove);
     response.clicked()
 }
 
-/// Icon-only row delete. The old Actions handles remain aliases for the bin target.
+/// The bin that deletes a row: quiet at rest, red under the pointer or with the keyboard on it.
 pub fn bin_button(ui: &mut Ui, tooltip: &str) -> Response {
     let t = Tokens::get();
-    let (rect, _) = ui.allocate_exact_size(vec2(t.control_height, t.control_height), egui::Sense::hover());
-    let response = super::actions::icon_button_colored(ui, rect, "delete", tooltip, Some(t.form_error));
-    for (row, label) in
-        [("Actions", "Delete"), ("Actions", "×"), (super::layout::label(ui), torno_ui_text::tr_label("Delete")), (super::layout::label(ui), "×")]
-    {
-        let key = format!("dialog:button:{row}:{label}");
-        torno_ui_registry::publish_handle(&key, rect.center());
-        torno_ui_registry::publish_rect(&key, rect);
+    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(t.control_height), Sense::hover());
+    let ink = if ui.is_enabled() && ui.rect_contains_pointer(rect) { t.form_error } else { t.form_dim };
+    let response = super::actions::icon_button_colored(ui, rect, "delete", tooltip, Some(ink));
+    // Scripts name the bin by its row's label or by "Actions", with a word or a ×.
+    for row in ["Actions", super::layout::label(ui)] {
+        for action in [tr_label("Delete"), "Delete", "×"] {
+            let name = format!("dialog:button:{row}:{action}");
+            registry::publish_handle(&name, rect.center());
+            registry::publish_rect(&name, rect);
+        }
     }
     response
 }
 
-/// A button with a leading plus: the kit's normal fill, border, ink and hover highlight.
-/// Tokens: control_radius, space_6/14/16, font_label, control_fill/border, form_ink, hover.
-fn paint_icon_button(ui: &Ui, rect: egui::Rect, response: &Response, label: &str, centred: bool) {
-    let t = Tokens::get();
-    let (fill, ink, stroke) = super::actions::normal_button_look(ui, response);
-    ui.painter().rect(rect, t.control_radius, fill, stroke, egui::StrokeKind::Inside);
-    t.button_bevel(ui, response, false);
-    let font = egui::FontId::proportional(t.font_label);
-    let text_width = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), ink).size().x.ceil();
-    let content = t.space_14 + t.space_6 + text_width;
-    let left = if centred { rect.center().x - content / 2.0 } else { rect.left() + t.space_16 };
-    let icon = egui::Rect::from_center_size(egui::pos2(left + t.space_14 / 2.0, rect.center().y), vec2(t.space_14, t.space_14));
-    crate::icons::paint_ink(ui.painter(), icon, "plus", ink);
-    super::text::paint_text(ui, egui::Rect::from_min_max(egui::pos2(icon.right() + t.space_6, rect.top()), rect.max), label, font, ink, false);
-}
-
-/// The Configuration Table's "+ Add column" button, above the table. It opens the column menu
-/// (a filter field and the choices), which stays open for a click inside it; entries close it.
+/// The button over a table that opens the menu of columns to add. The menu stays open for a click
+/// inside it (it has a filter); its entries close it.
 pub fn add_column_button<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     let t = Tokens::get();
-    let label = torno_ui_text::tr_label("Add column");
-    let font = egui::FontId::proportional(t.font_label);
-    let width = ui.painter().layout_no_wrap(label.to_owned(), font, t.form_ink).size().x.ceil() + t.space_16 * 2.0 + t.space_14 + t.space_6;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height), egui::Sense::click());
-    paint_icon_button(ui, rect, &response, label, true);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand).backing_on_hover_text(torno_ui_text::tr_label("Add Column"));
-    torno_ui_registry::publish_handle("dialog:menu:Add Column", rect.center());
-    torno_ui_registry::publish_rect("dialog:menu:Add Column", rect);
-    let popup = Container::new(ui.ctx(), Surface::Popup).menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    let open = popup.is_open();
-    let result = popup.show(|ui| super::scope(ui, add)).map(|r| r.inner);
-    if open {
+    let label = tr_label("Add column");
+    let text = ui.painter().layout_no_wrap(label.to_owned(), type_face::semibold(t.font_label), t.form_ink).size().x.ceil();
+    let content = t.space_14 + t.space_6 + text;
+    let (rect, response) = ui.allocate_exact_size(vec2(content + t.space_12 * 2.0, t.control_height), Sense::click());
+    let (fill, ink, _) = super::actions::normal_button_look(ui, &response);
+    ui.painter().rect_filled(rect, t.control_radius, fill);
+    plus_label(ui, rect.left() + t.space_12, rect, label, ink);
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    registry::publish_handle("dialog:menu:Add Column", rect.center());
+    registry::publish_rect("dialog:menu:Add Column", rect);
+    let response = response.on_hover_cursor(CursorIcon::PointingHand).backing_on_hover_text(tr_label("Add Column"));
+    let menu = Container::new(ui.ctx(), Surface::Popup).menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let was_open = menu.is_open();
+    let shown = menu.show(|ui| super::scope(ui, add));
+    if was_open {
+        // Escape closed the menu; the dialog behind must not take it too.
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     }
-    result
+    shown.map(|shown| shown.inner)
 }
 
-/// Active configuration status, on the same line as the name and optional Apply action.
+/// The pill beside the configuration in use: the accent, filled.
 pub fn active_pill(ui: &mut Ui) {
     let t = Tokens::get();
-    let label = torno_ui_text::tr_label("Active");
-    let width = label_width(ui, label) + t.space_16;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, t.font_small + t.space_6), egui::Sense::hover());
-    ui.painter().rect(rect, t.radius_xl, t.control_fill, t.control_border_stroke(t.control_border), egui::StrokeKind::Inside);
-    super::text::paint_text(ui, rect.shrink2(vec2(t.space_8, 0.0)), label, crate::type_face::semibold(t.font_small), t.form_primary, false);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), label));
-    torno_ui_registry::publish_handle(&format!("dialog:inline:{label}"), rect.center());
-    torno_ui_registry::publish_rect(&format!("dialog:inline:{label}"), rect);
+    let label = tr_label("Active");
+    let font = type_face::semibold(t.font_small);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font, t.on_accent);
+    let (rect, response) = ui.allocate_exact_size(vec2(galley.size().x.ceil() + t.space_16, t.font_small + t.space_8), Sense::hover());
+    ui.painter().rect_filled(rect, rect.height() / 2.0, t.accent);
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, t.on_accent);
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), label));
+    let name = format!("dialog:inline:{label}");
+    registry::publish_handle(&name, rect.center());
+    registry::publish_rect(&name, rect);
 }
 
 #[cfg(test)]
