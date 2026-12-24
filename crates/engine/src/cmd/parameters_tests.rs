@@ -1567,10 +1567,10 @@ fn exports_round_reported_numbers() {
 #[test]
 fn a_conflicting_parameter_edit_names_the_constraints_that_cannot_hold_together() {
     let (mut s, _) = line_dimensioned_by_a_parameter();
-    run(&mut s, "sketch.edit", json!({"feature": "Sketch1"}));
+    run(&mut s, "sketch.edit", json!({"sketch": "Sketch1"}));
     run(&mut s, "sketch.line", json!({"points": [[0, 10], [30, 10]]}));
     run(&mut s, "sketch.dimension", json!({"entities": ["l2"], "value": 30}));
-    run(&mut s, "sketch.constraint.equal", json!({"entities": ["l1", "l2"]}));
+    run(&mut s, "sketch.constraint.equal", json!({"a": "l1", "b": "l2"}));
     run(&mut s, "sketch.finish", json!({}));
     let e = err(&mut s, "parameters.change", json!({"name": "L", "expression": "40"}));
     assert!(e.contains("cannot hold together") && e.contains("the values were not changed"), "{e}");
