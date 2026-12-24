@@ -10,3 +10,7 @@ workspace = true
 
 # No dependencies on purpose: std only (see README.md, "Rules").
 [dependencies]
+
+[[bench]]
+name = "booleans"
+harness = false

@@ -342,6 +342,35 @@ pub fn pair(kind: &str, rng: &mut Rng) -> Option<(Solid, Solid, Nudges)> {
             };
             (a, b)
         }
+        // Two cylinders with axes that are not parallel, at a distance along their common normal that lets one through
+        // the other, or lets it bite into it, or is exactly or nearly where one of those ends.
+        "crossing" | "crossing-tangent" => {
+            let (r, s) = (rng.within(0.5, 3.0), rng.within(0.5, 3.0));
+            let angle = if rng.below(3) == 0 { 0.5 * PI } else { rng.within(0.25, PI - 0.25) };
+            let (s, off) = match (kind, rng.below(3)) {
+                ("crossing", _) => (s, rng.within(0.0, r + s + 0.3)),
+                (_, 0) => (r + nudge(rng, &mut nudges), nudge(rng, &mut nudges)),
+                (_, 1) => (s, r + s + nudge(rng, &mut nudges)),
+                _ => (s, (r - s).abs() + nudge(rng, &mut nudges)),
+            };
+            let (h, k) = (rng.within(2.0, 14.0), rng.within(2.0, 14.0));
+            let axis = Vec3::new(0.0, angle.sin(), angle.cos());
+            let a = Solid { frame: at(0.0, 0.0, -h * rng.within(0.2, 0.8)).rotated_about_z(rng.within(0.0, TAU)), shape: Shape::Round(r, r, h) };
+            let b = Frame::new(Vec3::X * off - axis * (k * rng.within(0.2, 0.8)), axis, Some(rng.direction())).unwrap();
+            (a, Solid { frame: b, shape: Shape::Round(s, s, k) })
+        }
+        // A ball beside the axis of a cylinder.
+        "ball-beside" | "ball-beside-tangent" => {
+            let (r, s) = (rng.within(0.5, 3.0), rng.within(0.5, 3.0));
+            let off = match (kind, rng.below(2)) {
+                ("ball-beside", _) => rng.within(0.01, r + s + 0.3),
+                (_, 0) => r + s + nudge(rng, &mut nudges),
+                _ => (r - s).abs() + nudge(rng, &mut nudges),
+            };
+            let h = rng.within(1.0, 9.0);
+            let a = Solid { frame: at(0.0, 0.0, -h * rng.within(0.1, 0.9)).rotated_about_z(rng.within(0.0, TAU)), shape: Shape::Round(r, r, h) };
+            (a, Solid { frame: Frame::new(Vec3::X * off, rng.direction(), None).unwrap(), shape: Shape::Ball(s) })
+        }
         _ => return None,
     };
     let by = if rng.below(4) == 0 { Frame::WORLD } else { rng.frame() };

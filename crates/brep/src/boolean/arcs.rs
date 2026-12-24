@@ -52,6 +52,7 @@ pub(super) type Layouts = Vec<BTreeSet<usize>>;
 /// Find every point and curve in which the operands meet. The points are added to the scene's pool.
 pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
     add_contacts(scene)?;
+    let meetings = meetings(scene)?;
     let on = points_on_faces(scene)?;
     let mut arcs = Arcs::default();
     let mut layouts: Layouts = vec![BTreeSet::new(); scene.records.len()];
@@ -63,38 +64,13 @@ pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
             }
         }
     }
-    let within = Tolerance { linear: TOUCH * scene.tol, ..Tolerance::DEFAULT };
-    for r in 0..scene.records.len() {
-        for s in r + 1..scene.records.len() {
-            let mut pairs = Vec::new();
-            for (one, other) in [(0, 1), (1, 0)] {
-                let faces = |k: usize, record: usize| scene.operands[k].faces.iter().filter(move |f| f.record == record);
-                if faces(one, r).any(|f| faces(other, s).any(|g| may_meet(scene, f, g))) {
-                    pairs.push((one, other));
-                }
-            }
-            if pairs.is_empty() {
-                continue;
-            }
-            let curves = match intersect(&scene.records[r].surface, &scene.records[s].surface, &within)? {
-                SurfaceIntersection::Empty => continue,
-                SurfaceIntersection::Point(p) => {
-                    // Nothing is cut there, but it is a bad place to ask what is on either side.
-                    scene.pool.add(p);
-                    continue;
-                }
-                SurfaceIntersection::Coincident => {
-                    return Err(BrepError::unsupported("two faces that are nearly, but not exactly, on one surface"));
-                }
-                SurfaceIntersection::Branches(b) => b,
-            };
-            for curve in curves {
-                for &(one, other) in &pairs {
-                    for arc in cut_branch(scene, &curve.curve, [(one, r), (other, s)], &on)? {
-                        let i = arcs.add(arc, scene.tol);
-                        layouts[r].insert(i);
-                        layouts[s].insert(i);
-                    }
+    for m in &meetings {
+        for curve in &m.curves {
+            for &(one, other) in &m.sides {
+                for arc in cut_branch(scene, curve, [(one, m.r), (other, m.s)], &on)? {
+                    let i = arcs.add(arc, scene.tol);
+                    layouts[m.r].insert(i);
+                    layouts[m.s].insert(i);
                 }
             }
         }
@@ -112,6 +88,64 @@ pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
         }
     }
     Ok((arcs, layouts))
+}
+
+/// Two surfaces with faces that may meet, and the curves the surfaces have in common.
+struct Meeting {
+    r: usize,
+    s: usize,
+    /// The operand whose faces on `r` are meant, and the one whose faces on `s` are.
+    sides: Vec<(usize, usize)>,
+    curves: Vec<Curve>,
+}
+
+/// Intersect every two surfaces with faces that come near each other. Single points of contact, and those where two
+/// curves of one pair cross, are added to the pool.
+fn meetings(scene: &mut Scene) -> Result<Vec<Meeting>> {
+    let within = Tolerance { linear: TOUCH * scene.tol, ..Tolerance::DEFAULT };
+    let mut out = Vec::new();
+    for r in 0..scene.records.len() {
+        for s in r + 1..scene.records.len() {
+            let mut sides = Vec::new();
+            for (one, other) in [(0, 1), (1, 0)] {
+                let faces = |k: usize, record: usize| scene.operands[k].faces.iter().filter(move |f| f.record == record);
+                if faces(one, r).any(|f| faces(other, s).any(|g| may_meet(scene, f, g))) {
+                    sides.push((one, other));
+                }
+            }
+            if sides.is_empty() {
+                continue;
+            }
+            match intersect(&scene.records[r].surface, &scene.records[s].surface, &within)? {
+                SurfaceIntersection::Empty => {}
+                // Nothing is cut there, but it is a bad place to ask what is on either side.
+                SurfaceIntersection::Point(p) => {
+                    scene.pool.add(p);
+                }
+                SurfaceIntersection::Coincident => {
+                    return Err(BrepError::unsupported("two faces that are nearly, but not exactly, on one surface"));
+                }
+                SurfaceIntersection::Branches(b) => {
+                    let curves: Vec<Curve> = b.into_iter().map(|b| b.curve).collect();
+                    for p in crossing_ellipses(&curves, scene.tol) {
+                        scene.pool.add(p);
+                    }
+                    out.push(Meeting { r, s, sides, curves });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The points two ellipses in different planes have in common.
+fn crossing_ellipses(curves: &[Curve], tol: f64) -> Vec<crate::math::Point3> {
+    let [a @ Curve::Ellipse(_), Curve::Ellipse(e)] = curves else { return Vec::new() };
+    let whole = |curve: &Curve| Span { curve: curve.clone(), t0: 0.0, t1: TAU };
+    let (one, other) = (whole(a), whole(&Curve::Ellipse(*e)));
+    let above = (one.point(0.0) - e.frame.origin).dot(e.frame.z);
+    let points = one.crossings(e.frame.origin, e.frame.z, above, above).into_iter().map(|t| one.point(t));
+    points.filter(|p| other.closest(*p).1 <= tol).collect()
 }
 
 /// Whether two faces come within the tolerance of each other, as far as can be told at a glance.

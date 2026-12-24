@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 03 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01, 02, 03 and 05 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -62,6 +62,22 @@ const PASSING: &[&str] = &[
     "03-analytic-profiles/008-extrude-slot",
     "03-analytic-profiles/009-part-boss-and-slot",
     "03-analytic-profiles/010-revolve-horn-torus-270",
+    "05-holes-and-taps/001-simple-through",
+    "05-holes-and-taps/002-simple-blind-flat",
+    "05-holes-and-taps/003-drilled-blind-118",
+    "05-holes-and-taps/004-counterbore",
+    "05-holes-and-taps/005-countersink",
+    "05-holes-and-taps/006-tapped-m6-through",
+    "05-holes-and-taps/007-tapped-m8-blind",
+    "05-holes-and-taps/008-tapped-m5-into-curved-face",
+    "05-holes-and-taps/009-hole-0.5-from-edge",
+    "05-holes-and-taps/010-hole-tangent-to-end-face",
+    "05-holes-and-taps/011-crossing-holes-steinmetz",
+    "05-holes-and-taps/012-crossing-tapped-holes-offset",
+    "05-holes-and-taps/014-tapped-1-4-20-unc-through",
+    "05-holes-and-taps/015-tapped-1-4-28-unf-blind",
+    "05-holes-and-taps/016-tapped-rc-1-2-through",
+    "05-holes-and-taps/017-tapped-1-4-npt-through",
 ];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
@@ -254,6 +270,40 @@ fn boss_and_slot() -> Bodies {
     one(cut(&join(&part, &boss)?, &tool))
 }
 
+/// `base` less a round tool along `axis` from `from`: a drill of (radius, how far along) sections.
+fn drill(base: &Brep, from: [f64; 3], axis: Vec3, section: &[(f64, f64)]) -> Result<Brep, BrepError> {
+    let frame = Frame::new(Vec3::new(from[0], from[1], from[2]), axis, None)?;
+    cut(base, &build::revolve(&poly(section)?, &frame, &tol())?)
+}
+
+/// A straight hole down from `z` = 21, just above the stock, to `z` = `to`.
+fn straight(base: &Brep, x: f64, y: f64, d: f64, to: f64) -> Result<Brep, BrepError> {
+    cut(base, &cyl([x, y, to], 0.5 * d, 21.0 - to)?)
+}
+
+/// A hole through the stock at its middle.
+fn through(d: f64) -> Bodies {
+    one(straight(&stock()?, 30.0, 20.0, d, -1.0))
+}
+
+/// A hole of flat bottom, 10 deep, at the middle of the stock.
+fn blind(d: f64) -> Bodies {
+    one(straight(&stock()?, 30.0, 20.0, d, 10.0))
+}
+
+/// A hole at the middle of the stock, `depth` deep to its shoulder, with the point of a 118° drill.
+fn drilled(d: f64, depth: f64) -> Bodies {
+    let r = 0.5 * d;
+    let tip = r / 59f64.to_radians().tan();
+    one(drill(&stock()?, [30.0, 20.0, 21.0], -Vec3::Z, &[(0.0, 0.0), (r, 0.0), (r, 1.0 + depth), (0.0, 1.0 + depth + tip)]))
+}
+
+/// A hole along Y through the stock, level with its middle.
+fn drill_y(base: &Brep, x: f64, d: f64) -> Result<Brep, BrepError> {
+    let frame = Frame::new(Vec3::new(x, -1.0, 10.0), Vec3::Y, None)?;
+    cut(base, &build::cylinder(&frame, 0.5 * d, 42.0, &tol())?)
+}
+
 fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
     vec![
         ("01-primitives/001-box", e(1, 48000.0).area(8800.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || one(stock())),
@@ -386,6 +436,36 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             };
             one(turn(half_disc, 270.0))
         }),
+        ("05-holes-and-taps/001-simple-through", e(1, 46_429.203_673_205).faces(7), || through(10.0)),
+        ("05-holes-and-taps/002-simple-blind-flat", e(1, 47_214.601_836_603).faces(8), || blind(10.0)),
+        ("05-holes-and-taps/003-drilled-blind-118", e(1, 47_135.949_365_496).faces(8), || drilled(10.0, 10.0)),
+        ("05-holes-and-taps/004-counterbore", e(1, 46_926.505_223_898).faces(9), || {
+            one(drill(&stock()?, [30.0, 20.0, 21.0], -Vec3::Z, &[(0.0, 0.0), (5.5, 0.0), (5.5, 7.4), (3.3, 7.4), (3.3, 22.0), (0.0, 22.0)]))
+        }),
+        ("05-holes-and-taps/005-countersink", e(1, 47_219.571_836_181).faces(8), || {
+            one(drill(&stock()?, [30.0, 20.0, 21.0], -Vec3::Z, &[(0.0, 0.0), (7.0, 0.0), (3.3, 3.7), (3.3, 22.0), (0.0, 22.0)]))
+        }),
+        ("05-holes-and-taps/006-tapped-m6-through", e(1, 47_607.300_918_301).faces(7), || through(5.0)),
+        ("05-holes-and-taps/007-tapped-m8-blind", e(1, 47_539.467_413_298).faces(8), || drilled(6.8, 12.0)),
+        ("05-holes-and-taps/008-tapped-m5-into-curved-face", e(1, 74_844.811_387_116).faces(4), || {
+            one(cut(&cyl_x([0.0; 3], 20.0, 60.0)?, &cyl([30.0, 0.0, -21.0], 2.1, 42.0)?))
+        }),
+        ("05-holes-and-taps/009-hole-0.5-from-edge", e(1, 46_429.203_673_205).faces(7), || one(straight(&stock()?, 5.5, 20.0, 10.0, -1.0))),
+        ("05-holes-and-taps/010-hole-tangent-to-end-face", e(1, 46_429.203_673_205), || one(straight(&stock()?, 5.0, 20.0, 10.0, -1.0))),
+        ("05-holes-and-taps/011-crossing-holes-steinmetz", e(1, 43_954.277_686_282).faces(10), || {
+            one(drill_y(&straight(&stock()?, 30.0, 20.0, 10.0, -1.0)?, 30.0, 10.0))
+        }),
+        ("05-holes-and-taps/012-crossing-tapped-holes-offset", e(1, 46_870.219_105_712), || {
+            one(drill_y(&straight(&stock()?, 30.0, 20.0, 5.0, -1.0)?, 32.0, 5.0))
+        }),
+        ("05-holes-and-taps/013-part-holes", e(1, 53_470.420_668_652).faces(20), || {
+            // The part has a window with a Bézier side (04-splines-sweeps-lofts/010).
+            Err(BrepError::Unsupported("a profile with a spline segment".into()))
+        }),
+        ("05-holes-and-taps/014-tapped-1-4-20-unc-through", e(1, 47_590.570_222_74).faces(7), || through(5.1054)),
+        ("05-holes-and-taps/015-tapped-1-4-28-unf-blind", e(1, 47_766.717_110_517).faces(8), || blind(5.45)),
+        ("05-holes-and-taps/016-tapped-rc-1-2-through", e(1, 43_134.301_298_12).faces(7), || through(17.6)),
+        ("05-holes-and-taps/017-tapped-1-4-npt-through", e(1, 46_150.819_294_189).faces(7), || through(10.85)),
     ]
 }
 
@@ -448,7 +528,7 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
 }
 
 #[test]
-fn ladder_tiers_01_to_03() {
+fn ladder_tiers_01_02_03_and_05() {
     let mut passed = Vec::new();
     let cases = cases();
     for (id, want, build) in &cases {

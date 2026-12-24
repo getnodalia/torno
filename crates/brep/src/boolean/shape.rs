@@ -5,6 +5,7 @@
 use super::scene::Bounds;
 use crate::curve::Curve;
 use crate::math::{Point3, Vec3, nearest_periodic};
+use crate::quartic::Quartic;
 use crate::surface::Surface;
 use std::f64::consts::{PI, TAU};
 
@@ -55,6 +56,9 @@ impl Span {
 
     /// The parameters strictly inside the span where `P(t)·m` is extreme.
     pub fn turns(&self, m: Vec3) -> Vec<f64> {
+        if let Curve::Quartic(q) = &self.curve {
+            return self.turns_of(q, m);
+        }
         let Some((_, x, y)) = conic(&self.curve) else { return Vec::new() };
         let (a, b) = (x.dot(m), y.dot(m));
         if a.hypot(b) <= 1.0e-14 * x.norm().max(y.norm()) {
@@ -70,6 +74,29 @@ impl Span {
             }
             k += 1.0;
         }
+        out
+    }
+
+    /// [`Span::turns`] of a space curve: a change of sign of the slope between two marks, or a pair of them on
+    /// either side of the place where the slope itself turns.
+    fn turns_of(&self, q: &Quartic, m: Vec3) -> Vec<f64> {
+        let slope = |t: f64| q.jet(t)[1].dot(m);
+        let bend = |t: f64| q.jet(t)[2].dot(m);
+        let marks: Vec<(f64, f64, f64)> = q.marks(self.t0, self.t1).into_iter().map(|t| (t, slope(t), bend(t))).collect();
+        let mut out = Vec::new();
+        for w in marks.windows(2) {
+            let ((a, sa, ba), (b, sb, bb)) = (w[0], w[1]);
+            if (sa >= 0.0) != (sb >= 0.0) {
+                out.extend(zero(&slope, a, b));
+            } else if (ba >= 0.0) != (bb >= 0.0)
+                && let Some(t) = zero(&bend, a, b)
+                && (slope(t) >= 0.0) != (sa >= 0.0)
+            {
+                out.extend(zero(&slope, a, t));
+                out.extend(zero(&slope, t, b));
+            }
+        }
+        out.retain(|&t| t > self.t0 && t < self.t1);
         out
     }
 
@@ -92,6 +119,10 @@ impl Span {
             Curve::Line(_) => ends,
             Curve::Circle(c) => off(c.frame.origin) + c.radius,
             Curve::Ellipse(e) => off(e.frame.origin) + e.major,
+            Curve::Quartic(q) => {
+                let (centre, radius) = q.ball();
+                off(centre) + radius
+            }
             Curve::Nurbs(_) => f64::INFINITY,
         }
     }
@@ -110,6 +141,21 @@ impl Span {
     /// pass it on one side by all of them.
     pub fn crossings(&self, o: Point3, m: Vec3, g0: f64, g1: f64) -> Vec<f64> {
         let mut out = Vec::new();
+        if let Curve::Quartic(_) = &self.curve {
+            let above = |t: f64| (self.point(t) - o).dot(m);
+            let mut stops = vec![(self.t0, g0)];
+            stops.extend(self.turns(m).into_iter().map(|t| (t, above(t))));
+            stops.push((self.t1, g1));
+            for w in stops.windows(2) {
+                let ((s, gs), (t, gt)) = (w[0], w[1]);
+                if (gs >= 0.0) != (gt >= 0.0) {
+                    // An end point's own distance can have the other sign than the one it is given; the crossing is there then.
+                    let end = if above(s).abs() <= above(t).abs() { s } else { t };
+                    out.push(zero(&above, s, t).unwrap_or(end));
+                }
+            }
+            return out;
+        }
         match conic(&self.curve) {
             None => {
                 if (g0 >= 0.0) != (g1 >= 0.0) {
@@ -142,12 +188,13 @@ impl Span {
         out
     }
 
-    /// The parameter in the span nearest to `p` and the distance. For an ellipse and a point well off it this is
+    /// The parameter in the span nearest to `p` and the distance. For an ellipse or a space curve and a point well off it this is
     /// only a point near it, whose distance is an upper bound.
     pub fn closest(&self, p: Point3) -> (f64, f64) {
         let Some((c, x, y)) = conic(&self.curve) else {
             let t = match &self.curve {
                 Curve::Line(l) => (p - l.origin).dot(l.direction).clamp(self.t0, self.t1),
+                Curve::Quartic(q) => return self.nearest_of(p, q.parameter(p)),
                 _ => return self.curve.closest_point(p, self.t0, self.t1).map_or((self.t0, f64::INFINITY), |c| (c.t, c.distance)),
             };
             return (t, self.point(t).distance(p));
@@ -166,6 +213,11 @@ impl Span {
                 }
             }
         }
+        self.nearest_of(p, t)
+    }
+
+    /// The nearest to `p` of the two ends and of the point at `t`, a whole number of turns away, if the span has it.
+    fn nearest_of(&self, p: Point3, t: f64) -> (f64, f64) {
         let t = self.t0 + (t - self.t0).rem_euclid(TAU);
         let distance = |t: f64| self.point(t).distance(p);
         let mut best = (self.t0, distance(self.t0));
@@ -195,7 +247,13 @@ impl Span {
             (Curve::Line(_), _) => 12,
             _ => ((self.t1 - self.t0) * 48.0 / TAU).ceil().clamp(8.0, 64.0) as usize,
         };
-        let samples: Vec<(f64, f64)> = (0..=n).map(|i| self.at(i as f64 / n as f64)).map(|t| (t, f(t))).collect();
+        let mut places: Vec<f64> = (0..=n).map(|i| self.at(i as f64 / n as f64)).collect();
+        if let Curve::Quartic(q) = &self.curve {
+            places.extend(q.marks(self.t0, self.t1));
+            places.sort_by(f64::total_cmp);
+            places.dedup();
+        }
+        let samples: Vec<(f64, f64)> = places.into_iter().map(|t| (t, f(t))).collect();
         if samples.iter().all(|s| s.1.abs() <= tol) {
             return None;
         }
