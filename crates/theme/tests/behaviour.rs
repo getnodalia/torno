@@ -624,6 +624,26 @@ fn icon_stroke_constants_are_the_palette_colours() {
     }
 }
 
+#[test]
+fn planes_are_tinted_as_construction_geometry() {
+    let opaque = |c: Color32| {
+        let [r, g, b, _] = c.to_srgba_unmultiplied();
+        [r, g, b]
+    };
+    for dark in [false, true] {
+        for mode in [ColorVision::Off, ColorVision::Protan, ColorVision::Deutan, ColorVision::Tritan] {
+            let t = Tokens::themed(dark, mode);
+            assert_eq!(t.origin_plane_edge, t.construction_geom);
+            let want = opaque(t.construction_geom);
+            for fill in [t.origin_plane, t.construction_plane] {
+                assert!(fill.a() < 255);
+                let got = opaque(fill);
+                assert!(got.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4), "{got:?} vs {want:?}");
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Appearance comes from Nodalia Design
 

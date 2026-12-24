@@ -122,6 +122,10 @@ impl Tokens {
                 TEAL_RED
             }
         };
+        // Planes are construction geometry too, at their own opacity.
+        self.origin_plane = alpha(self.construction_geom, self.origin_plane.a());
+        self.origin_plane_edge = self.construction_geom;
+        self.construction_plane = alpha(self.construction_geom, self.construction_plane.a());
         let [positive, _, negative] = shades;
         self.analysis = AnalysisColors { draft: shades, access: [positive, negative], hatch: true, ..self.analysis };
         [self.figure_axis_x, self.figure_axis_y, self.figure_axis_z] = self.axes();

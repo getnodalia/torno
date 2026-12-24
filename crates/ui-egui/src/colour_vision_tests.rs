@@ -834,6 +834,9 @@ fn each_mode_changes_only_its_table() {
     const EVERY: &[&str] =
         &["analysis.access", "analysis.draft", "analysis.hatch", "figure_axis_x", "figure_axis_y", "figure_axis_z", "figure_ok", "figure_warn"];
     const RED_GREEN_LIGHT: &[&str] = &[
+        "construction_plane",
+        "origin_plane",
+        "origin_plane_edge",
         "axis_y",
         "construction_geom",
         "error",
@@ -865,6 +868,9 @@ fn each_mode_changes_only_its_table() {
         "sketch_soft",
     ];
     const BLUE_YELLOW_LIGHT: &[&str] = &[
+        "construction_plane",
+        "origin_plane",
+        "origin_plane_edge",
         "box_window",
         "construction_geom",
         "glyph_text",
@@ -876,6 +882,9 @@ fn each_mode_changes_only_its_table() {
         "sketch_lost",
     ];
     const BLUE_YELLOW_DARK: &[&str] = &[
+        "construction_plane",
+        "origin_plane",
+        "origin_plane_edge",
         "box_crossing",
         "construction_geom",
         "error",
