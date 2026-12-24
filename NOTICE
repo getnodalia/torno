@@ -11,6 +11,8 @@ design tokens and palettes), and the SolidCraft name, logo, app icon and brand k
 SolidCraft Brand and Interface Licence (LICENSE-BRAND). They may be used, changed and contributed
 to as part of SolidCraft; using them in anything else needs the maintainers' written permission.
 Third-party fonts in those folders keep their own licences.
+The theme has since been rewritten by Nodalia and `crates/theme` is now under MIT OR Apache-2.0
+(see the note in LICENSE-BRAND).
 
 Third-party material
 
