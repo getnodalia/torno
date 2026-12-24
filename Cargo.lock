@@ -3761,6 +3761,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodalia-app-icon"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=2b2b30e6b1f6b7330fb17d3b338e4d3593668240#2b2b30e6b1f6b7330fb17d3b338e4d3593668240"
+dependencies = [
+ "egui",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "png",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "nodalia-brep"
 version = "0.7.0"
 
@@ -6365,6 +6378,7 @@ dependencies = [
  "libc",
  "log",
  "muda",
+ "nodalia-app-icon",
  "nodalia-region",
  "nodalia-secrets",
  "nodalia-splash",
@@ -6768,6 +6782,7 @@ dependencies = [
  "lopdf",
  "minisign-verify",
  "nix 0.31.3",
+ "nodalia-app-icon",
  "nodalia-caption",
  "nodalia-theme",
  "nodalia-update",

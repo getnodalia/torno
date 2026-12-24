@@ -14,6 +14,13 @@ pub(super) fn appearance(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
             theme_row(app, ui);
             theme_options_row(app, ui);
         });
+        // The web build installs no icon to choose.
+        if nodalia_app_icon::installed(ui.ctx()) {
+            let language = torno_ui_text::language();
+            ui_kit::settings_section(ui, "app_icon", nodalia_app_icon::texts(language).title, |ui| {
+                nodalia_app_icon::preferences(ui, language);
+            });
+        }
         ui_kit::settings_section(ui, "viewport_logo", app.tr("prefs.appearance.viewport_logo"), |ui| {
             // The 3D view in the theme's colours, or the Light or Dark theme's (#4146).
             ui_kit::settings_form(ui, t.space_24 * 6.0 + t.space_6, |ui| {
