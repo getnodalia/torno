@@ -2498,7 +2498,8 @@ mod viewport_tests {
                 frame(&mut app, fullscreen, vec![]);
                 for name in ["appbar:file", "appbar:undo", "appbar:redo", "appbar:help"] {
                     let at = handle_at(name).unwrap();
-                    assert!((at.y - 17.0).abs() < 0.1, "{name}: {at:?}, fullscreen={fullscreen}, zoom={zoom}");
+                    let middle = torno_ui_egui::toolbar::APP_BAR_HEIGHT / 2.0;
+                    assert!((at.y - middle).abs() < 0.1, "{name}: {at:?}, fullscreen={fullscreen}, zoom={zoom}");
                 }
                 for (handle, bodies) in [("appbar:undo", 0), ("appbar:redo", 1)] {
                     let at = handle_at(handle).unwrap();
