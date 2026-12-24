@@ -31,7 +31,7 @@ truck.
 | `intersect` | Closed-form intersection of analytic surface pairs (plane, sphere, cylinder, cone): whole curves, tangent contacts, coincidence, emptiness |
 | `topology` | An arena B-rep (vertex, edge, coedge, loop, face, shell, solid) with typed ids, checked on every use |
 | `topology::edit` | Cutting an edge at a parameter, cutting a face along a chord between two of its vertices, and the exact inverses (see below) |
-| `uv` | Face loops unwrapped into the parameter plane, with pole closure, area and exact point-in-polygon |
+| `uv` | Face loops unwrapped into the parameter plane, with loops round or through a pole, area and exact point-in-polygon |
 | `check` | `Brep::validate`: an exhaustive validity checker (see below) |
 | `profile` | Planar line-and-arc profiles with holes, resolved into oriented pieces |
 | `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), revolve |
@@ -72,7 +72,7 @@ faces with holes, and so can the operands.
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-162 tests: 81 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 15 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+165 tests: 82 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 15 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -85,7 +85,8 @@ tolerance on the cases tested. It does not mean proved.
 | Curve and surface evaluation | closed forms; first derivatives against finite differences; analytic normals against `Sᵤ × Sᵥ` | derivatives `1e-6` relative (second derivatives `1e-3`, finite-difference limited); normals `1e-9`; inverse parametrisation `1e-10` |
 | Closest point | brute-force sampling and closed forms | per test |
 | Primitive volume, area, centroid (box, cylinder, cone, frustum, sphere, torus, extrudes, revolves, placed frames) | closed-form values (`πr²h`, `4πr²`, `2π²Rr²`, ...) | relative error about `1e-12` |
-| Euler characteristic and genus of every constructor | by hand (sphere V=1 E=1 F=2; torus V=1 E=2 F=1, genus 1) | exact |
+| Faces that pass a pole | spheres of four radii (0.01 to 250 mm) in three frames, one 4,800 mm from the origin; the wedge of a ball between two meridians at seven angles in two frames (`(2/3)·angle·r³`), all `validate`-clean with watertight meshes | wedge volume and area `1e-11` relative; sphere volume `1e-12`, area `1e-9` (rounding of the far, small ones) |
+| Euler characteristic and genus of every constructor | by hand (sphere V=2 E=1 F=1; torus V=1 E=2 F=1, genus 1) | exact |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
 | Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
 | Booleans of planar solids | seeded random integer boxes, chained (each result is the next operand), in four placements (two of them turned, two far from the origin or scaled), five operations each: volume, area, number of solids and shells, and (where the boundary does not touch itself) faces and vertices against unit-cell counting, 7,129 results; dense random cell clusters with many contacts, 714 results; right-angled wedges with diagonal faces, 2,075 results; boxes turned at random against clipping by half-spaces, 974 results; plus closed-form cases for flush, touching, hollow and pierced solids. Every result is `validate`-clean with a watertight mesh; none of these was refused (an empty result is an error and is counted apart) | volume and area within `1e-7` relative against cells, volume within `1e-9` relative against clipping |
@@ -100,10 +101,9 @@ tolerance on the cases tested. It does not mean proved.
 ## Scoreboard: Torno's kernel ladder
 
 `tests/ladder.rs` builds tiers 01 and 02 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 31; this crate passes 13:
+crate alone and grades them as the ladder does. The current kernel passes all 31; this crate passes 14:
 
-- 01-primitives: box, cylinder, cone, frustum, torus (001-004, 006). It makes a sphere with two faces
-  where the ladder wants one.
+- 01-primitives: all six (box, cylinder, cone, frustum, sphere, torus).
 - 02-booleans: the eight cases whose operands are all planar (001-004, 015, 016, 019, 020). The other
   17 have a cylinder, sphere or other curved face and are refused.
 
@@ -129,10 +129,15 @@ The test's list of passing cases only grows.
   `BrepError::Unsupported`). NURBS curves and surfaces exist and evaluate, nothing builds a solid
   from them yet.
 - Revolves: only full revolutions; only profiles on one side of the axis; spindle and apple tori
-  (a circle touching or crossing the axis) are refused; a loop that passes through a pole is refused.
+  (a circle touching or crossing the axis) are refused. A profile that
+  encloses a cavity on the axis (a half-ring for a hollow ball) comes out as one shell in two pieces,
+  which `validate` reports as an error.
+- A loop may pass through a pole only at a sample point (in practice at a vertex), and mass
+  properties need its edges to reach the pole along a meridian; an edge that crosses a pole between
+  its ends is not detected.
 - Extrude and revolve profiles are lines and arcs only; hole nesting is checked on polygonal
   approximations of arcs.
-- Tessellation cannot yet mesh a face on a sphere or cone whose hole touches the pole.
+- A face on a sphere or cone whose hole touches the pole is untested.
 - Faces on different surfaces are not checked against each other (no self-intersection test), and a
   void inside an outer shell is not verified to lie inside it.
 - The tessellation deviation bound is measured, not proved: the grid step is derived from the

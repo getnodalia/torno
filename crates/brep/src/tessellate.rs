@@ -13,7 +13,7 @@
 //! * A loop that closes through a **pole** (a sphere's pole, a cone's apex) gets a run of
 //!   coincident pole points and a subdivided meridian on each side; the two meridian copies share
 //!   mesh vertices, and the triangles that collapse onto the pole (two corners on the same mesh
-//!   vertex) are dropped.
+//!   vertex) are dropped. A loop that passes through a pole gets the same run of pole points.
 //!
 //! Orientation: counter-clockwise seen from outside for every face (`same_sense` decides the flip).
 //!
@@ -195,11 +195,22 @@ fn extent<'a>(points: impl Iterator<Item = &'a PolyPt>) -> (Vec2, Vec2) {
 
 /// The boundary polygon of an unwrapped loop, with the pole detour (and its subdivided meridians) when it closes through a pole.
 fn polygon(ctx: &mut Ctx, surface: &Surface, uv: &LoopUv, gids: &[u32], metric_h: (f64, f64)) -> Result<Vec<PolyPt>> {
-    let mut poly: Vec<PolyPt> = uv.points.iter().zip(gids).map(|(&uv, &gid)| PolyPt { uv, gid }).collect();
-    let (Some(closure), Some(first)) = (uv.closure, uv.points.first().copied()) else { return Ok(poly) };
-    let Some(&first_gid) = gids.first() else { return Ok(poly) };
-    let vp = closure.v_pole;
     let (hu, hv) = metric_h;
+    let pole_steps = |from: f64, to: f64| (((to - from).abs() / hu.max(1.0e-3)).ceil() as usize).clamp(2, 100_000);
+    let mut poly: Vec<PolyPt> = Vec::with_capacity(uv.points.len());
+    let mut before: Option<(Vec2, usize)> = None;
+    for (&at, &i) in uv.points.iter().zip(&uv.source) {
+        let gid = *gids.get(i).ok_or_else(|| BrepError::Tessellation("a loop and its samples do not match".into()))?;
+        if let Some((from, _)) = before.filter(|b| b.1 == i) {
+            // Along a pole the loop passes through, seen from every longitude between.
+            let steps = pole_steps(from.x, at.x);
+            poly.extend((1..steps).map(|k| PolyPt { uv: from + (at - from) * (k as f64 / steps as f64), gid }));
+        }
+        poly.push(PolyPt { uv: at, gid });
+        before = Some((at, i));
+    }
+    let (Some(closure), Some(&PolyPt { uv: first, gid: first_gid })) = (uv.closure, poly.first()) else { return Ok(poly) };
+    let vp = closure.v_pole;
     let pole = ctx.new_vertex(surface.point(first.x, vp))?;
     let meridian = (((vp - first.y).abs() / hv.max(1.0e-9)).ceil() as usize).clamp(1, 4096);
     let mut mer: Vec<u32> = Vec::with_capacity(meridian.saturating_sub(1));
@@ -215,8 +226,7 @@ fn polygon(ctx: &mut Ctx, surface: &Surface, uv: &LoopUv, gids: &[u32], metric_h
         poly.push(PolyPt { uv: Vec2::new(right_u, v), gid: g });
     }
     // The pole, seen from every longitude.
-    let steps = ((right_u - first.x).abs() / hu.max(1.0e-3)).ceil() as usize;
-    let steps = steps.clamp(2, 100_000);
+    let steps = pole_steps(right_u, first.x);
     for k in 0..=steps {
         let u = right_u + (first.x - right_u) * k as f64 / steps as f64;
         poly.push(PolyPt { uv: Vec2::new(u, vp), gid: pole });

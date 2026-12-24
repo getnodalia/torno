@@ -11,28 +11,31 @@
 //! ```
 //!
 //! The inner integral is a composite 8-point Gauss–Legendre rule (one panel suffices for the plane,
-//! cylinder and cone, whose integrands are polynomial in `v`; a panel per `π/2` for the sphere
+//! cylinder and cone, whose integrands are polynomial in `v`; a panel per `π/4` for the sphere
 //! and torus). The outer integral runs along the true edge curves, panel by panel, 8 points per
 //! panel, so no boundary is approximated by a polygon: for analytic faces the results are exact
-//! to rounding (`~1e-13` relative in the tests). A loop that closes through a pole adds the
+//! to rounding (`~1e-13` relative in the tests). A loop that closes or passes through a pole adds the
 //! horizontal run along the pole.
 //!
 //! `u′` along an edge comes from solving `γ′ = Sᵤ u′ + Sᵥ v′` in the least-squares sense, so an
-//! edge through a singular point of the parametrisation is reported instead of integrated.
+//! edge through a singular point of the parametrisation is reported instead of integrated, and so is
+//! one that reaches a pole along anything but a meridian.
 //!
 //! NURBS faces are not supported (their parameter recovery is not trustworthy enough for a
 //! boundary integral); asking for them returns [`BrepError::Unsupported`].
 
 use crate::error::{BrepError, Result};
-use crate::math::Vec3;
+use crate::math::{Vec2, Vec3};
 use crate::quad::rule8;
 use crate::surface::Surface;
 use crate::topology::{Brep, FaceId, LoopId, ShellId, SolidId};
 use crate::uv::{loop_points, loop_uv};
-use std::f64::consts::FRAC_PI_2;
+use std::f64::consts::FRAC_PI_4;
 
 /// Chord used to cut loops into the sample points that establish their parameter-space winding.
 const OUTLINE_CHORD: f64 = 1.0e-2;
+/// How far (radians) an edge may stray from its meridian next to a pole.
+const MERIDIAN_TOLERANCE: f64 = 1.0e-6;
 /// Components of the integrated quantity: volume, area, first moments about x, y and z.
 const N: usize = 5;
 
@@ -66,7 +69,7 @@ fn integrand(surface: &Surface, u: f64, s: f64) -> [f64; N] {
 fn antiderivative(surface: &Surface, u: f64, v: f64, v0: f64) -> [f64; N] {
     let span = v - v0;
     let panels = match surface {
-        Surface::Sphere(_) | Surface::Torus(_) => ((span.abs() / FRAC_PI_2).ceil() as usize).clamp(1, 4096),
+        Surface::Sphere(_) | Surface::Torus(_) => ((span.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 4096),
         _ => 1,
     };
     let rule = rule8();
@@ -90,7 +93,14 @@ fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bo
     let outline = loop_uv(surface, &pts, same_sense)?;
     let first = *outline.points.first().ok_or_else(|| BrepError::degenerate("empty loop"))?;
     let v0 = first.y;
-    let mut last = first;
+    // Where the loop leaves every sample, and whether the sample is a pole.
+    let mut leaves: Vec<(Vec2, bool)> = vec![(first, false); pts.len()];
+    for (k, (&uv, &i)) in outline.points.iter().zip(&outline.source).enumerate() {
+        if let Some(slot) = leaves.get_mut(i) {
+            *slot = (uv, k > 0 && outline.source.get(k - 1) == Some(&i));
+        }
+    }
+    let mut sample = 0;
     let mut total = [0.0; N];
     let rule = rule8();
     for &c in &brep.loop_(loop_id)?.coedges {
@@ -105,6 +115,13 @@ fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bo
             1.0
         };
         for (a, b) in panels {
+            // The panels of the loop run between its samples, in the same order.
+            let Some(&(from, from_pole)) = leaves.get(sample) else {
+                return Err(BrepError::topology("a loop and its samples do not match"));
+            };
+            sample += 1;
+            let along_meridian = from_pole || leaves.get(sample % leaves.len()).is_some_and(|l| l.1);
+            let mut last = from;
             let (half, mid) = (0.5 * (b - a), 0.5 * (a + b));
             for (x, w) in rule.nodes.iter().zip(&rule.weights) {
                 let t = mid + half * x;
@@ -112,6 +129,9 @@ fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bo
                 let d = edge.curve.derivative(t);
                 let uv = surface.parameters(p, Some(last))?;
                 last = uv;
+                if along_meridian && (uv.x - from.x).abs() > MERIDIAN_TOLERANCE {
+                    return Err(BrepError::unsupported("an edge reaches a pole of its surface other than along a meridian"));
+                }
                 let (su, sv) = surface.partials(uv.x, uv.y);
                 let (e, f, g) = (su.dot(su), su.dot(sv), sv.dot(sv));
                 let det = e * g - f * f;
@@ -126,10 +146,10 @@ fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bo
             }
         }
     }
-    if let Some(closure) = outline.closure {
-        let (u_from, u_to) = (closure.first_unwrapped.x, first.x);
+    let closing = outline.closure.map(|c| (Vec2::new(c.first_unwrapped.x, c.v_pole), Vec2::new(first.x, c.v_pole)));
+    for (from, to) in outline.pole_runs().chain(closing) {
         for (k, slot) in total.iter_mut().enumerate() {
-            *slot += rule.composite(u_from, u_to, 8, |u| antiderivative(surface, u, closure.v_pole, v0)[k]);
+            *slot += rule.composite(from.x, to.x, 8, |u| antiderivative(surface, u, from.y, v0)[k]);
         }
     }
     Ok(total)

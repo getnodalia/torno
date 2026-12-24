@@ -25,6 +25,7 @@ const PASSING: &[&str] = &[
     "01-primitives/002-cylinder",
     "01-primitives/003-cone",
     "01-primitives/004-frustum",
+    "01-primitives/005-sphere",
     "01-primitives/006-torus",
     "02-booleans/001-coincident-face-join",
     "02-booleans/002-coplanar-overlap-join",

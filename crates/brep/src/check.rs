@@ -2,8 +2,8 @@
 //! The validity checker: [`Brep::validate`].
 //!
 //! It never stops at the first problem and never panics: every failed check becomes a
-//! [`Finding`] in the [`Report`], and a check that cannot be made (a NURBS face, a loop through a
-//! pole, a face too large to test for crossings) is a [`Severity::Note`] saying what was *not*
+//! [`Finding`] in the [`Report`], and a check that cannot be made (a NURBS face, a loop that
+//! only just misses a pole, a face too large to test for crossings) is a [`Severity::Note`] saying what was *not*
 //! verified. A B-rep is valid when there is no [`Severity::Error`].
 //!
 //! What is checked:
