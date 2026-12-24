@@ -49,7 +49,7 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
     let caps = canvas_caps(app);
     let has_sheet = crate::drawing_workspace::active(app) && crate::drawing_sheet_page::active_sheet(app).is_some();
     let shown = |slot: &Slot| caps.shows(slot) && (slot.id != SHEET_ZOOM || has_sheet);
-    let mut bar = measure(content, &prefs, &shown, &label_width);
+    let mut bar = measure(content, &prefs, shown, label_width);
     if app.universal_panel_frame().is_none() || !bar.rect.is_positive() {
         return bar;
     }
@@ -68,7 +68,7 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
         let free = region.place_footprint(size, at, apart).or_else(|| region.place_footprint(size, at, t.space_4))?;
         Some(bar.moved_to(crate::panel_runtime::egui_rect(free).min))
     };
-    let measured = |content: Rect, prefs: &NavigationBar| Some(measure(content, prefs, &shown, &label_width)).filter(|bar| bar.rect.is_positive());
+    let measured = |content: Rect, prefs: &NavigationBar| Some(measure(content, prefs, shown, label_width)).filter(|bar| bar.rect.is_positive());
     // The most room `along` the bar in a free piece at least `across` deep.
     let longest = |across: f32, side: bool| {
         let pieces = region.free.iter().map(|piece| (piece.size.width - 2.0 * t.space_4, piece.size.height - 2.0 * t.space_4));
@@ -82,7 +82,7 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
     if bar.edge.is_side() {
         // A shorter column, and then a row along the bottom.
         let content = ui_kit::nav_bar_layout::content_for_column(content, bar.edge, longest(metrics.height(), true));
-        if let Some(placed) = measured(content, &prefs).filter(|shorter| shorter.edge == bar.edge).and_then(&place) {
+        if let Some(placed) = measured(content, &prefs).filter(|shorter| shorter.edge == bar.edge).and_then(place) {
             return placed;
         }
     }
@@ -91,7 +91,7 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
     let least = metrics.height() + 2.0 * ui_kit::NAV_EDGE;
     for width in [content.width(), longest(metrics.height(), false) + 2.0 * ui_kit::NAV_EDGE, least] {
         let content = Rect::from_min_size(content.min, vec2(width.min(content.width()), content.height()));
-        if let Some(placed) = measured(content, &row).and_then(&place) {
+        if let Some(placed) = measured(content, &row).and_then(place) {
             return placed;
         }
     }

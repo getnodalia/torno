@@ -17,6 +17,8 @@ fn blocks() -> Harness {
     h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
     h.app.run("solid.box", json!({"length": 20, "width": 30, "height": 20, "corner": [50, 0, 0], "body_name": "Other"})).unwrap();
     h.step(&json!({"call": "ui.view", "params": {"view": "top"}})).unwrap();
+    // Further away than the view fits them, clear of the dialog and of the 3D controls beside it.
+    h.app.cam.distance *= 1.25;
     h.settle();
     h
 }
@@ -147,7 +149,7 @@ fn with_several_holes_on_a_face_each_has_a_marker_that_drags_or_takes_out_only_i
     if let Some(crate::dialogs::Kind::Hole { diameter, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
         *diameter = "0.5 mm".into();
     }
-    let spots = [Vec3::new(8.0, 8.0, 20.0), Vec3::new(20.0, 22.0, 20.0), Vec3::new(32.0, 8.0, 20.0)];
+    let spots = [Vec3::new(8.0, 8.0, 20.0), Vec3::new(20.0, 22.0, 20.0), Vec3::new(33.0, 8.0, 20.0)];
     for p in spots {
         let at = screen(&mut h, p);
         h.step(&json!({"click": at})).unwrap();

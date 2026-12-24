@@ -1,49 +1,35 @@
-//! The right-click menu of the kit's text fields (#8875): Cut, Copy, Paste and Select All, the
-//! edits Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+A make, for the mouse, a pen or a touch screen.
+//! The menu a right click opens in a text field: Cut, Copy, Paste and Select All.
 //!
-//! Every kit text field calls [`menu`] right after drawing its editor, with the text it edits, so
-//! the menu acts on that text in the same frame: the caller sees the change in `changed()` as if
-//! it were typed, and a field that commits when it loses focus (a sketch dimension, a rename)
-//! keeps it, because the menu gives the focus back. Paste goes through the text buffer's own
-//! insert with the field's character limit, and a single-line field turns line breaks into
-//! spaces, as the keyboard's paste does. A password is never copied.
-//!
-//! A right press moves egui's cursor to the press, as a left press does; a press inside the
-//! selection keeps the selection instead, so Copy and Cut take what was selected.
-//!
-//! The clipboard's text is read once, when the menu opens, to know whether Paste has anything to
-//! paste. The browser only hands its clipboard to a paste the user makes (Ctrl+V), so in the web
-//! app Paste stays disabled and the shortcut beside it says how.
-
+//! A field calls [`menu`] once its editor is drawn. The menu edits the same text the field does and
+//! marks its response changed, so for the caller it is as if it had been typed. Afterwards the
+//! field has the keyboard again; if it lost it, a rename or a dimension would take the click for
+//! the end of the edit.
+use crate::{LIST_W, Menu, MenuItem, chord_label};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
-use egui::{Response, TextBuffer, Ui};
+use egui::{Context, Id, Key, Modifiers, PointerButton, Response, TextBuffer, Ui};
+use std::borrow::Cow;
 
-/// What a field's menu may do with its text, besides what the buffer itself allows
-/// (`TextBuffer::is_mutable`: a read-only text offers Copy and Select All only).
+/// What a field is, as far as its text goes.
 #[derive(Clone, Copy, Debug)]
 pub struct Field {
-    /// A password: its text is never copied or cut.
+    /// A password, which never leaves the field.
     pub secret: bool,
-    /// More than one line: a pasted line break stays a line break.
+    /// Keeps the line breaks of what is pasted.
     pub multiline: bool,
-    /// The most characters the field holds (`TextEdit::char_limit`).
+    /// The most characters it takes.
     pub limit: usize,
 }
 
 impl Field {
-    /// A single-line field without a character limit.
     pub const LINE: Self = Self { secret: false, multiline: false, limit: usize::MAX };
-    /// A multiline field without a character limit.
-    pub const LINES: Self = Self { secret: false, multiline: true, limit: usize::MAX };
+    pub const LINES: Self = Self { multiline: true, ..Self::LINE };
 
-    /// This field, holding at most `limit` characters.
     pub const fn limited(self, limit: usize) -> Self {
         Self { limit, ..self }
     }
 }
 
-/// One entry of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edit {
     Cut,
@@ -55,240 +41,232 @@ pub enum Edit {
 impl Edit {
     pub const ALL: [Self; 4] = [Self::Cut, Self::Copy, Self::Paste, Self::SelectAll];
 
-    /// The menu row's id (`menu:<id>` in scenarios), message, icon and shortcut.
-    fn row(self) -> (&'static str, &'static str, &'static str, &'static str) {
+    /// Its row of the menu: the id, the message, the icon and the keys that do the same.
+    fn row(self) -> [&'static str; 4] {
         match self {
-            Self::Cut => ("text_cut", "ui.cut", "cut", "Ctrl+X"),
-            Self::Copy => ("text_copy", "ui.copy", "copy", "Ctrl+C"),
-            Self::Paste => ("text_paste", "ui.paste", "paste", "Ctrl+V"),
-            Self::SelectAll => ("text_select_all", "ui.select_all", "", "Ctrl+A"),
+            Self::Cut => ["text_cut", "ui.cut", "cut", "Ctrl+X"],
+            Self::Copy => ["text_copy", "ui.copy", "copy", "Ctrl+C"],
+            Self::Paste => ["text_paste", "ui.paste", "paste", "Ctrl+V"],
+            Self::SelectAll => ["text_select_all", "ui.select_all", "", "Ctrl+A"],
         }
     }
 }
 
-/// What the field's state allows now.
+/// What there is to work with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct State {
-    /// The text can change (not read-only, not disabled).
     pub editable: bool,
-    /// Some characters are selected.
     pub selected: bool,
-    /// The text is a password.
     pub secret: bool,
-    /// The clipboard holds text to paste.
     pub pastable: bool,
-    /// The field holds some text.
+    /// The field is not empty.
     pub text: bool,
 }
 
-/// Whether `edit` can be chosen in a field in `state`.
+/// Whether `edit` would do something.
 pub fn enabled(edit: Edit, state: State) -> bool {
+    let takes = state.selected && !state.secret;
     match edit {
-        Edit::Cut => state.editable && state.selected && !state.secret,
-        Edit::Copy => state.selected && !state.secret,
-        Edit::Paste => state.editable && state.pastable,
+        Edit::Cut => takes && state.editable,
+        Edit::Copy => takes,
+        Edit::Paste => state.pastable && state.editable,
         Edit::SelectAll => state.text,
     }
 }
 
-/// The result of an [`apply`]: the selection after it, the text for the clipboard, and whether
-/// the text changed.
+/// What came of an edit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
     pub range: CCursorRange,
+    /// For the clipboard.
     pub copied: Option<String>,
     pub changed: bool,
 }
 
-/// `range` within a text of `len` characters: a stale selection never reaches past the end.
-fn clamp(range: CCursorRange, len: usize) -> CCursorRange {
-    let at = |c: CCursor| CCursor::new(c.index.0.min(len));
-    CCursorRange { primary: at(range.primary), secondary: at(range.secondary), h_pos: None }
+/// `range` in a text that may have got shorter since.
+fn within(range: CCursorRange, chars: usize) -> CCursorRange {
+    let [a, b] = [range.primary, range.secondary].map(|cursor| CCursor::new(cursor.index.0.min(chars)));
+    CCursorRange { primary: a, secondary: b, h_pos: None }
 }
 
-/// Make `edit` on `text` with `range` selected (None: the caret at the end), pasting `clip`.
-/// Does nothing that [`enabled`] would refuse.
+/// Edits `text` where `range` is, or at its end without one. What cannot be done is not.
 pub fn apply(text: &mut dyn TextBuffer, range: Option<CCursorRange>, edit: Edit, clip: Option<&str>, field: Field) -> Done {
-    let len = text.as_str().chars().count();
-    let range = range.map_or_else(|| CCursorRange::one(CCursor::new(len)), |r| clamp(r, len));
-    let selected = !range.is_empty();
-    let copyable = selected && !field.secret;
-    let unchanged = |range, copied| Done { range, copied, changed: false };
+    let chars = text.as_str().chars().count();
+    let end = CCursor::new(chars);
+    let range = range.map_or(CCursorRange::one(end), |range| within(range, chars));
+    let taken = (!range.is_empty() && !field.secret).then(|| range.slice_str(text.as_str()).to_owned());
+    let mut done = Done { range, copied: None, changed: false };
     match edit {
-        Edit::SelectAll => unchanged(CCursorRange::two(CCursor::new(0), CCursor::new(len)), None),
-        Edit::Copy => unchanged(range, copyable.then(|| range.slice_str(text.as_str()).to_owned())),
-        Edit::Cut if copyable && text.is_mutable() => {
-            let copied = range.slice_str(text.as_str()).to_owned();
-            let at = text.delete_selected(&range);
-            Done { range: CCursorRange::one(at), copied: Some(copied), changed: true }
+        Edit::SelectAll => done.range = CCursorRange::two(CCursor::new(0), end),
+        Edit::Copy => done.copied = taken,
+        Edit::Cut => {
+            if taken.is_some() && text.is_mutable() {
+                done = Done { range: CCursorRange::one(text.delete_selected(&range)), copied: taken, changed: true };
+            }
         }
-        Edit::Paste if text.is_mutable() => {
-            let Some(clip) = clip.filter(|c| !c.is_empty()) else { return unchanged(range, None) };
-            let before = text.as_str().to_owned();
-            let mut at = text.delete_selected(&range);
-            let line;
-            let insert = if field.multiline {
-                clip
-            } else {
-                line = clip.replace(['\r', '\n'], " ");
-                &line
-            };
-            text.insert_text_at(&mut at, insert, field.limit);
-            let changed = text.as_str() != before;
-            Done { range: CCursorRange::one(at), copied: None, changed }
+        Edit::Paste => {
+            let words = clip.unwrap_or_default();
+            if !words.is_empty() && text.is_mutable() {
+                let words = if field.multiline { Cow::from(words) } else { words.replace(['\r', '\n'], " ").into() };
+                let before = text.as_str().to_owned();
+                let mut at = text.delete_selected(&range);
+                text.insert_text_at(&mut at, &words, field.limit);
+                done = Done { range: CCursorRange::one(at), copied: None, changed: text.as_str() != before };
+            }
         }
-        Edit::Cut | Edit::Paste => unchanged(range, None),
+    }
+    done
+}
+
+/// What is kept of a field from one frame to the next.
+#[derive(Clone, Default)]
+struct Kept {
+    /// Its selection the last time it had the keyboard.
+    last: Option<CCursorRange>,
+    /// The selection the right button went down on, while it is down.
+    pressed: Option<CCursorRange>,
+    /// The clipboard when the menu opened.
+    clip: Option<String>,
+}
+
+impl Kept {
+    fn key(field: Id) -> Id {
+        field.with("torno_text_menu")
+    }
+
+    fn of(ctx: &Context, field: Id) -> Self {
+        ctx.data(|data| data.get_temp(Self::key(field))).unwrap_or_default()
+    }
+
+    fn keep(self, ctx: &Context, field: Id) {
+        ctx.data_mut(|data| data.insert_temp(Self::key(field), self));
+    }
+
+    /// The selection of the field, a text of `chars` characters.
+    ///
+    /// The right button moves the caret as the left one does, except on the selection: that stays,
+    /// since it is what the menu is wanted for.
+    fn selection(&mut self, ui: &Ui, response: &Response, chars: usize) -> Option<CCursorRange> {
+        let mut state = TextEditState::load(ui.ctx(), response.id)?;
+        let now = state.cursor.char_range().map(|range| within(range, chars));
+        let last = self.last.map(|range| within(range, chars));
+        let (pressed, down) = ui.input(|input| (input.pointer.button_pressed(PointerButton::Secondary), input.pointer.secondary_down()));
+        if !down {
+            self.pressed = None;
+        } else if pressed && response.contains_pointer() {
+            self.pressed = last.zip(now).and_then(|(last, now)| {
+                let [from, to] = last.sorted_cursors();
+                let on_it = (from.index..=to.index).contains(&now.primary.index);
+                (on_it && !last.is_empty()).then_some(last)
+            });
+        }
+        if let Some(range) = self.pressed {
+            state.cursor.set_char_range(Some(range));
+            state.store(ui.ctx(), response.id);
+        }
+        let focused = response.has_focus();
+        // A click in the menu takes the keyboard from the field, and egui 0.37 forgets the
+        // selection of a field without it (emilk/egui#8763): the row acts on the last one.
+        let range = self.pressed.or(if focused { now } else { last.or(now) });
+        self.last = range.filter(|_| focused);
+        range
     }
 }
 
-/// The field's selection a frame ago, while it has focus.
-const LAST: &str = "sc_text_menu_last";
-/// The selection a right press landed in, kept while the button is down.
-const KEPT: &str = "sc_text_menu_kept";
-/// The clipboard's text, read when the menu opened.
-const CLIP: &str = "sc_text_menu_clip";
-/// The field whose menu is open, and the pass that drew it.
-const OPEN: &str = "sc_text_menu_open";
+/// The field with its menu open, and the pass it was drawn in.
+fn open_key() -> Id {
+    Id::unique("torno_text_menu_open")
+}
 
-/// Whether `field`'s menu is open (drawn this pass). An expression field's suggestions wait
-/// meanwhile, rather than cover the menu.
-pub fn menu_open(ctx: &egui::Context, field: egui::Id) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<(egui::Id, u64)>(egui::Id::unique(OPEN))).is_some_and(|(id, drawn)| id == field && drawn == pass)
+/// Whether the menu of `field` is open. The suggestions of an expression wait then.
+pub fn menu_open(ctx: &Context, field: Id) -> bool {
+    // The pass is read first: the context is locked while its data is.
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|data| data.get_temp(open_key())) == Some((field, now))
 }
 
 #[cfg(test)]
 thread_local! {
-    /// What the tests' clipboard holds: tests never read the system clipboard.
+    /// The clipboard of the tests, which leave the computer's alone.
     pub static TEST_CLIPBOARD: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The system clipboard's text, if it holds any.
+#[cfg(test)]
 fn clipboard_text() -> Option<String> {
-    #[cfg(test)]
-    {
-        TEST_CLIPBOARD.with(|c| c.borrow().clone())
-    }
-    #[cfg(all(not(test), not(target_arch = "wasm32")))]
-    {
-        arboard::Clipboard::new().and_then(|mut c| c.get_text()).ok().filter(|t| !t.is_empty())
-    }
-    #[cfg(all(not(test), target_arch = "wasm32"))]
-    {
-        None
-    }
+    TEST_CLIPBOARD.with_borrow(Clone::clone)
 }
 
-/// The field's selection now, after keeping the one a right press landed in.
-fn keep_selection(ui: &Ui, response: &Response, len: usize) -> Option<CCursorRange> {
-    let (ctx, id) = (ui.ctx(), response.id);
-    let mut state = TextEditState::load(ctx, id)?;
-    let now = state.cursor.char_range().map(|r| clamp(r, len));
-    let (pressed, down) = ui.input(|i| (i.pointer.button_pressed(egui::PointerButton::Secondary), i.pointer.secondary_down()));
-    let last = ctx.data(|d| d.get_temp::<CCursorRange>(id.with(LAST))).map(|r| clamp(r, len));
-    let mut kept = ctx.data(|d| d.get_temp::<CCursorRange>(id.with(KEPT)));
-    if pressed && response.contains_pointer() {
-        // The press put the caret where it landed; inside the selection, the selection stays.
-        let inside = |selection: &CCursorRange| {
-            let [min, max] = selection.sorted_cursors();
-            now.is_some_and(|n| (min.index..=max.index).contains(&n.primary.index))
-        };
-        kept = last.filter(|l| !l.is_empty() && inside(l));
-    }
-    if !down {
-        kept = None;
-    }
-    // Read before `data_mut`: both lock the context's memory.
-    let focused = response.has_focus();
-    let range = match kept {
-        Some(keep) => {
-            state.cursor.set_char_range(Some(keep));
-            state.store(ctx, id);
-            Some(keep)
-        }
-        // The click on a menu row took the focus before the field drew, and egui 0.37 drops an
-        // unfocused field's selection: the row acts on the selection of the last focused frame.
-        // Drop once emilk/egui#8763 is fixed.
-        None if !focused => last.or(now),
-        None => now,
-    };
-    ctx.data_mut(|d| {
-        match kept {
-            Some(keep) => {
-                d.insert_temp(id.with(KEPT), keep);
-            }
-            None => d.remove::<CCursorRange>(id.with(KEPT)),
-        }
-        match range.filter(|_| focused) {
-            Some(range) => {
-                d.insert_temp(id.with(LAST), range);
-            }
-            None => d.remove::<CCursorRange>(id.with(LAST)),
-        }
-    });
-    range
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+fn clipboard_text() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
 }
 
-/// The right-click menu of the text field `response` draws, editing `text`: call it right after
-/// adding the field's `TextEdit`. A change made from the menu marks `response` changed.
+/// A browser only gives its clipboard to its own paste: there the menu names the keys.
+#[cfg(all(not(test), target_arch = "wasm32"))]
+fn clipboard_text() -> Option<String> {
+    None
+}
+
+/// The menu of the field `response`, which edits `text`. To be called right after drawing it.
 pub fn menu(ui: &Ui, response: &mut Response, text: &mut dyn TextBuffer, field: Field) {
-    let id = response.id;
-    let len = text.as_str().chars().count();
+    let (ctx, id) = (ui.ctx(), response.id);
+    let chars = text.as_str().chars().count();
     if response.has_focus() {
-        super::keyboard_focus::note_focused_text(ui.ctx(), id, len);
+        crate::keyboard_focus::note_focused_text(ctx, id, chars);
     }
-    let range = keep_selection(ui, response, len);
+    let mut kept = Kept::of(ctx, id);
+    let range = kept.selection(ui, response, chars);
     if response.secondary_clicked() {
-        let clip = clipboard_text();
-        ui.ctx().data_mut(|d| d.insert_temp(id.with(CLIP), clip));
+        kept.clip = clipboard_text().filter(|words| !words.is_empty());
     }
-    let clip = || ui.ctx().data(|d| d.get_temp::<Option<String>>(id.with(CLIP))).flatten();
     let state = State {
-        editable: text.is_mutable() && ui.is_enabled(),
-        selected: range.is_some_and(|r| !r.is_empty()),
+        editable: ui.is_enabled() && text.is_mutable(),
+        selected: range.is_some_and(|range| !range.is_empty()),
         secret: field.secret,
-        pastable: clip().is_some_and(|c| !c.is_empty()),
-        text: len > 0,
+        pastable: kept.clip.is_some(),
+        text: chars > 0,
     };
     let mut picked = None;
-    let open = super::Menu::context(response, |ui| {
-        super::Menu::show(ui, super::LIST_W, |ui| {
-            for edit in Edit::ALL {
-                let (row, message, icon, key) = edit.row();
-                let shortcut = super::chord_label(key);
-                let mut item = super::MenuItem::new(row, torno_ui_text::tr(message), icon);
-                item.shortcut = &shortcut;
-                item.enabled = enabled(edit, state);
-                if item.show(ui).clicked() && item.enabled {
-                    picked = Some(edit);
-                    ui.close();
-                }
-            }
-        });
-    })
-    .is_some();
-    if open {
-        let pass = ui.ctx().cumulative_pass_nr();
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(OPEN), (id, pass)));
+    let menu = Menu::context(response, |ui| Menu::show(ui, LIST_W, |ui| picked = rows(ui, state)));
+    if menu.is_some() {
+        let now = ctx.cumulative_pass_nr();
+        ctx.data_mut(|data| data.insert_temp(open_key(), (id, now)));
+        // Escape is for the menu: the field, and the dialog it is in, do not get it.
+        if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+            ctx.memory_mut(|memory| memory.request_focus(id));
+        }
     }
-    if open && ui.ctx().input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
-        // Esc closes the menu alone: the field keeps its focus, and its owner (a dimension's box,
-        // a dialog) never sees the key that would cancel it.
-        ui.ctx().memory_mut(|m| m.request_focus(id));
+    if let Some(edit) = picked {
+        let done = apply(text, range, edit, kept.clip.as_deref(), field);
+        let mut editor = TextEditState::load(ctx, id).unwrap_or_default();
+        editor.cursor.set_char_range(Some(done.range));
+        editor.store(ctx, id);
+        kept.last = Some(done.range);
+        if let Some(words) = done.copied {
+            ctx.copy_text(words);
+        }
+        if done.changed {
+            response.mark_changed();
+        }
+        ctx.memory_mut(|memory| memory.request_focus(id));
     }
-    let Some(edit) = picked else { return };
-    let done = apply(text, range, edit, clip().as_deref(), field);
-    let ctx = ui.ctx();
-    if let Some(copied) = done.copied {
-        ctx.copy_text(copied);
+    kept.keep(ctx, id);
+}
+
+/// The rows of the menu. Returns the one picked.
+fn rows(ui: &mut Ui, state: State) -> Option<Edit> {
+    let mut picked = None;
+    for edit in Edit::ALL {
+        let [row, message, icon, keys] = edit.row();
+        let keys = chord_label(keys);
+        let enabled = enabled(edit, state);
+        let mut item = MenuItem::new(row, torno_ui_text::tr(message), icon);
+        item.shortcut = &keys;
+        item.enabled = enabled;
+        if item.show(ui).clicked() && enabled {
+            picked = Some(edit);
+            ui.close();
+        }
     }
-    let mut state = TextEditState::load(ctx, id).unwrap_or_default();
-    state.cursor.set_char_range(Some(done.range));
-    state.store(ctx, id);
-    ctx.data_mut(|d| d.insert_temp(id.with(LAST), done.range));
-    // The menu's click took the focus: give it back, so the field neither commits nor closes.
-    ctx.memory_mut(|m| m.request_focus(id));
-    if done.changed {
-        response.mark_changed();
-    }
+    picked
 }

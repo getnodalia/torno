@@ -171,12 +171,12 @@ pub fn program(name: &str, steps: &[Step], dialect: Dialect, setup: &Setup) -> R
         if !(step.safe_z.is_finite() && step.safe_z > 0.0 && step.safe_z <= crate::MAX_HEIGHT) {
             return Err(at(invalid("the safe height must be a positive number.")));
         }
-        if let Some(other) = steps.iter().take(i).find(|s| s.number == step.number && (s.tool.diameter - step.tool.diameter).abs() > 1e-9) {
+        if let Some(other) = steps.iter().take(i).find(|s| s.number == step.number && size(s.tool) != size(step.tool)) {
             return Err(at(CamError::Invalid(format!(
-                "T{} is {} mm across here and {} mm before; give each tool its own number.",
+                "T{} has {} here and {} before; give each tool its own number.",
                 step.number,
-                num(step.tool.diameter),
-                num(other.tool.diameter)
+                size(step.tool),
+                size(other.tool)
             ))));
         }
         if dialect == Dialect::Grbl && steps.first().is_some_and(|s| s.number != step.number) {
@@ -197,7 +197,7 @@ pub fn program(name: &str, steps: &[Step], dialect: Dialect, setup: &Setup) -> R
         }
         let _ = writeln!(out, "({})", comment(step.name));
         if changed && dialect == Dialect::Iso {
-            let _ = writeln!(out, "T{} M6 (diameter {})", step.number, num(step.tool.diameter));
+            let _ = writeln!(out, "T{} M6 ({})", step.number, size(step.tool));
         }
         if changed || before.is_none_or(|b| num(b.tool.spindle_rpm) != num(step.tool.spindle_rpm)) {
             let _ = writeln!(out, "S{} M3", num(step.tool.spindle_rpm));
@@ -224,6 +224,12 @@ pub fn post(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dial
     render(name, tool, path, safe_z, dialect, &Setup::default())
 }
 
+/// What the operator has to load: a ball where a flat end mill is meant cuts something else.
+fn size(tool: &Tool) -> String {
+    let round = if tool.corner > 0.0 { format!(", corner radius {}", num(tool.corner)) } else { String::new() };
+    format!("diameter {}{round}", num(tool.diameter))
+}
+
 fn head(out: &mut String, name: &str, setup: &Setup) {
     let _ = writeln!(out, "({})", comment(name));
     let _ = writeln!(out, "(Made by Torno; units millimetres, stock top at Z0)");
@@ -245,7 +251,7 @@ fn render(name: &str, tool: &Tool, path: &Toolpath, safe_z: f64, dialect: Dialec
     head(&mut out, name, setup);
     let _ = writeln!(out, "G0 Z{}", num(safe_z));
     if dialect == Dialect::Iso {
-        let _ = writeln!(out, "T1 M6 (diameter {})", num(tool.diameter));
+        let _ = writeln!(out, "T1 M6 ({})", size(tool));
     }
     let _ = writeln!(out, "S{} M3", num(tool.spindle_rpm));
     // Moving the axis without the spindle reversing would wreck a tap, so the program says that the

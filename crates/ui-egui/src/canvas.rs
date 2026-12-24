@@ -2408,6 +2408,8 @@ mod tests {
     #[test]
     fn a_value_box_keeps_clear_of_the_handles() {
         let mut h = crate::scenario::Harness::new();
+        // The picks below are model points near the right edge, where the column of 3D controls stands.
+        h.call("ui.prefs", serde_json::json!({"navigation_bar":{"edge":"bottom"}}));
         h.run(&serde_json::json!([
             {"call": "engine.execute", "params": {"command": "solid.box", "params": {"length": 20, "width": 30, "height": 10}}},
             {"call": "ui.view", "params": {"view": "iso"}},

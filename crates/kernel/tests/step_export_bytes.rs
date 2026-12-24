@@ -49,11 +49,9 @@ fn fixtures(root: &std::path::Path) -> Vec<String> {
     out
 }
 
-/// Fixtures whose export is written but does not read back: a face that winds round its axis more
-/// than a turn is written on its multi-turn spline form, and the reader makes no pcurves on a
-/// spline form that overlaps itself (its edge's pcurve comes out on another sheet, 6 mm off).
-/// The export's bytes are still pinned below. Tracked in #17080. Shrinks only.
-const NO_READ_BACK: &[&str] = &["tests/step-regressions/thread_crest_band.step"];
+/// Fixtures whose export is written but does not read back. Empty: the last one, a thread's crest
+/// that winds more than a turn, is written as its cylinder now and reads back. Shrinks only.
+const NO_READ_BACK: &[&str] = &[];
 
 /// (fixture, digest of its export) as written before the move, plus new fixtures; the torus-ring spline
 /// is now an exact torus (#16297), and an edge on a rational spline that is exactly a circular arc
@@ -100,7 +98,7 @@ const DIGESTS: &[(&str, &str)] = &[
     ("tests/step-regressions/cylinder_spline_rims.step", "1adf7c4eaac57500"),
     ("tests/step-regressions/hole_round_revolved.step", "aa06d5eb8ce2b346"),
     ("tests/step-regressions/rod_doubled_edge.step", "594ef41434879021"),
-    ("tests/step-regressions/thread_crest_band.step", "b772f64a89fef578"),
+    ("tests/step-regressions/thread_crest_band.step", "45942d60b87d3a40"),
     ("tests/step-regressions/tiny_rounds_coarse_tolerance.step", "c8ea13c73c62132f"),
     ("tests/step-regressions/torus_patch_and_rest.step", "ce78a844922b2455"),
     ("tests/step-regressions/torus_patch_and_rest_revolved.step", "0f230b151c21545c"),

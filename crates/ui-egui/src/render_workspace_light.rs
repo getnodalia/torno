@@ -609,7 +609,7 @@ pub(super) fn lighting(app: &mut SolveApp, ui: &mut egui::Ui) {
                         &labels.iter().map(String::as_str).collect::<Vec<_>>(),
                         ui_kit::Segments {
                             compact: true,
-                            disabled: &disabled,
+                            disabled_reasons: &disabled,
                             targets: &["render:lighting:preset", "render:lighting:custom"],
                             ..Default::default()
                         },
@@ -976,7 +976,7 @@ pub(super) fn editor(app: &mut SolveApp, ui: &mut egui::Ui, id: &str) {
                 &labels.iter().map(String::as_str).collect::<Vec<_>>(),
                 ui_kit::Segments {
                     compact: true,
-                    disabled: &disabled,
+                    disabled_reasons: &disabled,
                     targets: &["render:light:type:area", "render:light:type:point", "render:light:type:spot", "render:light:type:directional"],
                     ..Default::default()
                 },

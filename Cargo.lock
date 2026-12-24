@@ -1904,7 +1904,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "bytemuck",
  "emath",
@@ -1939,7 +1939,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -1976,7 +1976,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "accesskit",
  "ahash",
@@ -1997,7 +1997,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2016,7 +2016,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -2043,7 +2043,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2087,7 +2087,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "bytemuck",
  "serde",
@@ -2174,7 +2174,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2201,7 +2201,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 
 [[package]]
 name = "equivalent"
@@ -3762,16 +3762,16 @@ dependencies = [
 
 [[package]]
 name = "nodalia-brep"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "nodalia-cam"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "nodalia-caption"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=e862fd8e6151bde3903a45d0f659fd0087652011#e862fd8e6151bde3903a45d0f659fd0087652011"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=000fba1a5442f962e57dbd81fa456542a847516a#000fba1a5442f962e57dbd81fa456542a847516a"
 dependencies = [
  "egui",
  "windows-sys 0.59.0",
@@ -3779,11 +3779,11 @@ dependencies = [
 
 [[package]]
 name = "nodalia-pline"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "nodalia-plugin"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3793,7 +3793,7 @@ dependencies = [
 
 [[package]]
 name = "nodalia-plugin-wasm"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "cap-std",
  "log",
@@ -3801,6 +3801,16 @@ dependencies = [
  "serde_json",
  "wasmtime",
  "wat",
+]
+
+[[package]]
+name = "nodalia-region"
+version = "0.1.0-alpha.1"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=52cb30424ba9668129deaf54a210c6ba4ea83802#52cb30424ba9668129deaf54a210c6ba4ea83802"
+dependencies = [
+ "objc2-foundation 0.3.2",
+ "web-sys",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3812,9 +3822,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodalia-splash"
+version = "0.2.0-alpha.1"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=b015b4a21a26275705ae4d8d24bdbe20ecb3936d#b015b4a21a26275705ae4d8d24bdbe20ecb3936d"
+dependencies = [
+ "egui",
+ "image",
+]
+
+[[package]]
 name = "nodalia-theme"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=b85d38dfd8a75385ab56b4bd0f808481564b759b#b85d38dfd8a75385ab56b4bd0f808481564b759b"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=6490305087db537ea9245ae086d979b614345979#6490305087db537ea9245ae086d979b614345979"
 dependencies = [
  "egui",
 ]
@@ -6334,7 +6353,7 @@ checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
 name = "torno"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "block2 0.6.2",
  "eframe",
@@ -6346,7 +6365,9 @@ dependencies = [
  "libc",
  "log",
  "muda",
+ "nodalia-region",
  "nodalia-secrets",
+ "nodalia-splash",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -6379,11 +6400,11 @@ dependencies = [
 
 [[package]]
 name = "torno-3dx-client"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "torno-cli"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "image",
  "log",
@@ -6401,11 +6422,11 @@ dependencies = [
 
 [[package]]
 name = "torno-color"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "torno-control"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "getrandom 0.3.4",
  "serde",
@@ -6414,7 +6435,7 @@ dependencies = [
 
 [[package]]
 name = "torno-control-egui"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "egui",
  "image",
@@ -6424,7 +6445,7 @@ dependencies = [
 
 [[package]]
 name = "torno-derive"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6433,11 +6454,11 @@ dependencies = [
 
 [[package]]
 name = "torno-display-units"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "torno-doc"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "log",
  "serde",
@@ -6461,7 +6482,7 @@ dependencies = [
 
 [[package]]
 name = "torno-dynamics"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6472,7 +6493,7 @@ dependencies = [
 
 [[package]]
 name = "torno-engine"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "image",
  "log",
@@ -6507,7 +6528,7 @@ dependencies = [
 
 [[package]]
 name = "torno-format"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -6516,7 +6537,7 @@ dependencies = [
 
 [[package]]
 name = "torno-geom"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6529,7 +6550,7 @@ dependencies = [
 
 [[package]]
 name = "torno-gpu"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "image",
  "log",
@@ -6554,7 +6575,7 @@ dependencies = [
 
 [[package]]
 name = "torno-io"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -6602,7 +6623,7 @@ dependencies = [
 
 [[package]]
 name = "torno-kernel"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "log",
  "proptest",
@@ -6622,7 +6643,7 @@ dependencies = [
 
 [[package]]
 name = "torno-look"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "egui",
  "log",
@@ -6634,7 +6655,7 @@ dependencies = [
 
 [[package]]
 name = "torno-mcp"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "image",
  "serde_json",
@@ -6648,14 +6669,14 @@ dependencies = [
 
 [[package]]
 name = "torno-mcp-server"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "torno-profile"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde_json",
  "web-time",
@@ -6663,7 +6684,7 @@ dependencies = [
 
 [[package]]
 name = "torno-render"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "image",
@@ -6686,7 +6707,7 @@ dependencies = [
 
 [[package]]
 name = "torno-sketch"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "harfrust",
  "serde",
@@ -6701,7 +6722,7 @@ dependencies = [
 
 [[package]]
 name = "torno-smlib"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "log",
@@ -6715,18 +6736,18 @@ dependencies = [
 
 [[package]]
 name = "torno-space-mouse"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "torno-testkit"
-version = "0.6.2"
+version = "0.7.0"
 
 [[package]]
 name = "torno-theme"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "egui",
  "nodalia-theme",
@@ -6737,7 +6758,7 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-egui"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "arboard",
  "egui",
@@ -6784,7 +6805,7 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-kit"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "arboard",
  "egui",
@@ -6808,14 +6829,14 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-registry"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "torno-ui-text"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "log",
  "serde_json",
@@ -6825,7 +6846,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "image",
  "serde",
@@ -6837,7 +6858,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport-egui"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -6848,7 +6869,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport-gpu"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "log",
  "naga",
@@ -6864,7 +6885,7 @@ dependencies = [
 
 [[package]]
 name = "torno-web"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "eframe",
  "egui",
@@ -8273,7 +8294,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/getnodalia/nodalia-ui?rev=385be78aa19234b17c4528a0d0a690377fe1c32c#385be78aa19234b17c4528a0d0a690377fe1c32c"
+source = "git+https://github.com/getnodalia/nodalia-ui?rev=7977e172083c01a21dbc197ca9d4ef01fef43efb#7977e172083c01a21dbc197ca9d4ef01fef43efb"
 dependencies = [
  "ahash",
  "android-activity",
@@ -8514,7 +8535,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.6.2"
+version = "0.7.0"
 dependencies = [
  "flate2",
  "proc-macro2",

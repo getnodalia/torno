@@ -1,146 +1,72 @@
-//! Tab-separated text as spreadsheets put it on the clipboard. Excel and Google Sheets write a
-//! tab between cells and a line break between rows (Excel CRLF, Sheets LF), and wrap a cell in
-//! double quotes only when it holds a tab, a line break or a quote, doubling the quotes inside.
-//! Not a drawn element: the grid's clipboard format, kept apart so it is tested on its own.
+//! A table as text, the way spreadsheets copy and paste it: a tab after each cell and a line for
+//! each row. A cell that has any of those inside goes between quotes, and its own quotes are
+//! doubled.
+use std::borrow::Cow;
 
-/// The most cells a paste reads: a clipboard holding a whole worksheet must not stall a frame.
+/// The most cells that are read: someone may paste a whole sheet by mistake.
 pub const MAX_PASTE_CELLS: usize = 100_000;
 
-/// Write `rows` as tab-separated text: tabs between cells, CRLF between rows (none after the
-/// last, as Google Sheets writes it), and quotes only around a cell that needs them.
 pub fn write_tsv(rows: &[Vec<String>]) -> String {
-    let mut out = String::new();
-    for (index, row) in rows.iter().enumerate() {
-        if index > 0 {
-            out.push_str("\r\n");
-        }
-        for (column, cell) in row.iter().enumerate() {
-            if column > 0 {
-                out.push('\t');
-            }
-            if cell.contains(['\t', '\n', '\r', '"']) {
-                out.push('"');
-                out.push_str(&cell.replace('"', "\"\""));
-                out.push('"');
-            } else {
-                out.push_str(cell);
-            }
-        }
-    }
-    out
+    let line = |row: &Vec<String>| row.iter().map(|cell| written(cell)).collect::<Vec<_>>().join("\t");
+    rows.iter().map(line).collect::<Vec<_>>().join("\r\n")
 }
 
-/// Read tab-separated text into rows of cells. Line breaks may be CRLF, LF or CR; a cell that
-/// starts with a quote runs to its closing quote, so it may hold tabs and line breaks, with `""`
-/// for a quote. One line break at the very end (Excel writes one) adds no empty row. Stops after
-/// [`MAX_PASTE_CELLS`] cells.
+fn written(cell: &str) -> Cow<'_, str> {
+    if cell.contains(['\t', '\r', '\n', '"']) { format!("\"{}\"", cell.replace('"', "\"\"")).into() } else { cell.into() }
+}
+
+/// The rows of a text, up to [`MAX_PASTE_CELLS`] cells. The line may end in any way, and the last
+/// one may end too.
 pub fn read_tsv(text: &str) -> Vec<Vec<String>> {
-    let mut rows: Vec<Vec<String>> = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut cell = String::new();
-    let mut cells = 0usize;
-    let mut chars = text.chars().peekable();
-    // Whether the cell being read started with a quote and its closing quote is still ahead.
-    let mut quoted = false;
-    let mut at_cell_start = true;
-    while let Some(c) = chars.next() {
-        if quoted {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    cell.push('"');
-                } else {
-                    quoted = false;
-                }
-            } else {
-                cell.push(c);
-            }
-            continue;
-        }
-        match c {
-            '"' if at_cell_start => {
-                quoted = true;
-                at_cell_start = false;
-            }
-            '\t' => {
-                row.push(std::mem::take(&mut cell));
-                cells += 1;
-                at_cell_start = true;
-            }
-            '\r' | '\n' => {
-                if c == '\r' && chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                row.push(std::mem::take(&mut cell));
-                cells += 1;
-                rows.push(std::mem::take(&mut row));
-                at_cell_start = true;
-            }
-            _ => {
-                cell.push(c);
-                at_cell_start = false;
-            }
-        }
-        if cells >= MAX_PASTE_CELLS {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut rest = text;
+    for _ in 0..MAX_PASTE_CELLS {
+        // Nothing after the end of a line is not one more row, but nothing after a tab is a cell.
+        if rest.is_empty() && row.is_empty() {
             return rows;
         }
-    }
-    // The last row, unless the text ended with its line break.
-    if !at_cell_start || !row.is_empty() || !cell.is_empty() || quoted {
+        let (cell, after) = read_cell(rest);
         row.push(cell);
+        if let Some(after) = after.strip_prefix('\t') {
+            rest = after;
+            continue;
+        }
+        rows.push(std::mem::take(&mut row));
+        rest = after.strip_prefix("\r\n").or_else(|| after.strip_prefix(['\r', '\n'])).unwrap_or_default();
+    }
+    if !row.is_empty() {
         rows.push(row);
     }
     rows
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rows(cells: &[&[&str]]) -> Vec<Vec<String>> {
-        cells.iter().map(|row| row.iter().map(|c| c.to_string()).collect()).collect()
-    }
-
-    #[test]
-    fn plain_cells_round_trip_without_quotes() {
-        let block = rows(&[&["width", "mm", "40 mm"], &["height", "mm", "width / 2"]]);
-        let text = write_tsv(&block);
-        assert_eq!(text, "width\tmm\t40 mm\r\nheight\tmm\twidth / 2");
-        assert_eq!(read_tsv(&text), block);
-    }
-
-    #[test]
-    fn cells_with_tabs_breaks_or_quotes_are_quoted_as_excel_writes_them() {
-        let block = rows(&[&["a\tb", "two\nlines", "say \"hi\""], &["", "plain", ""]]);
-        let text = write_tsv(&block);
-        assert_eq!(text, "\"a\tb\"\t\"two\nlines\"\t\"say \"\"hi\"\"\"\r\n\tplain\t");
-        assert_eq!(read_tsv(&text), block);
-    }
-
-    #[test]
-    fn excel_and_sheets_clipboards_read_the_same() {
-        // Excel: CRLF after every row, the last one too. Google Sheets: LF between rows only.
-        let excel = "width\t40 mm\r\nheight\t20 mm\r\n";
-        let sheets = "width\t40 mm\nheight\t20 mm";
-        let expected = rows(&[&["width", "40 mm"], &["height", "20 mm"]]);
-        assert_eq!(read_tsv(excel), expected);
-        assert_eq!(read_tsv(sheets), expected);
-        // A single cell, with Excel's trailing break.
-        assert_eq!(read_tsv("25 mm\r\n"), rows(&[&["25 mm"]]));
-        // An old Mac CR and a blank row in the middle.
-        assert_eq!(read_tsv("a\rb\r\rc"), rows(&[&["a"], &["b"], &[""], &["c"]]));
-        // A quote inside a cell that does not start with one is just a character.
-        assert_eq!(read_tsv("5\" pipe\tx"), rows(&[&["5\" pipe", "x"]]));
-    }
-
-    #[test]
-    fn hostile_clipboards_never_panic_and_stay_bounded() {
-        for text in ["", "\"", "\"\"\"", "\t\t\r\n\r", "\"open\tcell\nnever closed", "\u{0}\u{FEFF}\t\u{10FFFF}"] {
-            let _ = read_tsv(text);
+/// The first cell of a text, and the text from its end.
+fn read_cell(text: &str) -> (String, &str) {
+    let mut cell = String::new();
+    let mut rest = text;
+    if let Some(mut quoted) = text.strip_prefix('"') {
+        loop {
+            let Some((part, after)) = quoted.split_once('"') else {
+                // The quotes never end: all of it is the cell.
+                cell.push_str(quoted);
+                return (cell, "");
+            };
+            cell.push_str(part);
+            let Some(more) = after.strip_prefix('"') else {
+                rest = after;
+                break;
+            };
+            cell.push('"');
+            quoted = more;
         }
-        let huge = "x\t".repeat(MAX_PASTE_CELLS * 2);
-        let cells: usize = read_tsv(&huge).iter().map(Vec::len).sum();
-        assert!(cells <= MAX_PASTE_CELLS + 1, "{cells}");
-        assert_eq!(read_tsv(""), Vec::<Vec<String>>::new());
     }
+    let end = rest.find(['\t', '\r', '\n']).unwrap_or(rest.len());
+    let (plain, after) = rest.split_at(end);
+    cell.push_str(plain);
+    (cell, after)
 }
+
+#[cfg(test)]
+#[path = "grid_tsv_tests.rs"]
+mod tests;

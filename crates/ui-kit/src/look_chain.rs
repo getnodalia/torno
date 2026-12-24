@@ -1,8 +1,12 @@
-//! Appearance inheritance selector. The caller owns selection and commands.
-use super::{Sphere, sphere::paint_sphere};
-use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
+//! Where the look of a face comes from: its own, its body's, its component's or the material's.
+use crate::sphere::paint_sphere;
+use crate::{Sphere, paint_text, type_face};
+use egui::{FontId, Painter, Pos2, Rect, Role, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo, pos2, vec2};
+use std::f32::consts::TAU;
 use torno_theme::Tokens;
+use torno_ui_registry::{publish_handle, publish_rect};
 
+/// A place that can give a look, from the nearest to the furthest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LookStep {
     Face,
@@ -24,66 +28,64 @@ impl LookStep {
     }
 }
 
-/// Labels are caller supplied for translation. `None` is an empty inheritance slot.
-/// An enum active value guarantees exactly one active step, including empty steps.
-/// Publishes `{id}:{face|body|component|material}` hit targets and the `{id}` allocation.
+/// Shows the four places with their names and looks, and rings the `active` one. A place with
+/// no look is an empty slot. Returns the place clicked.
 pub fn look_chain(ui: &mut Ui, id: &str, labels: [&str; 4], looks: [Option<Sphere>; 4], active: LookStep) -> Option<LookStep> {
     let t = Tokens::get();
-    let width = ui.available_width().clamp(1.0, t.form_card_width * 2.0);
-    let side = (t.control_height + t.space_6).min(width / 4.0);
-    let ring_width = t.space_2.min(side / 8.0);
-    let height = side + t.space_2 + t.font_small + t.space_2;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let mut clicked = None;
-    for (index, ((step, label), look)) in LookStep::ALL.into_iter().zip(labels).zip(looks).enumerate() {
-        let cell_width = width / 4.0;
-        let cell = Rect::from_min_size(rect.min + vec2(index as f32 * cell_width, 0.0), vec2(cell_width, height));
-        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
-        let center = pos2(cell.center().x, cell.top() + side / 2.0 + ring_width);
-        let radius = (side / 2.0 - ring_width).max(0.0);
-        if index < 3 {
-            ui.painter().line_segment(
-                [center + vec2(side / 2.0 + t.space_8, 0.0), center + vec2(cell_width - side / 2.0 - t.space_8, 0.0)],
-                Stroke::new(1.0, t.control_border),
-            );
+    let width = ui.available_width().clamp(1.0, 2.0 * t.form_card_width);
+    let step_width = width / LookStep::ALL.len() as f32;
+    let ball = (t.control_height + t.space_6).min(step_width);
+    let ring = t.space_2.min(ball / 8.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, ball + t.font_small + 2.0 * t.space_2), Sense::hover());
+    publish_rect(id, rect);
+    let mut chosen = None;
+    let mut before: Option<Pos2> = None;
+    for (index, (step, (label, look))) in LookStep::ALL.into_iter().zip(labels.into_iter().zip(looks)).enumerate() {
+        let cell = Rect::from_min_size(rect.min + vec2(index as f32 * step_width, 0.0), vec2(step_width, rect.height()));
+        let center = pos2(cell.center().x, cell.top() + ring + ball / 2.0);
+        let radius = (ball / 2.0 - ring).max(0.0);
+        if let Some(before) = before.replace(center) {
+            let clear = vec2(ball / 2.0 + t.space_8, 0.0);
+            ui.painter().line_segment([before + clear, center - clear], Stroke::new(1.0, t.control_border));
         }
-        let key = format!("{id}:{}", step.name());
-        let response = ui.interact(cell, ui.make_persistent_id(&key), Sense::click());
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active == step, label));
+        let handle = format!("{id}:{}", step.name());
+        let on = step == active;
+        let response = ui.interact(cell, ui.make_persistent_id(&handle), Sense::click());
+        response.widget_info(|| WidgetInfo::selected(Role::Button, ui.is_enabled(), on, label));
         if response.clicked() {
-            clicked = Some(step);
+            chosen = Some(step);
         }
-        if let Some(look) = look {
-            paint_sphere(ui, Rect::from_center_size(center, vec2(radius * 2.0, radius * 2.0)), look);
-        } else {
-            // Evenly spaced analytic dashes, independent of any icon asset.
-            for dash in 0..12 {
-                let start = dash as f32 * std::f32::consts::TAU / 12.0;
-                let points = (0..=4)
-                    .map(|n| {
-                        let a = start + n as f32 * std::f32::consts::TAU / 96.0;
-                        center + vec2(a.cos(), a.sin()) * radius
-                    })
-                    .collect();
-                painter.add(egui::Shape::line(points, Stroke::new(1.0, t.form_dim)));
-            }
-            let arm = radius * 0.4;
-            painter.line_segment([center - vec2(arm, 0.0), center + vec2(arm, 0.0)], Stroke::new(1.0, t.form_dim));
-            painter.line_segment([center - vec2(0.0, arm), center + vec2(0.0, arm)], Stroke::new(1.0, t.form_dim));
+        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(cell));
+        match look {
+            Some(look) => paint_sphere(ui, Rect::from_center_size(center, Vec2::splat(2.0 * radius)), look),
+            None => empty_slot(&painter, center, radius),
         }
-        if step == active {
-            painter.circle_stroke(center, radius + ring_width, Stroke::new(ring_width, t.render_accent));
+        let (font, ink) = if on { (type_face::semibold(t.font_small), t.render_accent) } else { (FontId::proportional(t.font_small), t.form_dim) };
+        if on {
+            painter.circle_stroke(center, radius + ring, Stroke::new(ring, t.render_accent));
         }
-        let font = if step == active { crate::type_face::semibold(t.font_small) } else { egui::FontId::proportional(t.font_small) };
-        let label_width = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), t.form_ink).size().x;
-        let label_left = (cell.center().x - label_width / 2.0).max(cell.left());
-        let label_rect = Rect::from_min_max(pos2(label_left, cell.top() + side + t.space_2), cell.max);
-        super::text::paint_text(ui, label_rect, label, font, if step == active { t.render_accent } else { t.form_dim }, false);
-        torno_ui_registry::publish_rect(&key, cell);
-        torno_ui_registry::publish_handle(&key, cell.center());
+        let words = painter.layout_no_wrap(label.to_owned(), font.clone(), ink).size().x.min(step_width);
+        let place = Rect::from_min_max(pos2(center.x - words / 2.0, cell.top() + ball + t.space_2), cell.max);
+        paint_text(ui, place, label, font, ink, false);
+        publish_rect(&handle, cell);
+        publish_handle(&handle, cell.center());
     }
-    torno_ui_registry::publish_rect(id, rect);
-    clicked
+    chosen
+}
+
+/// A dashed ring with a plus: nothing gives a look here yet.
+fn empty_slot(painter: &Painter, center: Pos2, radius: f32) {
+    const DASHES: usize = 12;
+    let stroke = Stroke::new(1.0, Tokens::get().form_dim);
+    // Each dash is a quarter of its share of the ring.
+    let dash = TAU / DASHES as f32;
+    for index in 0..DASHES {
+        let point = |part: usize| center + radius * Vec2::angled(dash * (index as f32 + part as f32 / 16.0));
+        painter.add(Shape::line((0..=4).map(point).collect(), stroke));
+    }
+    for arm in [vec2(0.4 * radius, 0.0), vec2(0.0, 0.4 * radius)] {
+        painter.line_segment([center - arm, center + arm], stroke);
+    }
 }
 
 #[cfg(test)]

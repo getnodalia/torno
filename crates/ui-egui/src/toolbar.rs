@@ -217,16 +217,11 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
     Container::new(ui.ctx(), Surface::ApplicationBar).show_edge(ui, app_bar.exact_size(APP_BAR_HEIGHT).show_separator_line(false), frame, |ui| {
         let r = ui.max_rect();
         // The bar is the window's title bar: its empty space moves the window, the traffic lights
-        // or the caption buttons take its ends. In full screen macOS shows the traffic lights in
+        // or Torno's window controls take its ends. In full screen macOS shows the traffic lights in
         // its own title bar that slides down over the window, not in the bar: no room for them.
         let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
-        let chrome = crate::window_chrome::TitleBar {
-            traffic_lights: app.integrated_titlebar && !fullscreen,
-            caption_buttons: app.custom_titlebar,
-            // The desktop's side for its window buttons: the left on some Linux desktops.
-            captions_left: crate::window_chrome::system_captions_left(),
-        };
-        let window_action = chrome.show(ui, r, |ui, content| {
+        let buttons = crate::window_chrome::WindowButtons::of(app.custom_titlebar, app.integrated_titlebar && !fullscreen);
+        let window_action = buttons.title_bar(ui, r, |ui, content| {
             let idle = !app.file_load_holds();
             let shown = design_shown(app) && idle;
             let look = eng::Look::new(torno_theme::ndl::palette(torno_theme::is_dark()));
@@ -3293,7 +3288,7 @@ mod header_report_tests {
             for scale in [1.0, 2.0] {
                 let width = physical_width / scale;
                 let bar = Rect::from_min_size(egui::Pos2::ZERO, vec2(width, APP_BAR_HEIGHT));
-                for captions in [0.0, crate::window_chrome::WIDTH] {
+                for captions in [0.0, crate::window_chrome::WindowButtons::Nodalia(nodalia_theme::titlebar::Side::Right).insets().right] {
                     // The English label, and a longer one (Russian is about 125 px).
                     for (label_width, layout) in [80.0, 125.0].into_iter().flat_map(|w| [(w, HeaderLayout::DESKTOP), (w, HeaderLayout::COMPACT)]) {
                         let (report, labeled) = report_rect(bar, captions, 354.0, label_width, 40.0, layout);
@@ -3336,7 +3331,7 @@ mod header_report_tests {
             }
             crate::scenario::rect_of("titlebar:home").unwrap().left()
         };
-        let room = crate::window_chrome::TRAFFIC_LIGHTS;
+        let room = nodalia_theme::titlebar::MAC_LIGHTS;
         for traffic_lights in [true, false, true] {
             h.app.integrated_titlebar = traffic_lights;
             let (window, full) = (home_left(&mut h, false), home_left(&mut h, true));
@@ -3357,7 +3352,7 @@ mod header_report_tests {
         assert!(candidate > release + 15.0, "{release} {candidate}");
         for width in [700.0, 900.0, 1400.0] {
             let bar = Rect::from_min_size(egui::Pos2::ZERO, vec2(width, APP_BAR_HEIGHT));
-            for captions in [0.0, crate::window_chrome::WIDTH] {
+            for captions in [0.0, crate::window_chrome::WindowButtons::Nodalia(nodalia_theme::titlebar::Side::Right).insets().right] {
                 // A release keeps the button where it always was.
                 assert_eq!(version_room(bar, captions, 354.0, release), Some(RIGHT_GROUP), "{width} {captions}");
                 for (k, version_width) in [release, candidate, 2.0 * candidate].into_iter().enumerate() {

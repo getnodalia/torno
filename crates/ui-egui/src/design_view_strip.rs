@@ -132,7 +132,7 @@ fn icon_button(ui: &mut egui::Ui, icon: &str, name: &str, side: f32, glyph: f32,
     }
     if let Some(shape) = nodalia_theme::icons::get(icon) {
         let r = egui::Rect::from_center_size(rect.center(), vec2(glyph, glyph));
-        nodalia_theme::icons::paint(ui.painter(), r, shape, nodalia_theme::icons::Style::bold(rgba(p.text_secondary)));
+        nodalia_theme::icons::suite::paint_color_tool(ui.painter(), r, shape, rgba(p.text_secondary), rgba(p.accent_default));
     }
     resp.backing_on_hover_text(name)
 }

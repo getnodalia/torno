@@ -1618,7 +1618,7 @@ mod tests {
         KitCall { name: ".actions", args: &[0, 1, 2], id: false, trim: &[] },
         KitCall { name: "removable_header", args: &[1], id: false, trim: &[] },
         KitCall { name: "bin_button", args: &[1], id: false, trim: &[] },
-        // menu.rs and search.rs; `CommandSearch::heading` passes its label to `tr`, an id.
+        // menu.rs and command_search.rs; `CommandSearch::heading` passes its label to `tr`, an id.
         KitCall { name: "Menu::heading", args: &[1], id: false, trim: &[] },
         KitCall { name: "MenuItem::new", args: &[1], id: false, trim: &[] },
         KitCall { name: "button_enabled", args: &[1], id: false, trim: &[] },
@@ -1627,7 +1627,7 @@ mod tests {
 
     /// A struct field the kit translates when it draws the value: `Footer { apply }`
     /// (actions.rs:116), `PairButton { label }` (actions.rs:217), `PopupOption { kind }`
-    /// (choice.rs:379) and `WindowPage { label }` (panel.rs:561, an id).
+    /// (suggestions.rs) and `WindowPage { label }` (panel.rs:561, an id).
     struct KitField {
         owner: &'static str,
         field: &'static str,
@@ -2347,7 +2347,7 @@ mod tests {
         assert_eq!(texts(&kit(source)), ["Look At", "Slice"]);
     }
 
-    /// `PopupOption { kind }` is drawn translated in the completion popup (choice.rs:379).
+    /// `PopupOption { kind }` is drawn translated in the completion popup (suggestions.rs).
     #[test]
     fn a_popup_option_kind_is_found() {
         install();

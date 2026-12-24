@@ -4,7 +4,7 @@
 //! bar, and on macOS it runs under the traffic lights ([`SolveApp::integrated_titlebar`]).
 
 use crate::window_chrome::WindowAction;
-pub use crate::window_chrome::{Caption, dpi_scaled_size, resize_border_px, resize_hit, resize_zones, toggle_maximize};
+pub use crate::window_chrome::{dpi_scaled_size, resize_border_px, resize_hit, resize_zones};
 
 use crate::SolveApp;
 
@@ -30,8 +30,8 @@ pub(crate) fn run(app: &mut SolveApp, ctx: &egui::Context, action: WindowAction)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::window_chrome::{BUTTON_WIDTH, CAPTIONS, caption_id};
     use egui::{Event, PointerButton, Pos2, RawInput, Rect, ResizeDirection, ViewportCommand, ViewportId, pos2, vec2};
+    use nodalia_theme::titlebar::EDGE_GAP;
     use torno_engine::Session;
     use torno_theme::Tokens;
 
@@ -99,8 +99,9 @@ mod tests {
             self.gesture(&[p])
         }
 
-        fn caption(&self, c: Caption) -> Rect {
-            self.ctx.read_response(caption_id(c)).map(|r| r.rect).unwrap_or(Rect::NOTHING)
+        /// The window controls: minimize, maximize and close.
+        fn controls(&self) -> Option<[Rect; 3]> {
+            crate::window_chrome::control_rects(&self.ctx, nodalia_theme::titlebar::system_side())
         }
     }
 
@@ -148,7 +149,7 @@ mod tests {
                 .collect();
             // NDL's round window controls tint their own disc on hover instead.
             let rest = torno_theme::ndl::c(torno_theme::ndl::palette(dark).control_bg);
-            for rect in CAPTIONS.map(|c| w.caption(c)) {
+            for rect in w.controls().unwrap() {
                 w.frame(vec![Event::PointerMoved(rect.center())]);
                 let out = w.frame(vec![]);
                 let discs: Vec<_> = out
@@ -192,21 +193,20 @@ mod tests {
     }
 
     #[test]
-    fn caption_buttons_sit_in_the_corner_and_nothing_runs_under_them() {
+    fn the_window_controls_end_the_bar_and_nothing_runs_under_them() {
         for width in [960.0, 1600.0] {
             let mut w = Win::new(width);
             w.frame(vec![]);
             let out = w.frame(vec![]);
-            let [min, max, close] = CAPTIONS.map(|c| w.caption(c));
-            assert_eq!((close.right(), close.top()), (width, 0.0), "Close sits in the window's corner at {width}");
-            assert!([min, max, close].iter().all(|r| r.width() == BUTTON_WIDTH));
-            assert_eq!((min.right(), max.right()), (max.left(), close.left()));
-            let texts = texts(&out);
-            for (t, r) in &texts {
-                assert!(r.right() <= min.left() || r.top() >= min.bottom(), "`{t}` runs under the caption buttons at {width}");
+            let [min, max, close] = w.controls().unwrap();
+            assert_eq!(close.right(), width - EDGE_GAP, "Close ends the bar at {width}");
+            assert!(min.right() < max.left() && max.right() < close.left(), "three separate buttons at {width}");
+            for (t, r) in &texts(&out) {
+                assert!(r.right() <= min.left() || r.top() >= min.bottom(), "`{t}` runs under the window controls at {width}");
             }
         }
     }
+
     #[test]
     fn the_title_bar_shows_no_community_pills() {
         for width in [700.0, 1280.0, 1600.0] {
@@ -220,19 +220,19 @@ mod tests {
         }
     }
     #[test]
-    fn no_caption_buttons_without_a_custom_title_bar() {
+    fn no_window_controls_without_a_custom_title_bar() {
         let mut w = Win::new(1200.0);
         w.app.custom_titlebar = false;
         w.frame(vec![]);
         w.frame(vec![]);
-        assert_eq!(w.caption(Caption::Close), Rect::NOTHING);
+        assert_eq!(w.controls(), None);
     }
 
     #[test]
     fn minimize_maximize_and_close() {
         let mut w = Win::new(1200.0);
         w.frame(vec![]);
-        let (min, max, close) = (w.caption(Caption::Minimize).center(), w.caption(Caption::Maximize).center(), w.caption(Caption::Close).center());
+        let [min, max, close] = w.controls().unwrap().map(|r| r.center());
         assert!(w.click(min).contains(&ViewportCommand::Minimized(true)));
         assert!(w.click(max).contains(&ViewportCommand::Maximized(true)));
         w.maximized = true;

@@ -118,9 +118,9 @@ pub const ELEMENTS: &[Element] = &[
             theme_card(
                 ui,
                 &ThemeCard {
+                    options: None,
                     name: "Light",
                     note: "Built in",
-                    options: None,
                     sample: ThemeSample::from_tokens(&Tokens::light()),
                     selected: false,
                     dark: false,
@@ -183,9 +183,9 @@ pub const ELEMENTS: &[Element] = &[
             theme_card(
                 ui,
                 &ThemeCard {
+                    options: None,
                     name: if i % 2 == 0 { "Light" } else { "Dark" },
                     note: "Built in",
-                    options: None,
                     sample: ThemeSample::from_tokens(&Tokens::get()),
                     selected: i == 0,
                     dark: i % 2 != 0,
@@ -302,12 +302,6 @@ pub const ELEMENTS: &[Element] = &[
     element!("vector3_field", |ui, _| {
         row(ui, "Origin", |ui| vector3_field(ui, &mut [0.0; 3], -1e6..=1e6, " mm"));
     }),
-    element!("pending_section", |ui, _| {
-        pending_section(ui, "upcoming", "Textures", "Soon");
-    }),
-    element!("inspector_header", |ui, _| {
-        inspector_header(ui, "body", "Boss", "Body", InspectorNames { close: "sample:close", remove: "sample.remove", remove_label: "Remove" });
-    }),
     element!("workspace_chip", |ui, _| {
         workspace_chip(ui, "Body");
     }),
@@ -320,14 +314,12 @@ pub const ELEMENTS: &[Element] = &[
         checkbox_at(ui, rect, "Enabled", &mut sample.checked);
     }),
     element!("settings_plugin_card", |ui, sample| {
-        settings_plugin_card(
+        settings_plugin_card_with_actions(
             ui,
-            "sample",
-            "Gear generator",
-            "1.2.0",
-            "Adds a parametric gear feature.",
+            PluginCardContent { key: "sample", name: "Gear generator", version: "1.2.0", description: "Adds a parametric gear feature." },
             &mut sample.checked,
             &PluginCardLabels { show_in_folder: "Show in folder", enabled: "Enabled" },
+            |_| (),
         );
     }),
     element!("text_button", |ui, _| {
@@ -636,58 +628,22 @@ pub const ELEMENTS: &[Element] = &[
         ui.horizontal(|ui| {
             picture_card(
                 ui,
-                &Card {
-                    label: "Coarse",
-                    sub: Some("fastest"),
-                    selected: false,
-                    enabled: true,
-                    options: None,
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "Coarse", sub: Some("fastest"), selected: false, enabled: true, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
             picture_card(
                 ui,
-                &Card {
-                    label: "Normal",
-                    sub: Some("default"),
-                    selected: true,
-                    enabled: true,
-                    options: None,
-                    check: true,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "Normal", sub: Some("default"), selected: true, enabled: true, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
             picture_card(
                 ui,
-                &Card {
-                    label: "Fine",
-                    sub: Some("smoother"),
-                    selected: false,
-                    enabled: true,
-                    options: Some("Has options"),
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "Fine", sub: Some("smoother"), selected: false, enabled: true, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
             picture_card(
                 ui,
-                &Card {
-                    label: "8×",
-                    sub: Some("not on this GPU"),
-                    selected: false,
-                    enabled: false,
-                    options: None,
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "8×", sub: Some("not on this GPU"), selected: false, enabled: false, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
         });
@@ -696,46 +652,15 @@ pub const ELEMENTS: &[Element] = &[
         let gap = ui.spacing().item_spacing.x;
         let width = card_width(ui.available_width(), 3, gap);
         ui.horizontal(|ui| {
+            toggle_tile(ui, &Card { label: "Grid", sub: None, selected: true, enabled: true, aspect: 120.0 / 64.0, figure: &plain_figure }, width);
             toggle_tile(
                 ui,
-                &Card {
-                    label: "Grid",
-                    sub: None,
-                    selected: true,
-                    enabled: true,
-                    options: None,
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "Ground shadow", sub: None, selected: false, enabled: true, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
             toggle_tile(
                 ui,
-                &Card {
-                    label: "Ground shadow",
-                    sub: None,
-                    selected: false,
-                    enabled: true,
-                    options: None,
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
-                width,
-            );
-            toggle_tile(
-                ui,
-                &Card {
-                    label: "Perspective",
-                    sub: None,
-                    selected: false,
-                    enabled: false,
-                    options: None,
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "Perspective", sub: None, selected: false, enabled: false, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
         });
@@ -773,24 +698,11 @@ pub const ELEMENTS: &[Element] = &[
             let t = Tokens::get();
             let width = t.space_24 * 5.0 + t.space_10;
             for (label, figure) in [("Fine", plain_figure as fn(&egui::Painter, egui::Rect)), ("8×", plain_figure)] {
-                picture_card(
-                    ui,
-                    &Card { label, sub: None, selected: true, enabled: true, options: None, check: true, aspect: 120.0 / 64.0, figure: &figure },
-                    width,
-                );
+                picture_card(ui, &Card { label, sub: None, selected: true, enabled: true, aspect: 120.0 / 64.0, figure: &figure }, width);
             }
             toggle_tile(
                 ui,
-                &Card {
-                    label: "Ambient occlusion",
-                    sub: None,
-                    selected: true,
-                    enabled: true,
-                    options: None,
-                    check: false,
-                    aspect: 120.0 / 64.0,
-                    figure: &plain_figure,
-                },
+                &Card { label: "Ambient occlusion", sub: None, selected: true, enabled: true, aspect: 120.0 / 64.0, figure: &plain_figure },
                 width,
             );
         });
@@ -912,7 +824,11 @@ pub const ELEMENTS: &[Element] = &[
     element!("assistant_composer", |ui, s| {
         assistant_composer_footer(ui, |ui| {
             assistant_composer(ui, false, |ui| {
-                assistant_input(ui, ui.scope_id().with("assistant_gallery"), &mut s.value, "Ask for a change…");
+                let mut plain = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+                    let t = Tokens::get();
+                    ui.painter().layout(text.as_str().to_owned(), egui::FontId::proportional(t.font_label), t.form_ink, width)
+                };
+                assistant_input_laid_out(ui, ui.scope_id().with("assistant_gallery"), &mut s.value, "Ask for a change…", &mut plain);
             });
         });
     }),
@@ -944,101 +860,11 @@ pub const ELEMENTS: &[Element] = &[
             settings_tab_chip(ui, "Tab B", "Tab B", "placeholder", false);
         });
     }),
-    element!("file_navigation", |ui, _| {
-        FileView::navigation(ui, |ui| {
-            FileView::back_to(ui, "gallery:file:back", "Back to {name}", "Sample Plate", "Esc");
-            FileView::nav_row(ui, "gallery:file:start", "Start", "", true, true);
-            FileView::nav_row(ui, "gallery:file:open", "Open", "Ctrl+O", false, true);
-            FileView::separator(ui);
-            FileView::nav_row(ui, "gallery:file:save", "Save", "Ctrl+S", false, false);
-        });
-    }),
-    element!("file_action", |ui, _| {
-        FileView::action_tile(ui, "gallery:file:new", ui.available_width(), "new", "New design", "Millimeters · opens in Design", true);
-    }),
-    element!("file_recovery_banner", |ui, _| {
-        FileView::recovery_banner(
-            ui,
-            "gallery:recovery",
-            super::file_view::RecoveryMessage {
-                title: "1 design was recovered",
-                before_filename: " after Torno closed unexpectedly: ",
-                filename: "enclosure-lid.sc",
-                after_filename: ", 2 minutes ago.",
-            },
-            "Recover",
-            Some("Discard"),
-        );
-    }),
-    element!("file_recovery_review", |ui, _| {
-        FileView::recovery_review(ui, "gallery:recovery-review", "Sample Plate", " · 14 features · 2 minutes ago", "Recover", "Discard");
-    }),
-    element!("file_recent_list", |ui, _| {
-        FileView::recent_list(ui, |ui| {
-            for id in ["first", "second"] {
-                FileView::recent_row(
-                    ui,
-                    id,
-                    RecentRow {
-                        title: "Sample Plate",
-                        path: "Designs/sample-plate.sc",
-                        when: "Open now",
-                        workspace: "Design",
-                        thumbnail: None,
-                        thumbnail_failed: false,
-                        security: None,
-                    },
-                );
-            }
-        });
-    }),
-    element!("file_recent", |ui, _| {
-        FileView::recent_row(
-            ui,
-            "gallery:file:recent",
-            RecentRow {
-                title: "Sample Plate",
-                path: "Designs/sample-plate.sc",
-                when: "Open now",
-                workspace: "Design",
-                thumbnail: None,
-                thumbnail_failed: false,
-                security: None,
-            },
-        );
-    }),
-    element!("file_sample", |ui, _| {
-        FileView::sample_grid(
-            ui,
-            "gallery:file:sample",
-            &[SampleCard { title: "Sample Plate", description: "Parametric plate with holes and a bored boss", icon: "new".into(), thumbnail: None }],
-        );
-    }),
-    element!("file_recovery", |ui, _| {
-        FileView::recovery_banner(
-            ui,
-            "gallery:recovery-summary",
-            super::file_view::RecoveryMessage { title: "2 designs have unsaved changes", before_filename: "", filename: "", after_filename: "" },
-            "Review",
-            None,
-        );
-    }),
     element!("command_search", |ui, _| {
         let mut query = "fillet".to_owned();
-        CommandSearch::field(
-            ui,
-            &mut query,
-            false,
-            true,
-            true,
-            SearchFieldGeometry {
-                height: Tokens::get().control_height + Tokens::get().space_12,
-                radius: CommandSearch::field_radius(1.0, true),
-                progress: 1.0,
-            },
-            Some("S"),
-            4096,
-        );
+        let height = Tokens::get().control_height + Tokens::get().space_12;
+        let field = SearchField { height, progress: 1.0, open: true, focus: true, invalid: false, floating: true, key: Some("S"), limit: 4096 };
+        field.show(ui, &mut query);
         ui.add_space(Tokens::get().space_6);
         CommandSearch::sheet(ui, ui.available_width(), 1.0, false, |ui| {
             CommandSearch::heading(ui, "search.commands", 1);
@@ -1104,7 +930,7 @@ pub const ELEMENTS: &[Element] = &[
         // The marking menu's eight slots, as a host fills them outside a sketch.
         let (r, _) = ui.allocate_exact_size(vec2(360.0, 360.0), egui::Sense::hover());
         let items = [
-            Item::action("sample.action_a", "Repeat", "placeholder").key("R").on_if(false),
+            Item::action("sample.action_a", "Repeat", "placeholder").key("R").on(false),
             Item::action("sample.action_b", "Delete", "placeholder").key("Del"),
             Item::action("sample.action_c", "Action C", "placeholder"),
             Item::action("sample.action_d", "Action D", "placeholder"),
@@ -1159,6 +985,8 @@ pub const ELEMENTS: &[Element] = &[
                 },
             }],
             &mut (),
+            16.0,
+            None,
         );
     }),
     element!("mono_note", |ui, _| {
@@ -1172,8 +1000,8 @@ pub const ELEMENTS: &[Element] = &[
             text(ui, "Sample", Text::Cell);
         });
     }),
-    element!("segmented_primary", |ui, s| {
-        segmented(ui, &mut s.selected, &["U8", "F"], Segments { primary: true, ..Default::default() });
+    element!("segmented_accent", |ui, s| {
+        segmented(ui, &mut s.selected, &["U8", "F"], Segments { workspace_accent: true, ..Default::default() });
     }),
     element!("color_popover", |ui, _| {
         color_popover(ui, &mut [204, 208, 214]);
@@ -1525,13 +1353,6 @@ pub const ELEMENTS: &[Element] = &[
             ui.push_id(open, |ui| disclosure_button_at(ui, rect, open, torno_ui_text::tr_label(if open { "Collapse" } else { "Expand" })));
         }
     }),
-    element!("panel_disclosure_button_at", |ui, _| {
-        let t = Tokens::get();
-        for open in [true, false] {
-            let (rect, _) = ui.allocate_exact_size(vec2(t.form_close_size, t.form_close_size), egui::Sense::hover());
-            ui.push_id(open, |ui| panel_disclosure_button_at(ui, rect, open, torno_ui_text::tr_label(if open { "Collapse" } else { "Expand" })));
-        }
-    }),
     element!("dropdown_indicator", |ui, _| {
         let t = Tokens::get();
         let (rect, _) = ui.allocate_exact_size(vec2(t.form_section_icon_size, t.form_section_icon_size), egui::Sense::hover());
@@ -1833,7 +1654,7 @@ pub const ELEMENTS: &[Element] = &[
     }),
     element!("button_at", |ui, _| {
         let t = Tokens::get();
-        let (rect, _) = ui.allocate_exact_size(vec2(t.space_24 * 5.0, t.file_action_height), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(t.space_24 * 5.0, t.control_height), egui::Sense::hover());
         button_at(ui, "gallery:button_at", rect, "Recover", Button::Primary);
     }),
     element!("small_button", "dialog:row:Gallery", Some("dialog:button:Gallery:×"), |ui, _| {
@@ -2335,24 +2156,30 @@ fn gallery_covers_every_inline_element() {
     assert_eq!(names.len(), ELEMENTS.len(), "duplicate gallery entries");
     for file in [
         "actions.rs",
+        "catalog.rs",
         "checks.rs",
         "choice.rs",
         "color.rs",
         "disclosure.rs",
         "fields.rs",
+        "form.rs",
         "framing.rs",
         "grid.rs",
-        "layout.rs",
         "look_chain.rs",
         "menu.rs",
         "metrics.rs",
-        "preferences_cards.rs",
+        "note.rs",
+        "cards.rs",
         "radial.rs",
         "reports.rs",
+        "segments.rs",
         "sphere.rs",
         "status.rs",
+        "suggestions.rs",
+        "swatch.rs",
         "table.rs",
         "theme_picker.rs",
+        "thumbnail.rs",
     ] {
         let source = std::fs::read_to_string(root.join(file)).unwrap();
         let ast = syn::parse_file(&source).unwrap();
@@ -2374,6 +2201,7 @@ fn gallery_covers_every_inline_element() {
                         | "placement_field_content_size"
                         | "scrub_step"
                         | "scrub_text"
+                        | "sample_edge"
                         | "scrubbed"
                         | "selection_ink"
                 ) {
@@ -2422,23 +2250,21 @@ fn material_widgets_board_in_both_themes() {
 }
 
 #[test]
-fn card_looks_follow_selected_hover_disabled_and_focus() {
-    use super::preferences_cards::{CardFill, CardInk, card_look};
-    let rest = card_look(false, true, false, false);
-    assert_eq!((rest.border, rest.fill, rest.ink, rest.bold, rest.alpha, rest.focus_ring), (1.0, CardFill::Face, CardInk::Text, false, 1.0, false));
-    let hover = card_look(false, true, true, false);
-    assert_eq!(hover.fill, CardFill::Hover);
-    let selected = card_look(true, true, true, false);
-    assert_eq!((selected.border, selected.fill, selected.ink, selected.bold), (2.0, CardFill::Selected, CardInk::Accent, true));
-    let disabled = card_look(false, false, true, true);
-    assert_eq!((disabled.fill, disabled.alpha, disabled.focus_ring), (CardFill::Face, 0.5, false), "a disabled card neither hovers nor shows focus");
-    assert!(card_look(false, true, false, true).focus_ring);
-    assert!(card_look(true, false, false, false).alpha < 1.0, "a selected card can be disabled too");
+fn a_card_shows_its_state_with_fill_ink_and_ring() {
+    use super::cards::Skin;
+    let t = Tokens::get();
+    let rest = Skin::new(false, true, false, false);
+    assert_eq!(rest, Skin { fill: t.control_fill, ink: t.form_ink, strong: false, ring: false });
+    assert_eq!(Skin::new(false, true, true, false).fill, t.hover);
+    let chosen = Skin { fill: t.selected_bg, ink: t.selected_ink, strong: true, ring: false };
+    assert_eq!(Skin::new(true, true, true, false), chosen, "the pointer does not hide which one is chosen");
+    assert_eq!(Skin::new(false, false, true, true), rest, "a card out of use neither lights up nor takes the ring");
+    assert!(Skin::new(false, true, false, true).ring);
 }
 
 #[test]
 fn cards_size_to_their_container_and_survive_hostile_sizes() {
-    use super::preferences_cards::card_width;
+    use super::card_width;
     assert_eq!(card_width(320.0, 4, 10.0), 72.5);
     assert_eq!(card_width(320.0, 0, 10.0), 320.0);
     for bad in [0.0, -5.0, f32::NAN, f32::INFINITY, f32::MAX] {
@@ -2449,22 +2275,13 @@ fn cards_size_to_their_container_and_survive_hostile_sizes() {
 }
 
 #[cfg(any(test, feature = "test-support"))]
-pub fn sample_card<'a>(label: &'a str, selected: bool, enabled: bool) -> super::preferences_cards::Card<'a> {
-    super::preferences_cards::Card {
-        label,
-        sub: Some("sub"),
-        selected,
-        enabled,
-        options: None,
-        check: selected,
-        aspect: 120.0 / 64.0,
-        figure: &plain_figure,
-    }
+pub fn sample_card<'a>(label: &'a str, selected: bool, enabled: bool) -> super::Card<'a> {
+    super::Card { label, sub: Some("sub"), selected, enabled, aspect: 120.0 / 64.0, figure: &plain_figure }
 }
 
 #[test]
 fn picture_cards_and_tiles_click_only_when_enabled_and_never_panic() {
-    use super::preferences_cards::{picture_card, toggle_tile};
+    use super::{picture_card, toggle_tile};
     let ctx = super::test_support::context();
     for tile in [false, true] {
         for enabled in [true, false] {
@@ -2502,7 +2319,7 @@ fn picture_cards_and_tiles_click_only_when_enabled_and_never_panic() {
 
 #[test]
 fn preset_card_and_help_icon_behave() {
-    use super::preferences_cards::{help_icon, preset_card};
+    use super::{help_icon, preset_card};
     let ctx = super::test_support::context();
     let icon = |p: &egui::Painter, r: egui::Rect, ink: egui::Color32| super::icons::paint_ink(p, r, "settings", ink);
     super::test_support::frame(&ctx, vec![], |ui| {
@@ -2519,7 +2336,7 @@ fn preset_card_and_help_icon_behave() {
 /// click outside closes it, and Enter or Space on the focused icon opens it again until Escape closes it.
 #[test]
 fn help_icon_opens_its_text_on_a_click_or_a_key() {
-    use super::preferences_cards::help_icon;
+    use super::help_icon;
     use super::test_support::{frame, frame_cursor, key, pointer};
     let ctx = super::test_support::context();
     let focus = std::cell::Cell::new(false);

@@ -47,6 +47,9 @@
 # matrix jobs run on the same ubuntu-24.04 image, so the archive and the recorded goldens behave the
 # same.
 name: CI
+# A run another label started is told apart by this name, so that the `ci` job of one does not wait
+# for another; empty, any other run keeps the default name.
+run-name: ${{ github.event.action == 'labeled' && github.event.label.name != 'approved-for-ci' && 'CI (label, repeats the result)' || '' }}
 
 on:
   # Draft pull requests run no CI (see `changes`, `checks` and `ci`): it starts when the PR is
@@ -1176,14 +1179,16 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          # The other runs of ci.yml for this commit. While one is still going, wait for it (at
-          # most 90 minutes); then pass only when the newest one that ran its checks passed.
+          # The commit's real runs of ci.yml: not this one, nor another a label started (they would
+          # wait for each other). While there is none yet, or one is still going, wait (at most 90
+          # minutes); then pass only when the newest one that ran its checks passed.
           deadline=$((SECONDS + 5400))
           while :; do
             runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=pull_request&per_page=100" \
-              --jq "[.workflow_runs[] | select(.id != $RUN_ID)]")
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID and .display_title != \"CI (label, repeats the result)\")]")
             pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
-            if [ "$pending" -eq 0 ] || [ "$SECONDS" -ge "$deadline" ]; then break; fi
+            found=$(jq 'length' <<<"$runs")
+            if { [ "$found" -gt 0 ] && [ "$pending" -eq 0 ]; } || [ "$SECONDS" -ge "$deadline" ]; then break; fi
             echo "Waiting for $pending run(s) of this commit to finish."
             sleep 30
           done

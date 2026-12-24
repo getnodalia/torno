@@ -708,62 +708,20 @@ fn cga_uses_only_the_sixteen_cga_colours() {
     assert_eq!((theme.name.as_str(), theme.colors.len()), ("CGA", keys().len()), "CGA sets every colour");
 }
 
-/// #4868: a theme that sets none of the File view's colours gets them
-/// from its own palette, readable: the rail and primary action from its accent, the page from
-/// its panel, not Dark's or Light's blue and grey. One it does set stays as set.
+/// The start page is drawn on the ground of a theme's panels, not on that of the palette it starts
+/// from, unless the theme sets one for it.
 #[test]
-fn the_file_view_follows_a_theme_that_does_not_set_its_colours() {
+fn the_start_page_has_the_ground_of_the_panels() {
     crate::test_support::host_data();
-    for theme in builtin() {
-        let t = resolve(theme);
-        // File colours derive from the authored material before floating-surface opacity.
+    for theme in builtin().iter().filter(|theme| !theme.colors.contains_key("file_background")) {
         let mut opaque = theme.clone();
         opaque.options.retain(|option| option.id != "opacity");
-        let material = resolve(&opaque);
-        if !theme.colors.contains_key("file_rail") {
-            assert_eq!((t.file_background, t.file_primary), (material.panel, material.accent_soft), "{}", theme.id);
-            let base = if theme.base.is_dark() { Tokens::dark() } else { Tokens::light() };
-            assert!(t.accent == base.accent || t.file_rail != base.file_rail, "{}: the rail is the base's", theme.id);
-        }
-        if !theme.colors.contains_key("file_surface") {
-            assert_eq!(t.file_surface, material.dialog_bg, "{}", theme.id);
-        }
-        // 4.5:1, or the best any of the theme's own inks reaches on that fill when that is less
-        // (Solarized Light's text on its soft accent is 4.29:1): a derived colour can't do
-        // better than the theme itself.
-        let own = [t.text, t.form_ink, t.accent, t.on_accent];
-        let floor = |fill: Color32| own.iter().map(|i| torno_theme::contrast_ratio(*i, fill)).fold(0.0, f64::max).min(4.5) - 1e-6;
-        for (ink, fill) in [
-            (t.file_rail_ink, t.file_rail),
-            (t.file_rail_ink, t.file_rail_hover),
-            (t.file_primary_ink, t.file_primary),
-            (t.file_primary_ink, t.file_background),
-            (t.file_dim, t.file_surface),
-            (t.file_dim, t.file_background),
-        ] {
-            let ratio = torno_theme::contrast_ratio(ink, fill);
-            assert!(ratio >= floor(fill), "{}: {ink:?} on {fill:?} is {ratio:.2}:1 (floor {:.2})", theme.id, floor(fill));
-        }
+        assert_eq!(resolve(theme).file_background, resolve(&opaque).panel, "{}", theme.id);
     }
-    let green = builtin().iter().find(|t| t.id == "green-phosphor").unwrap();
-    assert_ne!(resolve(green).file_rail, Tokens::dark().file_rail, "Green Phosphor's rail isn't Dark's blue");
-    let own =
-        parse(r##"{"format":"solidcraft-theme/1","name":"Own rail","base":"dark","colors":{"accent":"#ff0000","file_rail":"#102030"}}"##).unwrap();
-    assert_eq!(resolve(&own).file_rail, Color32::from_rgb(0x10, 0x20, 0x30));
-}
-
-/// Okibi and Akari spend their ember on one or two marks a screen: the start page's rail is
-/// one of their neutrals, not their accent.
-#[test]
-fn okibi_and_akari_rails_are_neutral() {
-    crate::test_support::host_data();
-    for id in ["okibi", "akari"] {
-        let t = resolve(builtin().iter().find(|t| t.id == id).unwrap());
-        for c in [t.file_rail, t.file_rail_hover] {
-            let [r, g, b, _] = c.to_array();
-            assert!(r.max(g).max(b) - r.min(g).min(b) <= 12, "{id}: {c:?} is tinted");
-        }
-    }
+    let own = |colors: Value| resolve(&from_value(&json!({"format": FORMAT, "name": "Own", "base": "dark", "colors": colors})).unwrap());
+    assert_eq!(own(json!({"panel": "#102030", "file_background": "#405060"})).file_background, Color32::from_rgb(0x40, 0x50, 0x60));
+    // Torno has no use for this colour now, but a file that has it is still read.
+    assert_eq!(own(json!({"panel": "#102030", "file_rail": "#405060"})), own(json!({"panel": "#102030"})));
 }
 
 /// Conflicting sketch geometry (#7244) is the error red by default, follows a theme's own

@@ -403,6 +403,23 @@ fn reaches(s: &Surface, v: [f64; 2], tolerance: f64) -> (f64, f64) {
     }
 }
 
+/// The most a cone's end is moved to reach its apex (mm): past it the end is a hole's rim.
+const APEX_REACH: f64 = 1e-4;
+
+/// A cone's end at height `h`, on the apex where it lies within `tolerance` (mm, no more than
+/// [`APEX_REACH`]) of it. A seam that stops nanometres short of the apex would otherwise end the
+/// form on a ring of arcs of that radius: their weights, found again from the points, are
+/// rounding, and the kernel's test takes the form for no cone.
+fn on_apex(h: f64, radius_at_origin: f64, slope: f64, tolerance: f64) -> f64 {
+    let apex = -radius_at_origin / slope;
+    let off = (h - apex).abs() * slope.hypot(1.0);
+    if apex.is_finite() && off <= tolerance.min(APEX_REACH) {
+        apex
+    } else {
+        h
+    }
+}
+
 /// How many quarters a cylinder, cone, sphere or torus face over `[u, v]` (its box on the label,
 /// as for [`surface_within`]) spans about the axis on its frame's quarter grid: five when the face
 /// does not start on a quarter line and more than three quarters are left to it. A face of less
@@ -512,7 +529,8 @@ pub fn tube_turned(s: &Surface, angle: f64) -> Option<Surface> {
 
 /// [`surface`] for a face whose boundary lies within `tolerance` (mm) of its surface: where the
 /// domain ends within `tolerance` of a quarter's end (the angle that far along the widest circle
-/// of the face in that direction), the form ends there too. A face's box is the extent of its
+/// of the face in that direction), the form ends there too, and so does a cone's at its apex
+/// ([`on_apex`]). A face's box is the extent of its
 /// boundary's points ([`extent`]), which may run past a quarter's end by as much as its edges lie
 /// off the surface; the form then covers no quarter for that alone (a torus face of half a tube
 /// would otherwise go round the whole tube).
@@ -700,6 +718,10 @@ fn surface_on(
             half_angle,
         } => {
             let slope = half_angle.tan();
+            let ends = v.map(|h| on_apex(h, *radius_at_origin, slope, tolerance));
+            // A face within that reach of the apex as a whole keeps its own height.
+            let v = if ends[0] < ends[1] { ends } else { v };
+            let line = [([v[0], 0.0], 1.0), ([v[1], 0.0], 1.0)];
             let homogeneous = net(frame, &line, &|[h, _]| (radius_at_origin + h * slope, h))?;
             Some((
                 Surface::RationalSpline {

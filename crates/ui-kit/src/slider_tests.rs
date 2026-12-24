@@ -4,10 +4,7 @@ use torno_theme::Tokens;
 use torno_ui_registry as registry;
 
 #[test]
-fn blur_meter_boundaries_and_off_thumb() {
-    for (radius, bars) in [(0.0, 0), (1.0, 1), (8.0, 1), (9.0, 2), (18.0, 3), (33.0, 5), (40.0, 5), (60.0, 5)] {
-        assert_eq!(blur_cost_bars(radius), bars, "{radius}");
-    }
+fn an_off_end_draws_the_thumb_dim() {
     for dark in [false, true] {
         torno_theme::set_dark(dark);
         for radius in [0.0, 18.25, 40.0] {

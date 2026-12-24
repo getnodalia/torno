@@ -88,8 +88,10 @@ mod tests {
                 paint_app_bar(ui.painter(), Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(32.0, 32.0)), "assistant", 1.0);
             });
             // The assistant is NDL's sparkle, drawn as shapes in the bar's text colour.
-            let ink = torno_theme::Tokens::get().app_bar_text;
-            assert!(format!("{:?}", out.shapes).contains(&format!("{ink:?}")), "dark={dark}: the sparkle is not in the bar's ink");
+            let tokens = torno_theme::Tokens::get();
+            let shapes = format!("{:?}", out.shapes);
+            assert!(shapes.contains(&format!("{:?}", tokens.app_bar_text)), "dark={dark}: the sparkle is not in the bar's ink");
+            assert!(!shapes.contains(&format!("{:?}", tokens.accent)), "dark={dark}: the sparkle has an accent piece on the bar");
             out.textures_delta.clear();
         }
         torno_theme::set_dark(previous);

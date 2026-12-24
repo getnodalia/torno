@@ -354,7 +354,7 @@ fn violations(source: &str) -> Result<Vec<String>, String> {
 }
 
 /// Scan current and future crates/apps, including nested source and examples.
-/// The implementation module is the sole exception; feature-specific allowances are forbidden.
+/// The implementation module, with its submodules, is the sole exception; feature-specific allowances are forbidden.
 pub fn run(root: &Path) -> Result<(), String> {
     fn scan(root: &Path, dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
         for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
@@ -368,6 +368,7 @@ pub fn run(root: &Path) -> Result<(), String> {
             } else if path.extension().is_some_and(|e| e == "rs")
                 && path.components().any(|c| c.as_os_str() == "src" || c.as_os_str() == "examples")
                 && path != root.join("crates/ui-kit/src/container.rs")
+                && !path.starts_with(root.join("crates/ui-kit/src/container"))
             {
                 files.push(path);
             }
@@ -591,16 +592,19 @@ mod tests {
         let source = root.join("crates/future-ui/src/nested/panel.rs");
         let example = root.join("apps/future-platform/examples/viewer.rs");
         let implementation = root.join("crates/ui-kit/src/container.rs");
-        for path in [&source, &example, &implementation] {
+        let part = root.join("crates/ui-kit/src/container/popup.rs");
+        for path in [&source, &example, &implementation, &part] {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         }
         std::fs::write(&source, "fn show() { egui::Area::new(id); }").unwrap();
         std::fs::write(&example, "fn main() { egui::Window::new(title); }").unwrap();
         std::fs::write(&implementation, "fn factory() { egui::Window::new(title); }").unwrap();
+        std::fs::write(&part, "fn factory() { egui::Popup::menu(response); }").unwrap();
         let rejected = run(&root).unwrap_err().replace('\\', "/");
         assert!(rejected.contains("future-ui/src/nested/panel.rs"));
         assert!(rejected.contains("future-platform/examples/viewer.rs"));
         assert!(!rejected.contains("ui-kit/src/container.rs"), "only the implementation is exempt");
+        assert!(!rejected.contains("ui-kit/src/container/popup.rs"), "and what it is split into");
         for path in [&source, &example] {
             std::fs::write(path, "fn show() { Container::new(ctx, Surface::Panel).area(id); }").unwrap();
         }

@@ -1,11 +1,11 @@
-//! The Manufacturing window: one 2.5D milling operation (facing, contour, pocket, slot, chamfer,
-//! bore or drill) set up with numbers, and the toolpath and G-code `cam.<operation>` returns for
-//! it. Each button of the Manufacture workspace opens it with its operation chosen
-//! (`ui.start` of `cam.facing` … `cam.bore`); `engine.execute` still only returns the JSON. The
+//! The Manufacturing window: one milling operation (facing, contour, pocket, slot, chamfer, bore,
+//! drill, or the roughing of a whole body or parallel passes over it) set up with numbers, and the toolpath and G-code
+//! `cam.<operation>` returns for it. Each button of the Manufacture workspace opens it with its
+//! operation chosen (`ui.start` of `cam.facing` … `cam.parallel`); `engine.execute` still only returns the JSON. The
 //! job (work offset, machine travel, stock) sits at the top and applies to every operation. The
 //! result follows every edit of the fields. Nothing in the design changes, so closing the window
 //! leaves no undo step. Outlines come from the rectangle, points or hole list typed here, or from
-//! a sketch or a flat face of the design; [`paint`] draws the resulting path over the design view.
+//! a sketch or a flat face of the design, and the passes follow one of its bodies; [`paint`] draws the resulting path over the design view.
 //! Operations added to the job's list are written as one program by `cam.job`, or as one for each
 //! way of holding the part by `cam.setups`.
 
@@ -13,8 +13,10 @@ use serde_json::{Value, json};
 use solidcore_record::Vec3;
 
 use crate::SolveApp;
+use crate::cam_play::{self, Play, Stretch};
 use crate::cam_work::{Later, line_starts, lines};
 use crate::ui_kit;
+use torno_engine::cmd::cam_body::{self, WAYS};
 use torno_engine::cmd::cam_setups::MAX_SETUPS;
 use torno_theme::Tokens;
 
@@ -26,8 +28,9 @@ const TABS: [&str; 5] = ["Operation", "Tool", "Cutting", "Job", "G-code"];
 const JOB_TAB: usize = 3;
 const CODE_TAB: usize = 4;
 /// The operations in the order of the choice; each is also the `cam.<name>` command.
-const OPERATIONS: [&str; 7] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill"];
-const LABELS: [&str; 7] = ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill"];
+const OPERATIONS: [&str; 10] = ["facing", "contour", "pocket", "slot", "chamfer", "bore", "drill", "parallel", "rough", "waterline"];
+const LABELS: [&str; 10] =
+    ["Facing", "Contour", "Pocket", "Slot", "Chamfer", "Helical bore", "Drill", "Parallel passes", "Roughing by levels", "Walls by levels"];
 /// The drill operation's rows: which cycle each hole gets, and what it needs.
 fn cycle_rows(ui: &mut egui::Ui, f: &mut Fields) {
     let names: Vec<&str> = ["ui.cam.cycle_drill", "ui.cam.cycle_tap", "ui.cam.cycle_bore"].iter().map(|k| torno_ui_text::tr(k)).collect();
@@ -69,8 +72,14 @@ pub fn operation_for(id: &str) -> Option<Option<usize>> {
     }
 }
 
-/// Where the outline comes from besides the typed values: a face, or a sketch's id.
-type Source = (Option<(String, Vec3)>, Option<u64>);
+/// What is read in the design: a face or a sketch's id for the outline, or the body to follow.
+#[derive(Clone, PartialEq)]
+enum Source {
+    Typed,
+    Face(String, Vec3),
+    Sketch(u64),
+    Body(String),
+}
 
 /// Everything typed or chosen. The answer is a function of these alone.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -102,6 +111,9 @@ struct Fields {
     hole_diameter: String,
     /// A pocket's or contour's ramp angle in degrees; empty plunges straight down.
     ramp: String,
+    /// A pocket's tool runs past the outline where nothing stands. On when a face is taken: one with
+    /// walls all round is milled the same either way.
+    open: bool,
     /// A chamfer's width across the top face, the cutter's included angle and its flat tip.
     chamfer_width: String,
     angle: String,
@@ -133,6 +145,14 @@ struct Fields {
     /// there is) and `profile` picks a bore's hole.
     face: Option<(String, Vec3)>,
     face_hole: String,
+    /// The body the parallel passes follow, and which of its sides ([`WAYS`]) is up.
+    body: Option<String>,
+    up: usize,
+    /// The passes' angle from X, degrees, and what they leave all over the body, mm; empty is 0.
+    direction: String,
+    leave: String,
+    /// The radius of the tool's rounded edge, mm; empty is a flat end mill.
+    corner: String,
     /// Which way of holding the part it is cut in, of the job's (`Job::setups`). Its work offset and
     /// the machine's reach are that one's.
     held: usize,
@@ -185,6 +205,7 @@ impl Fields {
             centre: empty(),
             hole_diameter: empty(),
             ramp: empty(),
+            open: false,
             chamfer_width: empty(),
             angle: empty(),
             tip: empty(),
@@ -206,6 +227,11 @@ impl Fields {
             from_behind: false,
             face: None,
             face_hole: empty(),
+            body: None,
+            up: 0,
+            direction: empty(),
+            leave: empty(),
+            corner: empty(),
             held: 0,
             design: 0,
         }
@@ -235,6 +261,7 @@ impl Default for Fields {
             centre: s("20,15"),
             hole_diameter: s("10"),
             ramp: String::new(),
+            open: false,
             chamfer_width: s("1"),
             angle: s("90"),
             tip: s("0"),
@@ -254,6 +281,11 @@ impl Default for Fields {
             sketch: None,
             face: None,
             face_hole: String::new(),
+            body: None,
+            up: 0,
+            direction: String::new(),
+            leave: String::new(),
+            corner: String::new(),
             profile: String::new(),
             from_behind: false,
             held: 0,
@@ -263,6 +295,7 @@ impl Default for Fields {
 }
 
 /// The open window: what was typed, and what the command answered to it.
+#[derive(Default)]
 pub struct CamPanel {
     fields: Fields,
     /// The last answer, or why there is none, with the fields it was made from.
@@ -281,6 +314,8 @@ pub struct CamPanel {
     library_error: Option<String>,
     /// The sketches of the design, `(feature id, name)`, for the outline to be taken from.
     sketches: Vec<(u64, String)>,
+    /// The bodies of the design, for the parallel passes to follow one.
+    bodies: Vec<String>,
     /// The flat face selected in the design that the outline could be taken from.
     offered: Option<(String, Vec3)>,
     /// What `Fields::design` was last read for: the design's revision and address, and the source.
@@ -290,6 +325,8 @@ pub struct CamPanel {
     page: usize,
     /// The answer's path in the part's coordinates, to draw over the model.
     drawn: Drawn,
+    /// How much of it the playback has gone through.
+    play: Play,
     /// Where the lines of the answer's program start.
     lines: Vec<usize>,
     job: Job,
@@ -347,6 +384,7 @@ fn restored_fields(value: &Value) -> Option<Fields> {
         && f.wcs < WCS.len()
         && f.material < MATERIALS.len()
         && f.cycle < CYCLES
+        && f.up < WAYS.len()
         && f.held < MAX_SETUPS;
     listed.then_some(f)
 }
@@ -610,24 +648,34 @@ impl Job {
     }
 }
 
-/// A toolpath placed in the part: its stretches (cutting or travel), and where a rapid first ran
-/// through the stock.
+fn vector(v: &Value) -> Option<Vec3> {
+    Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?))
+}
+
+/// A toolpath placed in the part: its stretches, the tool that goes along them, and where a rapid
+/// first ran through the stock.
 #[derive(Default)]
 struct Drawn {
-    runs: Vec<(bool, Vec<Vec3>)>,
+    runs: Vec<Stretch>,
+    tool: Option<cam_play::Tool>,
     crash: Option<Vec3>,
 }
 
 impl Drawn {
     fn of(answer: &Value) -> Self {
         // The program's axes and zero in the part, whichever way it is turned.
-        let vector = |v: &Value| Some(Vec3::new(v[0].as_f64()?, v[1].as_f64()?, v[2].as_f64()?));
         let axis = |name: &str| vector(&answer["frame"][name]);
         let Some((((origin, x), y), z)) = axis("origin").zip(axis("x")).zip(axis("y")).zip(axis("z")) else { return Self::default() };
         let place = |p: &Value| vector(p).map(|p| origin + x * p.x + y * p.y + z * p.z);
-        let run = |r: &Value| (r["cutting"].as_bool().unwrap_or(true), r["points"].as_array().into_iter().flatten().filter_map(place).collect());
+        let list = |v: &Value| v.as_array().cloned().unwrap_or_default();
+        let run = |r: &Value| Stretch {
+            cutting: r["cutting"].as_bool().unwrap_or(true),
+            points: list(&r["points"]).iter().filter_map(place).collect(),
+            seconds: list(&r["seconds"]).iter().filter_map(Value::as_f64).collect(),
+        };
         Self {
             runs: answer["path"].as_array().into_iter().flatten().map(run).collect(),
+            tool: cam_play::Tool::of(&answer["cutter"], [x, y, z]),
             crash: place(&answer["simulation"]["first_rapid_in_material"]),
         }
     }
@@ -647,28 +695,6 @@ impl Worked {
         let programs = answer.map_or(&[][..], |v| v["setups"].as_array().map_or(std::slice::from_ref(v), Vec::as_slice));
         let lines = programs.iter().map(|v| line_starts(v["gcode"].as_str().unwrap_or_default())).collect();
         Self { drawn: answer.map(Drawn::of).unwrap_or_default(), lines, result }
-    }
-}
-
-impl Default for CamPanel {
-    fn default() -> Self {
-        Self {
-            fields: Fields::default(),
-            result: None,
-            later: Later::default(),
-            suggest_error: None,
-            library: Vec::new(),
-            library_pick: 0,
-            tool_name: String::new(),
-            library_error: None,
-            sketches: Vec::new(),
-            offered: None,
-            read: None,
-            page: 0,
-            drawn: Drawn::default(),
-            lines: Vec::new(),
-            job: Job::default(),
-        }
     }
 }
 
@@ -724,6 +750,35 @@ impl Fields {
         OPERATIONS.get(self.operation).copied().unwrap_or("pocket")
     }
 
+    /// Whether it mills a whole body.
+    fn takes_body(&self) -> bool {
+        matches!(self.operation_name(), "parallel" | "rough" | "waterline")
+    }
+
+    /// Whether its outline can come from the design: a slot is typed, and some mill a whole body.
+    fn takes_outline(&self) -> bool {
+        self.operation_name() != "slot" && !self.takes_body()
+    }
+
+    /// The face it reads.
+    fn faced(&self) -> Option<&(String, Vec3)> {
+        self.face.as_ref().filter(|_| self.takes_outline())
+    }
+
+    /// The body it reads, or whose face it does.
+    fn part(&self) -> Option<&str> {
+        if self.takes_body() { self.body.as_deref() } else { self.faced().map(|(body, _)| body.as_str()) }
+    }
+
+    fn source(&self) -> Source {
+        match (&self.face, self.sketch, &self.body) {
+            (_, _, Some(body)) if self.takes_body() => Source::Body(body.clone()),
+            (Some((body, at)), _, _) => Source::Face(body.clone(), *at),
+            (None, Some(id), _) => Source::Sketch(id),
+            (None, None, _) => Source::Typed,
+        }
+    }
+
     fn label(&self) -> &'static str {
         torno_ui_text::tr_label(LABELS.get(self.operation).copied().unwrap_or("Pocket"))
     }
@@ -751,13 +806,22 @@ impl Fields {
         Fields { wcs: self.wcs, travel_min: self.travel_min.clone(), travel_max: self.travel_max.clone(), ..Fields::blank() }
     }
 
+    /// Whether its tool is an end mill, whose edge may be rounded.
+    fn end_mill(&self) -> bool {
+        !matches!(self.operation_name(), "chamfer" | "drill")
+    }
+
     fn tool(&self) -> Result<Value, String> {
-        Ok(json!({
+        let mut tool = json!({
             "diameter": number("Tool diameter", &self.diameter)?,
             "feed": number("Feed", &self.feed)?,
             "plunge_feed": number("Plunge feed", &self.plunge_feed)?,
             "spindle_rpm": number("Spindle speed", &self.spindle_rpm)?,
-        }))
+        });
+        if self.end_mill() && !self.corner.trim().is_empty() {
+            tool["corner"] = json!(number("Edge radius", &self.corner)?);
+        }
+        Ok(tool)
     }
 
     /// The job: the work offset, and the machine's reach when it was typed.
@@ -794,8 +858,8 @@ impl Fields {
             let bad = |_| format!("{}: {}", torno_ui_text::tr("ui.cam.tool_number"), torno_ui_text::tr("ui.cam.not_a_number"));
             p["number"] = json!(self.number.trim().parse::<u32>().map_err(bad)?);
         }
-        let faced = self.face.as_ref().filter(|_| operation != "slot");
-        if faced.is_none() || !self.depth.trim().is_empty() {
+        let faced = self.faced();
+        if !(faced.is_some() || self.takes_body()) || !self.depth.trim().is_empty() {
             p["cut"]["depth"] = json!(number("Depth", &self.depth)?);
         }
         // The stock is centred on what the design gives, or has its corner at the work origin, with its
@@ -804,8 +868,11 @@ impl Fields {
         if let Ok([x, y, z]) = triple("Stock size", &self.stock) {
             p["stock"] = json!({"size": [x, y], "thickness": z});
         }
-        if matches!(operation, "pocket" | "contour") && !self.ramp.trim().is_empty() {
+        if matches!(operation, "pocket" | "contour" | "rough" | "waterline") && !self.ramp.trim().is_empty() {
             p["ramp"] = json!(number("Ramp angle", &self.ramp)?);
+        }
+        if operation == "pocket" && self.open {
+            p["open"] = json!(true);
         }
         let profile = |label: &str| match self.profile.trim() {
             "" => Ok(None),
@@ -820,7 +887,7 @@ impl Fields {
             if matches!(operation, "drill" | "bore") && !self.face_hole.trim().is_empty() {
                 p["hole_diameter"] = json!(number("Hole diameter", &self.face_hole)?);
             }
-        } else if let Some(id) = self.sketch.filter(|_| operation != "slot") {
+        } else if let Some(id) = self.sketch.filter(|_| self.takes_outline()) {
             p["sketch"] = json!(id);
             if self.from_behind {
                 p["from_behind"] = json!(true);
@@ -831,6 +898,15 @@ impl Fields {
         }
         let sketched = p.get("sketch").is_some() || faced.is_some();
         match operation {
+            "parallel" | "rough" | "waterline" => {
+                p["body"] = json!(self.body);
+                p["up"] = json!(WAYS.get(self.up).map(|w| w.0));
+                for (key, label, value) in [("direction", "Pass direction", &self.direction), ("leave", "Material to leave", &self.leave)] {
+                    if !value.trim().is_empty() && (key != "direction" || operation == "parallel") {
+                        p[key] = json!(number(label, value)?);
+                    }
+                }
+            }
             "drill" => {
                 if !sketched {
                     p["points"] = json!(holes(&self.holes)?);
@@ -920,8 +996,15 @@ impl Fields {
 /// held in several ways.
 fn job_call(operations: &[Fields]) -> Result<(&'static str, Value), String> {
     let setups: Vec<&[Fields]> = operations.chunk_by(|a, b| a.held == b.held).collect();
+    // What is left at the end is compared with the body that is being cut.
+    let with_part = |mut call: Value| {
+        if let Some(body) = part_cut(operations).filter(|_| !call["stock"].is_null()) {
+            call["part"] = json!(body);
+        }
+        call
+    };
     if let [only] = setups.as_slice() {
-        return Ok(("cam.job", job_params(only)?));
+        return Ok(("cam.job", with_part(job_params(only)?)));
     }
     let mut call = json!({"title": "Job"});
     let mut each = Vec::with_capacity(setups.len());
@@ -938,7 +1021,14 @@ fn job_call(operations: &[Fields]) -> Result<(&'static str, Value), String> {
         each.push(one);
     }
     call["setups"] = Value::Array(each);
-    Ok(("cam.setups", call))
+    Ok(("cam.setups", with_part(call)))
+}
+
+/// The one body the operations read, or whose faces they do; nothing when it is none or several.
+fn part_cut(operations: &[Fields]) -> Option<&str> {
+    let mut bodies = operations.iter().filter_map(Fields::part);
+    let first = bodies.next()?;
+    bodies.all(|body| body == first).then_some(first)
 }
 
 fn held_name(held: usize) -> String {
@@ -982,7 +1072,11 @@ pub fn open(app: &mut SolveApp, operation: Option<usize>) {
     follow_design(app, &mut panel);
     refresh_design(app, &mut panel);
     // A face selected before the button was pressed is what the operation is for.
-    if panel.offered.is_some() && panel.fields.operation_name() != "slot" {
+    if panel.fields.takes_body() {
+        if operation.is_some() {
+            take_body(app, &mut panel);
+        }
+    } else if panel.offered.is_some() && panel.fields.takes_outline() {
         take_face(app, &mut panel);
     }
     work_out(app, &mut panel);
@@ -1013,6 +1107,17 @@ fn take_face(app: &SolveApp, panel: &mut CamPanel) {
     panel.fields.profile.clear();
     panel.fields.sketch = None;
     panel.fields.face = Some((body, at));
+    panel.fields.open = true;
+    refresh_design(app, panel);
+}
+
+/// Takes the body selected in the design, or the first there is, whole: down to its lowest point.
+fn take_body(app: &SolveApp, panel: &mut CamPanel) {
+    use torno_engine::Sel;
+    if let [Sel::Body { name: body } | Sel::Face { body, .. } | Sel::Edge { body, .. }] = app.session.selection.as_slice() {
+        panel.fields.body = Some(body.clone());
+    }
+    panel.fields.depth.clear();
     refresh_design(app, panel);
 }
 
@@ -1025,17 +1130,23 @@ fn refresh_design(app: &SolveApp, panel: &mut CamPanel) {
         panel.fields.sketch = None;
     }
     panel.offered = selected_face(app).filter(|face| panel.fields.face.as_ref() != Some(face));
-    let source = (panel.fields.face.clone(), panel.fields.sketch);
-    let now = (app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr(), source);
+    if panel.fields.takes_body() {
+        panel.bodies = cam_body::bodies(&app.session);
+        if panel.fields.body.is_none() {
+            panel.fields.body = panel.bodies.first().cloned();
+        }
+    }
+    let now = (app.session.revision, std::sync::Arc::as_ptr(&app.session.doc).addr(), panel.fields.source());
     if panel.read.as_ref() == Some(&now) {
         return;
     }
-    panel.read = Some(now);
-    panel.fields.design = match (&panel.fields.face, panel.fields.sketch) {
-        (Some((body, at)), _) => torno_engine::cmd::cam_face::fingerprint(&app.session, body, *at),
-        (None, Some(id)) => torno_engine::cmd::cam_sketch::fingerprint(&app.session, id),
-        (None, None) => 0,
+    panel.fields.design = match &now.2 {
+        Source::Body(body) => cam_body::fingerprint(&app.session, body),
+        Source::Face(body, at) => torno_engine::cmd::cam_face::fingerprint(&app.session, body, *at),
+        Source::Sketch(id) => torno_engine::cmd::cam_sketch::fingerprint(&app.session, *id),
+        Source::Typed => 0,
     };
+    panel.read = Some(now);
 }
 
 /// Works the operation out again when something in it changed. Until the answer is in, the window
@@ -1056,6 +1167,8 @@ fn work_out(app: &SolveApp, panel: &mut CamPanel) {
         }
     };
     if let Some(Worked { result, drawn, lines }) = worked {
+        // Another path is shown whole.
+        panel.play = Play::default();
         (panel.drawn, panel.lines) = (drawn, lines.into_iter().next().unwrap_or_default());
         panel.result = Some((panel.fields.clone(), result));
     }
@@ -1108,6 +1221,17 @@ impl CamPanel {
         if self.shows_job() { self.job.later.waiting() } else { self.later.waiting() }
     }
 
+    /// How what the job leaves differs from the part, when that was compared.
+    fn finished(&self) -> &Value {
+        let answer = self.job.result.as_ref().and_then(|(_, r)| r.as_ref().ok());
+        answer.map_or(&Value::Null, |v| &v["finished"])
+    }
+
+    /// Where the job on show leaves most to take off, and where it cuts furthest into the part.
+    fn marks(&self) -> [Option<Vec3>; 2] {
+        ["left_at", "gouged_at"].map(|key| vector(&self.finished()[key]).filter(|_| self.shows_job()))
+    }
+
     /// The answer on show, or why there is none: of the job, that of the setup on show.
     fn shown(&self) -> Option<Result<&Value, &String>> {
         if !self.shows_job() {
@@ -1148,6 +1272,7 @@ fn pick_tool(panel: &mut CamPanel) {
     f.plunge_feed = typed(&t, "plunge_feed");
     f.spindle_rpm = typed(&t, "spindle_rpm");
     f.flutes = typed(&t, "flutes");
+    f.corner = if t["corner"].as_f64() == Some(0.0) { String::new() } else { typed(&t, "corner") };
     if t["kind"].as_str() == Some("v_cutter") {
         f.angle = typed(&t, "angle");
     }
@@ -1256,6 +1381,34 @@ fn simulation_rows(ui: &mut egui::Ui, sim: &Value) {
     ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_rapids"), |ui| ui_kit::text(ui, &rapids, ui_kit::Text::Cell));
     let below = if sim["below_stock"].as_bool().unwrap_or(false) { torno_ui_text::tr("ui.cam.sim_yes") } else { torno_ui_text::tr("ui.cam.sim_no") };
     ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_below"), |ui| ui_kit::text(ui, below, ui_kit::Text::Cell));
+}
+
+/// How what is left after the whole job differs from the part.
+fn finished_rows(ui: &mut egui::Ui, finished: &Value) {
+    if finished.is_null() {
+        return;
+    }
+    ui_kit::section_heading(ui, torno_ui_text::tr("ui.cam.fin"));
+    if let Some(e) = finished["error"].as_str() {
+        ui_kit::text(ui, e, ui_kit::Text::Error("cam_fin_error"));
+        return;
+    }
+    let volume = |key: &str| match finished[key].as_f64() {
+        Some(v) if v > 0.0 => stat(finished, key, "mm\u{b3}", usize::from(v < 10.0)),
+        _ => torno_ui_text::tr("ui.cam.sim_none").to_string(),
+    };
+    let left = volume("left_mm3");
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.fin_left"), |ui| ui_kit::text(ui, &left, ui_kit::Text::Cell));
+    let mut gouged = volume("gouged_mm3");
+    let bad = finished["gouged_setup"].as_u64();
+    if let Some(n) = bad {
+        gouged = format!("{gouged} ({})", torno_ui_text::format("ui.cam.held_n", &[("n", &n.to_string())]));
+    }
+    let warn = |is: bool| if is { ui_kit::Text::Value("cam_fin", true) } else { ui_kit::Text::Cell };
+    ui_kit::row(ui, torno_ui_text::tr("ui.cam.fin_gouged"), |ui| ui_kit::text(ui, &gouged, warn(bad.is_some())));
+    if finished["outside_block"].as_bool() == Some(true) {
+        ui_kit::row(ui, torno_ui_text::tr("ui.cam.fin_outside"), |ui| ui_kit::text(ui, torno_ui_text::tr("ui.cam.sim_yes"), warn(true)));
+    }
 }
 
 fn duration(seconds: f64) -> String {
@@ -1373,7 +1526,13 @@ fn cut_tab(ui: &mut egui::Ui, f: &mut Fields) {
     let chamfer = f.operation_name() == "chamfer";
     let mut rows: Vec<(&str, &mut String, &str)> = Vec::new();
     if !chamfer {
-        let hint = if f.face.is_some() { torno_ui_text::tr("ui.cam.face_hint") } else { "mm" };
+        let hint = if f.takes_body() {
+            torno_ui_text::tr("ui.cam.body_hint")
+        } else if f.faced().is_some() {
+            torno_ui_text::tr("ui.cam.face_hint")
+        } else {
+            "mm"
+        };
         rows.push(("Depth", &mut f.depth, hint));
         rows.push(("Step down", &mut f.step_down, "mm"));
     }
@@ -1408,6 +1567,7 @@ fn tool_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     let mats: Vec<&str> = MATERIALS.iter().map(|m| torno_ui_text::tr_label(m.1)).collect();
     ui_kit::choice_row(ui, torno_ui_text::tr_label("Material"), "cam_material", &mut f.material, &mats);
     ui_kit::text_row(ui, torno_ui_text::tr_label("Flutes"), &mut f.flutes, "1 - 12");
+    let end_mill = f.end_mill();
     for (label, value, hint) in [
         ("Tool diameter", &mut f.diameter, "mm"),
         ("Feed", &mut f.feed, "mm/min"),
@@ -1415,6 +1575,9 @@ fn tool_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
         ("Spindle speed", &mut f.spindle_rpm, "rpm"),
     ] {
         ui_kit::text_row(ui, torno_ui_text::tr_label(label), value, hint);
+        if end_mill && label == "Tool diameter" {
+            ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.corner"), &mut f.corner, torno_ui_text::tr("ui.cam.hint_corner"));
+        }
     }
     ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.tool_number"), &mut f.number, torno_ui_text::tr("ui.cam.hint_number"));
     if ui_kit::icon_label_button(ui, torno_ui_text::tr_label("Suggest feeds and speeds"), "settings", true, false).clicked() {
@@ -1445,6 +1608,7 @@ fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
         ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.sketch_pick"), "cam_sketch", &mut pick, &names);
         if pick != picked {
             f.face = None;
+            f.open = false;
             f.sketch = pick.checked_sub(first).and_then(|i| panel.sketches.get(i)).map(|s| s.0);
         }
     }
@@ -1463,18 +1627,41 @@ fn source_rows(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     }
 }
 
+/// The body to mill, how it is held and what is asked of the way it is done.
+fn body_rows(ui: &mut egui::Ui, panel: &mut CamPanel) {
+    let f = &mut panel.fields;
+    // One that is no longer in the design stays on show: the answer says that it is gone.
+    let gone = f.body.as_ref().filter(|b| !panel.bodies.contains(b));
+    let names: Vec<&str> = panel.bodies.iter().chain(gone).map(String::as_str).collect();
+    let picked = f.body.as_deref().and_then(|b| names.iter().position(|n| *n == b));
+    if let Some(picked) = picked {
+        let mut pick = picked;
+        ui_kit::choice_row(ui, torno_ui_text::tr_label("Body"), "cam_body", &mut pick, &names);
+        if pick != picked {
+            f.body = names.get(pick).map(|n| (*n).to_string());
+        }
+    }
+    let ways: Vec<&str> = WAYS.iter().map(|w| w.0).collect();
+    ui_kit::choice_row(ui, torno_ui_text::tr("ui.cam.way_up"), "cam_up", &mut f.up, &ways);
+    if f.operation_name() == "parallel" {
+        ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.direction"), &mut f.direction, torno_ui_text::tr("ui.cam.hint_direction"));
+    }
+    ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.leave"), &mut f.leave, "mm");
+}
+
 fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
     let f = &mut panel.fields;
     let ops: Vec<&str> = LABELS.iter().map(|l| torno_ui_text::tr_label(l)).collect();
     ui_kit::choice_row(ui, torno_ui_text::tr_label("Operation"), "cam_operation", &mut f.operation, &ops);
     let operation = f.operation_name();
     let mut from_design = false;
-    if operation != "slot" {
+    if f.takes_outline() {
         source_rows(ui, panel, asked);
         from_design = panel.fields.sketch.is_some() || panel.fields.face.is_some();
     }
     let f = &mut panel.fields;
     match operation {
+        "parallel" | "rough" | "waterline" => body_rows(ui, panel),
         "drill" if from_design => cycle_rows(ui, f),
         "bore" if from_design && f.face.is_none() => {
             ui_kit::text_row(ui, torno_ui_text::tr_label("Hole diameter"), &mut f.hole_diameter, "mm");
@@ -1500,10 +1687,13 @@ fn operation_tab(ui: &mut egui::Ui, panel: &mut CamPanel, asked: &mut Asked) {
             }
         }
     }
-    if matches!(operation, "pocket" | "contour") {
+    if matches!(operation, "pocket" | "contour" | "rough" | "waterline") {
         ui_kit::text_row(ui, torno_ui_text::tr("ui.cam.ramp"), &mut panel.fields.ramp, torno_ui_text::tr("ui.cam.hint_ramp"));
     }
     let f = &mut panel.fields;
+    if operation == "pocket" {
+        ui_kit::checkbox(ui, torno_ui_text::tr("ui.cam.open_sides"), &mut f.open);
+    }
     if operation == "contour" {
         let sides: Vec<&str> = ["Outside", "Inside", "On the line"].iter().map(|l| torno_ui_text::tr_label(l)).collect();
         ui_kit::choice_row(ui, torno_ui_text::tr_label("Side"), "cam_side", &mut f.side, &sides);
@@ -1602,6 +1792,17 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
             ui_kit::row(ui, torno_ui_text::tr_label("Cutting length"), |ui| ui_kit::text(ui, &cutting, ui_kit::Text::Cell));
             let time = v["estimated_seconds"].as_f64().map_or_else(|| "-".to_string(), duration);
             ui_kit::row(ui, torno_ui_text::tr_label("Estimated time"), |ui| ui_kit::text(ui, &time, ui_kit::Text::Cell));
+            let total = cam_play::total(&panel.drawn.runs);
+            if !of_job && total > 0.0 {
+                asked.play = Some(cam_play::row(ui, panel.play, total, duration));
+                if v["path_truncated"].as_bool() == Some(true) {
+                    ui_kit::text(ui, torno_ui_text::tr("ui.cam.path_cut"), ui_kit::Text::Note("cam_path_cut"));
+                }
+            }
+            if v["scallop_mm"].is_number() {
+                let ridges = stat(v, "scallop_mm", "mm", 3);
+                ui_kit::row(ui, torno_ui_text::tr("ui.cam.ridges"), |ui| ui_kit::text(ui, &ridges, ui_kit::Text::Cell));
+            }
             if let Some(changes) = v["tool_changes"].as_u64() {
                 ui_kit::row(ui, torno_ui_text::tr("ui.cam.tool_changes"), |ui| ui_kit::text(ui, &changes.to_string(), ui_kit::Text::Cell));
             }
@@ -1613,6 +1814,9 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
                 ui_kit::row(ui, torno_ui_text::tr("ui.cam.sim_material"), |ui| ui_kit::text(ui, &from, ui_kit::Text::Cell));
             }
             simulation_rows(ui, &v["simulation"]);
+            if of_job {
+                finished_rows(ui, panel.finished());
+            }
         }
     }
     let ready = panel.current() && matches!(panel.result, Some((_, Ok(_))));
@@ -1624,34 +1828,44 @@ fn answer(ui: &mut egui::Ui, panel: &CamPanel, asked: &mut Asked) {
     }
 }
 
-/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, and a
-/// ring where a rapid first runs through the stock. Returns how many stretches it drew.
+/// Draws the open window's toolpath over the model: cuts as solid lines, travel dashed, what the
+/// playback has not reached fainter and the tool where it is, a ring where a rapid first runs through the stock and, for the job, where it differs most from the part. Returns how many stretches it drew.
 pub(crate) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) -> usize {
     let Some(panel) = &app.cam_panel else { return 0 };
     let (tokens, ink) = (Tokens::get(), crate::ink::Ink::get());
     let cut = egui::Stroke::new(1.6, tokens.preview_sketch);
     let travel = egui::Stroke::new(1.0, tokens.rubber_band);
+    let at = panel.play.at;
     let mut drawn = 0;
     // Travel first, so the cuts stay on top.
     for cutting in [false, true] {
-        for (_, points) in panel.drawn.runs.iter().filter(|r| r.0 == cutting) {
-            // A point behind the camera breaks the line there.
-            for line in points.iter().map(|p| proj.to_screen(*p)).collect::<Vec<_>>().split(Option::is_none) {
-                let line: Vec<egui::Pos2> = line.iter().flatten().copied().collect();
-                if line.len() < 2 {
-                    continue;
-                }
-                drawn += 1;
-                if cutting {
-                    painter.add(egui::Shape::line(line, cut));
-                } else {
-                    painter.extend(ui_kit::dashed_line(&line, painter.clip_rect(), travel, 5.0, 4.0));
+        for run in panel.drawn.runs.iter().filter(|r| r.cutting == cutting) {
+            let (gone, left) = at.map_or_else(|| (run.points.clone(), Vec::new()), |at| run.split(at));
+            for (points, strength) in [(left, 0.35), (gone, 1.0)] {
+                for line in cam_play::lines(&points, proj) {
+                    drawn += 1;
+                    let stroke = if cutting { cut } else { travel };
+                    let stroke = egui::Stroke::new(stroke.width, stroke.color.gamma_multiply(strength));
+                    if cutting {
+                        painter.add(egui::Shape::line(line, stroke));
+                    } else {
+                        painter.extend(ui_kit::dashed_line(&line, painter.clip_rect(), stroke, 5.0, 4.0));
+                    }
                 }
             }
         }
     }
+    if let Some((tip, tool)) = at.and_then(|at| cam_play::tip(&panel.drawn.runs, at)).zip(panel.drawn.tool.as_ref()) {
+        tool.paint(painter, proj, tip, tokens.accent);
+    }
     if let Some(at) = panel.drawn.crash.and_then(|p| proj.to_screen(p)) {
         painter.circle_stroke(at, 7.0, egui::Stroke::new(2.0, ink.form_error));
+    }
+    for (at, colour) in panel.marks().into_iter().zip([tokens.warning, ink.form_error]) {
+        if let Some(at) = at.and_then(|p| proj.to_screen(p)) {
+            painter.circle_filled(at, 3.0, colour);
+            painter.circle_stroke(at, 8.0, egui::Stroke::new(2.0, colour));
+        }
     }
     drawn
 }
@@ -1671,6 +1885,8 @@ struct Asked {
     /// Put the operation on show in the job, or change one that is there.
     job_put: bool,
     job: Option<JobEdit>,
+    /// Where the playback is to be.
+    play: Option<Play>,
 }
 
 /// Draw the window when it is open. Called once per frame.
@@ -1682,6 +1898,7 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     follow_design(app, &mut panel);
     // Beside the design, not over it: the path is drawn there while the fields are typed.
     let (pivot, at) = crate::shell::floating_editor_anchor(app, ctx);
+    let operation = panel.fields.operation;
     let (closed, action) = ui_kit::Window::new(egui::Id::unique("sc_cam_panel"), "cam", title)
         .placed(pivot, at)
         .fields()
@@ -1697,6 +1914,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     if closed || action != ui_kit::Action::None {
         keep_setup(app, &mut panel);
         return;
+    }
+    if panel.fields.operation != operation && panel.fields.takes_body() {
+        take_body(app, &mut panel);
     }
     if asked.lib_picked {
         pick_tool(&mut panel);
@@ -1723,6 +1943,18 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     refresh_design(app, &mut panel);
     if asked.take_face {
         take_face(app, &mut panel);
+    }
+    if let Some(play) = asked.play {
+        panel.play = play;
+    }
+    // The numbers of the whole job are not those of the path that plays.
+    if panel.shows_job() {
+        panel.play = Play::default();
+    }
+    if panel.play.running {
+        let passed = f64::from(ctx.input(|i| i.stable_dt).min(0.1));
+        panel.play = panel.play.after(passed, cam_play::total(&panel.drawn.runs));
+        ctx.request_repaint();
     }
     work_out(app, &mut panel);
     work_out_job(app, &mut panel);
@@ -1925,12 +2157,12 @@ mod tests {
     #[test]
     fn each_operation_is_described_and_runs() {
         let mut h = crate::scenario::Harness::new();
-        h.app.home.open = false;
-        for operation in 0..OPERATIONS.len() {
+        pocketed(&mut h);
+        for (operation, name) in OPERATIONS.iter().enumerate() {
             for side in 0..SIDES.len() {
-                let f = Fields { operation, side, ..Fields::default() };
+                let f = Fields { operation, side, body: Some("Part".into()), ..Fields::default() };
                 let call = f.params().unwrap();
-                let id = format!("cam.{}", OPERATIONS[operation]);
+                let id = format!("cam.{name}");
                 let r = h.app.session.execute(&id, &call).unwrap_or_else(|e| panic!("{id}: {e}"));
                 assert!(r["gcode"].as_str().is_some_and(|g| g.contains("G0")), "{operation} {side}");
             }
@@ -2025,7 +2257,7 @@ mod tests {
         let mut panel = h.app.cam_panel.take().unwrap();
         assert_eq!(panel.fields.face, Some(("Part".to_string(), point)));
         assert!(panel.fields.depth.is_empty() && panel.offered.is_none(), "the face gives the depth, and is not offered again");
-        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.1).map(|p| p.z).fold(f64::INFINITY, f64::min);
+        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.points).map(|p| p.z).fold(f64::INFINITY, f64::min);
         assert!((low(&panel) - 12.0).abs() < 1e-6, "the path goes down to the floor: {}", low(&panel));
         // A typed depth wins; the bore takes the hole in the floor.
         panel.fields.depth = "3".into();
@@ -2056,6 +2288,79 @@ mod tests {
         assert_eq!(selected_face(&h.app), None);
     }
 
+    const PARALLEL: usize = 7;
+
+    #[test]
+    fn the_passes_follow_the_whole_body_whichever_side_is_up() {
+        let mut h = crate::scenario::Harness::new();
+        pocketed(&mut h);
+        open(&mut h.app, Some(PARALLEL));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert_eq!(panel.fields.body.as_deref(), Some("Part"));
+        assert!(panel.fields.depth.is_empty(), "down to the body's lowest point");
+        // Each run starts straight down from the safe height, which is no part of the passes.
+        let reach = |p: &CamPanel, safe: f64, of: fn(&Vec3) -> f64| {
+            let cut = p.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| &r.points).map(of).filter(|v| *v < safe - 1e-6);
+            cut.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
+        };
+        let (low, high) = reach(&panel, 25.0, |p| p.z);
+        // The block's top is at 20 and its pocket's floor at 12; the drill hole in it is too narrow.
+        assert!((low - 12.0).abs() < 0.02 && (high - 20.0).abs() < 0.02, "{low} {high}");
+        assert_eq!(panel.result.as_ref().unwrap().1.as_ref().unwrap()["scallop_mm"], json!(0.0));
+        // A ball leaves ridges.
+        panel.fields.corner = "3".into();
+        recompute(&mut h.app, &mut panel);
+        let ridge = panel.result.as_ref().unwrap().1.as_ref().unwrap()["scallop_mm"].as_f64().unwrap();
+        assert!((ridge - (3.0 - (9.0_f64 - 1.44).sqrt())).abs() < 1e-9, "{ridge}");
+        // With its right side up the passes go down to a step cut there, and leave what they are told to.
+        let step = json!({"length": 10, "width": 40, "height": 8, "corner": [50, 0, 0], "operation": "cut", "targets": ["Part"]});
+        h.app.session.execute("solid.box", &step).unwrap();
+        panel.fields.up = WAYS.iter().position(|w| w.0 == "X+").unwrap();
+        panel.fields.direction = "90".into();
+        panel.fields.leave = "0.5".into();
+        recompute(&mut h.app, &mut panel);
+        let (low, _) = reach(&panel, 65.0, |p| p.x);
+        assert!((low - 50.5).abs() < 0.02, "{low}");
+        assert_eq!(way_up(panel.result.as_ref().unwrap().1.as_ref().unwrap()).as_deref(), Some("X+"));
+        // Another shape is another answer, and a body that is gone is said to be.
+        refresh_design(&h.app, &mut panel);
+        let key = panel.fields.design;
+        h.app.session.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "operation": "cut", "targets": ["Part"]})).unwrap();
+        refresh_design(&h.app, &mut panel);
+        assert_ne!(panel.fields.design, key);
+        panel.fields.body = Some("Lid".into());
+        recompute(&mut h.app, &mut panel);
+        assert!(panel.result.as_ref().unwrap().1.as_ref().unwrap_err().contains("Lid"));
+    }
+
+    #[test]
+    fn the_selected_body_is_the_one_milled_and_the_job_compares_with_it() {
+        let mut h = crate::scenario::Harness::new();
+        pocketed(&mut h);
+        h.app.session.execute("solid.box", &json!({"length": 20, "width": 10, "height": 6, "corner": [100, 0, 0], "body_name": "Lid"})).unwrap();
+        h.app.session.selection = vec![torno_engine::Sel::Body { name: "Lid".into() }];
+        open(&mut h.app, Some(PARALLEL));
+        h.app.cam_panel.as_mut().unwrap().fields.stock = "20,10,6".into();
+        settle(&mut h.app);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert_eq!((panel.fields.body.as_deref(), panel.bodies.len()), (Some("Lid"), 2));
+        put_in_job(&mut h.app, &mut panel);
+        // The same body on its side is held another way.
+        panel.fields.up = WAYS.iter().position(|w| w.0 == "Y-").unwrap();
+        put_in_job(&mut h.app, &mut panel);
+        assert_eq!(helds(&panel), [0, 1]);
+        let (id, call) = job_call(&panel.job.asked(&panel.fields)).unwrap();
+        assert_eq!((id, &call["part"]), ("cam.setups", &json!("Lid")));
+        // What the design keeps is read back as it was.
+        let kept = saved_job(panel.job.stored.as_ref().unwrap()).unwrap().2;
+        assert_eq!((kept[1].body.as_deref(), kept[1].up, kept[1].operation_name()), (Some("Lid"), panel.fields.up, "parallel"));
+        // Coming back to it from its button changes nothing that was chosen by hand.
+        h.app.session.selection.clear();
+        h.app.cam_panel = Some(panel);
+        open(&mut h.app, None);
+        assert_eq!(h.app.cam_panel.as_ref().unwrap().fields.body.as_deref(), Some("Lid"));
+    }
+
     #[test]
     fn a_side_of_the_part_is_milled_with_the_path_drawn_on_it_and_the_window_says_which_way_is_up() {
         let mut h = crate::scenario::Harness::new();
@@ -2070,7 +2375,7 @@ mod tests {
         panel.fields.depth = "1".into();
         panel.fields.stock = "40,20,60".into();
         recompute(&mut h.app, &mut panel);
-        let cuts: Vec<Vec3> = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| r.1.clone()).collect();
+        let cuts: Vec<Vec3> = panel.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| r.points.clone()).collect();
         let low = cuts.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
         assert!((low - 59.0).abs() < 1e-6, "1 mm into the side at x 60: {low}");
         let mid = |f: fn(&Vec3) -> f64| {
@@ -2104,7 +2409,7 @@ mod tests {
         let reach = |h: &mut crate::scenario::Harness, panel: &mut CamPanel| {
             refresh_design(&h.app, panel);
             recompute(&mut h.app, panel);
-            let cuts = panel.drawn.runs.iter().filter(|r| r.0).flat_map(|r| &r.1);
+            let cuts = panel.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| &r.points);
             cuts.map(|p| p.y).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), y| (a.min(y), b.max(y)))
         };
         // 4 mm deep from each side; a cut starts above the sketch, so the other end is no depth.
@@ -2125,8 +2430,8 @@ mod tests {
         h.app.home.open = false;
         let mut panel = CamPanel::default();
         recompute(&mut h.app, &mut panel);
-        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.1).map(|p| p.z).fold(f64::INFINITY, f64::min);
-        assert!(panel.drawn.runs.iter().any(|r| r.0) && panel.drawn.runs.iter().any(|r| !r.0), "cuts and travel");
+        let low = |p: &CamPanel| p.drawn.runs.iter().flat_map(|r| &r.points).map(|p| p.z).fold(f64::INFINITY, f64::min);
+        assert!(panel.drawn.runs.iter().any(|r| r.cutting) && panel.drawn.runs.iter().any(|r| !r.cutting), "cuts and travel");
         assert_eq!(low(&panel), -4.0, "typed values: the stock's top is the part's z 0");
         // A sketch on a plane 12 mm up: the path is drawn from there.
         let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -2141,6 +2446,39 @@ mod tests {
         panel.fields.diameter = "x".into();
         recompute(&mut h.app, &mut panel);
         assert!(panel.drawn.runs.is_empty());
+    }
+
+    #[test]
+    fn the_tool_plays_along_the_path_until_something_changes() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        open(&mut h.app, None);
+        h.frames(3);
+        let play = |h: &crate::scenario::Harness| h.app.cam_panel.as_ref().unwrap().play;
+        assert_eq!(play(&h), Play::default(), "the whole path at first");
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        let total = cam_play::total(&panel.drawn.runs);
+        let said = panel.result.as_ref().unwrap().1.as_ref().unwrap()["estimated_seconds"].as_f64().unwrap();
+        assert!((total - said).abs() < 1e-6, "the time line is as long as the program: {total} against {said}");
+        assert!(panel.drawn.tool.is_some());
+        panel.play = Play { at: Some(0.0), running: true };
+        h.frames(3);
+        let at = play(&h).at.unwrap();
+        assert!(play(&h).running && at > 0.0 && at < total, "{at} of {total}");
+        // The whole job is another program: nothing of this path plays there.
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        panel.job.put(&mut panel.fields);
+        panel.page = JOB_TAB;
+        h.frames(2);
+        assert_eq!(play(&h), Play::default());
+        // Another path starts whole again.
+        let panel = h.app.cam_panel.as_mut().unwrap();
+        (panel.page, panel.play) = (0, Play { at: Some(1.0), running: false });
+        h.frames(2);
+        assert_eq!(play(&h).at, Some(1.0));
+        h.app.cam_panel.as_mut().unwrap().fields.depth = "3".into();
+        settle(&mut h.app);
+        assert_eq!(play(&h), Play::default());
     }
 
     #[test]
@@ -2162,6 +2500,39 @@ mod tests {
         // A drill has no ramp: the field is not sent.
         panel.fields.operation = OPERATIONS.iter().position(|o| *o == "drill").unwrap();
         assert!(panel.fields.params().unwrap().get("ramp").is_none());
+    }
+
+    /// A block 60 x 40 x 20 with a step 25 long and 8 deep across one end, and a boss on the step.
+    fn stepped(h: &mut crate::scenario::Harness) -> Vec3 {
+        h.app.home.open = false;
+        let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+        run(h, "solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Part"}));
+        run(h, "solid.box", json!({"length": 25, "width": 40, "height": 8, "corner": [0, 0, 12], "operation": "cut", "targets": ["Part"]}));
+        run(h, "solid.cylinder", json!({"diameter": 8, "height": 8, "base": [11, 20, 12], "operation": "join", "targets": ["Part"]}));
+        let point = Vec3::new(3.0, 3.0, 12.0);
+        let index = facing(h, |at, normal| normal.z > 0.9 && (at.z - 12.0).abs() < 1e-6);
+        h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point }];
+        point
+    }
+
+    #[test]
+    fn a_step_taken_from_the_design_is_milled_past_its_open_sides_until_told_not_to() {
+        let mut h = crate::scenario::Harness::new();
+        stepped(&mut h);
+        open(&mut h.app, Some(2));
+        let mut panel = h.app.cam_panel.take().unwrap();
+        assert!(panel.fields.face.is_some() && panel.fields.open);
+        recompute(&mut h.app, &mut panel);
+        let least = |p: &CamPanel| p.drawn.runs.iter().filter(|r| r.cutting).flat_map(|r| &r.points).map(|p| p.x).fold(f64::INFINITY, f64::min);
+        assert!(least(&panel) < -2.8, "past the side at x 0: {}", least(&panel));
+        panel.fields.open = false;
+        recompute(&mut h.app, &mut panel);
+        assert!((least(&panel) - 3.0).abs() < 0.01, "{}", least(&panel));
+        // Typed values are a pocket in the block, and another operation has no open sides.
+        assert!(!Fields::default().open && !Fields::blank().open);
+        panel.fields.open = true;
+        panel.fields.operation = 1;
+        assert!(panel.fields.params().unwrap().get("open").is_none());
     }
 
     #[test]
@@ -2349,6 +2720,47 @@ mod tests {
     }
 
     #[test]
+    fn what_the_job_leaves_is_compared_with_the_part_it_cuts() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        two_setups(&mut h);
+        let mut panel = h.app.cam_panel.take().unwrap();
+        // The top of the box is one of its faces, so a pocket over it cuts into the part.
+        let f = panel.finished().clone();
+        assert!(f["gouged_mm3"].as_f64().unwrap() > 0.0 && f["gouged_setup"].is_u64(), "{f}");
+        assert!(panel.marks().iter().all(Option::is_some), "{f}");
+        panel.page = 0;
+        assert_eq!(panel.marks(), [None; 2], "the marks are the job's, not the operation's");
+        panel.page = JOB_TAB;
+        let rows = |panel: &CamPanel| {
+            let ctx = egui::Context::default();
+            crate::fonts::setup_bundled_fonts(&ctx);
+            let mut seen = String::new();
+            let mut out = ctx.run_ui(Default::default(), |ui| answer(ui, panel, &mut Asked::default()));
+            out.textures_delta.clear();
+            for shape in &out.shapes {
+                if let egui::Shape::Text(t) = &shape.shape {
+                    seen += &format!("{}\n", t.galley.text());
+                }
+            }
+            seen
+        };
+        let seen = rows(&panel);
+        assert!(seen.contains("Cut into the part") && seen.contains("(Setup "), "{seen}");
+        // One operation's own page says nothing of the whole job.
+        panel.page = 0;
+        assert!(!rows(&panel).contains("Cut into the part"));
+        // Without a stock there is nothing to compare, and with faces of two bodies no one part.
+        let operations = panel.job.asked(&panel.fields);
+        assert_eq!(job_call(&operations).unwrap().1["part"], json!("Part"));
+        let bare: Vec<Fields> = operations.iter().map(|op| Fields { stock: String::new(), ..op.clone() }).collect();
+        assert!(job_call(&bare).unwrap().1.get("part").is_none());
+        let mut two = operations;
+        two[0].face.as_mut().unwrap().0 = "Lid".into();
+        assert!(job_call(&two).unwrap().1.get("part").is_none());
+    }
+
+    #[test]
     fn a_job_of_one_setup_is_saved_as_before() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
@@ -2459,7 +2871,7 @@ mod tests {
         open(&mut h.app, None);
         assert_eq!(count(&h), 2, "closing the window keeps the job");
         // Another design has a job of its own; the first one's waits for it.
-        let first = std::mem::replace(&mut h.app.session, torno_engine::Session::default());
+        let first = std::mem::take(&mut h.app.session);
         open(&mut h.app, None);
         assert_eq!(count(&h), 0);
         h.app.session = first;
@@ -2573,6 +2985,7 @@ mod tests {
         panel.fields.diameter = "3.5".into();
         panel.fields.feed = "450".into();
         panel.fields.flutes = "3".into();
+        panel.fields.corner = "1.75".into();
         save_tool(&mut h.app, &mut panel);
         assert!(panel.library_error.is_some(), "a tool needs a name");
         panel.tool_name = "3.5 mm carbide".into();
@@ -2584,7 +2997,9 @@ mod tests {
         panel.fields.diameter = "6".into();
         panel.fields.feed = "800".into();
         panel.fields.flutes = "2".into();
+        panel.fields.corner.clear();
         pick_tool(&mut panel);
+        assert_eq!(panel.fields.corner, "1.75", "a ball comes back as a ball");
         assert_eq!((panel.fields.diameter.as_str(), panel.fields.feed.as_str(), panel.fields.flutes.as_str()), ("3.5", "450", "3"));
         assert_eq!(panel.fields.params().unwrap()["tool"]["diameter"], json!(3.5), "the picked tool is what the toolpath uses");
 
@@ -2633,6 +3048,15 @@ mod tests {
                 ("sketch", Some("cam.pocket")),
                 ("face", Some("cam.pocket")),
                 ("side", Some("cam.pocket")),
+                ("step", Some("cam.pocket")),
+                ("parallel", Some("cam.parallel")),
+                ("parallel-tool", Some("cam.parallel")),
+                ("rough", Some("cam.rough")),
+                ("rough-spanish", Some("cam.rough")),
+                ("waterline", Some("cam.waterline")),
+                ("playback", Some("cam.pocket")),
+                ("waterline-playback-spanish", Some("cam.waterline")),
+                ("waterline-spanish", Some("cam.waterline")),
                 ("ramp", Some("cam.pocket")),
                 ("tap", Some("cam.drill")),
                 ("preview", Some("cam.pocket")),
@@ -2702,6 +3126,8 @@ mod tests {
                     panel.job.turn_to(&mut panel.fields, 1);
                     panel.page = if name == "setups-code" { CODE_TAB } else { JOB_TAB };
                     settle(&mut h.app);
+                    // The whole part in view, with the marks on it, not the face picked last.
+                    h.app.session.selection.clear();
                 }
                 if name == "tap" {
                     let f = &mut h.app.cam_panel.as_mut().unwrap().fields;
@@ -2712,7 +3138,7 @@ mod tests {
                     h.app.cam_panel.as_mut().unwrap().fields.ramp = "3".into();
                     open(&mut h.app, None);
                 }
-                if matches!(name, "sketch" | "preview" | "code") {
+                if matches!(name, "sketch" | "preview" | "code" | "playback") {
                     // A bracket plate with a round hole, drawn in the design and picked as the outline.
                     let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
                     let sk = run(&mut h, "sketch.create", json!({"plane": "XY", "name": "Bracket plate"}))["sketch"].as_u64().unwrap();
@@ -2732,6 +3158,31 @@ mod tests {
                     h.app.session.selection = vec![torno_engine::Sel::Face { body: "Part".into(), index, point: Vec3::new(12., 12., 12.) }];
                     open(&mut h.app, Some(2));
                 }
+                if name == "step" {
+                    // A step picked in the design, compared with the part it should leave.
+                    stepped(&mut h);
+                    h.app.cam_panel.as_mut().unwrap().fields.stock = "60,40,20".into();
+                    open(&mut h.app, Some(2));
+                }
+                if ["parallel", "rough", "waterline"].iter().any(|o| name.starts_with(o)) {
+                    // A dome milled, simulated in the block it comes out of.
+                    let run = |h: &mut crate::scenario::Harness, id: &str, p: Value| h.app.session.execute(id, &p).unwrap();
+                    run(&mut h, "solid.box", json!({"length": 60, "width": 40, "height": 20, "body_name": "Dome"}));
+                    let ball = json!({"radius": 40, "center": [30, 20, -20], "operation": "intersect", "targets": ["Dome"]});
+                    run(&mut h, "solid.sphere", ball);
+                    let panel = h.app.cam_panel.as_mut().unwrap();
+                    let f = &mut panel.fields;
+                    (f.diameter, f.corner, f.step_down, f.stepover, f.stock) = ("8".into(), "4".into(), "10".into(), "0.2".into(), "60,40,20".into());
+                    panel.page = usize::from(name == "parallel-tool");
+                    if name.starts_with("rough") {
+                        (f.diameter, f.corner, f.step_down) = ("10".into(), String::new(), "3".into());
+                        (f.stepover, f.leave, f.ramp) = ("0.4".into(), "0.5".into(), "3".into());
+                    }
+                    if name.starts_with("waterline") {
+                        (f.step_down, f.ramp) = ("1".into(), "3".into());
+                    }
+                    open(&mut h.app, OPERATIONS.iter().position(|o| name.starts_with(o)));
+                }
                 if name == "side" {
                     // The part's right side picked: it is milled with that side up.
                     pocketed(&mut h);
@@ -2741,6 +3192,11 @@ mod tests {
                     (f.stock, f.depth) = ("40,20,60".into(), "2".into());
                     open(&mut h.app, Some(2));
                 }
+                if name.contains("playback") {
+                    // Stopped part of the way, with the tool in the part.
+                    let panel = h.app.cam_panel.as_mut().unwrap();
+                    panel.play.at = Some(0.6 * cam_play::total(&panel.drawn.runs));
+                }
                 h.ctx = egui::Context::default();
                 crate::fonts::setup_bundled_fonts(&h.ctx);
                 h.ctx.set_visuals(if dark { egui::Visuals::dark() } else { egui::Visuals::light() });
@@ -2748,7 +3204,13 @@ mod tests {
                 // The simulation rows sit under the long form: a taller screen shows them.
                 let size = egui::vec2(1500., 1000.);
                 for frame in 0..10 {
-                    if (matches!(name, "preview" | "face" | "side") || name.starts_with("setups")) && frame == 4 {
+                    if (matches!(name, "preview" | "face" | "side" | "step" | "playback")
+                        || name.starts_with("parallel")
+                        || name.starts_with("rough")
+                        || name.starts_with("waterline")
+                        || name.starts_with("setups"))
+                        && frame == 4
+                    {
                         h.app.run("view.fit", json!({})).unwrap();
                     }
                     let mut output = h.ctx.run_ui(

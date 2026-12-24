@@ -164,7 +164,7 @@ fn segments_stay_segments_when_a_scrollbar_appears_and_disappears() {
 }
 
 #[test]
-fn beveled_segments_share_fill_corners_at_internal_joins() {
+fn the_bevel_of_a_theme_follows_the_fill_of_the_segment() {
     use egui::{Color32, Shape};
     use torno_theme::Tokens;
     let mut t = Tokens::light();
@@ -192,18 +192,14 @@ fn beveled_segments_share_fill_corners_at_internal_joins() {
                 _ => None,
             })
             .expect("selected segment fill");
-        for edge in [fill.rect.left(), fill.rect.right()] {
-            let internal = if edge == fill.rect.left() { selected > 0 } else { selected < 2 };
-            if internal {
-                // A rounded bevel used to curve away while selection filled the square
-                // internal corner. Its top band must now reach the segment join.
-                assert!(output.shapes.iter().any(|s| match &s.shape {
-                    Shape::LineSegment { points, .. } =>
-                        points.iter().any(|p| (p.y - fill.rect.top() - 0.25).abs() < 0.01 && (p.x - edge).abs() <= 0.26),
-                    _ => false,
-                }));
+        // The fill stands inside its segment, and the light along its top stays within its corners.
+        let band = |shape: &egui::Shape| match shape {
+            Shape::LineSegment { points, .. } => {
+                points.iter().all(|p| (p.y - fill.rect.top() - 0.25).abs() < 0.01 && fill.rect.x_range().contains(p.x))
             }
-        }
+            _ => false,
+        };
+        assert!(output.shapes.iter().any(|s| band(&s.shape)), "segment {selected}: no bevel on its fill");
     }
 }
 

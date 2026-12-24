@@ -1,5 +1,7 @@
 use super::*;
+use crate::recent_colors::{MAX_RECENT_COLORS, recent_colors, remember_color};
 use crate::test_support::pointer;
+use egui::ecolor::HsvaGamma;
 use torno_ui_registry as registry;
 
 fn frame<R>(ctx: &egui::Context, events: Vec<egui::Event>, mut add: impl FnMut(&mut Ui) -> R) {

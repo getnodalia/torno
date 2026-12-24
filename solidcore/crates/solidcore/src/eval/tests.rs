@@ -1761,6 +1761,41 @@ fn a_whole_turn_a_rounding_short_of_a_quarter_line_has_its_form_from_it() {
     }
 }
 
+/// A cone face whose boundary stops within the tolerance of the apex has its form end on the apex,
+/// not on a ring of arcs nanometres wide; one that stops further off (a hole's rim) keeps its end,
+/// and so does any with no tolerance.
+#[test]
+fn a_cone_that_ends_just_off_its_apex_ends_on_it() {
+    let cone = |half_angle: f64| Surface::Cone {
+        frame: a_frame(),
+        radius_at_origin: 5.05,
+        half_angle,
+    };
+    let end = |s: &Surface, v: [f64; 2], tolerance: f64| {
+        let (form, domain) = form::surface_within(s, [[0., TAU], v], tolerance).unwrap();
+        let Surface::RationalSpline { v_knots, .. } = &form else {
+            panic!("not a NURBS: {form:?}")
+        };
+        assert_eq!([v_knots[0], v_knots[2]], domain[1]);
+        domain[1]
+    };
+    // Narrowing downwards, then upwards.
+    for (angle, at) in [(1.0297442575_f64, 0), (-1.0297442575, 1)] {
+        let s = cone(angle);
+        let apex = -5.05 / angle.tan();
+        for off in [-8e-9, 0.0, 1e-9, 8e-9, 1e-6] {
+            let mut v = [0.0, 0.0];
+            v[at] = apex + off;
+            assert_eq!(end(&s, v, 0.05)[at], apex, "{off:e} off");
+            assert_eq!(end(&s, v, 0.05)[1 - at], 0.0);
+            assert_eq!(end(&s, v, 0.0), v, "no tolerance moves nothing");
+        }
+        let mut v = [0.0, 0.0];
+        v[at] = apex * (1.0 - 1e-3);
+        assert_eq!(end(&s, v, 0.05), v, "a hole's rim stays");
+    }
+}
+
 /// A narrow lune between two meridians, up one to a pole and down the other to the opposite
 /// pole, keeps its width round the axis wherever the loop starts and wherever the lune lies,
 /// including across angle 0: the point found afresh past each pole is moved onto the branch of

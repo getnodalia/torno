@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use super::CommandSpec;
 use super::cam::{Held, SetupIn, StockIn, dialect_of, simulate_setups};
+use super::cam_finished as finished;
 use super::cam_job::{Op, Plan, answer, number_tools, plan};
 use crate::params::bad;
 use crate::{EngineError, Result, Session};
@@ -22,8 +23,8 @@ pub const MAX_SETUPS: usize = 12;
 pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Programs of every setup", run).icon("sheet").noundo().read_only().any_part().params(
     "setups: [{operations, title?, setup?}, …] (1 to 12, in the order they are cut; each is one way of holding the part, with the operations, title and setup of a `cam.job` call and a program of its own; \
      operations without a tool number share one with the same tool in any setup); \
-     title? (a setup without its own is titled \"<title>, setup 2 of 3\"); stock? and cell? as in `cam.job`, the stock in the first setup's coordinates: simulates the setups one after another, each from what the ones before it left; dialect? \
-     → setups [the answer of `cam.job` for each; its simulation also has material {bottom, top}, the heights between which there was material before it], tools [{number, diameter}] of all of them, cutting_length_mm, estimated_seconds (without the tool changes nor turning the part), sheet (every setup's, one after another)",
+     title? (a setup without its own is titled \"<title>, setup 2 of 3\"); stock? and cell? as in `cam.job`, the stock in the first setup's coordinates: simulates the setups one after another, each from what the ones before it left; part? (a body's name, with a stock): compares what is left at the end with it; dialect? \
+     → setups [the answer of `cam.job` for each; its simulation also has material {bottom, top}, the heights between which there was material before it], tools [{number, diameter, corner (of a rounded one)}] of all of them, cutting_length_mm, estimated_seconds (without the tool changes nor turning the part), sheet (every setup's, one after another), finished (with `part`) as in `cam.job`, gouged_setup being the setup, from 1, that cut there",
 )];
 
 #[derive(Deserialize)]
@@ -33,6 +34,7 @@ struct In {
     title: Option<String>,
     stock: Option<StockIn>,
     cell: Option<f64>,
+    part: Option<String>,
     dialect: Option<String>,
 }
 
@@ -73,6 +75,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let numbers = number(&plans)?;
 
     let stock = i.stock.as_ref().map(|st| st.block(CMD, plans.first().and_then(|p| p.reach))).transpose()?;
+    let part = finished::part(s, CMD, i.part.as_deref(), stock.is_some())?;
     let held: Vec<Held> = plans.iter().map(|p| Held { place: p.placement(), cuts: p.cuts() }).collect();
     let simulated = stock.as_ref().map(|stock| simulate_setups(stock, i.cell, &held)).unwrap_or_default();
 
@@ -93,13 +96,17 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut seen = std::collections::HashSet::new();
     tools.retain(|t| seen.insert(t["number"].as_u64()));
     let sum = |key: &str| setups.iter().filter_map(|s| s[key].as_f64()).sum::<f64>();
-    Ok(json!({
+    let mut out = json!({
         "tools": tools,
         "cutting_length_mm": sum("cutting_length_mm"),
         "estimated_seconds": sum("estimated_seconds"),
         "sheet": setups.iter().filter_map(|s| s["sheet"].as_str()).collect::<Vec<_>>().join("\n"),
         "setups": setups,
-    }))
+    });
+    if let Some(part) = &part {
+        out["finished"] = finished::compare(part, &simulated);
+    }
+    Ok(out)
 }
 
 /// The tool numbers of each setup's operations: a number is one tool in all of them.

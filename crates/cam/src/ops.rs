@@ -247,11 +247,17 @@ pub(crate) fn pocket_within(tool: &Tool, cut: &Cut, outline: &[P], islands: &[Ve
     let mut loops = vec![ccw(outline)];
     loops.extend(islands.iter().map(|i| cw(i)));
     let r = tool.diameter / 2.0;
+    in_rings(tool, cut, entry, |further| offset::offset_within(&loops, r + further, true, &mut work))
+}
+
+/// Cuts the rings that `at` gives for how much further in than the first each one is, a stepover
+/// apart, until there are none left.
+pub(crate) fn in_rings(tool: &Tool, cut: &Cut, entry: Entry, mut at: impl FnMut(f64) -> Result<Vec<Chain>, CamError>) -> Result<Toolpath, CamError> {
     let pitch = tool.diameter * cut.stepover;
     let mut rings: Vec<Chain> = Vec::new();
     let mut k = 0usize;
     loop {
-        let found = offset::offset_within(&loops, r + pitch * k as f64, true, &mut work)?;
+        let found = at(pitch * k as f64)?;
         if found.is_empty() {
             break;
         }

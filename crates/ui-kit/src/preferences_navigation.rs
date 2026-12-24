@@ -1,62 +1,49 @@
-//! Compact navigation preference compositions and explanatory figures.
-use super::{metrics::dimension, text::paint_text};
-use crate::BackingTooltipExt as _;
-use egui::{FontId, Rect, Sense, Stroke, Ui, pos2, vec2};
+//! What Preferences shows of the pointing devices: the gestures of the mouse beside a drawing of
+//! it, and the table of the axes of a 3D mouse.
+use crate::settings_search as search;
+use crate::text::paint_text;
+use crate::type_face::semibold;
+use crate::{BackingTooltipExt as _, ContentWidth, dimension, form};
+use egui::{Align, DragValue, FontId, Layout, Painter, Rect, Response, Sense, Stroke, Ui, UiBuilder, UiStackInfo, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
 
-/// One mouse silhouette beside the actual mapping selector and binding legend.
-/// The figure is descriptive content, not an icon asset or an application viewport.
-pub fn settings_mouse_mapping(ui: &mut Ui, bindings: &[(Vec<String>, String)], picture: fn(&egui::Painter, Rect), mapping: impl FnOnce(&mut Ui)) {
+/// The control that picks a set of gestures, then those gestures beside the mouse `picture` draws.
+pub fn settings_mouse_mapping(ui: &mut Ui, bindings: &[(Vec<String>, String)], picture: fn(&Painter, Rect), mapping: impl FnOnce(&mut Ui)) {
     let keys: Vec<Vec<&str>> = bindings.iter().map(|(keys, _)| keys.iter().map(String::as_str).collect()).collect();
-    let rows: Vec<(&[&str], &str)> = bindings.iter().zip(&keys).map(|((_, action), keys)| (keys.as_slice(), action.as_str())).collect();
-    if super::settings_search::suppress_chrome(ui) {
-        mapping(ui);
-        super::settings_bindings(ui, &rows);
+    let gestures: Vec<(&[&str], &str)> = keys.iter().zip(bindings).map(|(keys, (_, action))| (keys.as_slice(), action.as_str())).collect();
+    mapping(ui);
+    if search::suppress_chrome(ui) {
+        crate::settings_bindings(ui, &gestures);
         return;
     }
     let t = Tokens::get();
-    mapping(ui);
     ui.add_space(t.space_8);
-    let available = dimension(ui.available_width());
-    let figure_size = vec2(t.space_24 * 5.0, t.space_24 * 6.0);
-    let gap = t.space_24 - t.space_2;
-    let beside = available >= figure_size.x + gap + t.space_24 * 12.0;
-    let content_width = if beside { available - figure_size.x - gap } else { available };
-    ui.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
+    let room = dimension(ui.available_width());
+    let mouse = vec2((5.0 * t.space_24).min(room), 6.0 * t.space_24);
+    let gap = t.space_24;
+    let list = room - mouse.x - gap;
+    // Under this the actions would be cut: the mouse goes on top instead.
+    if list < 12.0 * t.space_24 {
+        let (place, _) = ui.allocate_exact_size(vec2(room, mouse.y), Sense::hover());
+        let place = Rect::from_center_size(place.center(), mouse);
+        picture(&ui.painter_at(place), place);
+        crate::settings_bindings(ui, &gestures);
+        return;
+    }
+    ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        let (figure, _) = ui.allocate_exact_size(vec2(figure_size.x.min(available), figure_size.y), Sense::hover());
-        let content = ui.allocate_ui_with_layout(vec2(content_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+        let (side, _) = ui.allocate_exact_size(mouse, Sense::hover());
+        let rows = ui.allocate_ui_with_layout(vec2(list, 0.0), Layout::top_down(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            super::settings_bindings(ui, &rows);
+            crate::settings_bindings(ui, &gestures);
         });
-        let centre_y = if beside { content.response.rect.center().y } else { figure.center().y };
-        let figure = Rect::from_center_size(pos2(figure.center().x, centre_y), figure.size());
-        picture(&ui.painter_at(figure), figure);
+        // The mouse stands in the middle of its list.
+        let place = Rect::from_center_size(pos2(side.center().x, rows.response.rect.center().y), mouse);
+        picture(&ui.painter_at(place), place);
     });
 }
 
-fn axis_columns(rect: Rect) -> [Rect; 5] {
-    let t = Tokens::get();
-    let gap = t.space_8;
-    let available = (rect.width() - gap * 4.0).max(0.0);
-    // The final column retains physical-motion reassignment, a real preference not shown
-    // in the board. The illustration column absorbs narrow-window pressure first.
-    let label = t.form_label_width + t.space_6;
-    let invert = t.form_label_width;
-    let speed = t.space_24 * 2.0 + t.space_16;
-    let source = t.form_label_width + t.space_24 + t.space_16;
-    let live = t.form_label_width * 2.0 + t.space_24 + t.space_6;
-    let widths = [label, (available - label - invert - speed - source).clamp(0.0, live), invert, speed];
-    let mut x = rect.left();
-    std::array::from_fn(|index| {
-        let width = widths.get(index).copied().unwrap_or((rect.right() - x).max(0.0));
-        let column = Rect::from_min_size(pos2(x, rect.top()), vec2(width, rect.height()));
-        x += width + gap;
-        column
-    })
-}
-
-/// The host's column names for the axis table ([`settings_axis_header`], [`settings_axis_row`]).
+/// The titles of the axis table, in the language of the app.
 pub struct AxisColumns<'a> {
     pub axis: &'a str,
     pub live_input: &'a str,
@@ -64,26 +51,62 @@ pub struct AxisColumns<'a> {
     pub source: &'a str,
 }
 
-pub fn settings_axis_header(ui: &mut Ui, columns: &AxisColumns<'_>) {
-    if super::settings_search::suppress_chrome(ui) {
-        return;
+/// The cells of an axis: name, live input, inverted, speed and the motion that drives it.
+struct Cells([Rect; 5]);
+
+impl Cells {
+    /// The widths the cells need, and the live input's most.
+    fn wanted(t: &Tokens) -> [f32; 5] {
+        let label = t.form_label_width;
+        [label + t.space_6, 2.0 * label + t.space_24, label, 2.0 * t.space_24 + t.space_16, label + t.space_24 + t.space_16]
     }
-    let t = Tokens::get();
-    let (rect, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), t.space_24), Sense::hover());
-    if rect.width() < t.form_label_width * 5.0 + t.space_24 * 5.0 {
-        let half = rect.width() * 0.5;
-        for (index, label) in [columns.axis, columns.live_input].into_iter().enumerate() {
-            let cell = Rect::from_min_size(rect.min + vec2(half * index as f32, 0.0), vec2(half, rect.height()));
-            paint_text(ui, cell, &label.to_uppercase(), crate::type_face::semibold(t.font_small), t.form_dim, false);
-        }
-        return;
+
+    /// Whether a table this wide has all the cells side by side.
+    fn fit(t: &Tokens, width: f32) -> bool {
+        width >= 5.0 * (t.form_label_width + t.space_24)
     }
-    for (column, label) in axis_columns(rect).into_iter().zip([columns.axis, columns.live_input, "", columns.speed, columns.source]) {
-        paint_text(ui, column, &label.to_uppercase(), crate::type_face::semibold(t.font_small), t.form_dim, false);
+
+    /// The live input takes what the other cells leave, and the last one the rest of the row.
+    fn of(t: &Tokens, row: Rect) -> Self {
+        let mut widths = Self::wanted(t);
+        let [name, live, invert, speed, source] = &mut widths;
+        let left = row.width() - 4.0 * t.space_8 - *name - *invert - *speed - *source;
+        *live = left.clamp(0.0, *live);
+        *source = f32::INFINITY;
+        let mut from = row.left();
+        Self(widths.map(|width| {
+            let to = (from + width).min(row.right()).max(from);
+            let cell = Rect::from_x_y_ranges(from..=to, row.y_range());
+            from = to + t.space_8;
+            cell
+        }))
     }
 }
 
-/// One table row combines measured input with the actual invert, gain, and motion controls.
+/// The titles over the axes. The narrow table only names what is on the first line of each.
+pub fn settings_axis_header(ui: &mut Ui, columns: &AxisColumns<'_>) {
+    if search::suppress_chrome(ui) {
+        return;
+    }
+    let t = Tokens::get();
+    let (row, _) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), t.space_24), Sense::hover());
+    let title = |cell: Rect, words: &str| {
+        paint_text(ui, cell, words, semibold(t.font_small), t.form_dim, false);
+    };
+    if Cells::fit(&t, row.width()) {
+        let [axis, live, _, speed, source] = Cells::of(&t, row).0;
+        title(axis, columns.axis);
+        title(live, columns.live_input);
+        title(speed, columns.speed);
+        title(source, columns.source);
+    } else {
+        let (axis, live) = row.split_left_right_at_fraction(0.5);
+        title(axis, columns.axis);
+        title(live, columns.live_input);
+    }
+}
+
+/// An axis: what comes from the device now, and the controls that change what it does.
 pub fn settings_axis_row(
     ui: &mut Ui,
     columns: &AxisColumns<'_>,
@@ -95,99 +118,84 @@ pub fn settings_axis_row(
     source: impl FnOnce(&mut Ui),
 ) {
     let t = Tokens::get();
-    let narrow = ui.available_width() < t.form_label_width * 5.0 + t.space_24 * 5.0;
     let line = t.control_height + t.space_4;
-    // A narrow row stacks the real controls instead of clipping its final source dropdown.
-    let height = if narrow { line * 4.0 + t.space_8 * 3.0 } else { line };
-    super::settings_form(ui, 0.0, |ui| {
-        super::layout::sized_row(ui, name, height, |ui| {
-            // The row already owns these bounds; its centered cursor is not the top edge.
-            let rect = ui.max_rect();
-            torno_ui_registry::publish_rect(&format!("prefs:axis:{name}"), rect);
-            t.secondary_hline(ui.painter(), rect.x_range(), rect.bottom(), t.dialog_rule);
-            if narrow {
-                let label_rect = Rect::from_min_size(rect.min, vec2(rect.width() * 0.5, line));
-                paint_text(ui, label_rect, name, FontId::proportional(t.font_label), t.form_ink, false);
-                let live_rect = Rect::from_min_max(pos2(label_rect.right() + t.space_8, rect.center().y), pos2(rect.right(), rect.center().y));
-                let live_rect =
-                    Rect::from_center_size(pos2(live_rect.center().x, label_rect.center().y), vec2(live_rect.width().max(0.0), t.space_14));
-                live_axis_bar_in(ui, live_rect, value, dead_zone);
-                let cell = |index: f32| Rect::from_min_size(pos2(rect.left(), rect.top() + (line + t.space_8) * index), vec2(rect.width(), line));
-                axis_control(ui, cell(1.0), "invert", name, invert);
-                let label_width = super::ContentWidth::label(ui, columns.speed).max(super::ContentWidth::label(ui, columns.source));
-                axis_control(ui, cell(2.0), "speed", name, |ui| {
-                    super::settings_form(ui, label_width, |ui| super::row(ui, columns.speed, speed));
-                });
-                axis_control(ui, cell(3.0), "source", name, |ui| {
-                    super::settings_form(ui, label_width, |ui| super::row(ui, columns.source, source));
-                });
-            } else {
-                let [label_rect, live_rect, invert_rect, speed_rect, source_rect] = axis_columns(rect);
-                paint_text(ui, label_rect, name, FontId::proportional(t.font_label), t.form_ink, false);
-                ui.interact(label_rect, ui.scope_id().with("axis_name"), Sense::hover()).backing_on_hover_text(name);
-                let live_rect = Rect::from_center_size(live_rect.center(), vec2(live_rect.width(), t.space_14));
-                live_axis_bar_in(ui, live_rect, value, dead_zone);
-                axis_control(ui, invert_rect, "invert", name, invert);
-                axis_control(ui, speed_rect, "speed", name, speed);
-                axis_control(ui, source_rect, "source", name, source);
+    let wide = Cells::fit(&t, ui.available_width());
+    let height = if wide { line } else { 4.0 * line + 3.0 * t.space_8 };
+    crate::settings_form(ui, 0.0, |ui| {
+        form::sized_row(ui, name, height, |ui| {
+            let area = ui.max_rect();
+            torno_ui_registry::publish_rect(&format!("prefs:axis:{name}"), area);
+            let title = |ui: &Ui, place: Rect| {
+                paint_text(ui, place, name, FontId::proportional(t.font_label), t.form_ink, false);
+            };
+            if wide {
+                let [axis, live, inverted, gain, motion] = Cells::of(&t, area).0;
+                title(ui, axis);
+                ui.interact(axis, ui.scope_id().with("axis"), Sense::hover()).backing_on_hover_text(name);
+                live_axis_bar_in(ui, bar(&t, live), value, dead_zone);
+                cell(ui, inverted, "invert", name, invert);
+                cell(ui, gain, "speed", name, speed);
+                cell(ui, motion, "source", name, source);
+                return;
             }
+            let step = line + t.space_8;
+            let nth = |n: f32| Rect::from_min_size(area.min + vec2(0.0, n * step), vec2(area.width(), line));
+            let (axis, live) = nth(0.0).split_left_right_at_fraction(0.5);
+            title(ui, axis);
+            live_axis_bar_in(ui, bar(&t, live.with_min_x((live.left() + t.space_8).min(live.right()))), value, dead_zone);
+            cell(ui, nth(1.0), "invert", name, invert);
+            let titles = ContentWidth::label(ui, columns.speed).max(ContentWidth::label(ui, columns.source));
+            cell(ui, nth(2.0), "speed", name, |ui| {
+                crate::settings_form(ui, titles, |ui| crate::row(ui, columns.speed, speed));
+            });
+            cell(ui, nth(3.0), "source", name, |ui| {
+                crate::settings_form(ui, titles, |ui| crate::row(ui, columns.source, source));
+            });
         });
     });
 }
-fn axis_control(ui: &mut Ui, rect: Rect, id: &str, label: &str, add: impl FnOnce(&mut Ui)) {
-    ui.scope_builder(
-        egui::UiBuilder::new()
-            .id_salt(id)
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center))
-            .ui_stack_info(egui::UiStackInfo::default().with_tag_value(super::layout::LABEL, label.to_owned())),
-        |ui| {
-            ui.set_clip_rect(ui.clip_rect().intersect(rect));
-            ui.spacing_mut().text_edit_width = rect.width();
-            add(ui);
-        },
-    );
+
+/// The bar of the live input in the middle of its cell.
+fn bar(t: &Tokens, cell: Rect) -> Rect {
+    Rect::from_center_size(cell.center(), vec2(cell.width(), t.space_14))
 }
 
-/// Paint a calibrated live-input bar into an existing table cell or gallery slot.
-pub fn live_axis_bar_in(ui: &Ui, live_rect: Rect, value: f32, dead_zone: [f32; 2]) {
+/// A control in its cell of the axis `label`, which names it for assistive tools.
+fn cell(ui: &mut Ui, place: Rect, id: &str, label: &str, add: impl FnOnce(&mut Ui)) {
+    let named = UiStackInfo::default().with_tag_value(form::LABEL, label.to_owned());
+    let mut ui = ui.new_child(UiBuilder::new().id_salt(id).max_rect(place).layout(Layout::left_to_right(Align::Center)).ui_stack_info(named));
+    ui.shrink_clip_rect(place);
+    ui.spacing_mut().text_edit_width = place.width();
+    add(&mut ui);
+}
+
+/// What an axis gives now, from -1 to 1 with rest in the middle. `dead_zone` is the share of each
+/// side that does nothing yet.
+pub fn live_axis_bar_in(ui: &Ui, place: Rect, value: f32, dead_zone: [f32; 2]) {
     let t = Tokens::get();
-    let p = ui.painter().with_clip_rect(live_rect.expand(t.space_2));
-    p.rect_filled(live_rect, t.radius_lg, t.dialog_rule);
-    let [negative, positive] = dead_zone.map(|share| if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 });
-    let zone = Rect::from_min_max(
-        pos2(live_rect.center().x - live_rect.width() * 0.5 * negative, live_rect.top()),
-        pos2(live_rect.center().x + live_rect.width() * 0.5 * positive, live_rect.bottom()),
-    );
-    let mut x = zone.left() - zone.height();
-    while x < zone.right() {
-        p.with_clip_rect(zone).line_segment([pos2(x, zone.bottom()), pos2(x + zone.height(), zone.top())], t.control_border_stroke(t.control_border));
-        x += t.space_4;
-    }
-    let value = if value.is_finite() { value.clamp(-1.0, 1.0) } else { 0.0 };
-    let end = live_rect.center().x + live_rect.width() * 0.5 * value;
-    p.rect_filled(
-        Rect::from_x_y_ranges(
-            live_rect.center().x.min(end)..=live_rect.center().x.max(end),
-            live_rect.top() + t.space_2..=live_rect.bottom() - t.space_2,
-        ),
-        t.radius_lg,
-        t.form_primary,
-    );
-    p.vline(live_rect.center().x, live_rect.top() - t.space_2..=live_rect.bottom() + t.space_2, Stroke::new(1.0, t.form_dim));
+    let painter = ui.painter().with_clip_rect(place.expand(t.space_2));
+    let share = |part: f32| if part.is_finite() { part } else { 0.0 };
+    let middle = place.center().x;
+    let x = |part: f32| middle + part * place.width() / 2.0;
+    painter.rect_filled(place, t.radius_lg, t.dialog_rule);
+    let [back, forth] = dead_zone.map(|part| share(part).clamp(0.0, 1.0));
+    let idle = Rect::from_x_y_ranges(x(-back)..=x(forth), place.y_range());
+    painter.rect_filled(idle, t.radius_sm, t.dialog_rule.lerp_to_gamma(t.form_dim, 0.25));
+    let at = x(share(value).clamp(-1.0, 1.0));
+    let level = Rect::from_x_y_ranges(middle.min(at)..=middle.max(at), place.y_range().shrink(t.space_3));
+    painter.rect_filled(level, t.radius_lg, t.form_primary);
+    painter.vline(middle, place.y_range().expand(t.space_2), Stroke::new(1.0, t.form_dim));
 }
 
-/// Compact per-axis gain uses a consistent two-decimal specimen and the real accepted range.
-pub fn settings_axis_gain(ui: &mut Ui, gain: &mut f32) -> egui::Response {
-    if super::settings_search::querying(ui) && (!ui.is_visible() || super::settings_search::suppress_chrome(ui)) {
-        return super::settings_search::hidden_response(ui);
+/// How fast an axis goes, always with two decimals.
+pub fn settings_axis_gain(ui: &mut Ui, gain: &mut f32) -> Response {
+    if search::querying(ui) && (search::suppress_chrome(ui) || !ui.is_visible()) {
+        return search::hidden_response(ui);
     }
-    let response = ui.add(egui::DragValue::new(gain).range(0.0..=3.0).speed(0.05).suffix("×").fixed_decimals(2).custom_parser(super::parse_number));
-    response.widget_info(|| {
-        let mut info = egui::WidgetInfo::drag_value(ui.is_enabled(), f64::from(*gain));
-        info.label = Some(super::layout::label(ui).to_owned());
-        info
-    });
-    super::layout::publish_geometry(ui, &response);
+    let field = DragValue::new(gain).range(0.0..=3.0).speed(0.05).fixed_decimals(2).suffix("×").custom_parser(crate::parse_number);
+    let response = ui.add(field);
+    let name = form::label(ui).to_owned();
+    response.widget_info(|| WidgetInfo { label: Some(name.clone()), ..WidgetInfo::drag_value(ui.is_enabled(), f64::from(*gain)) });
+    form::publish_geometry(ui, &response);
     response
 }

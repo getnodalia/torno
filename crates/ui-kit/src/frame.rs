@@ -1,12 +1,18 @@
-//! Dock dragging and bounded anchors. Outer hosts and surfaces live in `crate::Container`.
+//! Where a docked dialog stands, and dragging it from there by its title.
+//!
+//! What is remembered is how far each dialog was taken from its corner, so it keeps its place
+//! when the window or the panels beside it change size.
+use egui::{Context, CursorIcon, Id, Pos2, Rect, Sense, Ui, Vec2, pos2};
 
-use egui::{Pos2, Ui};
-
-/// Width limits of a docked command dialog.
+/// The least and the most width of a docked command dialog.
 pub const DIALOG_MIN_W: f32 = 260.0;
 pub const DIALOG_MAX_W: f32 = 380.0;
-/// Which edge of the viewport a docked panel sits against. The Sketch Palette holds the right
-/// edge while a sketch is open, so a dialog started there takes the left.
+
+/// How much of a dialog's top has to stay in the view, to take hold of it again.
+const GRIP: f32 = 40.0;
+
+/// The edge of the view a dialog stands at. A dialog opened in a sketch goes to the left, since
+/// the palette of the sketch is at the right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Right,
@@ -14,85 +20,89 @@ pub enum Side {
 }
 
 impl Side {
-    /// Command dialogs share a position on each side of the viewport.
+    /// The key all the command dialogs of this side share their place under.
     pub fn dialog_offset_key(self) -> &'static str {
-        match self {
-            Side::Right => "sc_command_dialog_right",
-            Side::Left => "sc_command_dialog_left",
-        }
+        if self == Side::Left { "torno_command_dialog_left" } else { "torno_command_dialog_right" }
     }
 
-    /// The x of the viewport edge this side docks against.
-    pub fn anchor_x(self, viewport: egui::Rect) -> f32 {
-        match self {
-            Side::Right => viewport.right(),
-            Side::Left => viewport.left(),
-        }
+    /// Where that edge of `viewport` is.
+    pub fn anchor_x(self, viewport: Rect) -> f32 {
+        if self == Side::Left { viewport.left() } else { viewport.right() }
     }
 }
 
-/// How far a docked panel with this key was dragged.
-pub fn dock_offset(ctx: &egui::Context, key: &str) -> egui::Vec2 {
-    ctx.data(|d| d.get_temp::<egui::Vec2>(egui::Id::unique(("sc_dock_offset", key)))).unwrap_or(egui::Vec2::ZERO)
+fn offset_id(key: &str) -> Id {
+    Id::unique(("torno_dock_offset", key))
 }
 
-/// A title drag owns the pointer even when it outruns the dialog's previous position.
-pub fn dock_dragging(ctx: &egui::Context) -> bool {
-    let frame = ctx.cumulative_frame_nr();
-    // The viewport can draw before the dialog, so retain the preceding frame's marker.
-    ctx.data(|d| d.get_temp::<u64>(egui::Id::unique("sc_dock_drag_frame"))).is_some_and(|at| at >= frame.saturating_sub(1))
-        && ctx.input(|i| i.pointer.any_down())
+fn drag_id() -> Id {
+    Id::unique("torno_dock_drag")
 }
 
-/// A docked dialog's anchor moved by `offset`, kept so its docked corner stays in `vp` with
-/// room for its title band.
-pub fn offset_anchor(docked: Pos2, offset: egui::Vec2, vp: egui::Rect, side: Side) -> Pos2 {
-    let p = docked + offset;
-    let (lo, hi) = match side {
-        Side::Right => (vp.left() + DIALOG_MIN_W, vp.right()),
-        Side::Left => (vp.left(), vp.right() - DIALOG_MIN_W),
-    };
-    let x = if lo <= hi { p.x.clamp(lo, hi) } else { docked.x };
-    let y = if vp.top() <= vp.bottom() - 40.0 { p.y.clamp(vp.top(), vp.bottom() - 40.0) } else { docked.y };
-    egui::pos2(x, y)
+fn grab_id() -> Id {
+    Id::unique("torno_dock_grab")
 }
 
-/// Let `band` (a docked dialog's title band) drag the dialog: the drag adds to its offset
-/// `moved` (as last frame left it; `applied` of it is where the dialog is now, after keeping
-/// it on screen). Called before the band's buttons are added, so they keep their clicks.
-pub fn drag_dock(ui: &Ui, band: egui::Rect, key: &str, moved: egui::Vec2, applied: egui::Vec2) {
+/// How far the dialog of this key was taken from its corner.
+pub fn dock_offset(ctx: &Context, key: &str) -> Vec2 {
+    ctx.data(|data| data.get_temp(offset_id(key))).unwrap_or_default()
+}
+
+/// Whether a dialog is being dragged, even while the pointer is ahead of it.
+pub fn dock_dragging(ctx: &Context) -> bool {
+    // The view can be drawn before the dialog: what counts then is the frame before.
+    let since = ctx.cumulative_frame_nr().saturating_sub(1);
+    let dragged = ctx.data(|data| data.get_temp::<u64>(drag_id())).is_some_and(|frame| frame >= since);
+    dragged && ctx.input(|input| input.pointer.any_down())
+}
+
+/// The corner at `docked` moved by `offset`, as far as the view `vp` lets its title in sight.
+pub fn offset_anchor(docked: Pos2, offset: Vec2, vp: Rect, side: Side) -> Pos2 {
+    let to = docked + offset;
+    let (left, right) = if side == Side::Left { (0.0, DIALOG_MIN_W) } else { (DIALOG_MIN_W, 0.0) };
+    pos2(within(to.x, vp.left() + left, vp.right() - right).unwrap_or(docked.x), within(to.y, vp.top(), vp.bottom() - GRIP).unwrap_or(docked.y))
+}
+
+/// `value` between two limits, or nothing when there is no room between them.
+fn within(value: f32, least: f32, most: f32) -> Option<f32> {
+    (least <= most).then(|| value.clamp(least, most))
+}
+
+/// Lets the title at `band` drag the dialog of `key`. `moved` is how far it was taken and
+/// `applied` how much of that the view allowed. The buttons of the title go after this, on top.
+pub fn drag_dock(ui: &Ui, band: Rect, key: &str, moved: Vec2, applied: Vec2) {
     drag_dock_named(ui, "dialog:title", band, key, moved, applied);
 }
 
-/// [`drag_dock`] for a panel that stays on screen beside a command dialog (the Sketch palette),
-/// so its band is published under its own scenario `handle` instead of the dialog's.
-pub fn drag_dock_named(ui: &Ui, handle: &str, band: egui::Rect, key: &str, moved: egui::Vec2, applied: egui::Vec2) {
+/// [`drag_dock`] for a panel that is open beside a dialog, with a `handle` of its own.
+pub fn drag_dock_named(ui: &Ui, handle: &str, band: Rect, key: &str, moved: Vec2, applied: Vec2) {
     torno_ui_registry::publish_handle(handle, band.center());
-    let response = ui.interact(band, ui.scope_id().with("sc_dock_drag"), egui::Sense::drag());
-    if response.dragged() {
-        let frame = ui.ctx().cumulative_frame_nr();
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_dock_drag_frame"), frame));
+    let ctx = ui.ctx();
+    let title = ui.interact(band, ui.scope_id().with("torno_dock_title"), Sense::drag());
+    let (pressed, now) = ui.input(|input| (input.pointer.press_origin(), input.pointer.latest_pos()));
+    // The distance is taken from the press, not from when egui knew it for a drag: the first
+    // points count too, and so does the frame it ends in.
+    if let Some(pressed) = pressed.filter(|_| title.drag_started()) {
+        ctx.data_mut(|data| data.insert_temp(grab_id(), pressed - applied));
     }
-    // The drag runs from where the press started, so no movement is lost while egui decides
-    // it is a drag, nor on the frame it ends.
-    let base = egui::Id::unique("sc_dock_drag_base");
-    if response.drag_started()
-        && let Some(origin) = ui.input(|i| i.pointer.press_origin())
-    {
-        ui.ctx().data_mut(|d| d.insert_temp(base, (applied, origin)));
-    }
-    if response.dragged() || response.drag_stopped() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        let start = ui.ctx().data(|d| d.get_temp::<(egui::Vec2, Pos2)>(base));
-        let to = match (start, ui.input(|i| i.pointer.latest_pos())) {
-            (Some((start, from)), Some(now)) => start + (now - from),
-            _ => applied + response.drag_delta(),
-        };
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("sc_dock_offset", key)), to));
-    } else if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-    } else if moved != applied {
-        // Kept on screen: remember where it is, not where it was dragged off to.
-        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("sc_dock_offset", key)), applied));
-    }
+    let offset = if title.dragged() || title.drag_stopped() {
+        ctx.set_cursor_icon(CursorIcon::Grabbing);
+        let grab = ctx.data(|data| data.get_temp::<Pos2>(grab_id()));
+        Some(grab.zip(now).map_or(applied + title.drag_delta(), |(grab, now)| now - grab))
+    } else if title.hovered() {
+        ctx.set_cursor_icon(CursorIcon::Grab);
+        None
+    } else {
+        // What the view did not allow is forgotten, so a later drag starts from what is seen.
+        (moved != applied).then_some(applied)
+    };
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|data| {
+        if title.dragged() {
+            data.insert_temp(drag_id(), frame);
+        }
+        if let Some(offset) = offset {
+            data.insert_temp(offset_id(key), offset);
+        }
+    });
 }

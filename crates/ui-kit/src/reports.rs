@@ -1,145 +1,141 @@
-//! Read-only report and library containers, sharing the form's typography and actions.
+//! What a report is made of: a list on its own tint, headers, paths and the empty state.
 use crate::BackingTooltipExt as _;
-use egui::{Ui, vec2};
+use crate::metrics::dimension;
+use crate::settings_search as search;
+use crate::{Container, paint_text, type_face};
+use egui::scroll_area::ScrollBarVisibility;
+use egui::{Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect, Response, Role, ScrollArea, Sense, Shape, Ui, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
+use torno_ui_registry::{publish_count, publish_handle, publish_rect};
 
-/// Bordered list with a bounded scroll viewport. Tokens: dialog_rule, radius_md, space_10.
+/// The ground of a list: a shade off the surface it is on, and less than the controls in it.
+pub(super) fn list_fill(t: &Tokens) -> Color32 {
+    t.control_fill.gamma_multiply(0.5)
+}
+
+/// A list up to `height` high, which scrolls when it holds more.
 pub fn report_list<R>(ui: &mut Ui, key: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let list = ScrollArea::vertical()
+        .id_salt(("report_list", key))
+        .max_height(height)
+        .auto_shrink([false, true])
+        .content_margin(Margin::ZERO)
+        .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded);
     list_frame(ui, key, |ui| {
-        let output = egui::ScrollArea::vertical()
-            .id_salt(("report_list", key))
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-            .content_margin(egui::Margin::ZERO)
-            .auto_shrink([false, true])
-            .max_height(height)
-            .show(ui, add);
-        torno_ui_registry::publish_rect(&format!("dialog:list:{key}:viewport"), output.inner_rect);
-        torno_ui_registry::publish_count(&format!("dialog:list:{key}:content_width"), f64::from(output.content_size.x));
-        output.inner
+        let shown = list.show(ui, add);
+        publish_rect(&format!("dialog:list:{key}:viewport"), shown.inner_rect);
+        publish_count(&format!("dialog:list:{key}:content_width"), f64::from(shown.content_size.x));
+        shown.inner
     })
 }
 
-/// Full-width report hairline across the list's text inset. Tokens: space_10, dialog_rule.
+/// The ground of a list for one that scrolls by itself.
+pub fn list_frame<R>(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let fill = list_fill(&Tokens::get());
+    list_frame_filled(ui, key, fill, 0.0, add)
+}
+
+pub(super) fn list_frame_filled<R>(ui: &mut Ui, key: &str, fill: Color32, vertical: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = Tokens::get();
+    let inset = Margin::symmetric(t.space_10 as i8, vertical as i8);
+    let frame = Frame::NONE.fill(fill).corner_radius(t.radius_lg).inner_margin(inset);
+    let shown = Container::show_backing(ui, frame, |ui| {
+        ui.set_min_width(dimension(ui.available_width()));
+        add(ui)
+    });
+    publish_rect(&format!("dialog:list:{key}"), shown.response.rect);
+    shown.inner
+}
+
+/// A line between two entries of a list, from side to side of it.
 pub fn report_divider(ui: &mut Ui, key: &str) {
     let t = Tokens::get();
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), 1.0), egui::Sense::hover());
-    let rect = rect.expand2(vec2(t.space_10, 0.0));
-    let clip = ui.clip_rect().expand2(vec2(t.space_10, 0.0));
-    ui.painter().with_clip_rect(clip).hline(rect.x_range(), rect.top(), t.tertiary_border(t.dialog_rule));
-    torno_ui_registry::publish_rect(&format!("dialog:divider:{key}"), rect);
+    let (_, line) = ui.allocate_space(vec2(dimension(ui.available_width()), 1.0));
+    let inset = vec2(t.space_10, 0.0);
+    let line = line.expand2(inset);
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().expand2(inset));
+    painter.hline(line.x_range(), line.top(), t.tertiary_border(t.dialog_rule));
+    publish_rect(&format!("dialog:divider:{key}"), line);
 }
 
-/// List border around a caller-owned virtualised viewport. Tokens: dialog_rule, control_radius, space_10.
-pub fn list_frame<R>(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    list_frame_filled(ui, key, egui::Color32::TRANSPARENT, 0.0, add)
+/// Room for something on the row that its `actions` leave, `height` high, drawn by `add`.
+fn before_actions(ui: &mut Ui, height: f32, actions: impl FnOnce(&mut Ui), add: impl FnOnce(&mut Ui, Rect) -> String) {
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            actions(ui);
+            let (rect, response) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), height), Sense::hover());
+            let name = add(ui, rect);
+            response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), &name));
+            cell_handles(&name, &response);
+            response.backing_on_hover_text(name);
+        });
+    });
 }
 
-pub(super) fn list_frame_filled<R>(ui: &mut Ui, key: &str, fill: egui::Color32, vertical: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+fn cell_handles(name: &str, response: &Response) {
+    let key = format!("dialog:cell:{name}");
+    publish_rect(&key, response.rect);
+    publish_handle(&key, response.rect.center());
+}
+
+/// A path to read, with its actions beside it.
+pub fn path_chip(ui: &mut Ui, path: &str, actions: impl FnOnce(&mut Ui)) {
     let t = Tokens::get();
-    let response = crate::Container::show_backing(
-        ui,
-        egui::Frame::NONE
-            .fill(fill)
-            .stroke(t.container_border(t.dialog_rule))
-            .corner_radius(t.control_radius)
-            .inner_margin(egui::Margin::symmetric(t.space_10 as i8, vertical as i8)),
-        |ui| {
-            // Frame already subtracts its border and padding from the content width.
-            ui.set_min_width(ui.available_width().max(0.0));
-            add(ui)
-        },
-    );
-    torno_ui_registry::publish_rect(&format!("dialog:list:{key}"), response.response.rect);
-    response.inner
+    let height = t.control_height;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = t.space_8;
+        before_actions(ui, height, actions, |ui, chip| {
+            ui.painter().rect_filled(chip, t.control_radius, t.control_fill);
+            paint_text(ui, chip.shrink2(vec2(t.space_8, 0.0)), path, FontId::monospace(t.font_small), t.form_dim, false);
+            path.to_owned()
+        });
+    });
+}
+
+/// What a report is about and when it happened, with its actions beside it. `count` says how
+/// many times when it was more than one, and `name` is the whole of it in one line.
+pub fn report_header(ui: &mut Ui, kind: &str, count: u64, time: &str, name: &str, actions: impl FnOnce(&mut Ui)) {
+    let t = Tokens::get();
+    before_actions(ui, t.control_height + t.space_8, actions, |ui, rect| {
+        let (title, when) = rect.split_top_bottom_at_fraction(0.5);
+        let strong = type_face::semibold(t.font_label);
+        let small = FontId::proportional(t.font_small);
+        let times = (count > 1).then(|| ui.painter().layout_no_wrap(format!("×{count}"), small, t.form_dim));
+        let badge = times.as_ref().map_or(0.0, |times| times.size().x + t.space_12);
+        let words = ui.painter().layout_no_wrap(kind.to_owned(), strong.clone(), t.form_ink).size().x;
+        let room = (title.width() - badge - t.space_6).max(0.0);
+        let (words, rest) = title.split_left_right_at_x(title.left() + words.min(room));
+        paint_text(ui, words, kind, strong, t.form_ink, false);
+        if let Some(times) = times {
+            let pill = Rect::from_min_size(pos2(rest.left() + t.space_6, title.top()), vec2(badge, title.height()));
+            ui.painter().rect_filled(pill, pill.height() / 2.0, t.control_fill);
+            ui.painter().galley(pill.center() - times.size() / 2.0, times, t.form_dim);
+        }
+        paint_text(ui, when, time, FontId::monospace(t.font_small), t.form_dim, false);
+        name.to_owned()
+    });
+}
+
+/// Where a list would be when there is nothing in it.
+pub fn empty_box(ui: &mut Ui, key: &str, message: &str) {
+    if search::querying(ui) {
+        if search::texts_hit(ui, &[message]) {
+            search::reveal(ui);
+        } else if search::suppress_chrome(ui) || !ui.is_visible() {
+            return;
+        }
+    }
+    let t = Tokens::get();
+    let size = vec2(dimension(ui.available_width()), 3.0 * t.control_height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let mut edge = crate::preferences::rounded_perimeter(rect.shrink(0.5), f32::from(t.radius_lg));
+    edge.extend(edge.first().copied());
+    ui.painter().extend(Shape::dashed_line(&edge, t.control_border_stroke(t.control_border), t.space_4, t.space_4));
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, message, FontId::proportional(t.font_label), t.form_dim);
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, ui.is_enabled(), message));
+    publish_rect(&format!("dialog:note:{key}"), rect);
 }
 
 #[cfg(test)]
 #[path = "reports_tests.rs"]
 mod tests;
-
-/// Read-only monospace path chip with an adjacent action. Retains the path cell handle.
-pub fn path_chip(ui: &mut Ui, path: &str, add: impl FnOnce(&mut Ui)) {
-    let t = Tokens::get();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = t.space_8;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            add(ui);
-            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), t.control_height), egui::Sense::hover());
-            ui.painter().rect(rect, t.control_radius, t.dialog_footer, t.tertiary_border(t.dialog_rule), egui::StrokeKind::Inside);
-            super::text::paint_text(ui, rect.shrink2(vec2(t.space_8, 0.0)), path, egui::FontId::monospace(t.font_small), t.form_dim, false);
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), path));
-            response.backing_on_hover_text(path);
-            let key = format!("dialog:cell:{path}");
-            torno_ui_registry::publish_handle(&key, rect.center());
-            torno_ui_registry::publish_rect(&key, rect);
-        });
-    });
-}
-
-/// Empty-list dashed outline and centred caption. Retains the note rectangle.
-pub fn empty_box(ui: &mut Ui, key: &str, message: &str) {
-    if super::settings_search::querying(ui) {
-        if super::settings_search::texts_hit(ui, &[message]) {
-            super::settings_search::reveal(ui);
-        } else if !ui.is_visible() || super::settings_search::suppress_chrome(ui) {
-            return;
-        }
-    }
-    let t = Tokens::get();
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), t.control_height * 3.0), egui::Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), message));
-    let mut points = super::preferences::rounded_perimeter(rect.shrink(0.5), f32::from(t.radius_lg));
-    if let Some(first) = points.first().copied() {
-        points.push(first);
-    }
-    ui.painter().extend(egui::Shape::dashed_line(&points, t.control_border_stroke(t.control_border), t.space_4, t.space_3));
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, message, egui::FontId::proportional(t.font_label), t.form_dim);
-    torno_ui_registry::publish_rect(&format!("dialog:note:{key}"), rect);
-}
-
-/// Kind/count above UTC time, alongside actions. The legacy combined-title cell remains an alias.
-pub fn report_header(ui: &mut Ui, kind: &str, count: u64, time: &str, alias: &str, actions: impl FnOnce(&mut Ui)) {
-    let t = Tokens::get();
-    let height = t.control_height + t.space_8;
-    ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            actions(ui);
-            let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width().max(0.0), height), egui::Sense::hover());
-            let title = egui::Rect::from_min_size(rect.min, vec2(rect.width(), height / 2.0));
-            let count_text = if count > 1 { format!("×{count}") } else { String::new() };
-            let pill_width = if count > 1 {
-                ui.painter().layout_no_wrap(count_text.clone(), egui::FontId::proportional(t.font_small), t.form_dim).size().x + t.space_12
-            } else {
-                0.0
-            };
-            let kind_width = ui.painter().layout_no_wrap(kind.to_string(), crate::type_face::semibold(t.font_label), t.form_ink).size().x;
-            let end = (title.left() + kind_width).min((title.right() - pill_width - t.space_6).max(title.left()));
-            super::text::paint_text(
-                ui,
-                egui::Rect::from_min_max(title.min, egui::pos2(end, title.bottom())),
-                kind,
-                crate::type_face::semibold(t.font_label),
-                t.form_ink,
-                false,
-            );
-            if count > 1 {
-                let pill = egui::Rect::from_min_size(egui::pos2(end + t.space_6, title.top()), vec2(pill_width, title.height()));
-                ui.painter().rect_filled(pill, t.control_radius, t.dialog_footer);
-                ui.painter().text(pill.center(), egui::Align2::CENTER_CENTER, count_text, egui::FontId::proportional(t.font_small), t.form_dim);
-            }
-            super::text::paint_text(
-                ui,
-                egui::Rect::from_min_max(egui::pos2(rect.left(), title.bottom()), rect.max),
-                time,
-                egui::FontId::monospace(t.font_small),
-                t.form_dim,
-                false,
-            );
-            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), alias));
-            response.backing_on_hover_text(alias);
-            let key = format!("dialog:cell:{alias}");
-            torno_ui_registry::publish_rect(&key, rect);
-            torno_ui_registry::publish_handle(&key, rect.center());
-        });
-    });
-}

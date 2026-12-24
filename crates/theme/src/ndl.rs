@@ -129,17 +129,6 @@ pub const fn apply(mut t: Tokens, dark: bool) -> Tokens {
 
     // The start page and file views.
     t.file_background = c(p.surface_window);
-    t.file_surface = c(p.surface_panel);
-    t.file_border = c(p.border_subtle);
-    t.file_dim = c(p.text_secondary);
-    t.file_rail = c(p.accent_default);
-    t.file_rail_ink = c(p.text_on_accent);
-    t.file_rail_hover = c(p.accent_hover);
-    t.file_primary = c(p.accent_subtle);
-    t.file_primary_ink = c(p.accent_text);
-    t.file_primary_border = c(p.accent_default);
-    t.file_recovery = c(p.status_warning_bg);
-    t.file_recovery_ink = c(p.status_warning_fg);
 
     // The 3D view: one flat colour, its grid a few steps away.
     let [view, grid, major] = viewport(dark);

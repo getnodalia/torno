@@ -31,7 +31,7 @@ pub struct Switcher<'a> {
 }
 
 fn color(c: Rgba) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+    nodalia_theme::for_egui::color(c)
 }
 
 /// Draws the switcher in `ws`; returns whether it was clicked (the app opens its workspace menu
@@ -49,13 +49,7 @@ pub fn show(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
     let radius = if data.floating { 12 } else { 0 };
     if tile {
         let body = ws.shrink2(vec2(7.0, 8.0));
-        let fill = if data.open {
-            color(p.accent_subtle)
-        } else if held {
-            color(p.accent_subtle)
-        } else {
-            color(p.accent_subtle).gamma_multiply(0.5)
-        };
+        let fill = if data.open || held { color(p.accent_subtle) } else { color(p.accent_subtle).gamma_multiply(0.5) };
         painter.rect_filled(body, eng::layout::ROW_RADIUS + 3.0, fill);
     } else if held {
         painter.rect_filled(ws, radius, color(p.control_bg_hover));

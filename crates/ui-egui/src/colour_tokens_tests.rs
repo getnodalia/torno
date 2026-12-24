@@ -165,8 +165,12 @@ const ALLOWED_LITERALS: &[(&str, usize, &str)] = &[
     ("dialogs_motion.rs", 1, "a white outline"),
     ("gizmo.rs", 2, "the gizmo's neutral grey ball"),
     ("ref_images.rs", 1, "a reference image's opacity tint"),
-    ("theme_files.rs", 1, "a colour read from a theme file, which sets tokens"),
+    ("theme_files/colour.rs", 1, "a colour read from a theme file, which sets tokens"),
+    ("theme_files/write.rs", 1, "an icon palette colour, which a theme file sets"),
     ("toolbar.rs", 1, "the white tint that shows the app icon as it is"),
+    ("confirm.rs", 1, "the shade a confirmation puts over the window, the same in both themes"),
+    ("prefs/pictures.rs", 1, "the soft shadow under the parts drawn in the Preferences pictures"),
+    ("ui_kit/color/area.rs", 2, "the light and dark rings that mark the colour picked, over any colour"),
     ("prefs.rs", 1, "a saved sketch dimension colour: the colour is the user's own data"),
     ("titlebar.rs", 2, "the window close button's red hover (the system's convention) and white ink"),
     (
@@ -178,7 +182,7 @@ const ALLOWED_LITERALS: &[(&str, usize, &str)] = &[
     ("links.rs", 1, "the link pills' white ink on the brand fills"),
     ("ui_kit/icons/mod.rs", 1, "the white tint that carries an icon image's opacity"),
     ("ui_kit/icons/svg.rs", 1, "an icon colour role's value: the installed set's own palette data"),
-    ("ui_kit/menu.rs", 1, "a menu entry's swatch: the colour is document data"),
+    ("ui_kit/menu/row.rs", 1, "a menu entry's swatch: the colour is document data"),
 ];
 
 const COLOUR_LITERALS: &[&str] = &[

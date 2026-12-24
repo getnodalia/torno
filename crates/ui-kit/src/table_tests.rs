@@ -149,8 +149,8 @@ fn add_prompt_is_flat_until_pointed_at_and_uses_a_hand_cursor() {
             table.add_prompt(ui, "Add configuration", "Add configuration");
         });
     };
-    let mut fills = |events: Vec<egui::Event>| {
-        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| crate::scope(ui, &mut draw));
+    let fills = |events: Vec<egui::Event>| {
+        let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| crate::scope(ui, draw));
         output.textures_delta.clear();
         let rect = registry::rect_of("dialog:table:prompt:add").unwrap();
         let painted = output.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == rect && r.fill != Color32::TRANSPARENT));

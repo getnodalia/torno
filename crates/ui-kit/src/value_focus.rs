@@ -1,31 +1,43 @@
-//! Keyboard focus bookkeeping for a dialog's expression editors. Not a drawn element, so it
-//! lives outside the element files the gallery guard checks.
+//! Which of the fields for values has the keyboard, or should have it.
+use egui::{Context, Id};
 
-/// Collect the expression editors drawn by a form, in display order.
-pub fn value_fields(ctx: &egui::Context, draw: impl FnOnce() -> bool) -> (bool, Vec<(egui::Id, usize)>) {
-    let id = egui::Id::unique("sc_value_fields");
-    ctx.data_mut(|data| data.insert_temp(id, Vec::<(egui::Id, usize)>::new()));
-    let enter = draw();
-    let fields = ctx.data_mut(|data| data.remove_temp::<Vec<(egui::Id, usize)>>(id)).unwrap_or_default();
-    (enter, fields)
+/// A field and the length of its text, to select all of it.
+type Field = (Id, usize);
+
+/// Where the fields leave word of themselves.
+pub(super) fn drawn_key() -> Id {
+    Id::unique("torno_value_fields")
 }
 
-/// The expression editor the form drew last so far, in [`value_fields`].
-pub fn last_value_field(ctx: &egui::Context) -> Option<egui::Id> {
-    ctx.data(|data| data.get_temp::<Vec<(egui::Id, usize)>>(egui::Id::unique("sc_value_fields"))).and_then(|fields| fields.last().map(|(id, _)| *id))
+pub(super) fn focused_key() -> Id {
+    Id::unique("torno_focused_editor")
 }
 
-/// True while a text editor drawn by the kit holds the keyboard. A dialog uses this to keep at
-/// most one field looking active: its pick fields drop their accent ring while a text field
-/// has the keyboard (#10066).
-pub fn editor_has_focus(ctx: &egui::Context) -> bool {
-    ctx.data(|data| data.get_temp::<egui::Id>(egui::Id::unique("sc_focused_editor")))
-        .is_some_and(|id| ctx.memory(|memory| memory.focused() == Some(id)))
+pub(super) fn canvas_key() -> Id {
+    Id::unique("torno_canvas_value_focus")
 }
 
-/// Only a value box drawn this pass can receive the keyboard after a viewport pick.
-pub fn canvas_value_focus(ctx: &egui::Context) -> Option<(egui::Id, usize)> {
-    ctx.data(|data| data.get_temp::<(u64, egui::Id, usize)>(egui::Id::unique("sc_canvas_value_focus")))
-        .filter(|(pass, _, _)| *pass == ctx.cumulative_pass_nr())
-        .map(|(_, id, length)| (id, length))
+/// Runs `draw` and returns its answer with the fields it drew, in order.
+pub fn value_fields(ctx: &Context, draw: impl FnOnce() -> bool) -> (bool, Vec<Field>) {
+    ctx.data_mut(|data| data.insert_temp(drawn_key(), Vec::<Field>::new()));
+    let answer = draw();
+    (answer, ctx.data_mut(|data| data.remove_temp(drawn_key())).unwrap_or_default())
+}
+
+/// The last field drawn so far inside [`value_fields`].
+pub fn last_value_field(ctx: &Context) -> Option<Id> {
+    let drawn: Vec<Field> = ctx.data(|data| data.get_temp(drawn_key()))?;
+    drawn.last().map(|(id, _)| *id)
+}
+
+/// Whether the keyboard is in a field. A form with one that is shows no other as active.
+pub fn editor_has_focus(ctx: &Context) -> bool {
+    let editor: Option<Id> = ctx.data(|data| data.get_temp(focused_key()));
+    editor.is_some() && ctx.memory(|memory| memory.focused()) == editor
+}
+
+/// The field over the model that takes the keyboard after a pick, if it was drawn in this pass.
+pub fn canvas_value_focus(ctx: &Context) -> Option<Field> {
+    let (pass, id, length): (u64, Id, usize) = ctx.data(|data| data.get_temp(canvas_key()))?;
+    (pass == ctx.cumulative_pass_nr()).then_some((id, length))
 }

@@ -800,9 +800,9 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui) -> Option<Entry> {
         let width = (ui.available_width() - button_size - ui.spacing().item_spacing.x).max(1.0);
         let search = ui
             .allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                // The card is told apart by its ground, so never the panel's own.
                 egui::Frame::NONE
-                    .fill(t.field)
-                    .stroke(egui::Stroke::new(1.0, t.border))
+                    .fill(if t.timeline_item == t.panel { t.control_fill } else { t.timeline_item })
                     .corner_radius(t.control_radius)
                     .inner_margin(egui::Margin::symmetric(t.space_6 as i8, t.space_4 as i8))
                     .show(ui, |ui| {
@@ -824,7 +824,6 @@ fn contents(app: &mut SolveApp, ui: &mut egui::Ui) -> Option<Entry> {
         ui.allocate_rect(rect, egui::Sense::hover());
         let refresh = crate::ui_kit::icon_button_colored(ui, rect, "refresh", torno_ui_text::tr("library.refresh"), Some(t.text));
         crate::scenario::publish_rect("library:refresh", rect);
-        ui.painter().rect_stroke(rect, t.control_radius, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
         if refresh.clicked() {
             app.library.refresh();
         }
@@ -1619,12 +1618,21 @@ mod tests {
                     .unwrap_or_else(|| panic!("missing {label} in {theme}"));
                 assert!(text.galley.job.sections.iter().all(|s| s.format.color == t.text), "{label} in {theme}");
             }
+            // Controls stand on a ground of their own, without an outline.
             for key in ["library:insert_mesh", "library:insert_step", "library:insert_iges", "library:search_card", "library:refresh"] {
                 let rect = crate::scenario::rect_of(key).unwrap();
-                assert!(
-                    output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.rect == rect && r.stroke.color == t.border)),
-                    "{key} in {theme}"
-                );
+                let drawn: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Rect(r) if r.rect == rect => Some(r),
+                        _ => None,
+                    })
+                    .collect();
+                assert!(drawn.iter().all(|r| r.stroke.is_empty()), "{key} in {theme}: {drawn:?}");
+                // The icon alone has none until it is pointed at.
+                let ground = drawn.iter().any(|r| r.fill.a() > 0 && r.fill != t.panel);
+                assert_eq!(ground, key != "library:refresh", "{key} in {theme}: {drawn:?}");
             }
         }
     }

@@ -1,5 +1,7 @@
 use super::*;
+use egui::Response;
 use egui::{Event, Key, Modifiers};
+use std::borrow::Cow;
 use torno_ui_registry as registry;
 
 /// A small in-memory table: rows of three cells (Name and Value editable, Note read-only).

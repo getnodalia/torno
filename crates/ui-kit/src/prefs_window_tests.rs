@@ -67,7 +67,7 @@ impl Host for Fake {
 }
 
 const PAGES: &[Page<Fake>] = &[
-    Page::Host(HostPage {
+    Page {
         icon: Icon::Kit("settings"),
         label: "ui.general",
         group: None,
@@ -80,8 +80,8 @@ const PAGES: &[Page<Fake>] = &[
             });
         },
         defaults: |fake| fake.values.grid = false,
-    }),
-    Page::Host(HostPage {
+    },
+    Page {
         icon: Icon::Kit("orbit"),
         label: "ui.navigation",
         group: Some("prefs.input"),
@@ -94,7 +94,7 @@ const PAGES: &[Page<Fake>] = &[
             });
         },
         defaults: |fake| fake.values.shadow = false,
-    }),
+    },
 ];
 
 fn options(prefix: &'static str) -> Options<'static, Fake> {

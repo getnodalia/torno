@@ -35,7 +35,7 @@ Read the mandatory [UI style guide](icons/ui/STYLE_GUIDE.md) before editing an i
 Edit SVG geometry and its command/UI assignments together; inspect both themes
 and small sizes. Temporary media and generated reports belong in ignored target/. Palettes and model presets are also editable Rust data.
 
-The app icon is the portrait in `icons/app/shared/source/` (`app_icon.rs` resamples it). Keep any
+The app icon is the drawing in `icons/app/shared/source/` (`app_icon.rs` resamples it). Keep any
 native design work and linked inputs under that resource's `source/work/`, with an attribution
 row; retain the editable document alongside its exports.
 
@@ -45,7 +45,7 @@ Regenerate all exports of the shared Windows/Linux/FreeBSD mark together:
 cargo xtask app-icons
 ```
 
-macOS uses `icons/app/macos/exports/icon.icns`, made from the same portrait. There is no Icon
+macOS uses `icons/app/macos/exports/icon.icns`, made from the same drawing. There is no Icon
 Composer project, so the bundle carries no `Assets.car`.
 
 Review and commit source changes and required exports together. Temporary renders,

@@ -991,20 +991,13 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     let shortcut = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
     let open_hint = torno_ui_text::format("home.open_hint", &[("shortcut", shortcut)]);
     let tiles = [
-        ("home:new_mm", "new", app.tr("home.new_mm"), start_page::Label::from(app.tr("home.new_mm_hint")), true, FileAction::New("mm")),
-        ("home:new_inches", "new", app.tr("home.new_inches"), app.tr("home.new_inches_hint").into(), false, FileAction::New("in")),
-        ("home:open_tile", "open", app.tr("home.open"), open_hint.into(), false, FileAction::Open),
-        ("home:import", "import", app.tr("home.import"), app.tr("home.import_hint").into(), false, FileAction::Import),
+        ("home:new_mm", "new", app.tr("home.new_mm"), start_page::Label::from(app.tr("home.new_mm_hint")), FileAction::New("mm")),
+        ("home:new_inches", "new", app.tr("home.new_inches"), app.tr("home.new_inches_hint").into(), FileAction::New("in")),
+        ("home:open_tile", "open", app.tr("home.open"), open_hint.into(), FileAction::Open),
+        ("home:import", "import", app.tr("home.import"), app.tr("home.import_hint").into(), FileAction::Import),
     ]
     .into_iter()
-    .map(|(id, icon, title, hint, primary, chosen)| start_page::Tile {
-        id: id.into(),
-        icon: start_page::Icon::Kit(icon),
-        title: title.into(),
-        hint,
-        primary,
-        chosen,
-    })
+    .map(|(id, icon, title, hint, chosen)| start_page::Tile { id: id.into(), icon, title: title.into(), hint, chosen })
     .collect();
     let recent = app.home.recent.iter().enumerate().map(|(index, path)| recent_entry(app, index, path)).collect();
     let samples = torno_engine::sample::samples()
@@ -1013,7 +1006,7 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
         .map(|(index, sample)| start_page::Sample {
             title: app.tr_label(sample.name).into(),
             description: (if app.home.wanted == Some(index) { app.tr("home.opening") } else { app.tr_label(sample.about) }).into(),
-            icon: start_page::Icon::Kit("box"),
+            icon: "cube",
             thumbnail: texture(app.home.thumbs.get(&format!("sample:{index}")).and_then(Option::as_ref)),
             chosen: FileAction::Sample(index),
         })
@@ -1021,7 +1014,7 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     start_page::Start {
         banner,
         actions_title: app.tr_label("New").into(),
-        actions: start_page::Tiles { grid: "home_new", tiles },
+        actions: start_page::Tiles { tiles },
         recent_title: app.tr("home.recent").into(),
         recent_empty: app.tr("home.recent_empty").into(),
         recent,
@@ -1190,18 +1183,17 @@ fn export_tiles(app: &SolveApp) -> start_page::Tiles<'_, FileAction> {
         .into_iter()
         .map(|(id, format, hint, chosen)| start_page::Tile {
             id: format!("home:export:{id}").into(),
-            icon: start_page::Icon::Kit("export"),
+            icon: "export",
             title: if id == "view_dxf" {
                 app.tr_label("Export Current View as DXF…").into()
             } else {
                 format!("{} {}…", app.tr("home.export"), app.tr_label(format)).into()
             },
             hint: hint.map_or(format, |key| app.tr(key)).into(),
-            primary: false,
             chosen,
         })
         .collect();
-    start_page::Tiles { grid: "home_exports", tiles }
+    start_page::Tiles { tiles }
 }
 
 fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {

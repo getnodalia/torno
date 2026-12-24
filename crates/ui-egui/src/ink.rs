@@ -8,7 +8,7 @@ use egui::{Color32, CornerRadius, Painter, Pos2, Stroke, emath::Rangef, pos2};
 use nodalia_theme::{Palette, Rgba, engineering::layout, engineering::size};
 
 fn c(c: Rgba) -> Color32 {
-    Color32::from_rgb(c.r, c.g, c.b)
+    torno_theme::ndl::c(c)
 }
 
 /// NDL's interface for the theme in use now.
@@ -117,7 +117,7 @@ impl Ink {
             nav_field: c(p.control_field_bg),
             nav_tip: c(p.surface_inverse),
             nav_tip_ink: c(p.text_inverse),
-            nav_tip_key_border: Color32::from_rgba_unmultiplied(128, 140, 160, 153),
+            nav_tip_key_border: c(p.text_inverse).gamma_multiply(0.4),
             viewport,
             grid,
             grid_major,

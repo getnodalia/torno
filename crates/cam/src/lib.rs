@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Nodalia's own 2.5D milling: toolpaths for facing, contours, pockets with islands and drilling,
-//! and the G-code that runs them.
+//! Nodalia's own milling: toolpaths for facing, contours, pockets with islands and drilling, the
+//! roughing of a surface of any shape, passes side by side over it and along its walls, and the G-code
+//! that runs them.
 //!
 //! Everything is in millimetres with the stock's top face at `z = 0`; cuts go to negative `z`
 //! and `safe_z` is the positive height where the tool may travel. Every number from outside
@@ -10,27 +11,38 @@
 //! Limits, stated plainly: outlines are flattened by the caller and followed in straight
 //! segments (arcs and helixes exist only where an operation makes them: [`bore`]), a pocket is
 //! cleared in concentric rings entered by a straight plunge or, when asked, a ramp along each
-//! ring (no helical entry), only flat and V cutters are modelled, and
-//! the stock simulation ([`Simulation`]) is a sampled height map accurate to one cell and models only flat and V cutters, and nothing has run on a real machine.
+//! ring (no helical entry), [`open_pocket`] knows only what it is told stands,
+//! [`parallel`], [`rough`] and [`waterline`] see a surface as triangles and not the tool's shank or
+//! holder, the stock simulation ([`Simulation`]) is a sampled height map accurate to one cell, cutters are flat, V or
+//! round-edged, and nothing has run on a real machine.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod drop;
+mod finished;
 mod left;
 mod library;
 mod mill;
 mod offset;
+mod open;
 mod ops;
+mod parallel;
 mod post;
+mod rough;
 mod setup;
 mod sim;
 
 use std::fmt;
 
+pub use finished::{Finished, Surface, finished};
 pub use left::Placement;
 pub use library::{Library, LibraryTool, MAX_NAME, MAX_TOOLS, ToolKind};
 pub use mill::{bore, chamfer, slot};
+pub use open::{open_pocket, section};
 pub use ops::{Entry, PITCH_RANGE, RAMP_RANGE, Side, bore_cycles, contour, contour_with, drill, drill_cycles, facing, pocket, pocket_with, tap};
+pub use parallel::{Parallel, parallel, scallop};
 pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
+pub use rough::{Levels, rough, waterline};
 pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
 
@@ -65,7 +77,7 @@ pub(crate) fn invalid(m: &str) -> CamError {
     CamError::Invalid(m.to_string())
 }
 
-/// A flat end mill (or a drill, for [`drill`]).
+/// An end mill (or a drill, for [`drill`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tool {
     /// Cutting diameter, mm.
@@ -76,6 +88,8 @@ pub struct Tool {
     pub plunge_feed: f64,
     /// Spindle speed, rev/min.
     pub spindle_rpm: f64,
+    /// The radius of its rounded edge, mm: 0 for a flat end mill, half the diameter for a ball.
+    pub corner: f64,
 }
 
 impl Tool {
@@ -90,6 +104,9 @@ impl Tool {
         }
         if self.diameter > 1000.0 {
             return Err(invalid("The tool's diameter is not credible (over 1000 mm)."));
+        }
+        if !(self.corner >= 0.0 && self.corner <= self.diameter / 2.0 + 1e-9) {
+            return Err(invalid("The radius of the tool's edge goes from 0 (flat) to half its diameter (a ball)."));
         }
         Ok(())
     }
@@ -236,6 +253,8 @@ pub(crate) fn move_len(at: [f64; 3], m: &Move) -> f64 {
 pub struct Run {
     pub cutting: bool,
     pub points: Vec<[f64; 3]>,
+    /// When the tool is at each point, in seconds from the start of the path.
+    pub seconds: Vec<f64>,
 }
 
 /// The moves of one operation.
@@ -291,12 +310,14 @@ impl Toolpath {
     }
 
     /// The path as polylines to draw, each starting where the one before ended: cycles written
-    /// out, arcs in steps of at most ten degrees. Stops after `max_points`; the flag says whether
-    /// it did, and then the rest of the path is missing.
-    pub fn runs(&self, max_points: usize) -> (Vec<Run>, bool) {
+    /// out, arcs in steps of at most ten degrees, with travel at `rapid` mm/min as in
+    /// [`Toolpath::estimated_seconds`]. Stops after `max_points`; the flag says whether it did, and
+    /// then the rest of the path is missing.
+    pub fn runs(&self, max_points: usize, rapid: f64) -> (Vec<Run>, bool) {
         let mut runs: Vec<Run> = Vec::new();
         let mut at: Option<[f64; 3]> = None;
         let mut total = 0usize;
+        let mut now = 0.0;
         for m in &self.expanded().moves {
             let end = m.end();
             let Some(a) = at.replace(end) else { continue };
@@ -314,17 +335,25 @@ impl Toolpath {
                 }
             }
             points.push(end);
-            total += points.len();
+            // The points of a move are evenly apart.
+            let (whole, n) = (move_seconds(a, m, rapid), points.len());
+            let mut seconds: Vec<f64> = (1..=n).map(|i| now + whole * i as f64 / n as f64).collect();
+            total += n;
             if total > max_points {
                 return (runs, true);
             }
             match runs.last_mut().filter(|r| r.cutting == cutting) {
-                Some(run) => run.points.append(&mut points),
+                Some(run) => {
+                    run.points.append(&mut points);
+                    run.seconds.append(&mut seconds);
+                }
                 None => {
                     points.insert(0, a);
-                    runs.push(Run { cutting, points });
+                    seconds.insert(0, now);
+                    runs.push(Run { cutting, points, seconds });
                 }
             }
+            now += whole;
         }
         (runs, false)
     }
@@ -349,12 +378,7 @@ impl Toolpath {
         let mut secs = 0.0;
         for m in &self.expanded().moves {
             if let Some(a) = at {
-                let d = move_len(a, m);
-                match m {
-                    Move::Feed(_, f) | Move::Arc { feed: f, .. } if *f > 0.0 => secs += d / f * 60.0,
-                    Move::Rapid(_) if rapid > 0.0 => secs += d / rapid * 60.0,
-                    _ => {}
-                }
+                secs += move_seconds(a, m, rapid);
             }
             at = Some(m.end());
         }
@@ -365,6 +389,17 @@ impl Toolpath {
     pub fn min_z(&self) -> Option<f64> {
         self.expanded().moves.iter().map(|m| m.end()[2]).reduce(f64::min)
     }
+}
+
+/// How long a move from `a` takes, with travel at `rapid` mm/min (zero or negative is no time).
+fn move_seconds(a: [f64; 3], m: &Move, rapid: f64) -> f64 {
+    let speed = match m {
+        Move::Feed(_, f) | Move::Arc { feed: f, .. } => *f,
+        Move::Rapid(_) => rapid,
+        // Written out before it is timed.
+        Move::Cycle { .. } => 0.0,
+    };
+    if speed > 0.0 { move_len(a, m) / speed * 60.0 } else { 0.0 }
 }
 
 fn dist3(a: [f64; 3], b: [f64; 3]) -> f64 {

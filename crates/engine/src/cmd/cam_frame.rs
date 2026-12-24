@@ -57,6 +57,15 @@ impl Frame {
         p.dot(self.z)
     }
 
+    /// Points of the part in the program whose zero is `z0` up from the part's origin.
+    pub(super) fn points(&self, points: &[Vec3], z0: f64) -> Vec<[f64; 3]> {
+        let one = |p: &Vec3| {
+            let [x, y] = self.xy(*p);
+            [x, y, self.height(*p) - z0]
+        };
+        points.iter().map(one).collect()
+    }
+
     pub(super) fn up(&self) -> Vec3 {
         self.z
     }
@@ -143,6 +152,11 @@ fn exact(d: Vec3) -> Vec3 {
         }
     }
     d
+}
+
+/// A height as measured, without the kernel's last digits: a hundredth of a micrometre is enough.
+pub(super) fn height(z: f64) -> f64 {
+    (z * 1e5).round() / 1e5
 }
 
 /// Three numbers to write, without a negative zero.

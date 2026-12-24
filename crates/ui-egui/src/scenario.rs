@@ -359,10 +359,13 @@ impl Harness {
 
     /// The widget showing `text` nearest the label `near` (the field in a label's row).
     pub fn widget_near(&self, text: &str, near: &str) -> Option<[f64; 2]> {
-        let [lx, ly] = self.widgets(near).into_iter().next()?;
-        self.widgets(text).into_iter().filter(|[x, _]| *x > lx).min_by(|a, b| {
-            let d = |p: &[f64; 2]| (p[1] - ly).abs() * 4.0 + (p[0] - lx).abs();
-            d(a).total_cmp(&d(b))
+        let fields = self.widgets(text);
+        // The field itself is named by its label too, and nothing is to the right of it.
+        self.widgets(near).into_iter().find_map(|[lx, ly]| {
+            fields.iter().copied().filter(|[x, _]| *x > lx).min_by(|a, b| {
+                let d = |p: &[f64; 2]| (p[1] - ly).abs() * 4.0 + (p[0] - lx).abs();
+                d(a).total_cmp(&d(b))
+            })
         })
     }
 
@@ -402,10 +405,17 @@ impl Harness {
         }
         for _ in 0..32 {
             let (Some(rect), Some(page)) = (rect_of(name), rect_of("prefs:page_body")) else { return };
-            if !page.x_range().contains(rect.center().x) || page.contains(rect.center()) {
+            // The whole target has to be inside, not just its centre: rows below it move when a
+            // page grows. A target taller than the page only needs its centre.
+            let shown = if rect.height() > page.height() {
+                page.y_range().contains(rect.center().y)
+            } else {
+                page.y_range().contains(rect.top()) && page.y_range().contains(rect.bottom())
+            };
+            if !page.x_range().contains(rect.center().x) || shown {
                 return;
             }
-            let delta = if rect.center().y < page.top() { 100 } else { -100 };
+            let delta = if rect.center().y < page.center().y { 100 } else { -100 };
             self.call("ui.scroll", json!({"x":page.center().x,"y":page.center().y,"delta":delta}));
             for _ in 0..120 {
                 if self.ctx.input(|input| !input.is_scrolling()) {

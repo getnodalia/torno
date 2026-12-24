@@ -1,55 +1,60 @@
-//! Shared image-comparison divider and corner chips. Geometry and ink use kit tokens.
-use egui::{Rect, Sense, Ui, pos2, vec2};
-use torno_theme::Tokens;
+//! Two pictures over each other, with a divider to wipe from one to the other.
+use egui::{CursorIcon, FontId, Rangef, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use torno_theme::{TabAccent, Tokens};
+use torno_ui_registry::{publish_rect, publish_target};
 
+/// `position` where the divider can still be reached: neither picture is ever wholly covered.
 pub fn comparison_position(position: f32) -> f32 {
-    if position.is_finite() { position.clamp(0.05, 0.95) } else { 0.5 }
+    if position.is_nan() || position.is_infinite() { 0.5 } else { position.clamp(0.05, 0.95) }
 }
 
-/// A vertical wipe handle. The caller owns its command and suppresses canvas navigation while captured.
-pub fn comparison_divider(ui: &mut Ui, canvas: Rect, position: &mut f32, label: &str) -> egui::Response {
-    let t = Tokens::get();
+fn divider_x(canvas: Rect, position: f32) -> f32 {
+    egui::lerp(canvas.x_range(), comparison_position(position))
+}
+
+/// The divider, `position` of the way across the canvas. While it is dragged the canvas must not
+/// take the pointer.
+pub fn comparison_divider(ui: &mut Ui, canvas: Rect, position: &mut f32, label: &str) -> Response {
     *position = comparison_position(*position);
-    let x = canvas.left() + canvas.width() * *position;
-    let rail = Rect::from_center_size(pos2(x, canvas.center().y), vec2(t.space_16, canvas.height()));
-    let mut response = ui.interact(rail, ui.scope_id().with("comparison_divider"), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    if response.dragged()
-        && let Some(pointer) = response.interact_pointer_pos()
-    {
+    let reach = Rangef::point(divider_x(canvas, *position)).expand(Tokens::get().space_8);
+    let rail = Rect::from_x_y_ranges(reach, canvas.y_range());
+    let mut response = ui.interact(rail, ui.scope_id().with("comparison_divider"), Sense::drag());
+    if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.dragged()) {
         *position = comparison_position((pointer.x - canvas.left()) / canvas.width().max(1.0));
         response.mark_changed();
     }
     comparison_divider_chrome(ui, canvas, *position);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, ui.is_enabled(), label));
-    torno_ui_registry::publish_target("render:compare:divider", rail);
-    response
+    response.widget_info(|| WidgetInfo::labeled(Role::Slider, ui.is_enabled(), label));
+    publish_target("render:compare:divider", rail);
+    response.on_hover_cursor(CursorIcon::ResizeHorizontal)
 }
 
+/// The look of the divider: a line with a grip in the middle.
 pub fn comparison_divider_chrome(ui: &Ui, canvas: Rect, position: f32) {
     let t = Tokens::get();
-    let x = canvas.left() + canvas.width() * comparison_position(position);
-    let painter = ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));
-    let accent = torno_theme::TabAccent::current(ui.ctx());
-    painter.vline(x, canvas.y_range(), egui::Stroke::new(t.space_2, accent.ink));
-    let handle = Rect::from_center_size(pos2(x, canvas.center().y), vec2(t.space_16, t.space_24 + t.space_8));
-    painter.rect_filled(handle, t.control_radius, t.panel);
-    painter.rect_stroke(handle, t.control_radius, t.control_border_stroke(accent.ink), egui::StrokeKind::Inside);
-    for offset in [-t.space_6, 0.0, t.space_6] {
-        painter.circle_filled(handle.center() + vec2(0.0, offset), t.space_2, accent.ink);
+    let ink = TabAccent::current(ui.ctx()).ink;
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(canvas));
+    let x = divider_x(canvas, position);
+    painter.vline(x, canvas.y_range(), Stroke::new(t.space_2, ink));
+    let grip = Rect::from_center_size(pos2(x, canvas.center().y), vec2(t.space_16, 2.0 * t.space_16));
+    painter.rect_filled(grip, grip.width() / 2.0, ink);
+    for step in [-1.0, 0.0, 1.0] {
+        painter.circle_filled(grip.center() + vec2(0.0, step * t.space_6), t.space_2, t.panel);
     }
-    torno_ui_registry::publish_rect("render:compare:handle", handle);
+    publish_rect("render:compare:handle", grip);
 }
 
-/// Token-painted chip anchored inside either clipped half of the image canvas.
+/// The name of a picture, in the top corner of its side.
 pub fn comparison_badge(ui: &mut Ui, bounds: Rect, label: &str, right: bool) {
     let t = Tokens::get();
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(t.font_label), t.form_ink);
-    let size = vec2((galley.size().x + t.space_16).min((bounds.width() - t.space_16).max(0.0)), t.control_height);
-    let x = if right { bounds.right() - size.x - t.space_8 } else { bounds.left() + t.space_8 };
-    let rect = Rect::from_min_size(pos2(x, bounds.top() + t.space_8), size);
-    let painter = ui.painter().with_clip_rect(bounds.intersect(ui.clip_rect()));
-    painter.rect_filled(rect, t.control_radius, t.panel);
-    painter.rect_stroke(rect, t.control_radius, t.control_border_stroke(t.control_border), egui::StrokeKind::Inside);
-    painter.with_clip_rect(rect).galley(pos2(rect.left() + t.space_8, rect.center().y - galley.size().y * 0.5), galley, t.form_ink);
-    torno_ui_registry::publish_rect(if right { "render:compare:right-label" } else { "render:compare:left-label" }, rect);
+    let words = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(t.font_label), t.form_ink);
+    let room = bounds.shrink(t.space_8);
+    let size = vec2((words.size().x + t.space_16).min(room.width().max(0.0)), t.control_height);
+    let left = if right { room.right() - size.x } else { room.left() };
+    let chip = Rect::from_min_size(pos2(left, room.top()), size);
+    let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(bounds));
+    painter.rect_filled(chip, t.control_radius, t.panel);
+    let at = pos2(chip.left() + t.space_8, chip.center().y - words.size().y / 2.0);
+    painter.with_clip_rect(chip.intersect(painter.clip_rect())).galley(at, words, t.form_ink);
+    publish_rect(if right { "render:compare:right-label" } else { "render:compare:left-label" }, chip);
 }

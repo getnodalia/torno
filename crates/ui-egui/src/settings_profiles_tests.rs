@@ -486,7 +486,7 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
                 .iter()
                 .find_map(|shape| {
                     if let egui::Shape::Text(text) = &shape.shape
-                        && text.galley.job.text == "PROFILES"
+                        && text.galley.job.text == "Profiles"
                         && profiles.contains(text.pos)
                     {
                         return Some(egui::Rect::from_min_size(text.pos, text.galley.size()));
@@ -495,23 +495,13 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
                 })
                 .unwrap();
             let count = crate::scenario::rect_of("dialog:section:Profiles:count").unwrap();
-            assert!((count.left() - title.right() - 12.0).abs() < 1.1, "{theme}: count follows the painted title");
-            let t = torno_theme::Tokens::get();
-            let rule = h
-                .shapes
-                .iter()
-                .find_map(|shape| {
-                    if let egui::Shape::LineSegment { points, stroke } = &shape.shape
-                        && stroke.color == t.dialog_rule
-                        && points.iter().all(|point| (point.y - profiles.center().y).abs() < 0.5)
-                    {
-                        return Some(*points);
-                    }
-                    None
-                })
-                .unwrap();
-            assert!((rule[0].x - count.right() - 12.0).abs() < 0.5, "{theme}: the rule begins after the count");
-            assert!((rule[1].x - profiles.right()).abs() < 0.5);
+            assert!((count.left() - title.right() - 8.0).abs() < 1.1, "{theme}: count follows the painted title");
+            let rule = torno_theme::Tokens::get().dialog_rule;
+            assert!(
+                !h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { points, stroke }
+                    if stroke.color == rule && points.iter().all(|point| (point.y - profiles.center().y).abs() < 0.5))),
+                "{theme}: no line crosses the heading"
+            );
             for (key, text) in [("held", "Held"), ("computer", "This computer")] {
                 h.reveal_handle(&format!("prefs:profiles:{key}:label"));
                 h.frames(2);
@@ -624,7 +614,9 @@ fn general_profile_rows_save_replace_apply_and_show_real_state_in_both_themes() 
         assert!(desk.contains_rect(active));
         assert!((active.height() - 18.0).abs() < 0.5);
         let t = torno_theme::Tokens::get();
-        assert!(h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == desk && rect.fill == t.selected_bg && rect.stroke.color == t.form_primary)));
+        assert!(h.shapes.iter().any(
+            |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == desk && rect.fill == t.selected_bg && rect.stroke.is_empty())
+        ));
         assert!(h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if desk.contains(text.pos) && text.galley.job.text == "Desk" && text.galley.job.sections.iter().all(|section| section.format.color == t.selected_ink && section.format.font_id == crate::ui_kit::type_face::semibold(t.font_label)))));
         // The sections list is the suite's NDL nav now: its rows are painted by the shared
         // component, so the test only checks the section is listed.

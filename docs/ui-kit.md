@@ -200,10 +200,7 @@ padding, icon-text segments, icon-label actions and an information chip, all wit
 `theme::Tokens` colours in both themes. Render retains its Inspector controls
 outside the bar.
 
-`Panel::workspace` gives paired floating docks the same bounded vertical span and
-limits each dock to half the available width with an 8 pt gap. Content clips inside
-the allocated host, so a small window cannot grow a dock into the stage bar or Shots
-strip. Docks without usable space are omitted. Render's default outer widths are 266 pt
+Render's default outer widths are 266 pt
 for Browser and 305 pt for Inspector, retaining the shared minimum/maximum resize
 rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
 
@@ -250,25 +247,13 @@ rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
   literal value (`20 mm`, `45°`) by about a hundredth of its size per point, on that step's
   grid, Shift ten times finer and Ctrl/Cmd ten times coarser. It keeps the unit and decimal
   mark as typed, never makes a size negative, and leaves expressions and parameters alone.
-- `Panel::workspace` owns grip-based left/right placement and bounded width resizing for
-  floating workspace cards, including in Compact ribbon layouts. It reuses the 40 pt
-  Panel/Window header and padded body, with no second top inset below the ribbon.
-  Persistent workspace cards omit the close action. `Panel::workspace_with_header` lets tree cards
-  compose the shared `tree_header` (title, compact lens and quiet search action). Its tree policy
-  caps the card at ten 28 pt rows and lets rows own their 8 pt side insets; header navigation
-  retains a separate title grip. Optional header actions share the same title band.
-  `Panel::stack_bounds` places several cards down one column: a card whose content fits gets
-  exactly that height, every card keeps the minimum the host measures for it, the space left
-  goes to the cards that would scroll, and when not even the minimums fit the lowest cards fold
-  to their header without overlapping. `stack_first_bounds` reserves a bounded Browser above its
-  companion; `stack_next_bounds` places that companion with the shared gap. `Panel::bottom_strip`
-  uses `Container::bottom_strip_rect`, the same placement as Design History.
-  `Container::navigation_card` supplies the shared Navigation surface for anchored HUDs.
+- `Container::navigation_card` supplies the shared Navigation surface for anchored HUDs.
   Register measured card rectangles and reserved edges with `shell::register_panel` so
   fitting and pointer shielding agree. Feature modules provide content, never outer chrome.
 - `Panel` owns bounded windows, feature/palette composition, scrolling bodies,
   pinned actions, compute status and keyboard routing. `wide()` uses three card
-  widths. `feature_frame` and `palette_frame` retain docked/floating surfaces.
+  widths. No line separates the heading or the actions from the body; a hairline shows on an
+  edge only while the body is scrolled under it.
   `FeatureOptions::apply_label` adds Apply; `Panel::actions` supplies custom labels.
   With `DialogButtons::Top` published (Preferences › Interface › Dialog buttons), `feature`
   puts the actions in the header row through `HeaderActions` instead of a footer: the same
@@ -278,15 +263,13 @@ rules. Its compass is 110 pt; the 48 pt Shots strip clears the docks by 8 pt.
   header, above the options.
   `body_rows` caps a manager's scrolling body independently of its position; short
   viewports still keep the header and actions visible.
-- `Window` composes the shared Panel frame with a 40 pt icon/title/close header,
+- `Window` composes the shared Panel frame with a 40 pt header (tinted icon tile, title, round close),
   padded content and optional 48 pt footer. `show_with_left` pins a left action beside
   the right-aligned buttons. `show_pages` accepts declarative `WindowPage` entries
   (icon, i18n label key, optional group heading, stable handle, scroll policy and draw callback).
-  Its 188 pt soft page list (150 pt below a 700 pt window width) has 32 pt icon/label rows,
-  selected tint/ink and a divider. Page windows use the navigation board's border/radius
-  and the shared menu shadow; other windows retain their shared card surface.
+  Its page list is NDL's `engineering::section_nav`, 220 pt wide (150 pt in a narrow window).
   Preferences has nine grouped pages; legacy control-channel page names remain aliases.
-  `page_rows` opts into a taller body while preserving viewport bounds.
+  A page window is 30 control rows high, or what the screen leaves.
   `actions`, `anchor`/`placed`, `cards`, `fields` and `keep_open_on_escape` retain
   existing window behavior. Empty action labels omit the footer.
 - Confirmations are not kit elements: the app's `confirm.rs` draws them as NDL islands.
@@ -367,7 +350,7 @@ table. Panel/Window compositions also have dedicated geometry and interaction te
 | Module / element | Use and options | Main tokens |
 | --- | --- | --- |
 | compare: `comparison_divider`, `comparison_divider_chrome`, `comparison_badge` | Clamped vertical image wipe handle and bounded corner labels. The caller owns commands, shared framing and navigation suppression while the handle captures input; the paint-only chrome can be raised above source callbacks. | `control_height/radius/border`, `space_2/6/8/16/24`, `font_label`, `form_ink`, `panel`, active `TabAccent` |
-| assistant: `assistant_header`, `assistant_controls`, `assistant_badge`, `assistant_bubble`, `assistant_prose`, `assistant_tool_frame/row/detail/status`, `AssistantToolState`, `assistant_approval/actions`, `assistant_composer/footer`, `assistant_input`, `assistant_send`, `assistant_empty`, `assistant_banner`/`banner`, `AssistantTone` | Shared Assistant presentation: 40 pt header, 22 pt state pill, right-aligned user messages limited to 86% width, unboxed assistant prose, bordered tool groups and command detail, tinted approval heading, rounded focused composer with one unframed growing editor and pinned footer, centred setup copy and semantic notices. Closures preserve existing permission choices, protocol routing, queue actions and scenario handles. | `form_header_height/close_size`, `font_label/small/body`, `dialog_body/footer/rule`, `control_fill/border/radius`, `form_ink/dim/primary/success/error`, `accent_soft/selected_ink`, `warning`, radii and spacing |
+| assistant: `assistant_header`, `assistant_controls`, `assistant_badge`, `assistant_bubble`, `assistant_prose`, `assistant_tool_frame/row/detail/status`, `AssistantToolState`, `assistant_approval/actions`, `assistant_composer/footer`, `assistant_input_laid_out`, `assistant_send`, `assistant_empty`, `assistant_banner`/`banner`, `AssistantTone` | Shared Assistant presentation: 40 pt header, 22 pt state pill, right-aligned user messages limited to 86% width, unboxed assistant prose, bordered tool groups and command detail, tinted approval heading, rounded focused composer with one unframed growing editor and pinned footer, centred setup copy and semantic notices. Closures preserve existing permission choices, protocol routing, queue actions and scenario handles. | `form_header_height/close_size`, `font_label/small/body`, `dialog_body/footer/rule`, `control_fill/border/radius`, `form_ink/dim/primary/success/error`, `accent_soft/selected_ink`, `warning`, radii and spacing |
 | history: `StripHeading`, `HistoryChip`, `HistoryStyle`, `history_drop_bar`, `history_marker` | Shared strip headings use semibold `font_heading`, `text`, a centred baseline and `space_12` trailing gap. One painter family for bottom chips, 38 pt vertical icon chips and single-line 26 pt name rows (the browser's shared `TREE_ROW_HEIGHT`). Selected items use the active tab tint/ink/border; all variants retain multi-tone feature artwork using one shared kind-to-accent rule (Sketch green, Surface orange, Mesh yellow, Form purple, solids base blue); rolled-back items have 42% opacity; a reference row (a sketch listed under another feature, #6489) has its name in secondary text. Error/warning badges, suppression strikes, horizontal/vertical drop bars and rollback line/hollow circle are shared. No connector lines. | `control_height`, `space_2/3/4/6/8/10/12/14/16/24`, radii, typography, `TabAccent`, `timeline_item`, `control_border`, `text/dim`, `form_error/fill` |
 | tree: `tree_row`, `Row`, `TreeAction` | Shared Browser rows with disclosure, visibility (an eye column at the row's end, clear of a floating scroll bar, with a gap between the disclosure and the activation radio; or beside the disclosure with `eye_left`), activation, selection, appearance swatches, optional subtitle and trailing actions. Compact scene rows are 28 pt, with inline right-aligned summaries, circular swatches, trailing eyes and full-width selection tint. Actions use quiet icons and can appear on hover. Disabled actions retain their reasons and cannot select or fold the row. Browser automation records the same row geometry. The activation radio publishes `radio:<handle>`. | `TREE_ROW_HEIGHT`, `font_label/small`, spacing, control radius/border, `text/dim`, workspace selection tint |
 | browser: `Browser`, `BrowserState`, `Node`, `Rows`, `Event`, `FoldMemory`, `order_before`, `cancel_drag` | The Browser panel drawn from the host's rows, emitted each frame (open branches only; `next_visible`/`skip` let a host skip off-screen rows). It draws with `tree_row` and returns events (`Select` with `Only`/`Toggle`/`Range`/`RangeAdd`, `Click` for rows that are no item, `Open`, `Fold`, `Eye` and the eye drag's `EyeGesture`, `Activate`, `Rename`, `Move` with `Before`/`Into`, `Action`, `NameAction`, `Menu`, `Revealed`); it never changes host state. Click selects only that row, Cmd/Ctrl toggles, Shift takes the range of the row's kind from the anchor. A slower second click, F2 or `request_rename` renames a row its way: `Rename::Inline` in the panel's editor (Enter or leaving keeps the name, Escape cancels, `refuse_rename` reopens it), `Rename::Host` by `Event::RenameRequested` to the host's own editor (`RowOut` gives the row's widget id and name area). A selected row drags the selection of its kind, or the set and typed `Payload` the host gives with `Rows::drag_with` on `RowOut::drag_started` (items no row draws included); a drag carries its `Source` (scope, presentation) and lands where the host's rule over source and target accepts it (without rules, within its scope); a row's own rule (`Node::accept`) replaces the panel's for it; a row taking drops before and inside takes `Before` in its top 30 %, and inside it when the rules refuse before it there (a drop over its middle never lands before it); other payloads pass through. `events_per_row` hands each row's events back in its `RowOut` as it is drawn, with its click, secondary click, the drop zone under a drag and the keyboard's `Select`, `Fold`, `Open` and `RenameRequested` aimed at that row; `scroll(false)` lays the rows out in the host's layout; `active(false)` draws and emits nothing, ending an eye drag it holds (`EyeGesture::End`) and cancelling a row drag it began. `end_gestures` does the same from the context for a presentation not drawn at all. `RowOut` also has the row's widget `response` and `on_control`; `Rows::pass` keeps a row the host lays out itself in the order, so ranges across it are whole. Rows' menus are the host's (`Event::Menu`) or kit `Item`s. `BrowserState` keeps the anchor, rename timer, editor, drag, reveal, search text and keyboard cursor per presentation; folds stay the host's (`FoldMemory` is the shared store). Optional header (title, count, fold chevron, search); search and keyboard arrows are off by default. Publishes `browser:search`, `browser:header`, `browser:menu:<item>`, `rename:<handle>` and the rows' handles. | `tree_row` tokens, `form_header_height`, `font_heading/body`, `field`, `accent`, `radius_sm`, `space_4/6/12/24` |
@@ -429,7 +412,7 @@ table. Panel/Window compositions also have dedicated geometry and interaction te
 | navigation_menu: `navigation_menu`, `NavigationMenuRow`, `navigation_context`, `navigation_tooltip` | Upward menus, checked rows, headings, separators and the delayed shortcut tooltip; context menus retain kit popup hosts and Container's shared elevation | `dialog_body/border/rule`, `form_ink/dim/primary`, `selected_bg`, `nav_hover/tip/tip_ink/tip_key_border` |
 | navigation_settings: `navigation_stage`, `navigation_tile`, `navigation_drag_ghost` | Custom preview stage, draggable slot tiles and drag feedback. Ordinary preferences reuse `settings_section`, `settings_form`, `row`, default `segmented`, `checkbox`, `button`, `divider` and text hints | `dialog_border`, `control_border`, `form_ink/dim`, `nav_field/hover/viewport` |
 | `settings_card` | Full-width settings detail group; uses Container chrome and preserves its width with empty or changing content | `dialog_footer`, `border`, `radius_md`, `space_12/10` |
-| `settings_plugin_card`, `checkbox_at` | Installed plugin card with 36 pt content, 12 pt padding, 36 pt tile, 13 pt semibold title, 11 pt version, 12 pt description and 2 pt text gap. The unframed 24 pt folder action and 16 pt checkbox are centred; actions wrap on narrow cards. | `control_fill`, `dialog_border`, `radius_lg`, `space_12/16/24` |
+| `settings_plugin_card_with_actions`, `checkbox_at` | Installed plugin card with 36 pt content, 12 pt padding, 36 pt tile, 13 pt semibold title, 11 pt version, 12 pt description and 2 pt text gap. The unframed 24 pt folder action and 16 pt checkbox are centred; actions wrap on narrow cards. | `control_fill`, `dialog_border`, `radius_lg`, `space_12/16/24` |
 | `mirrored_icon_button_at` | Directional counterpart of an existing icon master, sharing icon-button presentation and accessible label | Shared icon-button tokens |
 | `icon_button_at` | Icon action inside a supplied rectangle | `form_icon_inset`, `text/dim`, icon palette |
 | `button_pair`, `PairButton` | Equal secondary actions, optional icons and selected state | `form_button_height`, control/selection/icon tokens |
@@ -797,10 +780,6 @@ closed/opening/open/closing transition in both themes with
 
 ### Compact workspace composition
 
-`Panel::workspace` accepts `WorkspaceOptions::compact` to display the minimum
-dock width while retaining the remembered width. Compact widths do not resize
-the saved preference; returning to a wider floating layout restores it.
-
 `Container::gap` and `Container::frame` supply the layout policy for every adaptive
 surface. Compact has no gaps or shadows between edge-bound panels; floating uses
 the shared card spacing and frame. `Panel` bounds draggable compact sheets to the workspace. The shared frame rounds
@@ -832,46 +811,18 @@ affected neighbours and insertion index. Releasing outside a valid target cancel
 floating placement is an explicit action or command. Previewing never changes the
 committed usable region or the render projection.
 
-## File/start presentation
+## Home
 
-`FileView` owns File surfaces and controls. It accepts translated strings, existing
-icon ids and cached thumbnail textures; callers retain commands, document state,
-persistence, thumbnail jobs and recovery decisions.
+`start_page::show` draws Home, the screen Torno opens on and the one File returns
+to. The host describes the page as data (`start_page::Page`) and tags each thing
+a person can choose with a value of its own type; `show` returns the chosen one.
+Commands, document state, persistence, thumbnails and recovery decisions stay
+with the host.
 
-- `page`, `content` and `rail` own the page background, responsive insets and
-  full-height rail fill/clip. `navigation` also supports the narrow navigation menu.
-  Callers supply layout rectangles, scrolling and entry order.
-- `nav_row` accepts a stable id, label, shortcut, selection and enabled state.
-  `back_to` accepts a translated `{name}` template, paints the document name
-  semibold and reuses the mirrored chevron and outlined keycap. `separator`
-  supplies grouped rules. Disabled rows cannot activate.
-- `title`, `subtitle`, `detail` and `section` own typography. `section` accepts a
-  token-based heading/body gap: `space_12` for New, `space_10` for Recent/Samples.
-  Callers retain semantic section order and the larger `file_section_gap`.
-- `grid` provides responsive columns with 14 pt gutters and no trailing row gap.
-  `action_tile` supplies an 84 pt card with 44 pt original artwork and vertically
-  centered label/subtitle. `tile_min_width` informs responsive columns.
-- `recent_list` owns the rounded border and zero row gap. `recent_row` accepts a
-  `RecentRow`, paints internal separators, medium names and workspace dots, and
-  retains title/path at narrow widths. Callers handle unavailable-file actions.
-- `sample_grid(ui, id, &[SampleCard])` measures each row's tallest content and
-  stretches cards to equal bottoms without clipping descriptions. Responses stay
-  in sample order, with stable `{id}:{index}` ids. Artwork inputs remain unchanged.
-- `recovery_banner` accepts `RecoveryMessage` segments for a bold title, normal
-  message, monospace filename and normal suffix. Actions align right or wrap below
-  at narrow widths. Discard is optional for summaries; the return value is
-  `(recover_response, optional_discard_response)`. `recovery_review` uses the same
-  geometry with per-design Discard. Callers provide truthful metadata.
-
-The exported `file_*` colour tokens provide readable light/dark foreground and
-background pairs, including File-specific secondary text. Thumbnails retain the
-neutral `file_image_tint`; icon and text colours do not change their pixels.
-Spacing, dimensions, fonts and radii come from `theme::Tokens`.
-
-Gallery and geometry tests cover these components. To capture the actual File
-view using public temporary fixtures, set `TORNO_FILE_EVIDENCE` to an output
-directory and run `file_view_application_evidence_in_both_themes_and_widths` with
-`--ignored`. It produces desktop and 420 pt narrow PNGs in both themes.
+It is the engineering suite's Home: the sections in an island on the left and the
+section being read in an island beside it. A window too narrow for both keeps the
+reading island and folds the sections into a drop-down above it. Colours, spacing
+and type come from the NDL theme.
 
 `button_at(ui, id, rect, label, Button::Primary/Normal)` places the same shared
 native button used by `button` inside a bounded, centred layout. It preserves
@@ -1011,14 +962,12 @@ Catalog title marks use the active workspace accent; tile captions, usage badges
 selection outlines share the sphere widgets. Feature code supplies data and commands,
 while the kit owns every dimension, colour and inset.
 
-The Appearance Inspector uses the shared `inspector_header` (selection icon/name,
-workspace chip, Menu and close action) and `Panel::editor_footer` (48 pt pinned
-band). `mixed_color_field` uses the one shared colour popover with a non-editable
+In the Appearance Inspector, `mixed_color_field` uses the one shared colour popover with a non-editable
 mixed-value label, not an outer Hex editor. Non-PBR Appearance passes exact opacity;
 PBR passes no opacity and remains opaque. All Hex parsing and draft state stay in the kit.
 `mixed_slider` pairs the standard slider with the mixed-aware scalar editor.
 `editor_section` uses a 24 pt heading and 6 pt field gaps.
-`workspace_chip`, `text_button`, `section_heading`, `pending_section`,
+`workspace_chip`, `text_button`, `section_heading`,
 `searchable_icon_dropdown` and `Menu::text` retain
 shared token paint and hit targets. All are exercised in the kit gallery.
 

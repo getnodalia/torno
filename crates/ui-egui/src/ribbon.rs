@@ -14,7 +14,7 @@ use torno_theme::TabAccent;
 use torno_ui_kit::BackingTooltipExt as _;
 
 fn rgba(c: Rgba) -> Color32 {
-    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+    nodalia_theme::for_egui::color(c)
 }
 
 /// The size of a button's label. A step under NDL's body size (12.5): the translated labels

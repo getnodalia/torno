@@ -6,7 +6,7 @@
 
 use crate::ink::Ink;
 use crate::ui_kit::{BackingTooltipExt as _, Container, Surface};
-use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec2};
 use nodalia_theme::engineering::layout;
 
 /// Every toast's width in the corner column: three buttons fit on one row, longer text wraps.
@@ -216,7 +216,10 @@ fn badge(ui: &egui::Ui, painter: &egui::Painter, centre: Pos2, lead: Lead, ink: 
     };
     painter.circle_filled(centre, BADGE / 2.0, fill);
     match lead {
-        Lead::Spinner => egui::Spinner::new().size(12.0).color(ink.form_primary).paint_at(ui, Rect::from_center_size(centre, vec2(12.0, 12.0))),
+        Lead::Spinner => {
+            let side = torno_theme::Tokens::get().space_12;
+            egui::Spinner::new().size(side).color(ink.form_primary).paint_at(ui, Rect::from_center_size(centre, Vec2::splat(side)));
+        }
         Lead::Dot(error) => {
             painter.circle_filled(centre, 3.5, if error { ink.form_error } else { ink.form_primary });
         }

@@ -802,12 +802,19 @@ impl Worker {
         (self.wake)();
     }
 
+    /// Say the conversation can start, naming the endpoint and its model when it has one.
+    fn emit_ready(&self) {
+        let (name, model) = (&self.cfg.name, &self.cfg.model);
+        let agent = if model.is_empty() { name.clone() } else { format!("{name} · {model}") };
+        self.emit(Event::Ready { agent, images: true });
+    }
+
     fn run(&mut self, cmds: Receiver<Cmd>) {
         if let Err(e) = self.start_mcp() {
             self.emit(Event::Error(e));
         }
         self.emit(Event::ToolsAvailable(!self.tools.is_empty()));
-        self.emit(Event::Ready { agent: format!("{} · {}", self.cfg.name, self.cfg.model), images: true });
+        self.emit_ready();
         // The endpoint's models for the picker. An endpoint that does not list them still shows the
         // configured model, and says why there are no others.
         let configured = ModelInfo { id: self.cfg.model.clone(), name: self.cfg.model.clone(), description: String::new() };
@@ -845,7 +852,7 @@ impl Worker {
                     self.session_id = new_session_id();
                     self.gemini_sigs.borrow_mut().clear();
                     self.cancel.store(false, Ordering::Relaxed);
-                    self.emit(Event::Ready { agent: format!("{} · {}", self.cfg.name, self.cfg.model), images: true });
+                    self.emit_ready();
                 }
             }
         }
@@ -924,6 +931,13 @@ impl Worker {
     }
 
     fn turn(&mut self, parts: Vec<PromptPart>) {
+        // The provider shared by the Nodalia apps may come without a model: say so instead of
+        // sending a request that every endpoint refuses in its own words.
+        if self.cfg.model.trim().is_empty() {
+            self.emit(Event::Error(torno_ui_text::tr("ui.ai_need_model").to_string()));
+            self.emit(Event::TurnEnded { reason: "error".into() });
+            return;
+        }
         // A failed refresh keeps the previous listing: the turn still runs with the tools it had.
         let _ = self.refresh_tools();
         self.history.push(user_message(self.cfg.protocol, &parts));
@@ -2230,6 +2244,32 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         events
+    }
+
+    /// The provider shared by the Nodalia apps may name no model: the chat asks for one and sends
+    /// nothing, then works once a model is picked.
+    #[test]
+    fn a_message_without_a_model_asks_for_one_and_sends_nothing() {
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<HttpRequest>::new()));
+        let log = seen.clone();
+        let http: HttpFn = Arc::new(move |r: &HttpRequest| {
+            if r.method == "GET" {
+                return Ok((200, b"{\"data\":[{\"id\":\"m\"}]}".to_vec()));
+            }
+            log.lock().unwrap().push(r.clone());
+            Ok((200, json!({"choices": [{"message": {"role": "assistant", "content": "ok"}}]}).to_string().into_bytes()))
+        });
+        let mut b = ApiBackend::start(ApiConfig { base_url: "http://localhost:1/v1".into(), ..go_cfg("", http) }, go_ctx()).unwrap();
+        b.prompt(&[PromptPart::Text("hi".into())]);
+        let events = wait_for_turn(&mut b);
+        assert!(events.iter().any(|e| matches!(e, Event::Ready { agent, .. } if agent == "Test")));
+        assert!(events.iter().any(|e| matches!(e, Event::Error(e) if e == torno_ui_text::tr("ui.ai_need_model"))));
+        assert!(seen.lock().unwrap().is_empty());
+        b.set_model("m");
+        b.prompt(&[PromptPart::Text("hi".into())]);
+        wait_for_turn(&mut b);
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        b.shutdown(true);
     }
 
     /// Every Go protocol carries the session header; other endpoints see none.

@@ -138,7 +138,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
                 for (key, label, selected, figure) in tiles {
                     let response = ui_kit::toggle_tile(ui, &ui_kit::Card {
-                        label, sub: None, selected, enabled: true, options: None, check: false,
+                        label, sub: None, selected, enabled: true,
                         aspect: 120.0 / 64.0, figure: &figure,
                     }, width);
                     crate::scenario::publish_target(&format!("prefs:{key}"), response.rect);

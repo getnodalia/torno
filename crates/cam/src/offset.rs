@@ -6,6 +6,7 @@
 //! two moved edges are joined straight (they cross there). The result has loops where the moved
 //! edges overlap, so the curve is cut at every crossing and a piece is kept only if it lies in free
 //! space at the full distance from every original edge. The kept pieces are chained into loops.
+//! Each loop may ask for a distance of its own ([`offset_each`]).
 
 use std::collections::HashMap;
 
@@ -48,7 +49,7 @@ pub(crate) fn area(pts: &[P]) -> f64 {
 }
 
 /// Distance from a point to a segment.
-fn seg_dist(p: P, a: P, b: P) -> f64 {
+pub(crate) fn seg_dist(p: P, a: P, b: P) -> f64 {
     let ab = sub(b, a);
     let l2 = ab[0] * ab[0] + ab[1] * ab[1];
     let t = if l2 > 0.0 { (((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / l2).clamp(0.0, 1.0) } else { 0.0 };
@@ -56,7 +57,7 @@ fn seg_dist(p: P, a: P, b: P) -> f64 {
 }
 
 /// Even-odd containment over all loops.
-fn inside(loops: &[Vec<P>], p: P) -> bool {
+pub(crate) fn inside(loops: &[Vec<P>], p: P) -> bool {
     let mut hit = false;
     for l in loops {
         let n = l.len();
@@ -74,7 +75,7 @@ fn inside(loops: &[Vec<P>], p: P) -> bool {
 }
 
 /// Intersection of two segments strictly inside both: the point and the parameters.
-fn crossing(a: P, b: P, c: P, d: P) -> Option<(P, f64, f64)> {
+pub(crate) fn crossing(a: P, b: P, c: P, d: P) -> Option<(P, f64, f64)> {
     let r = sub(b, a);
     let s = sub(d, c);
     let den = cross(r, s);
@@ -88,15 +89,15 @@ fn crossing(a: P, b: P, c: P, d: P) -> Option<(P, f64, f64)> {
     if t > e && t < 1.0 - e && u > e && u < 1.0 - e { Some(([a[0] + r[0] * t, a[1] + r[1] * t], t, u)) } else { None }
 }
 
-fn key(p: P) -> (i64, i64) {
+pub(crate) fn key(p: P) -> (i64, i64) {
     ((p[0] * 1e6).round() as i64, (p[1] * 1e6).round() as i64)
 }
 
-/// The raw offset of the loops: one closed polyline per loop.
-fn raw_offset(loops: &[Vec<P>], d: f64) -> Vec<Vec<P>> {
-    let step = if d > CHORD_TOL { (2.0 * (1.0 - CHORD_TOL / d).clamp(-1.0, 1.0).acos()).max(0.02) } else { std::f64::consts::FRAC_PI_2 };
+/// The raw offset of the loops, each at its distance: one closed polyline per loop.
+fn raw_offset(loops: &[(&[P], f64)]) -> Vec<Vec<P>> {
     let mut out = Vec::new();
-    for l in loops {
+    for &(l, d) in loops {
+        let step = if d > CHORD_TOL { (2.0 * (1.0 - CHORD_TOL / d).clamp(-1.0, 1.0).acos()).max(0.02) } else { std::f64::consts::FRAC_PI_2 };
         let n = l.len();
         let mut pts: Vec<P> = Vec::new();
         for i in 0..n {
@@ -149,7 +150,13 @@ pub(crate) fn offset(loops: &[Vec<P>], d: f64, free_inside: bool) -> Result<Vec<
 
 /// [`offset`], taking the pairs it compares from `work`; an error once that runs out.
 pub(crate) fn offset_within(loops: &[Vec<P>], d: f64, free_inside: bool, work: &mut f64) -> Result<Vec<Chain>, CamError> {
-    let raws = raw_offset(loops, d);
+    let kept: Vec<(&[P], f64)> = loops.iter().map(|l| (l.as_slice(), d)).collect();
+    offset_each(&kept, &|p| inside(loops, p) == free_inside, work)
+}
+
+/// The centre lines at its own distance from each of `loops`, where `free` says yes.
+pub(crate) fn offset_each(loops: &[(&[P], f64)], free: &dyn Fn(P) -> bool, work: &mut f64) -> Result<Vec<Chain>, CamError> {
+    let raws = raw_offset(loops);
     let total: usize = raws.iter().map(Vec::len).sum();
     if total > MAX_RAW {
         return Err(CamError::TooLarge("The outline has too many segments to offset.".to_string()));
@@ -200,7 +207,7 @@ pub(crate) fn offset_within(loops: &[Vec<P>], d: f64, free_inside: bool, work: &
         ends.push(s.1);
         for e in ends {
             let mid = [(at[0] + e[0]) / 2.0, (at[1] + e[1]) / 2.0];
-            if len(sub(e, at)) > 1e-9 && is_free(loops, mid, d, tol, free_inside) {
+            if len(sub(e, at)) > 1e-9 && free(mid) && is_clear(loops, mid, tol) {
                 pieces.push((at, e));
             }
             at = e;
@@ -209,11 +216,9 @@ pub(crate) fn offset_within(loops: &[Vec<P>], d: f64, free_inside: bool, work: &
     Ok(chain(&pieces))
 }
 
-fn is_free(loops: &[Vec<P>], p: P, d: f64, tol: f64, free_inside: bool) -> bool {
-    if inside(loops, p) != free_inside {
-        return false;
-    }
-    for l in loops {
+/// Whether `p` is at its distance from every loop.
+fn is_clear(loops: &[(&[P], f64)], p: P, tol: f64) -> bool {
+    for &(l, d) in loops {
         let n = l.len();
         for i in 0..n {
             let (Some(&a), Some(&b)) = (l.get(i), l.get((i + 1) % n)) else { continue };
@@ -228,7 +233,7 @@ fn is_free(loops: &[Vec<P>], p: P, d: f64, tol: f64, free_inside: bool) -> bool 
 }
 
 /// Joins pieces end to start into chains.
-fn chain(pieces: &[(P, P)]) -> Vec<Chain> {
+pub(crate) fn chain(pieces: &[(P, P)]) -> Vec<Chain> {
     let mut by_start: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in pieces.iter().enumerate() {
         by_start.entry(key(p.0)).or_default().push(i);

@@ -6,8 +6,8 @@
 //! profile is stamped at each step, so a cell ends at the lowest height any pass of the cutter
 //! reached over it. That is a sampled swept volume: walls and floors are right to about one cell
 //! (the cell centre decides whether it is inside the cutter), not exactly, and the cell size is
-//! the accuracy the caller asks for. Only flat and V cutters are modelled (a drill is a flat
-//! cutter here: its point is not).
+//! the accuracy the caller asks for. Flat, V and round-edged cutters (a ball
+//! too) are modelled; a drill is a flat cutter here: its point is not.
 //!
 //! What it checks, besides how much was removed: a rapid move that cuts material (the tool would
 //! crash at full speed), a cut below the stock's bottom (the tool reaches the table or fixture),
@@ -15,6 +15,7 @@
 //! that should have stayed (a gouge). A part held another way afterwards starts from what is left
 //! ([`Simulation::after`]).
 
+use crate::drop::round_rise;
 use crate::left::Left;
 use crate::{CamError, Move, P, Toolpath, arc_sweep, invalid, move_len};
 
@@ -45,11 +46,19 @@ pub enum Cutter {
     Flat { diameter: f64 },
     /// A V cutter: widest diameter, included angle in degrees, and the diameter of its flat tip.
     V { diameter: f64, angle: f64, tip: f64 },
+    /// An end mill whose edge is rounded to `corner`; a ball when that is half the diameter.
+    Round { diameter: f64, corner: f64 },
 }
 
 impl Cutter {
     fn check(&self) -> Result<(), CamError> {
         match *self {
+            Cutter::Round { diameter, corner } => {
+                Cutter::Flat { diameter }.check()?;
+                if !(corner >= 0.0 && corner <= diameter / 2.0 + 1e-9) {
+                    return Err(invalid("The radius of the cutter's edge goes from 0 to half its diameter."));
+                }
+            }
             Cutter::Flat { diameter } => {
                 if !(diameter.is_finite() && diameter > 0.0 && diameter <= 1000.0) {
                     return Err(invalid("The cutter's diameter must be a positive number."));
@@ -72,7 +81,7 @@ impl Cutter {
 
     fn radius(&self) -> f64 {
         match *self {
-            Cutter::Flat { diameter } | Cutter::V { diameter, .. } => diameter / 2.0,
+            Cutter::Flat { diameter } | Cutter::V { diameter, .. } | Cutter::Round { diameter, .. } => diameter / 2.0,
         }
     }
 
@@ -81,6 +90,7 @@ impl Cutter {
     fn profile(&self, r: f64) -> Option<f64> {
         match *self {
             Cutter::Flat { diameter } => (r <= diameter / 2.0).then_some(0.0),
+            Cutter::Round { diameter, corner } => (r <= diameter / 2.0).then(|| round_rise(diameter / 2.0, corner, r)),
             Cutter::V { diameter, angle, tip } => {
                 if r > diameter / 2.0 {
                     None

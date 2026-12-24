@@ -2394,10 +2394,10 @@ pub fn view_items(app: &SolveApp, name: &str) -> Vec<Item> {
     let saved = app.session.doc.named_views.iter().any(|v| v.name == name);
     vec![
         Item::action("ui.restoreView", "Restore", "home").with(json!({ "view": name })),
-        Item::action("ui.updateView", "Update to Current View", "perspective").with(json!({ "view": name })).on_if(saved),
+        Item::action("ui.updateView", "Update to Current View", "perspective").with(json!({ "view": name })).on(saved),
         Item::sep(),
-        Item::action("ui.rename", "Rename", "rename").with(json!({ "view": name })).on_if(saved),
-        Item::action("view.delete", "Delete", "delete").with(json!({ "view": name })).on_if(saved),
+        Item::action("ui.rename", "Rename", "rename").with(json!({ "view": name })).on(saved),
+        Item::action("view.delete", "Delete", "delete").with(json!({ "view": name })).on(saved),
     ]
 }
 
@@ -2479,9 +2479,9 @@ pub fn set_analysis_shown(app: &mut SolveApp, shown: bool) {
 pub fn analysis_items(app: &SolveApp) -> Vec<Item> {
     let any = !app.session.section.is_empty() || !app.session.section_hidden.is_empty();
     vec![
-        Item::action("ui.analysisVisible", "Show/Hide", "eye").on_if(any),
+        Item::action("ui.analysisVisible", "Show/Hide", "eye").on(any),
         Item::sep(),
-        Item::action("ui.unsection", "Turn Off Section View", "section").on_if(any),
+        Item::action("ui.unsection", "Turn Off Section View", "section").on(any),
     ]
 }
 

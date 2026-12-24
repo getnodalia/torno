@@ -19,9 +19,6 @@ const MIN_TAB: f32 = 90.0;
 pub const REPORT_TEXT_X: f32 = 29.0;
 /// A bar narrower than this shows no product name, no Undo and Redo, and narrower file actions.
 const COMPACT: f32 = 640.0;
-/// Space the File menu keeps below its rows for its frame and a gap above the window's bottom.
-/// The least height the File menu's rows get, about three rows, however short the window.
-
 /// The room right of Report a bug for the version (`version_width`, measured), or None where the
 /// bar shows none. The version sits 12 points from the caption buttons with a gap before the
 /// button, so a longer one moves the button left instead of covering it. Its width over

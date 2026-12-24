@@ -400,7 +400,7 @@ pub const PAGE_PLUGINS: usize = 12;
 /// What Preferences accepts for `parameter_list_rows`: `parameters.complete` answers at most 200.
 pub const PARAMETER_LIST_ROWS: std::ops::RangeInclusive<u16> = 5..=200;
 const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
-    prefs_window::Page::Host(prefs_window::HostPage {
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_general"),
         label: "ui.general",
         group: None,
@@ -408,8 +408,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_GENERAL>,
         defaults: page_defaults::<PAGE_GENERAL>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_appearance"),
         label: "prefs.structure.appearance",
         group: Some("prefs.structure.look"),
@@ -417,8 +417,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_APPEARANCE>,
         defaults: page_defaults::<PAGE_APPEARANCE>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_layout"),
         label: "prefs.structure.layout",
         group: None,
@@ -426,8 +426,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_LAYOUT>,
         defaults: page_defaults::<PAGE_LAYOUT>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_graphics"),
         label: "ui.graphics",
         group: None,
@@ -435,8 +435,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_GRAPHICS>,
         defaults: page_defaults::<PAGE_GRAPHICS>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_design"),
         label: "ui.design",
         group: Some("prefs.structure.work"),
@@ -444,8 +444,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_DESIGN>,
         defaults: page_defaults::<PAGE_DESIGN>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("shield"),
         label: "prefs.security",
         group: None,
@@ -453,8 +453,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_SECURITY>,
         defaults: page_defaults::<PAGE_SECURITY>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_sketch"),
         label: "prefs.structure.sketch",
         group: None,
@@ -462,8 +462,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_SKETCH>,
         defaults: page_defaults::<PAGE_SKETCH>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_tools"),
         label: "prefs.structure.tools",
         group: None,
@@ -471,8 +471,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_TOOLS>,
         defaults: page_defaults::<PAGE_TOOLS>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_navigation"),
         label: "ui.navigation",
         group: Some("prefs.input"),
@@ -480,8 +480,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_NAVIGATION>,
         defaults: page_defaults::<PAGE_NAVIGATION>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_mouse3d"),
         label: "prefs.structure.mouse3d",
         group: None,
@@ -489,8 +489,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_MOUSE3D>,
         defaults: page_defaults::<PAGE_MOUSE3D>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_shortcuts"),
         label: "prefs.shortcuts",
         group: None,
@@ -498,8 +498,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: false,
         draw: page_draw::<PAGE_SHORTCUTS>,
         defaults: page_defaults::<PAGE_SHORTCUTS>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_assistant"),
         label: "prefs.assistant",
         group: Some("prefs.extend"),
@@ -507,8 +507,8 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_ASSISTANT>,
         defaults: page_defaults::<PAGE_ASSISTANT>,
-    }),
-    prefs_window::Page::Host(prefs_window::HostPage {
+    },
+    prefs_window::Page {
         icon: ui_kit::Icon::Kit("prefs_plugins"),
         label: "ui.plugins",
         group: None,
@@ -516,7 +516,7 @@ const WINDOW_PAGES: &[prefs_window::Page<SolveApp>] = &[
         scroll: true,
         draw: page_draw::<PAGE_PLUGINS>,
         defaults: page_defaults::<PAGE_PLUGINS>,
-    }),
+    },
 ];
 
 /// Former page names remain usable through both ui.prefs and scenario handles.
@@ -1096,6 +1096,10 @@ preference_settings! {
     }
     /// Show Home on an ordinary empty launch and after closing the last design.
     show_home_on_startup: bool = true, PAGE_GENERAL;
+    /// Show the loading banner while the app gets ready; off keeps the plain starting page.
+    show_loading_banner: bool = true, PAGE_GENERAL;
+    /// Seconds the loading banner stays at least, one of "0", "1", "2", "3" or "5".
+    splash_stay: String = "0".into(), PAGE_GENERAL;
     /// Show the optional document browser beside the design.
     show_document_browser: bool = false, PAGE_LAYOUT;
     /// Preview card density in the document browser; Large preserves the existing layout.
@@ -3299,7 +3303,6 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         // Former page names remain usable as scenario handles.
         for (alias, index) in PAGE_ALIASES {
             if let Some(page) = WINDOW_PAGES.get(*index)
-                && let prefs_window::Page::Host(page) = page
                 && let Some(rect) = crate::scenario::rect_of(page.handle)
             {
                 crate::scenario::publish_target(&format!("prefs:page:{alias}"), rect);
@@ -5003,12 +5006,6 @@ pub(crate) fn reveal_preference(h: &mut crate::scenario::Harness, handle: &str) 
 
 #[cfg(test)]
 mod tests {
-    fn host_page(page: &prefs_window::Page<SolveApp>) -> &prefs_window::HostPage<SolveApp> {
-        match page {
-            prefs_window::Page::Host(page) => page,
-        }
-    }
-
     #[test]
     fn invalid_legacy_panel_preferences_recover_before_shared_host_setup() {
         let mut app = SolveApp::new(Default::default(), Default::default());
@@ -7470,7 +7467,7 @@ mod tests {
             ]
         );
         assert_eq!(WINDOW_PAGES.len(), PAGES.len());
-        let groups: Vec<_> = WINDOW_PAGES.iter().map(host_page).enumerate().filter_map(|(i, p)| p.group.map(|g| (i, torno_ui_text::tr(g)))).collect();
+        let groups: Vec<_> = WINDOW_PAGES.iter().enumerate().filter_map(|(i, p)| p.group.map(|g| (i, torno_ui_text::tr(g)))).collect();
         assert_eq!(groups, [(PAGE_APPEARANCE, "Look"), (PAGE_DESIGN, "Work"), (PAGE_NAVIGATION, "Input"), (PAGE_ASSISTANT, "Extend")]);
         let mut fields = std::collections::BTreeSet::new();
         for (field, page) in FIELD_PAGES {
@@ -7480,8 +7477,8 @@ mod tests {
         let saved = serde_json::to_value(Prefs::default()).unwrap();
         assert_eq!(fields.len(), saved.as_object().unwrap().len(), "every stored field has exactly one metadata entry");
         for (i, name) in PAGES.iter().enumerate() {
-            assert_eq!(torno_ui_text::tr(host_page(&WINDOW_PAGES[i]).label), *name);
-            assert_eq!(host_page(&WINDOW_PAGES[i]).handle, format!("prefs:page:{name}"));
+            assert_eq!(torno_ui_text::tr(WINDOW_PAGES[i].label), *name);
+            assert_eq!(WINDOW_PAGES[i].handle, format!("prefs:page:{name}"));
         }
     }
 
@@ -7498,7 +7495,7 @@ mod tests {
             open_at(&mut h.app, index);
             h.frames(4);
             assert_eq!(h.app.prefs_window.shell.section, index);
-            assert_eq!(crate::scenario::rect_of(&format!("prefs:page:{name}")), crate::scenario::rect_of(host_page(&WINDOW_PAGES[index]).handle));
+            assert_eq!(crate::scenario::rect_of(&format!("prefs:page:{name}")), crate::scenario::rect_of(WINDOW_PAGES[index].handle));
             assert!(crate::scenario::rect_of(&format!("prefs:page:{name}")).is_some());
         }
         for (alias, index) in PAGE_ALIASES {
@@ -13978,7 +13975,7 @@ mod settings_search_tests {
             assert!(body.contains(egui::pos2(at[0] as f32, at[1] as f32)), "{label} is drawn in the results");
             assert!(h.widget("Sketch").is_some(), "{query}: the page heading names where it is");
             // The Drawing section's hidden checkbox columns leave no gap between heading and row.
-            let heading = h.widget("DRAWING").unwrap_or_else(|| panic!("{query}: the section heading is drawn"));
+            let heading = h.widget("Drawing").unwrap_or_else(|| panic!("{query}: the section heading is drawn"));
             assert!(at[1] - heading[1] < 80.0, "{label} sits under its section heading, not {} points below", at[1] - heading[1]);
             let (_, _, hits) = nav(&h.ctx);
             let matching: Vec<_> = hits.iter().filter(|hit| hit.label == label).collect();

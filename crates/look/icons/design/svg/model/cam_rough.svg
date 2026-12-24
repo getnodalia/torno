@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Roughing</title>
+  <path d="M29 52L54.98 37L29 22L3.02 37Z" fill="#e2e8ef"/>
+  <path d="M29 52L54.98 37L29 22L3.02 37Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 52L54.98 37L54.98 45L29 60Z" fill="#8e9faf"/>
+  <path d="M29 52L54.98 37L54.98 45L29 60Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 52L3.02 37L3.02 45L29 60Z" fill="#b8c3cf"/>
+  <path d="M29 52L3.02 37L3.02 45L29 60Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 34L44.59 25L29 16L13.41 25Z" fill="#e2e8ef"/>
+  <path d="M29 34L44.59 25L29 16L13.41 25Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 34L44.59 25L44.59 34L29 43Z" fill="#8e9faf"/>
+  <path d="M29 34L44.59 25L44.59 34L29 43Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M29 34L13.41 25L13.41 34L29 43Z" fill="#b8c3cf"/>
+  <path d="M29 34L13.41 25L13.41 34L29 43Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M49.96 35.5L29 47.6L8.04 35.5" fill="none" stroke="#236ead" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.8 5L41.8 39.5A6.2 2.79 0 0 0 54.2 39.5L54.2 5Z" fill="#328bd3"/>
+  <path d="M48 5L48 42.29A6.2 2.79 0 0 0 54.2 39.5L54.2 5Z" fill="#236ead"/>
+  <path d="M41.8 5A6.2 2.79 0 1 0 54.2 5A6.2 2.79 0 1 0 41.8 5Z" fill="#b9ddf8"/>
+  <path d="M41.8 5L41.8 39.5A6.2 2.79 0 0 0 54.2 39.5L54.2 5Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M41.8 5A6.2 2.79 0 1 0 54.2 5A6.2 2.79 0 1 0 41.8 5Z" fill="none" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
