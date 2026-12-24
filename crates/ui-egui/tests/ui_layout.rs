@@ -68,8 +68,11 @@ fn other_windows_fit_on_screen() {
     let mut bad = Vec::new();
     // Preferences is wider than the rest: a page list and a control and preview pair.
     let preferences = torno_theme::Tokens::get().form_card_width * 13.0 / 3.0;
-    let opens: [(&str, Value, f32); 3] =
-        [("ui.help", json!({"item": "about"}), 900.0), ("ui.key", json!({"key": "S"}), 900.0), ("ui.prefs", json!({"open": true}), preferences + 4.0)];
+    let opens: [(&str, Value, f32); 3] = [
+        ("ui.help", json!({"item": "about"}), 900.0),
+        ("ui.key", json!({"key": "S"}), 900.0),
+        ("ui.prefs", json!({"open": true}), preferences + 4.0),
+    ];
     for (m, p, widest) in opens {
         for (width, height) in [(1600.0, 1000.0), (960.0, 600.0)] {
             let mut h = harness();
