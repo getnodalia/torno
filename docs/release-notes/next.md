@@ -21,6 +21,7 @@
 - **Reproducir la trayectoria**: la herramienta recorre el camino dibujada con su forma, a las velocidades del programa, con una línea de tiempo.
 - **STEP**: la punta de un agujero taladrado que caía a unos nanómetros del vértice de su cono ya no se pierde al volver a abrir el archivo.
 - **Ventana más ordenada**: selector de espacios de trabajo como desplegable, historial flotante sobre el modelo, y cinta, menús y barra de navegación con el diseño de Nodalia.
+- **Controles propios**: ventanas, diálogos, formularios, menús, paneles, tablas, Inicio, Preferencias y temas están reescritos con el diseño de Nodalia. Los controles de la vista 3D van en una columna a la derecha.
 
 ### Notas
 
@@ -49,6 +50,7 @@
 - **Path playback**: the tool runs along the path, drawn to its shape, at the speeds of the program, with a time line.
 - **STEP**: the tip of a drilled hole that fell a few nanometres off the apex of its cone is no longer lost when the file is opened again.
 - **A tidier window**: the workspace switcher is a drop-down, the history floats over the model, and the ribbon, menus and navigation bar follow the Nodalia design.
+- **Our own controls**: windows, dialogs, forms, menus, panels, tables, Home, Preferences and themes are rewritten to the Nodalia design. The 3D view controls sit in a column at the right.
 
 ### Notes
 
