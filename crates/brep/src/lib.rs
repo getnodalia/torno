@@ -17,6 +17,7 @@ pub mod mesh;
 pub mod nurbs;
 pub mod profile;
 pub mod quad;
+pub mod quartic;
 pub mod region;
 pub mod robust;
 pub mod surface;

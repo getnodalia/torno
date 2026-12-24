@@ -188,8 +188,6 @@ fn spheres_on_an_axis_meet_cylinders_and_cones_in_circles() {
     let bs = branches(both_orders(&touching, &c));
     assert!(bs.len() == 1 && bs[0].tangent);
     assert_eq!(both_orders(&sphere([0.0, 0.0, 2.0], 2.0), &c), SurfaceIntersection::Empty);
-    // Off the axis the contact is a quartic: refused.
-    assert!(matches!(intersect(&sphere([1.0, 0.0, 0.0], 5.0), &c, &T), Err(BrepError::Unsupported(_))));
 
     let k = cone([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], FRAC_PI_4);
     let big = sphere([0.0, 0.0, 3.0], 2.5);
@@ -226,7 +224,62 @@ fn cylinders_with_parallel_axes_meet_in_lines() {
     assert_eq!(both_orders(&a, &cylinder([0.0, 0.0, 3.0], [0.0, 0.0, 1.0], 3.0)), SurfaceIntersection::Coincident);
     assert_eq!(both_orders(&a, &cylinder([0.0, 0.0, 3.0], [0.0, 0.0, 1.0], 2.0)), SurfaceIntersection::Empty);
     assert_eq!(both_orders(&a, &cylinder([6.0, 0.0, 0.0], [0.0, 0.0, 1.0], 2.0)), SurfaceIntersection::Empty);
-    assert!(matches!(intersect(&a, &cylinder([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 3.0), &T), Err(BrepError::Unsupported(_))));
+}
+
+/// How many branches there are, whether all are space curves, and that they lie on both surfaces.
+fn space_curves(a: &Surface, b: &Surface) -> usize {
+    let bs = branches(both_orders(a, b));
+    assert_on_both(a, b, &bs);
+    assert!(bs.iter().all(|x| matches!(x.curve, Curve::Quartic(_)) && !x.tangent));
+    bs.len()
+}
+
+#[test]
+fn cylinders_with_axes_that_are_not_parallel_meet_in_ellipses_or_space_curves() {
+    let a = cylinder([0.0, 0.0, 7.0], [0.0, 0.0, 1.0], 3.0);
+    let across = |y: f64, r: f64| cylinder([5.0, y, 2.0], [1.0, 0.0, 0.4], r);
+    // Right through: a curve on either side. Beside: one.
+    assert_eq!(space_curves(&a, &across(0.5, 2.0)), 2);
+    assert_eq!(space_curves(&a, &across(-0.5, 4.0)), 2);
+    assert_eq!(space_curves(&a, &across(2.0, 2.0)), 1);
+    assert_eq!(space_curves(&a, &across(-2.0, 2.0)), 1);
+    assert_eq!(both_orders(&a, &across(5.1, 2.0)), SurfaceIntersection::Empty);
+    // Touching from outside, where the common normal of the axes meets both.
+    let SurfaceIntersection::Point(p) = both_orders(&a, &across(-5.0, 2.0)) else { panic!("a point") };
+    assert!(p.distance(Vec3::new(0.0, -3.0, 0.0)) < 1e-9, "{p:?}");
+    // Touching from inside: the curve crosses itself there.
+    assert!(matches!(intersect(&a, &across(1.0, 2.0), &T), Err(BrepError::Unsupported(_))));
+    // Equal ones with axes that cross: two ellipses with the radius as the short half axis.
+    let bs = branches(both_orders(&a, &cylinder([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 3.0)));
+    assert_on_both(&a, &cylinder([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 3.0), &bs);
+    assert_eq!(bs.len(), 2);
+    for b in &bs {
+        let Curve::Ellipse(e) = &b.curve else { panic!("an ellipse") };
+        assert!((e.major - 3.0 * 2f64.sqrt()).abs() < 1e-12 && (e.minor - 3.0).abs() < 1e-12);
+    }
+    let slanted = across(0.0, 3.0);
+    let bs = branches(both_orders(&a, &slanted));
+    assert_on_both(&a, &slanted, &bs);
+    assert!(bs.len() == 2 && bs.iter().all(|b| matches!(b.curve, Curve::Ellipse(_))));
+    // Almost parallel: refused, not taken for parallel.
+    assert!(matches!(intersect(&a, &cylinder([1.0, 0.0, 0.0], [1e-5, 0.0, 1.0], 3.0), &T), Err(BrepError::Unsupported(_))));
+}
+
+#[test]
+fn a_sphere_beside_the_axis_of_a_cylinder_meets_it_in_space_curves() {
+    let c = cylinder([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 3.0);
+    assert_eq!(space_curves(&sphere([1.0, 0.0, 0.0], 5.0), &c), 2);
+    assert_eq!(space_curves(&sphere([1e-3, 0.0, 0.0], 5.0), &c), 2);
+    assert_eq!(space_curves(&sphere([3.0, 1.0, 4.0], 2.0), &c), 1);
+    // A small ball inside, one that touches the wall from there, and one that touches it from outside.
+    assert_eq!(both_orders(&sphere([1.0, 0.0, 0.0], 1.0), &c), SurfaceIntersection::Empty);
+    assert_eq!(both_orders(&sphere([6.0, 0.0, 0.0], 1.0), &c), SurfaceIntersection::Empty);
+    for (x, r) in [(1.0, 2.0), (5.0, 2.0)] {
+        let SurfaceIntersection::Point(p) = both_orders(&sphere([x, 0.0, 4.0], r), &c) else { panic!("a point") };
+        assert!(p.distance(Vec3::new(3.0, 0.0, 4.0)) < 1e-9, "{p:?}");
+    }
+    // The ball's far side touches the wall across the axis.
+    assert!(matches!(intersect(&sphere([1.0, 0.0, 0.0], 4.0), &c, &T), Err(BrepError::Unsupported(_))));
 }
 
 #[test]

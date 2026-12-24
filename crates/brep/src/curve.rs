@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Curves: line, circle, ellipse and NURBS.
+//! Curves: line, circle, ellipse, the space curve of two crossing cylinders, and NURBS.
 //!
 //! Every curve has a parametrisation `t ↦ point(t)`:
 //!
 //! * [`Line`]: `origin + t · direction` with a unit direction, so `t` is arc length;
 //! * [`Circle`]: `origin + r (cos t · x + sin t · y)` in its frame, counter-clockwise about `z`;
 //! * [`Ellipse`]: `origin + a cos t · x + b sin t · y` (`a` along the frame's `x`);
+//! * [`Quartic`]: where two cylinders, or a cylinder and a sphere, cross (see [`crate::quartic`]);
 //! * [`NurbsCurve`]: its knot domain.
 //!
 //! Closest-point projection is closed form for the line and the circle, and a bracketed Newton
-//! iteration seeded from a dense sampling for the ellipse and the NURBS curve (see
+//! iteration seeded from a dense sampling for the others (see
 //! [`Curve::closest_point`] for what is promised).
 
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3, nearest_periodic};
 use crate::nurbs::NurbsCurve;
+use crate::quartic::Quartic;
 use std::f64::consts::{PI, TAU};
 
 /// Largest radius or semi-axis accepted (mm), well beyond [`crate::tol::MAX_MODEL_EXTENT`].
@@ -50,6 +52,7 @@ pub enum Curve {
     Line(Line),
     Circle(Circle),
     Ellipse(Ellipse),
+    Quartic(Box<Quartic>),
     Nurbs(NurbsCurve),
 }
 
@@ -117,6 +120,7 @@ impl Curve {
                 let (s, co) = t.sin_cos();
                 e.frame.origin + e.frame.x * (e.major * co) + e.frame.y * (e.minor * s)
             }
+            Curve::Quartic(q) => q.point(t),
             Curve::Nurbs(n) => n.point(t),
         }
     }
@@ -138,6 +142,7 @@ impl Curve {
                 .collect(),
             Curve::Circle(Circle { frame, radius }) => trig_derivatives(frame, *radius, *radius, t, order),
             Curve::Ellipse(e) => trig_derivatives(&e.frame, e.major, e.minor, t, order),
+            Curve::Quartic(q) => q.derivatives(t, order),
             Curve::Nurbs(n) => n.derivatives(t, order),
         }
     }
@@ -146,6 +151,7 @@ impl Curve {
     pub fn period(&self) -> Option<f64> {
         match self {
             Curve::Circle(_) | Curve::Ellipse(_) => Some(TAU),
+            Curve::Quartic(q) => Some(q.period()),
             _ => None,
         }
     }
@@ -154,7 +160,7 @@ impl Curve {
     pub fn natural_domain(&self) -> (f64, f64) {
         match self {
             Curve::Line(_) => (f64::NEG_INFINITY, f64::INFINITY),
-            Curve::Circle(_) | Curve::Ellipse(_) => (0.0, TAU),
+            Curve::Circle(_) | Curve::Ellipse(_) | Curve::Quartic(_) => (0.0, TAU),
             Curve::Nurbs(n) => n.domain(),
         }
     }
@@ -162,7 +168,7 @@ impl Curve {
     /// The closest point of the curve to `p` among parameters in `[t0, t1]`.
     ///
     /// * Line and circle: closed form (exact to rounding).
-    /// * Ellipse and NURBS: the parameter range is sampled densely, every local minimum of the
+    /// * The others: the parameter range is sampled densely, every local minimum of the
     ///   sampled distance (and both ends) is refined by a bracketed Newton iteration on
     ///   `(P(t) − p)·P'(t) = 0`, and the best is returned. This finds the global minimum unless two
     ///   distinct minima fall between the same pair of samples, which a dense sampling makes
@@ -191,7 +197,7 @@ impl Curve {
                 }
                 Ok(make(arc_clamp(local.y.atan2(local.x), t0, t1, |t| self.point(t).distance(p)), true))
             }
-            Curve::Ellipse(_) | Curve::Nurbs(_) => self.closest_numeric(p, t0, t1),
+            Curve::Ellipse(_) | Curve::Quartic(_) | Curve::Nurbs(_) => self.closest_numeric(p, t0, t1),
         }
     }
 
@@ -209,7 +215,13 @@ impl Curve {
             Curve::Nurbs(n) => (24 * n.control_points().len()).clamp(128, 8192),
             _ => 256,
         };
-        let ts: Vec<f64> = (0..=seeds).map(|i| t0 + range * i as f64 / seeds as f64).collect();
+        let mut ts: Vec<f64> = (0..=seeds).map(|i| t0 + range * i as f64 / seeds as f64).collect();
+        if let Curve::Quartic(q) = self {
+            ts.extend(q.marks(t0, t1));
+            ts.sort_by(f64::total_cmp);
+            ts.dedup();
+        }
+        let seeds = ts.len() - 1;
         let d2: Vec<f64> = ts.iter().map(|&t| (self.point(t) - p).norm_sq()).collect();
         let cyclic_ts = |i: isize| -> f64 {
             // Sample i may be -1 or seeds+1 when the curve is a full period: continue periodically.
@@ -290,7 +302,7 @@ impl Curve {
 
     /// Parameters `t0 = s₀ < s₁ < … < sₙ = t1` such that the polyline through the curve points is
     /// within `chord` (mm) of the curve (the sagitta of every segment is at most `chord`, checked at
-    /// segment midpoints for ellipses and NURBS curves). Circles and ellipses also never turn more
+    /// segment midpoints for all but circles and ellipses). Circles and ellipses also never turn more
     /// than `π/4` per segment, and a line is one segment.
     ///
     /// Fails if the curve would need more than [`MAX_SAMPLES`] segments.
@@ -312,6 +324,7 @@ impl Curve {
                 let step = if chord >= e.major { PI / 4.0 } else { (2.0 * (1.0 - chord / e.major).acos()).min(PI / 4.0) };
                 uniform(t0, t1, step)
             }
+            Curve::Quartic(q) => self.bisected(q.marks(t0, t1), chord),
             Curve::Nurbs(n) => {
                 let mut breaks: Vec<f64> = vec![t0];
                 breaks.extend(n.knots().iter().copied().filter(|&k| k > t0 && k < t1));
@@ -324,29 +337,33 @@ impl Curve {
                         out.push(w[0] + (w[1] - w[0]) * i as f64 / per_span as f64);
                     }
                 }
-                // Bisect any segment whose midpoint is farther than `chord` from its chord.
-                let mut result = Vec::with_capacity(out.len());
-                let mut stack: Vec<(f64, f64, u32)> = out.windows(2).rev().map(|w| (w[0], w[1], 0)).collect();
-                result.push(t0);
-                while let Some((a, b, depth)) = stack.pop() {
-                    let (pa, pb, pm) = (self.point(a), self.point(b), self.point(0.5 * (a + b)));
-                    let seg = pb - pa;
-                    let len2 = seg.norm_sq();
-                    let off = if len2 > 0.0 { (pm - pa - seg * ((pm - pa).dot(seg) / len2)).norm() } else { pm.distance(pa) };
-                    if off > chord && depth < 24 {
-                        let m = 0.5 * (a + b);
-                        stack.push((m, b, depth + 1));
-                        stack.push((a, m, depth + 1));
-                    } else {
-                        result.push(b);
-                    }
-                    if result.len() + stack.len() > MAX_SAMPLES {
-                        return Err(BrepError::OutOfRange(format!("curve needs more than {MAX_SAMPLES} segments at chord tolerance {chord}")));
-                    }
-                }
-                Ok(result)
+                self.bisected(out, chord)
             }
         }
+    }
+
+    /// `params` with every segment whose midpoint is farther than `chord` from its chord halved until none is.
+    fn bisected(&self, params: Vec<f64>, chord: f64) -> Result<Vec<f64>> {
+        let mut result = Vec::with_capacity(params.len());
+        result.extend(params.first());
+        let mut stack: Vec<(f64, f64, u32)> = params.windows(2).rev().map(|w| (w[0], w[1], 0)).collect();
+        while let Some((a, b, depth)) = stack.pop() {
+            let (pa, pb, pm) = (self.point(a), self.point(b), self.point(0.5 * (a + b)));
+            let seg = pb - pa;
+            let len2 = seg.norm_sq();
+            let off = if len2 > 0.0 { (pm - pa - seg * ((pm - pa).dot(seg) / len2)).norm() } else { pm.distance(pa) };
+            if off > chord && depth < 24 {
+                let m = 0.5 * (a + b);
+                stack.push((m, b, depth + 1));
+                stack.push((a, m, depth + 1));
+            } else {
+                result.push(b);
+            }
+            if result.len() + stack.len() > MAX_SAMPLES {
+                return Err(BrepError::OutOfRange(format!("curve needs more than {MAX_SAMPLES} segments at chord tolerance {chord}")));
+            }
+        }
+        Ok(result)
     }
 }
 
