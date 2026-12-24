@@ -11,6 +11,8 @@ use std::f64::consts::PI;
 
 /// Panels of the Gauss–Legendre rule on a rational piece.
 const RATIONAL_PANELS: usize = 8;
+/// Pieces up to this degree are evaluated without memory from the heap.
+const MOST_QUICK: usize = 7;
 /// The change of direction at a knot that is a corner (rad).
 const CORNER: f64 = 1.0e-6;
 /// How often the pieces of a pair are halved to tell two curves apart.
@@ -42,8 +44,39 @@ impl Bezier {
         Vec3::new(value(&self.axes[0], s), value(&self.axes[1], s), value(&self.axes[2], s)) / w
     }
 
+    /// The point at fraction `s` of the piece and the first two derivatives by the parameter of the curve; `None` for a degree
+    /// above [`MOST_QUICK`]. By de Casteljau's scheme, whose last rows hold the derivatives.
+    fn jet(&self, s: f64) -> Option<[Vec3; 3]> {
+        let n = self.w.len().checked_sub(1).filter(|&n| n <= MOST_QUICK)?;
+        let [x, y, z] = &self.axes;
+        let mut b = [(Vec3::ZERO, 0.0); MOST_QUICK + 1];
+        for (i, slot) in b.iter_mut().enumerate().take(n + 1) {
+            *slot = (Vec3::new(x[i], y[i], z[i]), self.w[i]);
+        }
+        let width = self.to - self.from;
+        let (mut first, mut second) = ((Vec3::ZERO, 0.0), (Vec3::ZERO, 0.0));
+        for k in (0..=n).rev() {
+            // `b[0..=k]` are left.
+            if k == 2 {
+                let f = (n * (n - 1)) as f64 / (width * width);
+                second = ((b[2].0 - b[1].0 * 2.0 + b[0].0) * f, (b[2].1 - 2.0 * b[1].1 + b[0].1) * f);
+            }
+            if k == 1 {
+                let f = n as f64 / width;
+                first = ((b[1].0 - b[0].0) * f, (b[1].1 - b[0].1) * f);
+            }
+            for i in 0..k {
+                b[i] = (b[i].0 * (1.0 - s) + b[i + 1].0 * s, b[i].1 * (1.0 - s) + b[i + 1].1 * s);
+            }
+        }
+        let (a, w) = b[0];
+        let c = a / w;
+        let d = (first.0 - c * first.1) / w;
+        Some([c, d, (second.0 - d * (2.0 * first.1) - c * second.1) / w])
+    }
+
     /// The parameter of the curve at fraction `s` of the piece.
-    fn parameter(&self, s: f64) -> f64 {
+    pub(crate) fn parameter(&self, s: f64) -> f64 {
         if s >= 1.0 { self.to } else { self.from + (self.to - self.from) * s }
     }
 
@@ -113,6 +146,13 @@ fn one_side(vectors: &[Vec2]) -> bool {
 }
 
 impl NurbsCurve {
+    /// The point at `t`, which is in the domain, and the first two derivatives, from the piece that starts at or before `t`.
+    pub(super) fn quick(&self, t: f64) -> Option<[Vec3; 3]> {
+        let k = self.pieces.partition_point(|b| b.from <= t).max(1) - 1;
+        let b = self.pieces.get(k)?;
+        b.jet((t - b.from) / (b.to - b.from))
+    }
+
     /// The curve cut at its knots.
     pub fn pieces(&self) -> &[Bezier] {
         &self.pieces

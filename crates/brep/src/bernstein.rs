@@ -12,7 +12,17 @@ const MAX_HALVINGS: u32 = 48;
 
 /// The value at `t`.
 pub fn value(c: &[f64], t: f64) -> f64 {
-    let mut b = c.to_vec();
+    // Most polynomials here have few coefficients: they need no room of their own on the heap.
+    let mut few = [0.0; 16];
+    let mut many = Vec::new();
+    let b = match few.get_mut(..c.len()) {
+        Some(b) => b,
+        None => {
+            many.resize(c.len(), 0.0);
+            &mut many[..]
+        }
+    };
+    b.copy_from_slice(c);
     for n in (1..b.len()).rev() {
         for i in 0..n {
             b[i] = b[i] * (1.0 - t) + b[i + 1] * t;
@@ -28,7 +38,8 @@ pub fn derivative(c: &[f64]) -> Vec<f64> {
 }
 
 fn binomials(n: usize) -> Vec<f64> {
-    let mut row = vec![1.0];
+    let mut row = Vec::with_capacity(n + 1);
+    row.push(1.0);
     for k in 1..=n {
         row.push(row[k - 1] * (n + 1 - k) as f64 / k as f64);
     }
