@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Planar profiles: closed chains of line segments and circular arcs, the input of
+//! Planar profiles: closed chains of line segments, circular arcs and splines, the input of
 //! [`extrude`](crate::build::extrude) and [`revolve`](crate::build::revolve).
 //!
 //! A [`Profile2`] is described by a start point and segments that each continue from the end of
 //! the previous one: a line to a point, or an arc about a centre by a signed sweep (positive is
-//! counter-clockwise). [`Profile2::resolve`] turns it into [`Piece`]s with every endpoint
+//! counter-clockwise), or a planar NURBS curve that starts there. [`Profile2::resolve`] turns it into [`Piece`]s with every endpoint
 //! computed, checks that the chain closes, and rejects degenerate pieces. A full circle is one arc
-//! with a sweep of `±2π` and must be the only segment of its loop.
+//! with a sweep of `±2π` and must be the only segment of its loop, and so must a spline that ends where it starts.
 //!
 //! Nesting (holes inside the outer loop, no loop crossing another) is checked on polygonal
 //! approximations of the arcs (`π/16` per step), so a hole that pokes out of the outer loop by less
@@ -14,25 +14,41 @@
 //! the finished solid against its true boundary.
 
 use crate::error::{BrepError, Result};
-use crate::math::Vec2;
+use crate::math::{Frame, Point3, Vec2, Vec3};
+use crate::nurbs::NurbsCurve;
 use crate::robust::segments_cross_properly;
+use crate::swept::smooth;
 use crate::tol::Tolerance;
 use crate::uv::inside_even_odd;
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 
 /// Largest coordinate accepted in a profile.
 const MAX_COORD: f64 = 1.0e9;
 /// Angular step of the polygonal approximation used for the nesting checks.
 const NESTING_STEP: f64 = PI / 16.0;
+/// Points of the same on every piece of a spline.
+const NESTING_POINTS: usize = 16;
 
 /// One segment of a profile, continuing from the previous end point.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Seg {
     /// A straight line to `to`.
     Line { to: Vec2 },
     /// An arc about `center` (the radius is the distance from the current point to it) turning by
     /// `sweep` radians, counter-clockwise when positive; `|sweep| ≤ 2π`.
     Arc { center: Vec2, sweep: f64 },
+    /// A curve in the `xy` plane from the current point: smooth (its direction turns without a jump), never stopping, and
+    /// not meeting itself.
+    Spline(Arc<NurbsCurve>),
+}
+
+impl Seg {
+    /// A Bézier curve from `from` (the current point) with the remaining control points `rest`, the last of them its end.
+    pub fn bezier(from: Vec2, rest: &[Vec2]) -> Result<Seg> {
+        let points = std::iter::once(&from).chain(rest).map(|p| Vec3::new(p.x, p.y, 0.0)).collect();
+        Ok(Seg::Spline(Arc::new(NurbsCurve::bezier(points)?)))
+    }
 }
 
 /// A closed chain of segments as the caller describes it.
@@ -43,7 +59,7 @@ pub struct Profile2 {
 }
 
 /// The shape of a resolved piece.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum PieceKind {
     Line,
     /// `a0` is the angle of `from` about the centre (`atan2`), `sweep` the signed turn.
@@ -53,10 +69,12 @@ pub enum PieceKind {
         a0: f64,
         sweep: f64,
     },
+    /// The whole of a curve in the `xy` plane, in the direction of its parameter.
+    Spline(Arc<NurbsCurve>),
 }
 
 /// A segment with both end points known.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
     pub from: Vec2,
     pub to: Vec2,
@@ -69,21 +87,43 @@ impl Piece {
         matches!(self.kind, PieceKind::Arc { sweep, .. } if sweep.abs() >= TAU - 1e-12)
     }
 
+    /// A piece that is a loop by itself: a full circle or a closed spline.
+    pub fn is_closed(&self) -> bool {
+        self.is_full_circle() || matches!(&self.kind, PieceKind::Spline(c) if c.is_closed())
+    }
+
     /// The same piece traversed the other way.
-    pub fn reversed(&self) -> Piece {
-        match self.kind {
-            PieceKind::Line => Piece { from: self.to, to: self.from, kind: PieceKind::Line },
-            PieceKind::Arc { center, radius, a0, sweep } => {
-                Piece { from: self.to, to: self.from, kind: PieceKind::Arc { center, radius, a0: a0 + sweep, sweep: -sweep } }
+    pub fn reversed(&self) -> Result<Piece> {
+        let kind = match &self.kind {
+            PieceKind::Line => PieceKind::Line,
+            &PieceKind::Arc { center, radius, a0, sweep } => PieceKind::Arc { center, radius, a0: a0 + sweep, sweep: -sweep },
+            PieceKind::Spline(c) => PieceKind::Spline(Arc::new(c.reversed()?)),
+        };
+        Ok(Piece { from: self.to, to: self.from, kind })
+    }
+
+    /// The piece as a NURBS curve in the `xy` plane.
+    pub fn curve(&self) -> Result<Arc<NurbsCurve>> {
+        let flat = |p: Vec2| Vec3::new(p.x, p.y, 0.0);
+        Ok(match &self.kind {
+            PieceKind::Line => Arc::new(NurbsCurve::bezier(vec![flat(self.from), flat(self.to)])?),
+            &PieceKind::Arc { center, radius, a0, sweep } => {
+                Arc::new(NurbsCurve::arc(&Frame { origin: flat(center), ..Frame::WORLD }, radius, a0, sweep)?)
             }
-        }
+            PieceKind::Spline(c) => c.clone(),
+        })
     }
 
     /// The point at fraction `s ∈ [0, 1]` along the piece.
     pub fn at(&self, s: f64) -> Vec2 {
-        match self.kind {
+        match &self.kind {
             PieceKind::Line => self.from + (self.to - self.from) * s,
-            PieceKind::Arc { center, radius, a0, sweep } => {
+            PieceKind::Spline(c) => {
+                let (lo, hi) = c.domain();
+                let p = c.point(lo + (hi - lo) * s);
+                Vec2::new(p.x, p.y)
+            }
+            &PieceKind::Arc { center, radius, a0, sweep } => {
                 let a = a0 + sweep * s;
                 center + Vec2::new(radius * a.cos(), radius * a.sin())
             }
@@ -92,8 +132,13 @@ impl Piece {
 
     /// Points along the piece from its start, the end excluded, at most `π/16` of arc apart.
     fn sample(&self) -> Vec<Vec2> {
-        match self.kind {
+        match &self.kind {
             PieceKind::Line => vec![self.from],
+            PieceKind::Spline(c) => {
+                let along = |k: usize, a: f64, b: f64| c.point(a + (b - a) * k as f64 / NESTING_POINTS as f64);
+                let points = c.pieces().iter().flat_map(|b| (0..NESTING_POINTS).map(move |k| along(k, b.from, b.to)));
+                points.map(|p| Vec2::new(p.x, p.y)).collect()
+            }
             PieceKind::Arc { sweep, .. } => {
                 let n = ((sweep.abs() / NESTING_STEP).ceil() as usize).max(1);
                 (0..n).map(|k| self.at(k as f64 / n as f64)).collect()
@@ -104,7 +149,7 @@ impl Piece {
     /// Whether the direction `d` from the centre of an arc meets the arc.
     fn sees(&self, d: Vec2) -> bool {
         match self.kind {
-            PieceKind::Line => false,
+            PieceKind::Line | PieceKind::Spline(_) => false,
             PieceKind::Arc { a0, sweep, .. } => {
                 let turn = (d.y.atan2(d.x) - a0) * sweep.signum();
                 turn.rem_euclid(TAU) <= sweep.abs()
@@ -114,13 +159,18 @@ impl Piece {
 
     /// The point of the piece nearest to `p`.
     fn nearest(&self, p: Vec2) -> Vec2 {
-        match self.kind {
+        match &self.kind {
+            PieceKind::Spline(c) => {
+                let (lo, hi) = c.domain();
+                let q = c.point(c.nearest(Vec3::new(p.x, p.y, 0.0), lo, hi));
+                Vec2::new(q.x, q.y)
+            }
             PieceKind::Line => {
                 let d = self.to - self.from;
                 let len2 = d.dot(d);
                 if len2 > 0.0 { self.from + d * ((p - self.from).dot(d) / len2).clamp(0.0, 1.0) } else { self.from }
             }
-            PieceKind::Arc { center, radius, .. } => {
+            &PieceKind::Arc { center, radius, .. } => {
                 let d = p - center;
                 if d.norm() > 0.0 && self.sees(d) {
                     center + d * (radius / d.norm())
@@ -138,7 +188,9 @@ impl Piece {
     fn close_pairs(&self, o: &Piece) -> Vec<(Vec2, Vec2)> {
         let mut out: Vec<(Vec2, Vec2)> = vec![(self.from, o.nearest(self.from)), (self.to, o.nearest(self.to))];
         out.extend([(self.nearest(o.from), o.from), (self.nearest(o.to), o.to)]);
-        match (self.kind, o.kind) {
+        match (&self.kind, &o.kind) {
+            // Not every pair: `meets` proves what is needed of these.
+            (PieceKind::Spline(_), _) | (_, PieceKind::Spline(_)) => {}
             (PieceKind::Line, PieceKind::Line) => {
                 let (d, e) = (self.to - self.from, o.to - o.from);
                 let det = d.cross(e);
@@ -147,11 +199,11 @@ impl Piece {
                     out.push((self.nearest(p), o.nearest(p)));
                 }
             }
-            (PieceKind::Line, PieceKind::Arc { center, radius, .. }) => out.extend(line_and_arc(self, o, center, radius)),
-            (PieceKind::Arc { center, radius, .. }, PieceKind::Line) => {
+            (PieceKind::Line, &PieceKind::Arc { center, radius, .. }) => out.extend(line_and_arc(self, o, center, radius)),
+            (&PieceKind::Arc { center, radius, .. }, PieceKind::Line) => {
                 out.extend(line_and_arc(o, self, center, radius).into_iter().map(|(p, q)| (q, p)));
             }
-            (PieceKind::Arc { center: c, radius: r, .. }, PieceKind::Arc { center: k, radius: s, .. }) => {
+            (&PieceKind::Arc { center: c, radius: r, .. }, &PieceKind::Arc { center: k, radius: s, .. }) => {
                 let d = k.distance(c);
                 if d > 0.0 {
                     let x = (k - c) * (1.0 / d);
@@ -170,23 +222,43 @@ impl Piece {
         out
     }
 
-    /// The least distance between two pieces, zero when they cross.
+    /// Whether the pieces come within `tol` of each other farther than `reach` from the points they share.
+    fn meets(&self, o: &Piece, tol: f64, shared: &[Vec2], reach: f64) -> Result<bool> {
+        if !matches!((&self.kind, &o.kind), (PieceKind::Spline(_), _) | (_, PieceKind::Spline(_))) {
+            return Ok(self.close_pairs(o).into_iter().any(|(p, q)| p.distance(q) <= tol && shared.iter().all(|s| s.distance(p) > reach)));
+        }
+        let shared: Vec<Point3> = shared.iter().map(|p| Vec3::new(p.x, p.y, 0.0)).collect();
+        Ok(self.curve()?.meeting(&*o.curve()?, tol, &shared, reach).is_some())
+    }
+
+    /// The least distance between two pieces that are lines or arcs, zero when they cross.
     pub(crate) fn gap(&self, o: &Piece) -> f64 {
         self.close_pairs(o).into_iter().map(|(p, q)| p.distance(q)).fold(f64::INFINITY, f64::min)
     }
 
+    /// The least radius of curvature.
     fn radius(&self) -> Option<f64> {
-        match self.kind {
+        match &self.kind {
             PieceKind::Line => None,
-            PieceKind::Arc { radius, .. } => Some(radius),
+            PieceKind::Arc { radius, .. } => Some(*radius),
+            PieceKind::Spline(c) => {
+                let (lo, hi) = c.domain();
+                let n = NESTING_POINTS * c.pieces().len();
+                let bend = |i: usize| {
+                    let d = c.derivatives(lo + (hi - lo) * i as f64 / n as f64, 2);
+                    d[1].cross(d[2]).norm() / d[1].norm().powi(3)
+                };
+                Some((0..=n).map(bend).fold(0.0, f64::max)).filter(|&b| b > 0.0).map(|b| 1.0 / b)
+            }
         }
     }
 
     /// `∫ ½ (x dy − y dx)` along the piece: its contribution to the signed area of the loop.
     fn area_term(&self) -> f64 {
-        match self.kind {
+        match &self.kind {
             PieceKind::Line => 0.5 * self.from.cross(self.to),
-            PieceKind::Arc { center, radius, a0, sweep } => {
+            PieceKind::Spline(c) => c.area_term(),
+            &PieceKind::Arc { center, radius, a0, sweep } => {
                 let a1 = a0 + sweep;
                 0.5 * (radius * radius * sweep + radius * center.x * (a1.sin() - a0.sin()) - radius * center.y * (a1.cos() - a0.cos()))
             }
@@ -200,7 +272,7 @@ pub fn signed_area(pieces: &[Piece]) -> f64 {
 }
 
 /// The same loop traversed the other way.
-pub fn reverse_loop(pieces: &[Piece]) -> Vec<Piece> {
+pub fn reverse_loop(pieces: &[Piece]) -> Result<Vec<Piece>> {
     pieces.iter().rev().map(Piece::reversed).collect()
 }
 
@@ -225,6 +297,11 @@ fn line_and_arc(line: &Piece, arc: &Piece, center: Vec2, radius: f64) -> Vec<(Ve
 /// Refuse loops that cross or touch themselves or each other: pieces that are not neighbours keep more than the
 /// tolerance apart, and neighbours meet only where one follows the other.
 pub(crate) fn check_simple(loops: &[&[Piece]], tol: &Tolerance) -> Result<()> {
+    for p in loops.iter().flat_map(|l| l.iter()) {
+        if let PieceKind::Spline(c) = &p.kind {
+            smooth(c)?;
+        }
+    }
     let all: Vec<(usize, usize, &Piece)> = loops.iter().enumerate().flat_map(|(k, l)| l.iter().enumerate().map(move |(i, p)| (k, i, p))).collect();
     let touching = || BrepError::Topology("the profile crosses or touches itself".into());
     for (n, &(k, i, a)) in all.iter().enumerate() {
@@ -240,7 +317,7 @@ pub(crate) fn check_simple(loops: &[&[Piece]], tol: &Tolerance) -> Result<()> {
             // Curves that leave a point in one direction stay within the tolerance of each other this far.
             let bend = a.radius().into_iter().chain(b.radius()).fold(f64::INFINITY, f64::min);
             let reach = if bend.is_finite() { (4.0 * bend * tol.linear).sqrt() } else { 0.0 }.max(2.0 * tol.linear);
-            if a.close_pairs(b).into_iter().any(|(p, q)| p.distance(q) <= tol.linear && shared.iter().all(|s| s.distance(p) > reach)) {
+            if a.meets(b, tol.linear, &shared, reach)? {
                 return Err(touching());
             }
         }
@@ -295,15 +372,33 @@ impl Profile2 {
         let mut pieces: Vec<Piece> = Vec::with_capacity(self.segs.len());
         let mut cur = self.start;
         for seg in &self.segs {
-            let piece = match *seg {
-                Seg::Line { to } => {
+            let piece = match seg {
+                Seg::Spline(c) => {
+                    if c.control_points().iter().any(|p| p.z != 0.0) {
+                        return Err(BrepError::invalid("a profile spline must lie in the xy plane"));
+                    }
+                    let (lo, hi) = c.domain();
+                    let [from, to] = [lo, hi].map(|t| c.point(t)).map(|p| Vec2::new(p.x, p.y));
+                    for p in c.control_points() {
+                        finite2(Vec2::new(p.x, p.y), "profile spline")?;
+                    }
+                    if from.distance(cur) > tol.linear {
+                        return Err(BrepError::Topology(format!(
+                            "a profile spline starts {:.3e} away from the segment before it",
+                            from.distance(cur)
+                        )));
+                    }
+                    let to = if c.is_closed() { cur } else { to };
+                    Piece { from: cur, to, kind: PieceKind::Spline(c.clone()) }
+                }
+                &Seg::Line { to } => {
                     finite2(to, "profile line end")?;
                     if (to - cur).norm() <= tol.linear {
                         return Err(BrepError::degenerate("a profile line has zero length"));
                     }
                     Piece { from: cur, to, kind: PieceKind::Line }
                 }
-                Seg::Arc { center, sweep } => {
+                &Seg::Arc { center, sweep } => {
                     finite2(center, "profile arc centre")?;
                     if !sweep.is_finite() {
                         return Err(BrepError::non_finite("profile arc sweep"));
@@ -332,8 +427,8 @@ impl Profile2 {
         if let Some(last) = pieces.last_mut() {
             last.to = self.start;
         }
-        if pieces.iter().any(Piece::is_full_circle) && pieces.len() != 1 {
-            return Err(BrepError::Topology("a full circle must be the only segment of its loop".into()));
+        if pieces.iter().any(Piece::is_closed) && pieces.len() != 1 {
+            return Err(BrepError::Topology("a full circle or a closed spline must be the only segment of its loop".into()));
         }
         for (i, a) in pieces.iter().enumerate() {
             for b in pieces.iter().skip(i + 1) {
@@ -378,13 +473,13 @@ impl Profile {
     pub fn resolve(&self, tol: &Tolerance) -> Result<ResolvedProfile> {
         let mut outer = self.outer.resolve(tol)?;
         if signed_area(&outer) < 0.0 {
-            outer = reverse_loop(&outer);
+            outer = reverse_loop(&outer)?;
         }
         let mut holes = Vec::with_capacity(self.holes.len());
         for h in &self.holes {
             let mut p = h.resolve(tol)?;
             if signed_area(&p) > 0.0 {
-                p = reverse_loop(&p);
+                p = reverse_loop(&p)?;
             }
             holes.push(p);
         }
@@ -451,8 +546,8 @@ mod tests {
         assert!((signed_area(&r) - 12.0).abs() < 1e-12);
         let c = Profile2::circle(Vec2::new(5.0, -2.0), 2.0).unwrap().resolve(&T).unwrap();
         assert!((signed_area(&c) - PI * 4.0).abs() < 1e-12, "{}", signed_area(&c));
-        assert!((signed_area(&reverse_loop(&c)) + PI * 4.0).abs() < 1e-12);
-        assert!((signed_area(&reverse_loop(&r)) + 12.0).abs() < 1e-12);
+        assert!((signed_area(&reverse_loop(&c).unwrap()) + PI * 4.0).abs() < 1e-12);
+        assert!((signed_area(&reverse_loop(&r).unwrap()) + 12.0).abs() < 1e-12);
     }
 
     #[test]

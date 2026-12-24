@@ -130,6 +130,22 @@ pub fn zeros(c: &[f64]) -> Vec<f64> {
     out
 }
 
+/// Whether the polynomial is shown to be positive on all of `[0, 1]`. One that comes near zero may not be.
+pub fn is_positive(c: &[f64]) -> bool {
+    let mut open: Vec<(Vec<f64>, u32)> = vec![(c.to_vec(), 0)];
+    while let Some((c, depth)) = open.pop() {
+        if c.iter().all(|&x| x > 0.0) {
+            continue;
+        }
+        if depth >= 12 || c.first().is_none_or(|&x| !(x > 0.0)) || c.last().is_none_or(|&x| !(x > 0.0)) {
+            return false;
+        }
+        let (left, right) = halves(&c);
+        open.extend([(left, depth + 1), (right, depth + 1)]);
+    }
+    true
+}
+
 /// The zero of a polynomial whose coefficients change sign once, from one end to the other: Newton's method kept
 /// inside a bracket.
 fn single(c: &[f64]) -> f64 {
@@ -204,6 +220,12 @@ mod tests {
                 assert!((g - w).abs() < 1.0e-11, "{g} against {w}");
             }
         }
+    }
+
+    #[test]
+    fn positive_polynomials_are_told() {
+        assert!(is_positive(&[1.0, 2.0]) && is_positive(&[1.0, -0.9, 1.0]));
+        assert!(!is_positive(&[1.0, -1.1, 1.0]) && !is_positive(&[0.0, 1.0]) && !is_positive(&[1.0, -1.0]) && !is_positive(&[f64::NAN]));
     }
 
     #[test]

@@ -459,8 +459,9 @@ fn ray_direction(k: usize) -> Vec3 {
 
 fn read_faces(brep: &Brep, operand: usize, what: &str, tol: &Tolerance, pool: &mut Pool, out: &mut Vec<RawFace>) -> Result<()> {
     for f in brep.face_ids() {
-        if matches!(brep.face(f)?.surface, Surface::Torus(_) | Surface::Nurbs(_)) {
-            return Err(BrepError::unsupported(format!("{what} has a face on a torus or a NURBS surface")));
+        if matches!(brep.face(f)?.surface, Surface::Torus(_) | Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_))
+        {
+            return Err(BrepError::unsupported(format!("{what} has a face on a torus or a surface made of splines or twisted lines")));
         }
     }
     for e in brep.edge_ids() {

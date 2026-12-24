@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01, 02, 03 and 05 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 05 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
-//! the numbers of its `expected.json` (volume and area within 1e-3 relative, bounding box within
+//! the numbers of its `expected.json` (volume and area within 1e-3 relative or what the case says, bounding box within
 //! 1e-3 of its diagonal, body and face, edge and vertex counts exactly), a clean
 //! [`Brep::validate`] and a watertight mesh.
 //!
@@ -14,10 +14,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
+use nodalia_brep::nurbs::NurbsCurve;
 use nodalia_brep::profile::{Profile, Profile2, Seg};
 use nodalia_brep::topology::Brep;
 use nodalia_brep::{BrepError, Frame, Tolerance, Vec2, Vec3, build, mass, tessellate};
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 
 /// The cases that pass today, by ladder id.
 const PASSING: &[&str] = &[
@@ -62,6 +64,13 @@ const PASSING: &[&str] = &[
     "03-analytic-profiles/008-extrude-slot",
     "03-analytic-profiles/009-part-boss-and-slot",
     "03-analytic-profiles/010-revolve-horn-torus-270",
+    "04-spline-profiles/001-extrude-bezier-arch",
+    "04-spline-profiles/002-revolve-bezier-profile",
+    "04-spline-profiles/005-loft-square-frustum",
+    "04-spline-profiles/006-loft-circle-frustum",
+    "04-spline-profiles/007-loft-three-circles",
+    "04-spline-profiles/008-loft-square-to-circle",
+    "04-spline-profiles/009-extrude-periodic-fit-spline",
     "05-holes-and-taps/001-simple-through",
     "05-holes-and-taps/002-simple-blind-flat",
     "05-holes-and-taps/003-drilled-blind-118",
@@ -86,6 +95,8 @@ type Bodies = Result<Vec<Brep>, BrepError>;
 struct Expect {
     bodies: usize,
     volume: f64,
+    /// The case's own relative tolerance on volume and area, where it has one.
+    rel: f64,
     area: Option<f64>,
     faces: Option<usize>,
     edges: Option<usize>,
@@ -94,12 +105,16 @@ struct Expect {
 }
 
 const fn e(bodies: usize, volume: f64) -> Expect {
-    Expect { bodies, volume, area: None, faces: None, edges: None, vertices: None, bbox: None }
+    Expect { bodies, volume, rel: 1.0e-3, area: None, faces: None, edges: None, vertices: None, bbox: None }
 }
 
 impl Expect {
     fn area(mut self, a: f64) -> Self {
         self.area = Some(a);
+        self
+    }
+    fn rel(mut self, rel: f64) -> Self {
+        self.rel = rel;
         self
     }
     fn faces(mut self, f: usize) -> Self {
@@ -262,12 +277,33 @@ fn turn(profile: Profile2, degrees: f64) -> Result<Brep, BrepError> {
     build::revolve_by(&Profile::new(profile), &Frame::WORLD, degrees.to_radians(), &tol())
 }
 
+/// A square of half side `r` about the origin.
+fn square(r: f64) -> Result<Profile2, BrepError> {
+    Profile2::rectangle(-r, -r, r, r)
+}
+
+/// A solid through profiles at heights along Z.
+fn loft(sections: &[(f64, Profile2)]) -> Bodies {
+    one(build::loft(sections, &Frame::WORLD, &tol()))
+}
+
 fn boss_and_slot() -> Bodies {
     let part = join(&stock()?, &boxed([0.0, 30.0, 20.0], 60.0, 10.0, 15.0)?)?;
     let section = poly(&[(0.0, 20.0), (8.0, 20.0), (8.0, 30.0), (0.0, 30.0)])?;
     let boss = build::revolve(&section, &at(15.0, 15.0, 0.0), &tol())?;
     let tool = build::extrude(&Profile::new(slot(35.0, 50.0, 10.0, 4.0)), &Frame::WORLD, 20.0, &tol())?;
     one(cut(&join(&part, &boss)?, &tool))
+}
+
+/// [`boss_and_slot`] with a window in its lug, straight below and with a Bézier curve for a top.
+fn windowed() -> Result<Brep, BrepError> {
+    let part = boss_and_slot()?.remove(0);
+    let frame = Frame::from_xy(Vec3::new(0.0, 40.0, 0.0), Vec3::X, Vec3::Z)?;
+    let at = Vec2::new;
+    let arch = Seg::bezier(at(40.0, 22.0), &[at(37.0, 34.0), at(23.0, 34.0), at(20.0, 22.0)])?;
+    let window = Profile2 { start: at(20.0, 22.0), segs: vec![Seg::Line { to: at(40.0, 22.0) }, arch] };
+    // The sketch lies on the back of the lug and is cut 10 deep, all through it.
+    cut(&part, &build::extrude(&Profile::new(window), &frame, 10.0, &tol())?)
 }
 
 /// `base` less a round tool along `axis` from `from`: a drill of (radius, how far along) sections.
@@ -436,6 +472,63 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             };
             one(turn(half_disc, 270.0))
         }),
+        ("04-spline-profiles/001-extrude-bezier-arch", e(1, 8200.0).faces(6).bbox([0.0, 0.0, 0.0], [40.0, 25.0, 10.0]), || {
+            let from = Vec2::new(40.0, 10.0);
+            let arch = Seg::bezier(from, &[Vec2::new(30.0, 30.0), Vec2::new(10.0, 30.0), Vec2::new(0.0, 10.0)])?;
+            let lines = [(0.0, 0.0), (40.0, 0.0), (40.0, 10.0)].map(|(x, y)| Seg::Line { to: Vec2::new(x, y) });
+            prism(Profile2 { start: from, segs: std::iter::once(arch).chain(lines).collect() }, 10.0)
+        }),
+        ("04-spline-profiles/002-revolve-bezier-profile", e(1, 34_131.160_186_501).area(5_856.982_454_47).faces(3), || {
+            let from = Vec2::new(20.0, 0.0);
+            let side = Seg::bezier(from, &[Vec2::new(30.0, 10.0), Vec2::new(10.0, 20.0), Vec2::new(15.0, 30.0)])?;
+            let lines = [(0.0, 30.0), (0.0, 0.0), (20.0, 0.0)].map(|(x, y)| Seg::Line { to: Vec2::new(x, y) });
+            one(build::revolve(&Profile2 { start: from, segs: std::iter::once(side).chain(lines).collect() }, &Frame::WORLD, &tol()))
+        }),
+        ("04-spline-profiles/003-pipe-along-bezier", e(1, 580.824_882_281).area(605.957_623_51), || {
+            Err(BrepError::Unsupported("a sweep along a spline".into()))
+        }),
+        ("04-spline-profiles/004-sweep-square-along-bezier", e(1, 739.529_208_687).area(771.529_208_687), || {
+            Err(BrepError::Unsupported("a sweep along a spline".into()))
+        }),
+        ("04-spline-profiles/005-loft-square-frustum", e(1, 28000.0).area(5_794.733_192_202).faces(6), || {
+            loft(&[(0.0, square(20.0)?), (30.0, square(10.0)?)])
+        }),
+        ("04-spline-profiles/006-loft-circle-frustum", e(1, 21_991.148_575_129).faces(3), || {
+            loft(&[(0.0, Profile2::circle(Vec2::ZERO, 20.0)?), (30.0, Profile2::circle(Vec2::ZERO, 10.0)?)])
+        }),
+        (
+            "04-spline-profiles/007-loft-three-circles",
+            e(1, 23_457.225_146_804).area(6_453.967_215_397).counts(3, 3, 2).rel(1.0e-5).bbox([-20.0, -20.0, 0.0], [20.0, 20.0, 40.0]),
+            || {
+                let circle = |r: f64| Profile2::circle(Vec2::ZERO, r);
+                loft(&[(0.0, circle(20.0)?), (20.0, circle(10.0)?), (40.0, circle(20.0)?)])
+            },
+        ),
+        (
+            "04-spline-profiles/008-loft-square-to-circle",
+            e(1, 26_310.543_837_086).counts(6, 12, 8).rel(1.0e-5).bbox([-20.0, -20.0, 0.0], [20.0, 20.0, 30.0]),
+            || loft(&[(0.0, square(20.0)?), (30.0, Profile2::circle(Vec2::ZERO, 10.0)?)]),
+        ),
+        (
+            "04-spline-profiles/009-extrude-periodic-fit-spline",
+            e(1, 12_281.012_021_778)
+                .area(3_698.602_434_791)
+                .counts(3, 3, 2)
+                .rel(1.0e-5)
+                .bbox([-20.0, -19.600_203_460_293, 0.0], [20.0, 19.600_203_460_293, 10.0]),
+            || {
+                let points = [(20.0, 0.0), (10.0, 17.0), (-10.0, 17.0), (-20.0, 0.0), (-10.0, -17.0), (10.0, -17.0)];
+                let spline = NurbsCurve::through(&points.map(|(x, y)| Vec3::new(x, y, 0.0)), true)?;
+                prism(Profile2 { start: Vec2::new(20.0, 0.0), segs: vec![Seg::Spline(Arc::new(spline))] }, 10.0)
+            },
+        ),
+        ("04-spline-profiles/010-part-bezier-window", e(1, 54_273.309_649_149).faces(16), || one(windowed())),
+        ("04-spline-profiles/011-crossing-pleated-loft-skins-joined", e(1, 44_443.492_600_859).faces(388), || {
+            Err(BrepError::Unsupported("booleans of ruled faces between lines that are not parallel".into()))
+        }),
+        ("04-spline-profiles/012-loft-ribs-joined-to-a-rounded-pad", e(1, 100_193.017_956_313).rel(1.0e-4), || {
+            Err(BrepError::Unsupported("an ellipse as a section of a loft, and booleans of its ruled faces".into()))
+        }),
         ("05-holes-and-taps/001-simple-through", e(1, 46_429.203_673_205).faces(7), || through(10.0)),
         ("05-holes-and-taps/002-simple-blind-flat", e(1, 47_214.601_836_603).faces(8), || blind(10.0)),
         ("05-holes-and-taps/003-drilled-blind-118", e(1, 47_135.949_365_496).faces(8), || drilled(10.0, 10.0)),
@@ -459,8 +552,9 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             one(drill_y(&straight(&stock()?, 30.0, 20.0, 5.0, -1.0)?, 32.0, 5.0))
         }),
         ("05-holes-and-taps/013-part-holes", e(1, 53_470.420_668_652).faces(20), || {
-            // The part has a window with a Bézier side (04-splines-sweeps-lofts/010).
-            Err(BrepError::Unsupported("a profile with a spline segment".into()))
+            let part = cut(&windowed()?, &cyl([52.0, 22.0, -1.0], 2.5, 22.0)?)?;
+            let part = cut(&part, &cyl([15.0, 15.0, 22.0], 2.1, 9.0)?)?;
+            one(cut(&part, &cyl([5.0, 35.0, -1.0], 1.65, 37.0)?))
         }),
         ("05-holes-and-taps/014-tapped-1-4-20-unc-through", e(1, 47_590.570_222_74).faces(7), || through(5.1054)),
         ("05-holes-and-taps/015-tapped-1-4-28-unf-blind", e(1, 47_766.717_110_517).faces(8), || blind(5.45)),
@@ -499,7 +593,8 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
             }
         }
     }
-    let near = |got: f64, want: f64| (got - want).abs() <= 1.0e-3 * want.abs();
+    let rel = want.rel;
+    let near = |got: f64, want: f64| (got - want).abs() <= rel * want.abs();
     if solids != want.bodies {
         return Err(format!("{solids} bodies, want {}", want.bodies));
     }
@@ -528,7 +623,7 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
 }
 
 #[test]
-fn ladder_tiers_01_02_03_and_05() {
+fn ladder_tiers_01_to_05() {
     let mut passed = Vec::new();
     let cases = cases();
     for (id, want, build) in &cases {

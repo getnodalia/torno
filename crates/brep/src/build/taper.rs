@@ -41,6 +41,9 @@ pub fn extrude_tapered(profile: &Profile, frame: &Frame, height: f64, taper: f64
     if offset.abs() <= tol.linear {
         return checked(extrude(profile, frame, height, tol)?, tol);
     }
+    if loops.iter().flat_map(|l| l.iter()).any(|p| matches!(p.kind, PieceKind::Spline(_))) {
+        return Err(no_spline());
+    }
     if offset.abs() > MAX_DIM {
         return Err(BrepError::OutOfRange(format!("a taper of {taper} over {height} moves the sides by more than {MAX_DIM:e}")));
     }
@@ -53,14 +56,19 @@ pub fn extrude_tapered(profile: &Profile, frame: &Frame, height: f64, taper: f64
     checked(prism(&ends, frame, height, offset / height)?, tol)
 }
 
+fn no_spline() -> BrepError {
+    BrepError::unsupported("a draft angle on a spline")
+}
+
 /// The unit normal of a piece at its start or end, away from the material (which lies on the left).
 fn outward(p: &Piece, at_end: bool) -> Result<Vec2> {
-    let n = match p.kind {
+    let n = match &p.kind {
+        PieceKind::Spline(_) => return Err(no_spline()),
         PieceKind::Line => {
             let d = p.to - p.from;
             Vec2::new(d.y, -d.x)
         }
-        PieceKind::Arc { center, sweep, .. } => (if at_end { p.to } else { p.from } - center) * sweep.signum(),
+        &PieceKind::Arc { center, sweep, .. } => (if at_end { p.to } else { p.from } - center) * sweep.signum(),
     };
     let len = n.norm();
     if len > 0.0 { Ok(n * (1.0 / len)) } else { Err(BrepError::degenerate("a profile piece without a direction")) }
@@ -80,7 +88,7 @@ impl<'a> Moving<'a> {
         for (i, p) in pieces.iter().enumerate() {
             let before = &pieces[(i + n - 1) % n];
             let (a, b) = (outward(before, true)?, outward(p, false)?);
-            let lines = matches!((before.kind, p.kind), (PieceKind::Line, PieceKind::Line));
+            let lines = matches!((&before.kind, &p.kind), (PieceKind::Line, PieceKind::Line));
             if !lines && a.distance(b) * offset.abs() > 0.5 * tol.linear {
                 return Err(BrepError::unsupported("a tapered extrusion of an arc that meets its neighbour at an angle"));
             }
@@ -92,8 +100,8 @@ impl<'a> Moving<'a> {
         }
         let moving = Moving { pieces, velocity };
         for (p, q) in pieces.iter().zip(moving.at(offset)) {
-            let left = match (p.kind, q.kind) {
-                (PieceKind::Arc { radius, sweep, .. }, _) => radius + sweep.signum() * offset,
+            let left = match (&p.kind, &q.kind) {
+                (&PieceKind::Arc { radius, sweep, .. }, _) => radius + sweep.signum() * offset,
                 // Negative once the ends have passed each other. It changes evenly, so the end tells for the whole way.
                 _ => (q.to - q.from).dot(p.to - p.from) / p.to.distance(p.from),
             };
@@ -108,9 +116,10 @@ impl<'a> Moving<'a> {
     fn piece(&self, i: usize, d: f64) -> Piece {
         let (p, next) = (&self.pieces[i], (i + 1) % self.pieces.len());
         let (from, to) = (p.from + self.velocity[i] * d, self.pieces[next].from + self.velocity[next] * d);
-        let kind = match p.kind {
-            PieceKind::Line => PieceKind::Line,
-            PieceKind::Arc { center, radius, a0, sweep } => {
+        let kind = match &p.kind {
+            // A spline was refused before anything moved.
+            PieceKind::Line | PieceKind::Spline(_) => PieceKind::Line,
+            &PieceKind::Arc { center, radius, a0, sweep } => {
                 // The turns are the same but for what the joints are short of tangent.
                 let near = |q: Vec2, a: f64| {
                     let x = (q - center).y.atan2((q - center).x);

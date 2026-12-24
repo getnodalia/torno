@@ -27,6 +27,7 @@ use crate::error::{BrepError, Result};
 use crate::math::Vec2;
 use crate::robust::{Sign, orient2d, segments_cross_properly};
 use crate::surface::Surface;
+use crate::tessellate::GRID_SAFETY;
 use crate::tol::Tolerance;
 use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
 use std::collections::{HashMap, HashSet};
@@ -308,7 +309,7 @@ pub struct EdgeSamples {
 type LoopSamples = (Vec<crate::math::Point3>, Vec<(EdgeId, f64, f64)>);
 
 impl EdgeSamples {
-    pub fn new(brep: &Brep, chord: f64) -> EdgeSamples {
+    pub fn new(brep: &Brep, chord: f64) -> Result<EdgeSamples> {
         let mut by_ends: HashMap<(VertexId, VertexId), Vec<EdgeId>> = HashMap::new();
         for e in brep.edge_ids() {
             if let Ok(edge) = brep.edge(e) {
@@ -316,7 +317,28 @@ impl EdgeSamples {
             }
         }
         let twins = by_ends.into_values().filter(|list| list.len() > 1).flatten().collect();
-        EdgeSamples { chord, twins, refined: HashMap::new() }
+        let mut refined: HashMap<EdgeId, Vec<f64>> = HashMap::new();
+        // A straight edge of a twisted face is cut like the inside of the face: what bends is the surface next to it.
+        for f in brep.face_ids() {
+            let Surface::Ruled(s) = &brep.face(f)?.surface else { continue };
+            let steps = s.steps(chord * GRID_SAFETY);
+            for l in brep.face_loops(f)? {
+                for &c in &brep.loop_(l)?.coedges {
+                    let e = brep.coedge(c)?.edge;
+                    let edge = brep.edge(e)?;
+                    if !matches!(edge.curve, crate::curve::Curve::Line(_)) {
+                        continue;
+                    }
+                    let across = s.nearest(edge.curve.point(edge.t1)) - s.nearest(edge.curve.point(edge.t0));
+                    let parts = (across.x / steps.x).abs().max((across.y / steps.y).abs()).ceil().clamp(1.0, 1.0e4) as usize;
+                    if parts > 1 && refined.get(&e).is_none_or(|ts| ts.len() <= parts) {
+                        let at = |k: usize| if k == parts { edge.t1 } else { edge.t0 + (edge.t1 - edge.t0) * k as f64 / parts as f64 };
+                        refined.insert(e, (0..=parts).map(at).collect());
+                    }
+                }
+            }
+        }
+        Ok(EdgeSamples { chord, twins, refined })
     }
 
     /// The parameters at which an edge is cut, from its start to its end.

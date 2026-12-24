@@ -30,13 +30,15 @@ truck.
 | `curve` | Line, circle, ellipse, the space curve of `quartic`, NURBS curve: points, derivatives, closest point, sampling |
 | `quartic` | The curve of degree four in which two cylinders, or a cylinder and a sphere, meet: a smooth closed-form parametrisation with all its derivatives |
 | `surface` | Plane, cylinder, cone, sphere, torus (also one that reaches its axis), NURBS surface: points, partials, normals, inverse parametrisation, closest point |
+| `swept` | A planar spline extruded square to its plane or revolved about an axis in it |
+| `ruled` | The surface of the lines between two curves, its nearest point of all, and a proof that no section between two outlines meets itself |
 | `intersect` | Closed-form intersection of analytic surface pairs (plane, sphere, cylinder, cone; crossing cylinders and balls beside an axis included): whole curves, tangent contacts, coincidence, emptiness |
 | `topology` | An arena B-rep (vertex, edge, coedge, loop, face, shell, solid) with typed ids, checked on every use |
 | `topology::edit` | Cutting an edge at a parameter, cutting a face along a chord between two of its vertices, and the exact inverses (see below) |
 | `uv` | Face loops unwrapped into the parameter plane, with loops round or through a pole, area and exact point-in-polygon |
 | `check` | `Brep::validate`: an exhaustive validity checker (see below) |
-| `profile` | Planar line-and-arc profiles with holes, resolved into oriented pieces |
-| `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), extrude with a draft angle, revolve by any angle up to a whole turn |
+| `profile` | Planar profiles of lines, arcs and splines with holes, resolved into oriented pieces; that splines cross neither themselves nor their neighbours is proved, not sampled |
+| `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), extrude with a draft angle, revolve by any angle up to a whole turn, loft between two sections or through three coaxial circles |
 | `mass` | Volume, surface area and centroid by Green's theorem, with Gauss–Legendre quadrature |
 | `cdt` | Constrained Delaunay triangulation with exact predicates |
 | `mesh` | Triangle meshes: area, volume, centroid, watertightness check |
@@ -90,12 +92,12 @@ What it takes, by the pair of surfaces that meet:
 cylinders with axes between `1e-9` and `1e-4 rad` apart.
 
 Two surfaces are only intersected when faces on them come near each other: when their boxes do and, for a cone, when
-their distances from its axis overlap. So a hole drilled down inside a drafted boss works, and one that cuts its side is refused. Torus and NURBS faces are always refused.
+their distances from its axis overlap. So a hole drilled down inside a drafted boss works, and one that cuts its side is refused. Torus faces and faces made of splines or twisted lines are always refused.
 
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-227 tests: 99 unit tests, 7 in `tests/nurbs.rs`, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+233 tests: 100 unit tests, 7 in `tests/nurbs.rs`, 5 in `tests/spline.rs`, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -116,6 +118,9 @@ tolerance on the cases tested. It does not mean proved.
 | Euler characteristic and genus of every constructor | by hand (sphere V=2 E=1 F=1; torus V=1 E=2 F=1, genus 1) | exact |
 | NURBS curves and surfaces (`tests/nurbs.rs`) | Bézier polynomials written out; arcs against their circle, length and sector; splines through random points: value, slope and curvature on both sides of every point; extruded, ruled and revolved circles and arcs against the cylinder, cone, sphere and torus | `1e-11` mm and better |
 | Nearest point of a curve | the circle's closed form; 20,000 samples of random splines and Bézier curves of degree seven never nearer | `1e-11 mm` |
+| Extruded and revolved splines (`tests/spline.rs`) | the outline's area and first moments summed over its points in the test and extrapolated: random closed splines, with a spline and a round hole in some, wavy bars and vases, 60 solids in three frames, turned by 1, 4 and 2π radians; all `validate`-clean with watertight meshes within the chord | volume, area (extrusions) `1e-9` relative, centroid `1e-7 mm` |
+| Lofts | the area of a section is a square function of its height: 33 lofts between polygons, circles and arches, turned against each other or not, all `validate`-clean with watertight meshes | volume `1e-6` relative (the test's own sum is no better) |
+| Nearest point on extruded, revolved and ruled surfaces | a grid of 300 by 60 points never nearer | `1e-9 mm` |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
 | Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
 | Booleans of planar solids | seeded random integer boxes, chained (each result is the next operand), in four placements (two of them turned, two far from the origin or scaled), five operations each: volume, area, number of solids and shells, and (where the boundary does not touch itself) faces and vertices against unit-cell counting, 7,129 results; dense random cell clusters with many contacts, 714 results; right-angled wedges with diagonal faces, 2,075 results; boxes turned at random against clipping by half-spaces, 974 results; plus closed-form cases for flush, touching, hollow and pierced solids. Every result is `validate`-clean with a watertight mesh; none of these was refused (an empty result is an error and is counted apart) | volume and area within `1e-7` relative against cells, volume within `1e-9` relative against clipping |
@@ -134,23 +139,25 @@ tolerance on the cases tested. It does not mean proved.
 
 ## Scoreboard: Torno's kernel ladder
 
-`tests/ladder.rs` builds tiers 01, 02, 03 and 05 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 58; this crate passes 57:
+`tests/ladder.rs` builds tiers 01 to 05 of [the kernel ladder](../../docs/kernel-ladder.md) with this
+crate alone and grades them as the ladder does. The current kernel passes all 70; this crate passes 64:
 
 - 01-primitives: all six (box, cylinder, cone, frustum, sphere, torus).
 - 02-booleans: all 25, among them tangent cylinders and gaps and overlaps of `1e-6 mm`.
 - 03-analytic-profiles: all 10.
+- 04-spline-profiles: 7 of 12 (Bézier and periodic splines extruded and revolved, lofts between squares and circles). Missing: 003 and
+  004, sweeps along a spline; 010, a cut with a spline in it; 011 and 012, booleans of ruled faces.
 - 05-holes-and-taps: 16 of 17, among them equal holes that cross, holes that cross 2 mm apart and a hole into a
   round bar. Missing: 013, whose part has a window with a Bézier side.
 
-58 cases are few: they say that these cases work and not that booleans are finished.
+70 cases are few: they say that these cases work and not that booleans are finished.
 
 The test's list of passing cases only grows.
 
 ## What does not exist, or is limited
 
 - **Booleans only for some pairs of surfaces.** The table above says which. A cone off the axis of a cylinder or a
-  ball, and torus faces (so any later operation on a rounded part) are refused as unsupported. An empty result is an error, because a `Brep` without a solid is not valid.
+  ball, torus faces (so any later operation on a rounded part) and faces made of splines or twisted lines are refused as unsupported. An empty result is an error, because a `Brep` without a solid is not valid.
   Contacts, steps, gaps and slivers of about the linear tolerance (`1e-7` to `1e-5 mm`) may be snapped together
   or refused; in the fuzzing behind these tests about one pair in seven that was `1e-6 mm` off tangency was refused.
   The solids inside one operand must not overlap; that is not checked. There is no healing, and faces of the
@@ -163,11 +170,15 @@ The test's list of passing cases only grows.
   intersection exists for the analytic pairs in `intersect` only: it returns whole curves, not curves
   trimmed to faces. A torus, a NURBS surface, a plane cutting a cone in a parabola or hyperbola, a
   cone off the axis of a sphere or cylinder, and cone/cone are refused as unsupported.
-- **No fillets, chamfers, shells, drafts of existing faces, offsets, sweeps, lofts, patterns, sheet metal, threads.**
+- **No fillets, chamfers, shells, drafts of existing faces, offsets, sweeps along a curve, patterns, sheet metal, threads.**
 - **No STEP, IGES or native-record I/O.** The kernel cannot read or write a file.
-- **NURBS faces are not supported by mass properties or tessellation** (they return
-  `BrepError::Unsupported`). NURBS curves and surfaces exist and evaluate, nothing builds a solid
-  from them yet.
+- **Faces on general NURBS surfaces are not supported by mass properties or tessellation** (they return
+  `BrepError::Unsupported`) and nothing builds a solid with them. Solids with splines have extruded, revolved or ruled faces.
+- **Splines in profiles** have to be smooth: one with a corner or a cusp is refused and has to be cut there. One that
+  reaches the axis of a revolve, and a draft angle on one, are refused.
+- **Lofts** join two sections with as many segments each, or one of them a circle, or three circles about one axis with
+  a radius that is a square function of the height. More sections, rails, tangency at the ends, closed splines, and sections that turn
+  back seen from their middle or are turned too far against each other are refused.
 - Revolves: only profiles on one side of the axis that do not cross or touch themselves (touching the axis is
   fine); parts within the linear tolerance of the axis are taken to it. The two ends of a partial revolve must lie more
   than the tolerance apart, so angles that leave a thinner wedge or slit are refused; an angle that is half
@@ -182,8 +193,7 @@ The test's list of passing cases only grows.
   when the profile has arcs, unless it moves the sides by less than the tolerance: that is taken as no taper.
   As operands of booleans, drafted round sides are cones, so an upright plane or a cylinder that cuts one
   beside its axis, and two drafted round sides that meet, are refused.
-- Extrude and revolve profiles are lines and arcs only; hole nesting is checked on polygonal
-  approximations of arcs.
+- Hole nesting is checked on polygonal approximations of arcs and splines.
 - A face on a sphere or cone whose hole touches the pole is untested.
 - Faces on different surfaces are not checked against each other (no self-intersection test), and a
   void inside an outer shell is not verified to lie inside it.
@@ -229,11 +239,12 @@ exists yet.
 | Quadrature | experimental | |
 | Curves (line, circle, ellipse, `quartic`) | experimental | |
 | Surfaces (plane, cylinder, cone, sphere, torus) | experimental | |
+| Extruded, revolved and ruled surfaces | experimental | no booleans, no intersection |
 | NURBS curve and surface | experimental | evaluation, construction from arcs, points and other curves, parts, nearest point; degrees are not raised, nothing is approximated, no intersection |
 | Topology arena | experimental | |
 | Validity checker | experimental | defect tests are synthetic; never run on a foreign model |
-| Constructors | experimental | closed-form agreement on primitives only |
-| Mass properties | experimental | analytic faces only |
+| Constructors | experimental | closed-form agreement on primitives, and sums over their outlines for splines and lofts |
+| Mass properties | experimental | no NURBS surfaces |
 | Constrained Delaunay | experimental | five tests; no stress on adversarial point sets |
 | Tessellation | experimental | tested solids only, measured not proved |
 | Cutting edges and faces | experimental | validity, mass and round-trip tests on three solids; faces with holes are supported (each hole goes to the side it lies on); closed chords refused; the chord-inside-the-face check is sampled, not proved |
@@ -242,7 +253,8 @@ exists yet.
 | Booleans (`boolean::boolean`) | experimental | planes, cylinders and spheres, and cones where they meet the others in circles and ellipses; checked on about 10,900 seeded random planar results and 7,000 curved ones against independent volumes; a wrong *shape* with the right volume that is also valid would not be noticed; never used on a real model |
 | Intersection (surface/surface) | experimental | closed form for plane, sphere, cylinder and cone pairs listed in `intersect`; whole curves only; torus, NURBS and other space curves refused |
 | Fillets, chamfers, shells, drafts of existing faces, offsets | not implemented | |
-| Sweeps, lofts | not implemented | |
+| Lofts | experimental | two sections, or three circles about an axis |
+| Sweeps along a curve | not implemented | |
 | STEP and file I/O | not implemented | |
 | Sheet metal | not implemented | |
 

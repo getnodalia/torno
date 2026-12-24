@@ -156,12 +156,7 @@ impl NurbsCurve {
             return Err(BrepError::OutOfRange(format!("the part {a} to {b} of a curve over {:?}", self.domain)));
         }
         let p = self.degree;
-        let mut curve = self.clone();
-        for t in [a, b] {
-            while t > curve.domain.0 && t < curve.domain.1 && curve.knots.iter().filter(|&&k| k == t).count() < p {
-                curve = curve.insert_knot(t)?;
-            }
-        }
+        let curve = self.with_breaks(&[a, b])?;
         // The first control point is the last that knot a leaves alone, and the last the first that b does.
         let first = curve.knots.partition_point(|&k| k <= a) - p - 1;
         let last = curve.knots.partition_point(|&k| k < b) - 1;
@@ -169,6 +164,17 @@ impl NurbsCurve {
         knots.extend(curve.knots.iter().filter(|&&k| k > a && k < b));
         knots.extend(vec![b; p + 1]);
         NurbsCurve::new(p, knots, curve.points[first..=last].to_vec(), curve.weights[first..=last].to_vec())
+    }
+
+    /// The curve with a full set of knots at every one of `breaks` inside its domain, so that it goes from one piece to the next there.
+    pub fn with_breaks(&self, breaks: &[f64]) -> Result<NurbsCurve> {
+        let mut curve = self.clone();
+        for &t in breaks {
+            while t > curve.domain.0 && t < curve.domain.1 && curve.knots.iter().filter(|&&k| k == t).count() < self.degree {
+                curve = curve.insert_knot(t)?;
+            }
+        }
+        Ok(curve)
     }
 
     /// The curve moved.

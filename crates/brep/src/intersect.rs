@@ -89,6 +89,9 @@ fn kind(s: &Surface) -> &'static str {
         Surface::Cone(_) => "cone",
         Surface::Sphere(_) => "sphere",
         Surface::Torus(_) => "torus",
+        Surface::Extrusion(_) => "extruded spline",
+        Surface::Revolution(_) => "revolved spline",
+        Surface::Ruled(_) => "ruled surface",
         Surface::Nurbs(_) => "NURBS surface",
     }
 }

@@ -39,7 +39,7 @@ const MAX_GRID_POINTS: usize = 60_000;
 /// Most times every face is looked at for edges that have to be cut finer.
 const MAX_REFINEMENTS: usize = 7;
 /// Fraction of the chord tolerance the interior grid is designed for (triangles deviate more than their edges).
-const GRID_SAFETY: f64 = 0.4;
+pub(crate) const GRID_SAFETY: f64 = 0.4;
 /// A torus grid is this much finer than the sphere's: its diagonals cross a doubly curved patch.
 const TORUS_SHRINK: f64 = 0.65;
 
@@ -161,6 +161,19 @@ fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Result<Metric> {
             // Both principal curvatures bend the same way on the outer half, and a diagonal sees their sum.
             let (hu, hv) = (step(t.major + t.minor) * TORUS_SHRINK, step(t.minor) * TORUS_SHRINK);
             Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
+        }
+        Surface::Extrusion(e) => {
+            let hu = e.base.step(chord * GRID_SAFETY);
+            let hv = straight(e.base.speed(), hu, 1.0);
+            Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
+        }
+        Surface::Revolution(r) => {
+            let (hu, hv) = (step(r.widest()) * TORUS_SHRINK, r.base.step(chord * GRID_SAFETY) * TORUS_SHRINK);
+            Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
+        }
+        Surface::Ruled(r) => {
+            let h = r.steps(chord * GRID_SAFETY);
+            Metric { sx: 1.0 / h.x, sy: 1.0 / h.y, hu: Some(h.x), hv: h.y }
         }
         Surface::Nurbs(_) => return Err(BrepError::Unsupported("tessellation of faces on NURBS surfaces".into())),
     })
@@ -481,7 +494,7 @@ pub fn tessellate_faces(brep: &Brep, chord: f64) -> Result<Tessellation> {
         owner: Vec::new(),
         vertex_ids: HashMap::new(),
         edge_ids: HashMap::new(),
-        samples: EdgeSamples::new(brep, chord),
+        samples: EdgeSamples::new(brep, chord)?,
     };
     // An edge refined for one face can come to cross another's polyline on its other side, so go round
     // until nothing changes.

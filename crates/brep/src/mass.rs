@@ -10,7 +10,7 @@
 //!   ∬_D g du dv = ∮_∂D P du,        P(u, v) = −∫_{v₀}^{v} g(u, s) ds
 //! ```
 //!
-//! The inner integral is exact for the plane, cylinder and cone, whose integrands are polynomials in `v`, and a composite
+//! The inner integral is exact for the plane, cylinder, cone and extruded spline, whose integrands are polynomials in `v`, and a composite
 //! 8-point Gauss–Legendre rule with a panel per `π/4` for the sphere and torus. The outer integral runs along the true edge curves, panel by panel, 8 points per
 //! panel (cut finer where an edge passes near a pole), so no boundary is approximated by a polygon: for analytic faces the results are exact
 //! to rounding (`~1e-13` relative in the tests). A loop that closes or passes through a pole adds the
@@ -44,6 +44,10 @@ const AXIS_SHARE: f64 = 0.7;
 /// The longest arc of a circle or an ellipse (rad) integrated by one rule: what is integrated turns at most a few times as
 /// fast as the arc itself, and the rule is exact to rounding over that length.
 const LONGEST_ARC: f64 = 0.6;
+/// Panels of the inner integral on every piece of a revolved spline.
+const SPLINE_PANELS: usize = 4;
+/// Parts of a smooth piece of an edge of a ruled surface, each integrated by one rule.
+const RULED_PARTS: usize = 4;
 /// Most times a panel is halved to get there.
 const MAX_HALVINGS: usize = 32;
 /// Components of the integrated quantity: volume, area, first moments about x, y and z.
@@ -91,6 +95,10 @@ fn ruling(surface: &Surface, u: f64) -> Option<Ruling> {
             let out = radial(&c.frame) * c.tan();
             Ruling { q: c.frame.origin, d: c.frame.z + out, n0: Vec3::ZERO, n1: out - c.frame.z * (c.tan() * c.tan()) }
         }
+        Surface::Extrusion(e) => {
+            let (along, up) = e.partials(u, 0.0);
+            Ruling { q: e.point(u, 0.0), d: up, n0: along.cross(up), n1: Vec3::ZERO }
+        }
         _ => return None,
     })
 }
@@ -113,14 +121,30 @@ fn antiderivative(surface: &Surface, u: f64, v: f64, v0: f64) -> [f64; N] {
         }
         return acc;
     }
-    let panels = match surface {
-        Surface::Sphere(_) | Surface::Torus(_) => ((span.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 4096),
-        _ => 1,
-    };
+    // Where the rule starts again, from v0 to v.
+    let mut stops = vec![v0];
+    if let Surface::Revolution(r) = surface {
+        // The pieces of the spline, every one of them in parts.
+        let mut ends = r.base.breaks(v0, v);
+        if span < 0.0 {
+            ends.reverse();
+        }
+        for to in ends.into_iter().chain([v]) {
+            let from = stops[stops.len() - 1];
+            stops.extend((1..=SPLINE_PANELS).map(|k| from + (to - from) * k as f64 / SPLINE_PANELS as f64));
+        }
+    } else {
+        let panels = match surface {
+            Surface::Sphere(_) | Surface::Torus(_) => ((span.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 4096),
+            // The normal turns along a line, and its length is what the area is made of.
+            Surface::Ruled(_) => 2,
+            _ => 1,
+        };
+        stops.extend((1..=panels).map(|k| v0 + span * k as f64 / panels as f64));
+    }
     let rule = rule8();
-    let h = span / panels as f64;
-    for k in 0..panels {
-        let (a, b) = (v0 + h * k as f64, v0 + h * (k + 1) as f64);
+    for w in stops.windows(2) {
+        let (a, b) = (w[0], w[1]);
         let (half, mid) = (0.5 * (b - a), 0.5 * (a + b));
         for (x, w) in rule.nodes.iter().zip(&rule.weights) {
             let s = mid + half * x;
@@ -152,6 +176,32 @@ fn clear_of_axis(surface: &Surface, curve: &Curve, a: f64, b: f64, dir: f64) -> 
         }
     }
     out
+}
+
+/// The panel `(a, b)` of an edge of a ruled surface cut where the pieces of the surface's curves end, and each part into
+/// [`RULED_PARTS`]: the edge may be a straight line where the lines of the surface lead to a curve that turns.
+fn by_pieces(surface: &Surface, curve: &Curve, a: f64, b: f64, dir: f64) -> Result<Vec<(f64, f64)>> {
+    let Surface::Ruled(s) = surface else { return Ok(vec![(a, b)]) };
+    let u = |t: f64| surface.parameters(curve.point(t), None).map(|q| q.x);
+    let (from, to) = (u(a)?, u(b)?);
+    let mut stops = vec![a, b];
+    for piece in s.low().pieces().iter().skip(1) {
+        if (piece.from - from) * (piece.from - to) < 0.0 {
+            let (mut lo, mut hi) = (a, b);
+            for _ in 0..MAX_HALVINGS {
+                let mid = 0.5 * (lo + hi);
+                if (u(mid)? - piece.from) * (from - piece.from) > 0.0 { lo = mid } else { hi = mid }
+            }
+            stops.push(0.5 * (lo + hi));
+        }
+    }
+    stops.sort_by(f64::total_cmp);
+    let part = |w: &[f64], k: usize| w[0] + (w[1] - w[0]) * k as f64 / RULED_PARTS as f64;
+    let mut out: Vec<(f64, f64)> = stops.windows(2).flat_map(|w| (0..RULED_PARTS).map(move |k| (part(w, k), part(w, k + 1)))).collect();
+    if dir < 0.0 {
+        out.reverse();
+    }
+    Ok(out)
 }
 
 fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bool) -> Result<[f64; N]> {
@@ -197,7 +247,11 @@ fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bo
             sample += samples;
             let along_meridian = from_pole || leaves.get(sample % leaves.len()).is_some_and(|l| l.1);
             let mut last = from;
-            let pieces = if along_meridian { vec![(a, b)] } else { clear_of_axis(surface, &edge.curve, a, b, dir) };
+            let pieces = match surface {
+                _ if along_meridian => vec![(a, b)],
+                Surface::Ruled(_) => by_pieces(surface, &edge.curve, a, b, dir)?,
+                _ => clear_of_axis(surface, &edge.curve, a, b, dir),
+            };
             let nodes = pieces.iter().flat_map(|&(a, b)| {
                 let (half, mid) = (0.5 * (b - a), 0.5 * (a + b));
                 rule.nodes.iter().zip(&rule.weights).map(move |(x, w)| (mid + half * x, w * half))

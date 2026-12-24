@@ -31,7 +31,13 @@ pub struct Bezier {
 }
 
 impl Bezier {
-    fn at(&self, s: f64) -> Point3 {
+    /// The coordinates times the weight, and the weight.
+    pub(crate) fn homogeneous(&self) -> (&[Vec<f64>; 3], &[f64]) {
+        (&self.axes, &self.w)
+    }
+
+    /// The point at fraction `s` of the piece.
+    pub(crate) fn at(&self, s: f64) -> Point3 {
         let w = value(&self.w, s);
         Vec3::new(value(&self.axes[0], s), value(&self.axes[1], s), value(&self.axes[2], s)) / w
     }
