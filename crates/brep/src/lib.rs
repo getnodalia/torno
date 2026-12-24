@@ -8,6 +8,7 @@ pub mod boolean;
 pub mod build;
 pub mod cdt;
 pub mod check;
+pub(crate) mod crossing;
 pub mod curve;
 pub mod error;
 pub mod imprint;

@@ -133,6 +133,14 @@ fn meetings(scene: &mut Scene) -> Result<Vec<Meeting>> {
                 for p in crossing_ellipses(&curves, scene.tol) {
                     scene.pool.add(p);
                 }
+                // A closed spline is cut where it starts.
+                for c in &curves {
+                    if let Curve::Nurbs(n) = c
+                        && n.is_closed()
+                    {
+                        scene.pool.add(n.point(n.domain().0));
+                    }
+                }
                 out.push(Meeting { r, s, sides, curves });
             }
         }
@@ -161,16 +169,26 @@ fn may_meet(scene: &Scene, f: &Face, g: &Face) -> bool {
 fn add_contacts(scene: &mut Scene) -> Result<()> {
     let tol = scene.tol;
     let mut found = Vec::new();
-    for border in scene.operands.iter().flat_map(|o| &o.borders) {
+    for (own, border) in scene.operands.iter().enumerate().flat_map(|(k, o)| o.borders.iter().map(move |b| (k, b))) {
         let mut near: BTreeMap<usize, Vec<&Face>> = BTreeMap::new();
-        for f in scene.operands.iter().flat_map(|o| o.faces.near(&border.bounds, tol)) {
-            if !border.records.contains(&f.record) {
+        // The surfaces with faces of the other operand there.
+        let mut foreign: BTreeSet<usize> = BTreeSet::new();
+        for (k, o) in scene.operands.iter().enumerate() {
+            for f in o.faces.near(&border.bounds, tol).filter(|f| !border.records.contains(&f.record)) {
                 near.entry(f.record).or_default().push(f);
+                if k != own {
+                    foreign.insert(f.record);
+                }
             }
         }
         for (r, near) in near {
             let record = &scene.records[r];
-            for t in border.span.contacts(&record.surface, TOUCH * tol, tol).unwrap_or_default() {
+            let contacts = match border.span.contacts(&record.surface, TOUCH * tol, tol) {
+                // The faces of one solid meet its edges at its own vertices, which are known.
+                Err(BrepError::Unsupported(_)) if !foreign.contains(&r) => None,
+                other => other?,
+            };
+            for t in contacts.unwrap_or_default() {
                 let p = border.span.point(t);
                 for f in &near {
                     if f.touches(record, p, tol)? {
@@ -260,14 +278,21 @@ fn cut_branch(scene: &mut Scene, curve: &Curve, sides: [(usize, usize); 2], on: 
     let tol = scene.tol;
     let [(one, r), (other, s)] = sides;
     let closed = curve.period().is_some();
-    let whole = if closed {
-        Span { curve: curve.clone(), t0: 0.0, t1: TAU }
-    } else {
-        Span { curve: curve.clone(), t0: f64::NEG_INFINITY, t1: f64::INFINITY }
+    let (t0, t1) = match curve {
+        Curve::Nurbs(n) => n.domain(),
+        _ if closed => (0.0, TAU),
+        _ => (f64::NEG_INFINITY, f64::INFINITY),
     };
+    let whole = Span { curve: curve.clone(), t0, t1 };
+    // The point where a closed spline starts is where it ends.
+    let start = matches!(curve, Curve::Nurbs(n) if n.is_closed()).then(|| curve.point(t0));
     let mut stops: Vec<(f64, usize)> = Vec::new();
     let (few, many) = if on[one][r].len() <= on[other][s].len() { (&on[one][r], &on[other][s]) } else { (&on[other][s], &on[one][r]) };
     for &i in few.iter().filter(|i| many.binary_search(i).is_ok()) {
+        if start.is_some_and(|p| p.distance(scene.pool.at(i)) <= tol) {
+            stops.extend([(t0, i), (t1, i)]);
+            continue;
+        }
         let (t, d) = whole.closest(scene.pool.at(i));
         if d <= tol {
             stops.push((t, i));

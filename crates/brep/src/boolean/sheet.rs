@@ -177,6 +177,8 @@ impl Sheet {
                 Some((span, true))
             }
             (Curve::Line(_), _) | (_, Curve::Line(_)) => None,
+            (Curve::Nurbs(_), Curve::Nurbs(_)) => self.joined_spline(a, b),
+            (Curve::Nurbs(_), _) | (_, Curve::Nurbs(_)) => None,
             _ => {
                 // The longer one is the better determined; it is drawn out to the far end of the other.
                 let sweep = |s: &Side| s.span.t1 - s.span.t0;
@@ -208,6 +210,30 @@ impl Sheet {
                 (span.t0 < span.t1 && span.t1 - span.t0 <= TAU + 1.0e-12).then_some((span, base.forward))
             }
         }
+    }
+
+    /// [`Sheet::joined`] for splines. One that is closed keeps the point where it starts.
+    fn joined_spline(&self, a: &Side, b: &Side) -> Option<(Span, bool)> {
+        let sweep = |s: &Side| s.span.t1 - s.span.t0;
+        let first = sweep(a) >= sweep(b);
+        let (base, more, far) = if first { (a, b, self.points[b.to]) } else { (b, a, self.points[a.from]) };
+        let Curve::Nurbs(n) = &base.span.curve else { return None };
+        let (lo, hi) = n.domain();
+        let onwards = first == base.forward;
+        let mut span = base.span.clone();
+        // What is left of the curve on the side where the other one goes on.
+        let rest = if onwards { Span { t0: span.t1, t1: hi, ..span.clone() } } else { Span { t0: lo, t1: span.t0, ..span.clone() } };
+        if !(rest.t1 - rest.t0 > 0.0) {
+            return None;
+        }
+        let near = |f: f64| rest.closest(more.span.point(more.span.at(f))).1 <= self.tol;
+        if ![0.0, 0.2, 0.4, 0.6, 0.8, 1.0].into_iter().all(near) {
+            return None;
+        }
+        let end = if onwards { hi } else { lo };
+        let t = if n.point(end).distance(far) <= self.tol { end } else { rest.closest(far).0 };
+        *(if onwards { &mut span.t1 } else { &mut span.t0 }) = t;
+        (span.t0 < base.span.t0 || span.t1 > base.span.t1).then_some((span, base.forward))
     }
 
     /// Cut a side and its mate in two at parameter `t` of their span. The side keeps its first part; the number

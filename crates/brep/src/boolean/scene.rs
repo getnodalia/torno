@@ -4,7 +4,6 @@
 use super::index::Tree;
 use super::record::Record;
 use super::shape::{Span, ray_hits};
-use crate::curve::Curve;
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec3};
 use crate::surface::Surface;
@@ -366,8 +365,7 @@ impl Scene {
             let mut up = f.same_sense;
             let index = match records.iter().position(|r| r.holds(&f.on.surface, &points, tol.linear)) {
                 Some(i) => {
-                    // Only a plane has no outside of its own.
-                    up = up == (!records[i].is_plane() || records[i].frame().z.dot(f.on.frame().z) > 0.0);
+                    up = up == records[i].faces_like(&f.on, points[0]);
                     i
                 }
                 None => {
@@ -459,14 +457,8 @@ fn ray_direction(k: usize) -> Vec3 {
 
 fn read_faces(brep: &Brep, operand: usize, what: &str, tol: &Tolerance, pool: &mut Pool, out: &mut Vec<RawFace>) -> Result<()> {
     for f in brep.face_ids() {
-        if matches!(brep.face(f)?.surface, Surface::Torus(_) | Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_))
-        {
-            return Err(BrepError::unsupported(format!("{what} has a face on a torus or a surface made of splines or twisted lines")));
-        }
-    }
-    for e in brep.edge_ids() {
-        if matches!(brep.edge(e)?.curve, Curve::Nurbs(_)) {
-            return Err(BrepError::unsupported(format!("{what} has an edge on a NURBS curve")));
+        if matches!(brep.face(f)?.surface, Surface::Torus(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_)) {
+            return Err(BrepError::unsupported(format!("{what} has a face on a torus or a surface made of revolved splines or twisted lines")));
         }
     }
     if !brep.is_marked_valid(tol) {

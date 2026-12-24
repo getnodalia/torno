@@ -18,17 +18,22 @@
 //! | sphere / cone | circles, when the sphere's centre lies on the axis |
 //! | cylinder / cylinder | lines, when the axes are parallel; coincident when the same cylinder; two ellipses, when equal ones cross; else one or two space curves, a tangent point, or empty |
 //! | cylinder / cone | circles, when the axes coincide |
+//! | plane / extruded spline | the spline moved onto the plane ([`crate::curve::Curve::Nurbs`]), or lines when the plane runs along the extrusion |
+//! | cylinder / extruded spline | lines, when they run along one direction |
+//! | extruded spline / extruded spline | empty, when they run along one direction and the splines are proved to be apart |
 //!
 //! Two cylinders, or a cylinder and a sphere, that touch from inside at one point and cross elsewhere meet in a curve that
 //! crosses itself there, which is refused. So is everything else (a torus, a NURBS surface, or a pair whose contact is another space curve):
 //!  [`BrepError::Unsupported`](crate::BrepError::Unsupported): a clear error, never a
 //! wrong curve.
 
+use crate::crossing;
 use crate::curve::{Circle, Curve, Ellipse, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3};
 use crate::quartic::{Axes, Extent, Quartic};
 use crate::surface::{Cone, Cylinder, Plane, Sphere, Surface};
+use crate::swept::Extrusion;
 use crate::tol::Tolerance;
 
 /// Cylinders whose axes are closer to parallel than this (radians) but not parallel are refused: they would meet in a curve
@@ -76,6 +81,13 @@ pub fn intersect(a: &Surface, b: &Surface, tol: &Tolerance) -> Result<SurfaceInt
         (Surface::Sphere(s), Surface::Cone(c)) | (Surface::Cone(c), Surface::Sphere(s)) => sphere_cone(s, c, tol),
         (Surface::Cylinder(c), Surface::Cylinder(d)) => cylinder_cylinder(c, d, tol),
         (Surface::Cylinder(c), Surface::Cone(k)) | (Surface::Cone(k), Surface::Cylinder(c)) => cylinder_cone(c, k, tol),
+        (Surface::Plane(p), Surface::Extrusion(e)) | (Surface::Extrusion(e), Surface::Plane(p)) => plane_extrusion(p, e, tol),
+        (c @ Surface::Cylinder(k), Surface::Extrusion(e)) | (Surface::Extrusion(e), c @ Surface::Cylinder(k))
+            if k.frame.z.cross(e.frame.z).norm() <= tol.angular =>
+        {
+            rulings(e, c, tol)
+        }
+        (Surface::Extrusion(e), Surface::Extrusion(f)) if crossing::apart(e, f, tol.linear)? => Ok(SurfaceIntersection::Empty),
         _ => Err(BrepError::unsupported(format!("intersection of a {} with a {}", kind(a), kind(b)))),
     }?;
     check_result(&out)?;
@@ -219,6 +231,30 @@ fn plane_cylinder(p: &Plane, c: &Cylinder, tol: &Tolerance) -> Result<SurfaceInt
     let major_dir = reject(z, n).normalized().ok_or_else(|| BrepError::degenerate("plane normal parallel to the cylinder axis"))?;
     let frame = Frame::new(center, n, Some(major_dir))?;
     Ok(SurfaceIntersection::Branches(vec![Branch { curve: Curve::Ellipse(Ellipse::new(frame, c.radius / cos.abs(), c.radius)?), tangent: false }]))
+}
+
+fn plane_extrusion(p: &Plane, e: &Extrusion, tol: &Tolerance) -> Result<SurfaceIntersection> {
+    let cos = p.frame.z.dot(e.frame.z).abs();
+    if cos <= tol.angular {
+        return rulings(e, &Surface::Plane(*p), tol);
+    }
+    if cos < MIN_SKEW {
+        return Err(BrepError::unsupported("a plane at next to no angle to the direction of an extruded spline"));
+    }
+    let curve = Curve::Nurbs(crossing::section(e, p.frame.origin, p.frame.z)?);
+    Ok(SurfaceIntersection::Branches(vec![Branch { curve, tangent: false }]))
+}
+
+/// The lines in which an extruded spline meets a surface that runs along the same direction.
+fn rulings(e: &Extrusion, other: &Surface, tol: &Tolerance) -> Result<SurfaceIntersection> {
+    let base = e.section()?;
+    match crossing::meets(&base, base.domain(), other, tol.linear, true)? {
+        Some(crossing::Meets::At(places)) => {
+            Ok(branches(places.into_iter().map(|(t, tangent)| line(base.point(t), e.frame.z, tangent)).collect::<Result<_>>()?))
+        }
+        Some(crossing::Meets::Along) => Err(BrepError::unsupported("a spline that is a straight line or an arc of a surface it meets")),
+        None => Err(BrepError::unsupported("lines common to an extruded spline and another surface")),
+    }
 }
 
 fn plane_cone(p: &Plane, k: &Cone, tol: &Tolerance) -> Result<SurfaceIntersection> {

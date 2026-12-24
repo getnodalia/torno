@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Boolean operations on solids with planar, cylindrical, conical and spherical faces (milestone M3,
-//! experimental).
+//! Boolean operations on solids with planar, cylindrical, conical and spherical faces, and with faces of
+//! extruded splines (milestone M3, experimental).
 //!
 //! [`boolean`] takes two B-reps and returns their regularised union, intersection or difference as a
 //! new, validated [`Brep`]. Faces that coincide, edges that overlap, tangent faces and features that
@@ -43,9 +43,12 @@
 //! # Limits
 //!
 //! * Two surfaces whose intersection has no closed form in [`crate::intersect`] are refused as
-//!   unsupported as soon as faces on them are near each other: cylinders with crossing axes, a sphere
-//!   or a cone off the axis of a cylinder or cone, a plane that cuts a cone in a parabola or
-//!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis. Torus and NURBS faces are refused.
+//!   unsupported as soon as faces on them are near each other: cylinders that touch from inside at one point and cross
+//!   elsewhere, a cone off the axis of a cylinder or sphere, a plane that cuts a cone in a parabola or
+//!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis.
+//! * An extruded spline meets planes, cylinders along the extrusion and itself. A sphere, a cone, a cylinder in another
+//!   direction and another spline are refused unless they are proved to keep apart from it.
+//! * Faces on tori, revolved splines, ruled surfaces and general NURBS surfaces are refused.
 //! * An operand that does not pass [`Brep::validate`] is refused. A result of this function has passed it and is not
 //!   checked again, unless it was changed or the tolerance is another.
 //! * An empty result (nothing in common, or everything cut away) is an error, because a `Brep`
@@ -69,6 +72,8 @@ mod scene;
 mod seam;
 mod shape;
 mod sheet;
+
+pub(crate) use shape::height;
 
 /// Which boolean operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

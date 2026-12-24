@@ -180,6 +180,61 @@ impl Extrusion {
         let l = self.frame.to_local(p);
         Vec2::new(self.base.nearest(Vec2::new(l.x, l.y)), l.z)
     }
+
+    /// The signed distance of `p` from the surface run on straight beyond the ends of its spline, positive on the side of the
+    /// natural normal.
+    pub fn offset(&self, p: Point3) -> f64 {
+        let l = self.frame.to_local(p);
+        let q = Vec3::new(l.x, l.y, 0.0);
+        let u = self.base.nearest(Vec2::new(l.x, l.y));
+        let off = |t: f64, along: bool| {
+            let (d, out) = (q - self.base.at(t), self.base.slope(t));
+            // The normal is to the right.
+            let side = (d.x * out.y - d.y * out.x) / out.norm();
+            if along { side } else { d.norm().copysign(side) }
+        };
+        let mut best = off(u, false);
+        if self.base.period.is_none() {
+            let (lo, hi) = self.base.curve.domain();
+            for (t, sign) in [(lo, -1.0), (hi, 1.0)] {
+                let beyond = (q - self.base.at(t)).dot(self.base.slope(t)) * sign > 0.0;
+                let side = off(t, true);
+                if beyond && side.abs() < best.abs() {
+                    best = side;
+                }
+            }
+        }
+        best
+    }
+
+    /// The natural normal at the point nearest to `p`, and how fast the surface bends towards it along the spline.
+    pub fn bend(&self, p: Point3) -> (Vec3, f64) {
+        let u = self.nearest(p).x;
+        let d = self.base.curve.derivatives(self.base.wrapped(u), 2);
+        let n = Vec3::new(d[1].y, -d[1].x, 0.0) / d[1].norm();
+        (self.frame.x * n.x + self.frame.y * n.y, d[2].dot(n) / d[1].norm_sq())
+    }
+
+    /// The spline in the world.
+    pub fn section(&self) -> Result<NurbsCurve> {
+        self.base.curve.moved(&crate::math::Transform::between_frames(&Frame::WORLD, &self.frame))
+    }
+
+    /// Whether `other` is this surface within `tol`, either way round: both splines whole.
+    pub fn is_same(&self, other: &Extrusion, tol: f64) -> bool {
+        let lies = |a: &Extrusion, b: &Extrusion| {
+            a.base.curve.pieces().iter().all(|piece| {
+                let n = 4 * a.base.curve.degree() + 1;
+                (0..=n).all(|i| {
+                    let t = piece.from + (piece.to - piece.from) * i as f64 / n as f64;
+                    let p = a.point(t, 0.0);
+                    let q = b.nearest(p);
+                    b.point(q.x, q.y).distance(p) <= tol
+                })
+            })
+        };
+        self.frame.z.cross(other.frame.z).norm() <= Tolerance::DEFAULT.angular && lies(self, other) && lies(other, self)
+    }
 }
 
 /// A spline turned about the `z` axis of a frame.
