@@ -10,7 +10,7 @@ use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, Vec2, pos2, vec
 use nodalia_theme::engineering::layout;
 
 /// Every toast's width in the corner column: three buttons fit on one row, longer text wraps.
-pub const WIDTH: f32 = 360.0;
+pub const WIDTH: f32 = 380.0;
 /// The widest text a centred toast lays out.
 const CENTRE_TEXT: f32 = 440.0;
 /// The lead badge and the ×.

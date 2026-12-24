@@ -428,7 +428,8 @@ fn requested_menu_icons_have_artwork_and_match_manifest() {
     h.call("ui.prefs", json!({"navigation_bar":{"slots":["orbit","pan","zoom","spin","fit","look_at","home","visual_style","projection","display","grid","ground_shadow","ambient_occlusion"]}}));
     collect(&mut h, "navigation catalogue", &mut requested);
     let size = h.ctx.content_rect().size();
-    h.call("ui.resize", json!({"width":500,"height":800}));
+    // Small both ways: the column of controls would hold them all in a tall window.
+    h.call("ui.resize", json!({"width":500,"height":420}));
     h.frames(3);
     click(&mut h, "nav:more");
     h.frames(3);

@@ -262,10 +262,11 @@ fn an_unknown_exporter_lying_on_its_back_gets_the_note_not_the_dialog() {
     for name in ["stand_up:stand", "stand_up:never", "toast:stand_up:close", "stand_up:dismiss"] {
         assert!(h.at(&json!({"handle": name})).is_ok(), "{name} is published");
     }
-    // No Close button (#7971): the only control named Close is the note's ×, which the old handle finds.
+    // No Close button (#7971): the note's × is named Close, which the old handle finds. The status
+    // message above it has a × of its own.
     let close = h.at(&json!({"handle": "toast:stand_up:close"})).unwrap();
     let near = |p: [f64; 2]| (p[0] - close[0]).abs() < 1.0 && (p[1] - close[1]).abs() < 1.0;
-    assert!(h.widget("Close").is_some_and(near), "the × is the Close: {:?} at {close:?}", h.widget("Close"));
+    assert!(h.widgets("Close").into_iter().any(near), "the × is a Close: {:?} at {close:?}", h.widgets("Close"));
     assert!(near(h.at(&json!({"handle": "stand_up:dismiss"})).unwrap()));
     assert!(h.at(&json!({"handle": "stand_up:leave"})).is_err(), "the dialog's buttons are not");
     // It doesn't hold anything up: the view and commands work while it shows.

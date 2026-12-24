@@ -1,6 +1,7 @@
 [
   {"note": "With Preferences open and nothing being edited, typing focuses Search preferences and the letters are the query. Enter opens that setting on its own page."},
-  {"click": {"handle": "titlebar:preferences"}},
+  {"click": {"handle": "appbar:file"}},
+  {"widget": "Preferences…"},
   {"expect": {"shown": "Restore page defaults", "prefs": {"dialog": "General"}}},
   {"text": "Reverse zoom direction"},
   {"frames": 3},
