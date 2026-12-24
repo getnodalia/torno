@@ -1,6 +1,7 @@
 [
   {"note": "#2255: theme carousel offers the actual built-in themes; choosing one applies it immediately, and Cancel restores the previous theme."},
-  {"click": {"handle": "titlebar:preferences"}},
+  {"click": {"handle": "appbar:file"}},
+  {"widget": "Preferences…"},
   {"expect": {"prefs": {"dialog": "General", "theme": "dark", "dark": true}}},
   {"click": {"handle": "prefs:page:Appearance"}},
   {"expect": {"shown_handles": ["prefs:theme:light"]}},

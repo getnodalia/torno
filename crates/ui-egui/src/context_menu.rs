@@ -411,7 +411,7 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
                         .key(if rendering { "current" } else { "" })
                         .on(crate::render_workspace::entry_open(app)),
                 ];
-            for (w, icon) in [("Animation", "ws_animate"), ("Simulation", "")] {
+            for (w, icon) in [("Animation", "ws_animate"), ("Simulation", "iso_analysis")] {
                 v.push(act("ui.workspace", w, icon).key("coming later").on(false));
             }
             v.push(

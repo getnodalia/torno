@@ -5,6 +5,8 @@
  {"call": "engine.execute", "params": {"command": "sketch.offset", "params": {"curves": ["s1"], "distance": "2 mm", "chain": true}}},
  {"call": "ui.view", "params": {"view": "top"}},
  {"call": "ui.view", "params": {"view": "fit"}},
+ {"note": "Out a little, so the far end of the spline stays clear of the navigation bar."},
+ {"call": "ui.camera", "params": {"distance": 45}},
  {"start": "sketch.line"},
  {"click": {"sketch": [5,-5]}},
  {"click": {"sketch": [3.85,-3.36]}},

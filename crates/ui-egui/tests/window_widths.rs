@@ -27,6 +27,9 @@ fn kit_table_limit(id: egui::Id) -> Option<f32> {
         egui::Id::unique("sc_bom"),
         egui::Id::unique("sc_gesture_editor"),
         egui::Id::unique("sc_params_dialog"),
+        // The Manufacture window is two cards wide (form and answer) and stays open while the
+        // loop goes on to other commands.
+        egui::Id::unique("sc_cam_panel"),
         egui::Id::unique("sc_material_card_review"),
         egui::Id::unique(("sc_dialog", "CONFIGURATIONS")),
         egui::Id::unique(("sc_dialog", "MOTION STUDY")),

@@ -113,6 +113,8 @@ pub fn paint_app_bar(p: &Painter, r: Rect, name: &str, opacity: f32) {
 
 /// Paint a single-colour icon in `ink`.
 pub fn paint_ink(p: &Painter, r: Rect, name: &str, ink: Color32) {
+    // A sketch's model master is a filled plane: in one ink it is a blot, so it takes the line icon.
+    let name = if name == "sketch" { "select_sketch" } else { name };
     paint_with_ink(p, r, name, Some(true), 1.0, Some(ink), Mirror::None);
 }
 
@@ -238,6 +240,8 @@ fn ndl_name(name: &str, mirror: Mirror) -> Option<&str> {
         ("eye", _) => "view",
         ("suppress", _) => "eye-off",
         ("bug_report", _) => "flag",
+        // "dots" is also the modelling master for sketch points; as a menu button it is "more".
+        ("dots", _) => "more-horizontal",
         (
             "home" | "save" | "undo" | "redo" | "help" | "settings" | "close" | "plus" | "folder" | "zoom" | "pan" | "orbit" | "fit" | "grid"
             | "moon" | "stop" | "send" | "shield",
