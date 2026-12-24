@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Booleans on planar solids: volumes against closed forms, clipping and cell counting (coplanar,
-//! touching and chained cases included), validity, watertight meshes, and the refusals.
+//! Booleans: volumes against closed forms, clipping, cell counting and integration over lines
+//! (coplanar, tangent, touching and chained cases included), validity, watertight meshes, and the
+//! refusals.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
-use nodalia_brep::build::{cuboid, cylinder, extrude};
+use nodalia_brep::build::{cuboid, cylinder, extrude, torus};
 use nodalia_brep::mass::solid_properties;
 use nodalia_brep::profile::{Profile, Profile2};
 use nodalia_brep::tessellate::tessellate;
 use nodalia_brep::topology::Brep;
 use nodalia_brep::{BrepError, Frame, Tolerance, Vec2, Vec3};
+
+#[path = "common/solids.rs"]
+mod solids;
+use solids::{Outcome, Shape, Solid, judge, pair};
 
 const T: Tolerance = Tolerance::DEFAULT;
 
@@ -115,23 +120,21 @@ fn a_turned_prism_against_a_box_matches_polygon_clipping() {
 }
 
 #[test]
-fn empty_results_and_curved_operands_are_errors() {
+fn empty_results_and_operands_that_cannot_be_taken_are_errors() {
     let a = boxed(0.0, 0.0, 0.0, 2.0, 2.0, 2.0);
     let far = boxed(10.0, 10.0, 10.0, 2.0, 2.0, 2.0);
     // Nothing in common, everything cut away, or only a face in common: no solid.
     assert!(matches!(boolean(&a, &far, BooleanOp::Intersection, &T), Err(BrepError::Degenerate(_))));
     assert!(matches!(boolean(&a, &a, BooleanOp::Difference, &T), Err(BrepError::Degenerate(_))));
     assert!(matches!(boolean(&a, &boxed(2.0, 0.0, 0.0, 2.0, 2.0, 2.0), BooleanOp::Intersection, &T), Err(BrepError::Degenerate(_))));
-    let can = cylinder(&Frame::WORLD, 1.0, 2.0, &T).unwrap();
-    assert!(matches!(boolean(&a, &can, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
-    let holed = extrude(
-        &Profile { outer: Profile2::rectangle(0.0, 0.0, 6.0, 6.0).unwrap(), holes: vec![Profile2::circle(Vec2::new(3.0, 3.0), 1.0).unwrap()] },
-        &Frame::WORLD,
-        2.0,
-        &T,
-    )
-    .unwrap();
-    assert!(matches!(boolean(&a, &holed, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
+    let ring = torus(&Frame::WORLD, 3.0, 1.0, &T).unwrap();
+    for op in OPS {
+        assert!(matches!(boolean(&a, &ring, op, &T), Err(BrepError::Unsupported(_))));
+        assert!(matches!(boolean(&ring, &a, op, &T), Err(BrepError::Unsupported(_))));
+    }
+    // Two pipes that cross meet in a curve this kernel has no name for.
+    let pipe = |axis: Vec3| cylinder(&Frame::new(axis * -4.0, axis, None).unwrap(), 1.0, 8.0, &T).unwrap();
+    assert!(matches!(boolean(&pipe(Vec3::X), &pipe(Vec3::Z), BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
     // An operand without a solid is refused, not read as empty space.
     assert!(matches!(boolean(&a, &Brep::new(), BooleanOp::Union, &T), Err(BrepError::Invalid(_))));
 }
@@ -750,4 +753,191 @@ fn boxes_almost_on_the_grid_are_right_or_refused() {
         }
         println!("offset {size:e}: {right} right, {empty} empty, {refused} refused");
     }
+}
+
+/// `n` random pairs of a kind, all three operations on each. Nothing may be wrong or invalid; what is refused has
+/// to be a hyperbola, or to lie within `1e-5 mm` (but not exactly) of touching. Returns the results built and the
+/// refusals near a contact.
+fn curved_pairs(kind: &str, n: u64) -> (usize, usize) {
+    let (mut good, mut near) = (0, 0);
+    for seed in 1..=n {
+        let mut rng = solids::Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let (a, b, nudges) = pair(kind, &mut rng).unwrap();
+        let close = nudges.iter().any(|&x| x > 0.0 && x < 5.0e-5);
+        for (op, outcome) in judge(&a, &b).unwrap_or_else(|e| panic!("{kind} {seed}: {e}\n{a:?}\n{b:?}")) {
+            match outcome {
+                Outcome::Good => good += 1,
+                Outcome::Empty => {}
+                Outcome::Refused(e) if kind.starts_with("cone") && e.contains("hyperbola") => {}
+                Outcome::Refused(e) => {
+                    assert!(close, "{kind} {seed}: {op:?} refused: {e}\n{a:?}\n{b:?}");
+                    near += 1;
+                }
+            }
+        }
+    }
+    println!("{kind}: {good} results checked, {near} refused near a contact");
+    (good, near)
+}
+
+#[test]
+fn random_parallel_cylinders_and_boxes_match_integration() {
+    let (good, near) = curved_pairs("parallel", 150);
+    assert!(good > 400 && near == 0, "{good} {near}");
+}
+
+#[test]
+fn random_parallel_cylinders_that_touch_or_almost_do_match_integration() {
+    let (good, near) = curved_pairs("parallel-tangent", 200);
+    assert!(good > 450 && near <= 30, "{good} {near}");
+}
+
+#[test]
+fn random_cylinders_at_any_angle_to_a_box_match_integration() {
+    let (good, near) = curved_pairs("cylinder", 150);
+    assert!(good > 440 && near == 0, "{good} {near}");
+}
+
+#[test]
+fn random_cylinders_tangent_or_almost_tangent_to_a_box_match_integration() {
+    let (good, near) = curved_pairs("cylinder-tangent", 200);
+    assert!(good > 480 && near <= 30, "{good} {near}");
+}
+
+#[test]
+fn random_balls_with_balls_boxes_and_coaxial_cylinders_match_integration() {
+    let (good, near) = curved_pairs("ball", 150);
+    assert!(good > 400 && near == 0, "{good} {near}");
+}
+
+#[test]
+fn random_balls_that_touch_or_almost_do_match_integration() {
+    let (good, near) = curved_pairs("ball-tangent", 200);
+    assert!(good > 450 && near <= 30, "{good} {near}");
+}
+
+#[test]
+fn random_cones_with_boxes_and_coaxial_solids_match_integration() {
+    let (good, near) = curved_pairs("cone", 200);
+    assert!(good > 400 && near == 0, "{good} {near}");
+}
+
+#[test]
+fn random_cones_that_almost_touch_match_integration() {
+    let (good, near) = curved_pairs("cone-tangent", 200);
+    assert!(good > 400 && near <= 30, "{good} {near}");
+}
+
+/// The area common to two discs of radii `r` and `s` with their centres `d` apart.
+fn lens(r: f64, s: f64, d: f64) -> f64 {
+    if d >= r + s {
+        return 0.0;
+    }
+    if d <= (r - s).abs() {
+        return std::f64::consts::PI * r.min(s).powi(2);
+    }
+    let a = ((d * d + r * r - s * s) / (2.0 * d * r)).acos();
+    let b = ((d * d + s * s - r * r) / (2.0 * d * s)).acos();
+    r * r * (a - a.sin() * a.cos()) + s * s * (b - b.sin() * b.cos())
+}
+
+#[test]
+fn curved_overlaps_with_closed_forms_match_to_a_billionth() {
+    use std::f64::consts::PI;
+    let mut rng = solids::Rng(0x5EED_CAFE_0011_2233);
+    let up = |x: f64, z: f64| Frame { origin: Vec3::new(x, 0.0, z), ..Frame::WORLD };
+    let (mut built, mut most) = (0, 0.0f64);
+    for i in 0..240 {
+        let (r, s) = (rng.within(0.5, 3.0), rng.within(0.5, 3.0));
+        let d = (r - s).abs() + rng.within(0.01, 0.99) * (r + s - (r - s).abs());
+        let (a, b, common) = match i % 4 {
+            // Two balls.
+            0 => {
+                let v = PI * (r + s - d).powi(2) * (d * d + 2.0 * d * (r + s) - 3.0 * (r - s).powi(2)) / (12.0 * d);
+                (Solid { frame: up(0.0, 0.0), shape: Shape::Ball(r) }, Solid { frame: up(d, 0.0), shape: Shape::Ball(s) }, v)
+            }
+            // Two parallel cylinders.
+            1 => {
+                let (h, z) = (rng.within(1.0, 4.0), rng.within(0.1, 0.9));
+                let (a, b) = (Shape::Round(r, r, h), Shape::Round(s, s, h));
+                (Solid { frame: up(0.0, 0.0), shape: a }, Solid { frame: up(d, z * h), shape: b }, lens(r, s, d) * h * (1.0 - z))
+            }
+            // A ball on the axis of a longer, thinner cylinder.
+            2 => {
+                let q = r * rng.within(0.1, 0.95);
+                let v = 4.0 / 3.0 * PI * (r.powi(3) - (r * r - q * q).powf(1.5));
+                (Solid { frame: up(0.0, 0.0), shape: Shape::Ball(r) }, Solid { frame: up(0.0, -4.0), shape: Shape::Round(q, q, 9.0) }, v)
+            }
+            // A cone and a cylinder on one axis.
+            _ => {
+                let (h, q) = (rng.within(1.0, 5.0), r * rng.within(0.1, 0.9));
+                let at = h * (1.0 - q / r);
+                let v = PI * q * q * (at + (h - at) / 3.0);
+                (Solid { frame: up(0.0, 0.0), shape: Shape::Round(r, 0.0, h) }, Solid { frame: up(0.0, -1.0), shape: Shape::Round(q, q, 7.0) }, v)
+            }
+        };
+        let by = rng.frame();
+        let (a, b) = (a.moved(&by), b.moved(&by));
+        for (op, expected) in
+            [(BooleanOp::Union, a.volume() + b.volume() - common), (BooleanOp::Intersection, common), (BooleanOp::Difference, a.volume() - common)]
+        {
+            let out = boolean(&a.build(), &b.build(), op, &T).unwrap_or_else(|e| panic!("{i} {op:?}: {e}\n{a:?}\n{b:?}"));
+            let off = (volume(&out) - expected).abs() / (a.volume() + b.volume());
+            assert!(off < 1.0e-9, "{i} {op:?}: off by {off:e}\n{a:?}\n{b:?}");
+            most = most.max(off);
+            built += 1;
+        }
+    }
+    println!("closed forms: {built} results, at most {most:e} off");
+}
+
+#[test]
+fn a_cut_that_passes_near_the_pole_of_a_ball_has_the_right_volume() {
+    // The longitude of the common circle turns by almost half a turn within a small part of it.
+    let (r, s, d) = (0.75, 0.755, 0.11);
+    let lens = std::f64::consts::PI * (r + s - d) * (r + s - d) * (d * d + 2.0 * d * (r + s) - 3.0 * (r - s) * (r - s)) / (12.0 * d);
+    for tilt in [0.0, 0.05, 0.12, 0.2, 0.5] {
+        let axis = Vec3::new(f64::sin(tilt), 0.0, f64::cos(tilt));
+        let a = Solid { frame: Frame::new(Vec3::ZERO, axis, None).unwrap(), shape: Shape::Ball(r) };
+        let b = Solid { frame: Frame::new(Vec3::new(d, 0.0, 0.0), axis, None).unwrap(), shape: Shape::Ball(s) };
+        let out = boolean(&a.build(), &b.build(), BooleanOp::Intersection, &T).unwrap();
+        assert!((volume(&out) - lens).abs() < 1.0e-10, "{tilt}: {} is not {lens}", volume(&out));
+    }
+}
+
+#[test]
+fn results_with_curved_faces_are_operands_again() {
+    let (mut built, mut refused) = (0, Vec::new());
+    for seed in 1..=80u64 {
+        let mut rng = solids::Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let (a, b, _) = pair("parallel", &mut rng).unwrap();
+        // A box across the first two, turned like the first about their common axis or in no relation to them.
+        let (at, _) = a.reach();
+        let frame = if seed % 2 == 0 { Frame { origin: at, ..a.frame } } else { Frame { origin: at, ..rng.frame() } };
+        let c = Solid { frame, shape: Shape::Cuboid(rng.within(1.0, 5.0), rng.within(1.0, 5.0), rng.within(1.0, 5.0)) };
+        let measure = |n: usize| {
+            let v = |s: &[Solid]| solids::common_volume(s, n);
+            (v(&[a, b]), v(&[a, c]), v(&[b, c]), v(&[a, b, c]))
+        };
+        let of = |(ab, ac, bc, abc): (f64, f64, f64, f64)| {
+            let both = a.volume() + b.volume() - ab;
+            (both - (ac + bc - abc), both + c.volume() - (ac + bc - abc))
+        };
+        let (coarse, fine) = (of(measure(200)), of(measure(400)));
+        let ab = boolean(&a.build(), &b.build(), BooleanOp::Union, &T).unwrap();
+        for (op, expected, rough) in [(BooleanOp::Difference, fine.0, coarse.0), (BooleanOp::Union, fine.1, coarse.1)] {
+            let what = format!("{seed} {op:?}\n{a:?}\n{b:?}\n{c:?}");
+            match boolean(&ab, &c.build(), op, &T) {
+                Ok(out) => {
+                    check(&out, &what);
+                    let slack = 6.0 * (expected - rough).abs() + 1.0e-4 * (a.volume() + b.volume());
+                    assert!((volume(&out) - expected).abs() < slack, "{what}: {} is not {expected} ± {slack:.1e}", volume(&out));
+                    built += 1;
+                }
+                Err(BrepError::Degenerate(_)) if expected.abs() < 1.0e-3 => {}
+                Err(e) => refused.push(format!("{e}: {what}")),
+            }
+        }
+    }
+    assert!(refused.is_empty() && built > 150, "{built} built, refused: {refused:#?}");
 }

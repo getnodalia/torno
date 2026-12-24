@@ -14,7 +14,7 @@ face along a chord (faces with holes included), and undo both exactly (`topology
 can be trimmed to a face with its crossings on the boundary edges (`trim`). The imprint of a curve on a face
 builds on them (`imprint_curve`, which splits the neighbouring faces' edges too). Missing from M2: imprint
 of two solids against each other (several curves per face, bridges to holes, islands), closed-form line
-and circle crossings in place of sampling, and the property test over real two-solid intersections. M3 has its planar half: `boolean::boolean` for planar solids, coplanar and touching features, cavities and several solids included (the eight all-planar cases of ladder tier 02 pass; the 17 with curved faces are refused). No tracing of other pairs, no fillets, no file I/O. Torno does not use
+and circle crossings in place of sampling, and the property test over real two-solid intersections. M3 has the pairs with closed forms: `boolean::boolean` for solids with planar, cylindrical, conical and spherical faces that meet in lines, circles and ellipses, coincident, tangent and touching features, cavities and several solids included (all 31 cases of ladder tiers 01 and 02 pass). Crossing cylinders, spheres and cones off axis, hyperbolic sections and tori are refused. No tracing of other pairs, no fillets, no file I/O. Torno does not use
 it, and nothing in Torno changes because of it.
 
 The cross-area status for Torno as a whole is in [industrial-parity.md](industrial-parity.md).

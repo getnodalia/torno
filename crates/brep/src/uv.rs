@@ -25,10 +25,11 @@
 
 use crate::error::{BrepError, Result};
 use crate::math::Vec2;
-use crate::robust::{Sign, orient2d};
+use crate::robust::{Sign, orient2d, segments_cross_properly};
 use crate::surface::Surface;
 use crate::tol::Tolerance;
-use crate::topology::{Brep, LoopId};
+use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// How near (in parameter units) a loop sample may come to a pole without being at it.
@@ -214,6 +215,221 @@ pub fn inside_even_odd(polygons: &[&[Vec2]], p: Vec2) -> Result<bool> {
     Ok(inside)
 }
 
+/// A segment of one of several polygons: the polygon and the point the segment starts at.
+pub type Segment = (usize, usize);
+
+/// Every pair of segments that cross properly (exactly: see [`segments_cross_properly`]), or `None` when more than
+/// `most` pairs would have to be compared.
+pub fn crossing_segments(polygons: &[&[Vec2]], most: usize) -> Result<Option<Vec<(Segment, Segment)>>> {
+    // Sweep along u: only segments whose boxes overlap are compared.
+    let mut all: Vec<(Vec2, Vec2, Vec2, Vec2, Segment)> = Vec::new();
+    for (k, poly) in polygons.iter().enumerate() {
+        for (i, &a) in poly.iter().enumerate() {
+            let b = poly[(i + 1) % poly.len()];
+            all.push((Vec2::new(a.x.min(b.x), a.y.min(b.y)), Vec2::new(a.x.max(b.x), a.y.max(b.y)), a, b, (k, i)));
+        }
+    }
+    all.sort_by(|p, q| p.0.x.total_cmp(&q.0.x));
+    let (mut out, mut compared) = (Vec::new(), 0usize);
+    let mut open: Vec<usize> = Vec::new();
+    for (n, &(lo, hi, a, b, name)) in all.iter().enumerate() {
+        open.retain(|&m| !(all[m].1.x < lo.x));
+        compared = compared.saturating_add(open.len());
+        if compared > most {
+            return Ok(None);
+        }
+        for &m in &open {
+            let (other_lo, other_hi, c, d, other) = all[m];
+            if !(other_lo.y > hi.y || other_hi.y < lo.y) && segments_cross_properly(a.to_array(), b.to_array(), c.to_array(), d.to_array())? {
+                out.push((other, name));
+            }
+        }
+        open.push(n);
+    }
+    Ok(Some(out))
+}
+
+/// Move every polygon but the first (the outer boundary) by whole periods to where the first is.
+pub fn shift_holes(polygons: &mut [Vec<Vec2>], surface: &Surface) {
+    let (per_u, per_v) = surface.periods();
+    let centre = |poly: &[Vec2]| {
+        let (mut lo, mut hi) = (Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN));
+        for p in poly {
+            lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+            hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+        }
+        (lo + hi) * 0.5
+    };
+    let Some((outer, holes)) = polygons.split_first_mut() else { return };
+    let oc = centre(outer);
+    for poly in holes {
+        let hc = centre(poly);
+        let shift = Vec2::new(per_u.map_or(0.0, |p| ((oc.x - hc.x) / p).round() * p), per_v.map_or(0.0, |p| ((oc.y - hc.y) / p).round() * p));
+        for p in poly.iter_mut() {
+            *p += shift;
+        }
+    }
+}
+
+/// Most rounds of [`EdgeSamples::settle`]; each halves the segments that are in the way.
+const MAX_ROUNDS: usize = 40;
+/// Most segments halved in one face. Curves that run into each other over a length would go on for ever.
+const MAX_HALVED: usize = 4096;
+/// Most pairs of segments compared in one round.
+const MAX_PAIRS: usize = 20_000_000;
+
+/// The parameters at which the edges of a B-rep are cut into segments: by a chord tolerance, and finer
+/// where another edge of the same face is nearer than that.
+///
+/// Two curves nearer to each other than the chord tolerance can have polylines that cross though the curves do
+/// not, and a small hole can fall outside the polyline round it. [`EdgeSamples::settle`] halves the segments
+/// at fault until neither happens. Curves that really cross do so however finely they are cut.
+#[derive(Debug, Clone)]
+pub struct EdgeSamples {
+    chord: f64,
+    /// Edges with the same two ends as another.
+    twins: HashSet<EdgeId>,
+    refined: HashMap<EdgeId, Vec<f64>>,
+}
+
+/// The samples of a loop, and the stretch of edge that follows each of them.
+type LoopSamples = (Vec<crate::math::Point3>, Vec<(EdgeId, f64, f64)>);
+
+impl EdgeSamples {
+    pub fn new(brep: &Brep, chord: f64) -> EdgeSamples {
+        let mut by_ends: HashMap<(VertexId, VertexId), Vec<EdgeId>> = HashMap::new();
+        for e in brep.edge_ids() {
+            if let Ok(edge) = brep.edge(e) {
+                by_ends.entry((edge.start.min(edge.end), edge.start.max(edge.end))).or_default().push(e);
+            }
+        }
+        let twins = by_ends.into_values().filter(|list| list.len() > 1).flatten().collect();
+        EdgeSamples { chord, twins, refined: HashMap::new() }
+    }
+
+    /// The parameters at which an edge is cut, from its start to its end.
+    pub fn params(&self, brep: &Brep, e: EdgeId) -> Result<Vec<f64>> {
+        if let Some(ts) = self.refined.get(&e) {
+            return Ok(ts.clone());
+        }
+        let edge = brep.edge(e)?;
+        let ts = edge.curve.sample_params(edge.t0, edge.t1, self.chord)?;
+        if ts.len() == 2 && self.twins.contains(&e) {
+            // A middle point of its own tells it from the other edges with the same ends.
+            return Ok(vec![edge.t0, 0.5 * (edge.t0 + edge.t1), edge.t1]);
+        }
+        Ok(ts)
+    }
+
+    /// Like [`loop_points`].
+    pub fn loop_points(&self, brep: &Brep, loop_id: LoopId) -> Result<Vec<crate::math::Point3>> {
+        Ok(self.loop_samples(brep, loop_id)?.0)
+    }
+
+    fn loop_samples(&self, brep: &Brep, loop_id: LoopId) -> Result<LoopSamples> {
+        let (mut points, mut after) = (Vec::new(), Vec::new());
+        for &c in &brep.loop_(loop_id)?.coedges {
+            let co = brep.coedge(c)?;
+            let edge = brep.edge(co.edge)?;
+            let mut ts = self.params(brep, co.edge)?;
+            if co.reversed {
+                ts.reverse();
+            }
+            let start = brep.vertex(brep.coedge_start(c)?)?.point;
+            for (i, w) in ts.windows(2).enumerate() {
+                points.push(if i == 0 { start } else { edge.curve.point(w[0]) });
+                after.push((co.edge, w[0].min(w[1]), w[0].max(w[1])));
+            }
+        }
+        Ok((points, after))
+    }
+
+    /// Cut the edges of a face finer until its loops, as polygons, neither cross nor leave a hole outside. Says
+    /// whether anything changed; a face for which it does not help keeps what was tried.
+    pub fn settle(&mut self, brep: &Brep, f: FaceId) -> Result<bool> {
+        let face = brep.face(f)?;
+        if matches!(face.surface, Surface::Nurbs(_)) {
+            return Ok(false);
+        }
+        let (mut changed, mut halved) = (false, 0);
+        for _ in 0..MAX_ROUNDS {
+            let mut polygons: Vec<Vec<Vec2>> = Vec::new();
+            // For every point of a polygon, the stretch of edge that leaves it.
+            let mut stretches: Vec<Vec<Option<(EdgeId, f64, f64)>>> = Vec::new();
+            for l in brep.face_loops(f)? {
+                let (points, after) = self.loop_samples(brep, l)?;
+                let uv = loop_uv(&face.surface, &points, face.same_sense)?;
+                stretches.push(uv.source.iter().map(|&i| after.get(i).copied()).collect());
+                polygons.push(uv.polygon());
+            }
+            shift_holes(&mut polygons, &face.surface);
+            let views: Vec<&[Vec2]> = polygons.iter().map(Vec::as_slice).collect();
+            let Some(found) = crossing_segments(&views, MAX_PAIRS)? else { return Ok(changed) };
+            // Of two segments that cross, the one whose curve lies farther from the other than its chord does: cutting
+            // that one parts them. When both are cut, two circles that touch from inside can stay crossed for ever.
+            let stretch = |(k, i): Segment| stretches.get(k).and_then(|s| s.get(i).copied().flatten());
+            let mut faults: Vec<Segment> = Vec::new();
+            for (a, b) in found {
+                let mut helps = [false; 2];
+                for (help, (one, other)) in helps.iter_mut().zip([(a, b), (b, a)]) {
+                    let (Some((e, lo, hi)), Some((g, _, _))) = (stretch(one), stretch(other)) else { continue };
+                    let (edge, against) = (brep.edge(e)?, brep.edge(g)?);
+                    let (k, i) = one;
+                    let chord = (views[k][i] + views[k][(i + 1) % views[k].len()]) * 0.5;
+                    let middle = edge.curve.point(0.5 * (lo + hi));
+                    let at = face.surface.parameters(middle, Some(chord))?;
+                    let near = against.curve.closest_point(middle, against.t0, against.t1)?.point;
+                    let apart = at - face.surface.parameters(near, Some(at))?;
+                    *help = (at - chord).dot(apart) > 0.0;
+                }
+                let neither = helps == [false; 2];
+                faults.extend([a, b].into_iter().zip(helps).filter(|&(_, h)| h || neither).map(|(s, _)| s));
+            }
+            if let (true, Some((outer, holes))) = (faults.is_empty(), views.split_first()) {
+                for hole in holes {
+                    if let Some(&p) = hole.first()
+                        && !inside_even_odd(&[outer], p)?
+                    {
+                        let away = |i: usize| distance_to_segment(p, outer[i], outer[(i + 1) % outer.len()]);
+                        faults.extend((0..outer.len()).min_by(|&i, &j| away(i).total_cmp(&away(j))).map(|i| (0, i)));
+                    }
+                }
+            }
+            let mut again = false;
+            faults.sort_unstable();
+            faults.dedup();
+            for (k, i) in faults {
+                let Some((e, lo, hi)) = stretches.get(k).and_then(|s| s.get(i).copied().flatten()) else { continue };
+                let middle = 0.5 * (lo + hi);
+                if matches!(brep.edge(e)?.curve, crate::curve::Curve::Line(_)) || !(lo < middle && middle < hi) {
+                    continue;
+                }
+                let ts = self.params(brep, e)?;
+                let ts = self.refined.entry(e).or_insert(ts);
+                let at = ts.partition_point(|&t| t < middle);
+                if ts.get(at) != Some(&middle) {
+                    ts.insert(at, middle);
+                    halved += 1;
+                    again = true;
+                }
+            }
+            changed |= again;
+            if !again || halved > MAX_HALVED {
+                break;
+            }
+        }
+        Ok(changed)
+    }
+}
+
+/// The distance from `p` to the segment `ab`.
+pub fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b - a;
+    let len2 = ab.dot(ab);
+    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    (p - (a + ab * t)).norm()
+}
+
 /// Samples needed by callers to tell whether a loop winds once around the axis of a periodic
 /// surface: a full turn is `2π`.
 pub const FULL_TURN: f64 = TAU;
@@ -378,6 +594,24 @@ mod tests {
         assert!(loop_uv(&cone, &through, false).is_ok());
         let both = [Vec3::ZERO, through[1], -through[2]];
         assert!(loop_uv(&cone, &both, true).is_err());
+    }
+
+    #[test]
+    fn crossing_segments_are_named_and_counted() {
+        let square = [Vec2::new(0.0, 0.0), Vec2::new(4.0, 0.0), Vec2::new(4.0, 4.0), Vec2::new(0.0, 4.0)];
+        let inner = [Vec2::new(1.0, 1.0), Vec2::new(2.0, 1.0), Vec2::new(1.0, 2.0)];
+        assert_eq!(crossing_segments(&[&square, &inner], 1000).unwrap(), Some(Vec::new()));
+        let through = [Vec2::new(1.0, 1.0), Vec2::new(5.0, 1.0), Vec2::new(1.0, 2.0)];
+        let mut found = crossing_segments(&[&square, &through], 1000).unwrap().unwrap();
+        for pair in &mut found {
+            *pair = (pair.0.min(pair.1), pair.0.max(pair.1));
+        }
+        found.sort_unstable();
+        assert_eq!(found, [((0, 1), (1, 0)), ((0, 1), (1, 1))]);
+        // Touching at a corner is not crossing, and a limit that is too low is said.
+        let touching = [Vec2::new(4.0, 4.0), Vec2::new(6.0, 4.0), Vec2::new(6.0, 6.0)];
+        assert_eq!(crossing_segments(&[&square, &touching], 1000).unwrap(), Some(Vec::new()));
+        assert_eq!(crossing_segments(&[&square, &through], 3).unwrap(), None);
     }
 
     #[test]

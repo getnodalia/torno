@@ -25,18 +25,19 @@
 //! ([`BrepError::Unsupported`]).
 
 use crate::cdt::Cdt;
-use crate::curve::Curve;
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec2};
 use crate::mesh::Mesh;
 use crate::surface::Surface;
 use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
-use crate::uv::{LoopUv, inside_even_odd, loop_uv};
+use crate::uv::{EdgeSamples, LoopUv, distance_to_segment, inside_even_odd, loop_uv, shift_holes};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::{FRAC_PI_4, TAU};
 
 /// Most interior grid points per face.
 const MAX_GRID_POINTS: usize = 60_000;
+/// Most times every face is looked at for edges that have to be cut finer.
+const MAX_REFINEMENTS: usize = 7;
 /// Fraction of the chord tolerance the interior grid is designed for (triangles deviate more than their edges).
 const GRID_SAFETY: f64 = 0.4;
 /// A torus grid is this much finer than the sphere's: its diagonals cross a doubly curved patch.
@@ -49,8 +50,7 @@ struct Ctx<'a> {
     owner: Vec<FaceId>,
     vertex_ids: HashMap<VertexId, u32>,
     edge_ids: HashMap<EdgeId, Vec<u32>>,
-    /// Straight edges with the same two ends as another (a solid that touches itself along an edge).
-    twins: HashSet<EdgeId>,
+    samples: EdgeSamples,
 }
 
 impl Ctx<'_> {
@@ -76,11 +76,7 @@ impl Ctx<'_> {
             return Ok(ids.clone());
         }
         let edge = self.brep.edge(e)?;
-        let mut ts = edge.curve.sample_params(edge.t0, edge.t1, self.chord)?;
-        if self.twins.contains(&e) {
-            // A middle point of its own keeps the mesh edges of coincident edges apart.
-            ts = vec![edge.t0, 0.5 * (edge.t0 + edge.t1), edge.t1];
-        }
+        let ts = self.samples.params(self.brep, e)?;
         let mut ids = Vec::with_capacity(ts.len());
         let last = ts.len().saturating_sub(1);
         for (i, &t) in ts.iter().enumerate() {
@@ -175,20 +171,11 @@ struct PolyPt {
     gid: u32,
 }
 
-fn bounds(polys: &[Vec<PolyPt>]) -> (Vec2, Vec2) {
-    let flat: Vec<&PolyPt> = polys.iter().flatten().collect();
-    extent(flat.into_iter())
-}
-
-fn poly_bounds(poly: &[PolyPt]) -> (Vec2, Vec2) {
-    extent(poly.iter())
-}
-
-fn extent<'a>(points: impl Iterator<Item = &'a PolyPt>) -> (Vec2, Vec2) {
+fn extent(points: impl Iterator<Item = Vec2>) -> (Vec2, Vec2) {
     let (mut lo, mut hi) = (Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN));
     for p in points {
-        lo = Vec2::new(lo.x.min(p.uv.x), lo.y.min(p.uv.y));
-        hi = Vec2::new(hi.x.max(p.uv.x), hi.y.max(p.uv.y));
+        lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+        hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
     }
     (lo, hi)
 }
@@ -281,7 +268,7 @@ fn passes_at(polys: &[Vec<PolyPt>], rings: &[Vec<u32>], shared: &HashSet<u32>, s
 }
 
 /// Two mesh edges with the same ends can only be told apart when one of them has a point of its
-/// own. A solid that touches itself can have a diagonal inside a plane face between the same two
+/// own. A solid that touches itself can have a diagonal inside a face between the same two
 /// vertices as an edge or a diagonal elsewhere: such diagonals are cut at their middle.
 fn cut_repeated_diagonals(ctx: &mut Ctx) -> Result<()> {
     let mut uses: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
@@ -301,11 +288,9 @@ fn cut_repeated_diagonals(ctx: &mut Ctx) -> Result<()> {
         .collect();
     for ((a, b), faces) in repeated {
         for f in faces {
-            if !matches!(ctx.brep.face(f)?.surface, Surface::Plane(_)) {
-                continue;
-            }
+            let surface = &ctx.brep.face(f)?.surface;
             let (Some(&p), Some(&q)) = (ctx.mesh.vertices.get(a as usize), ctx.mesh.vertices.get(b as usize)) else { continue };
-            let middle = ctx.new_vertex(p.lerp(q, 0.5))?;
+            let middle = ctx.new_vertex(surface.closest_point(p.lerp(q, 0.5))?.point)?;
             for i in 0..ctx.mesh.triangles.len() {
                 let t = ctx.mesh.triangles[i];
                 if ctx.owner[i] != f {
@@ -322,24 +307,41 @@ fn cut_repeated_diagonals(ctx: &mut Ctx) -> Result<()> {
     Ok(())
 }
 
-/// The straight edges that join the same two vertices as another straight edge.
-fn twin_edges(brep: &Brep) -> HashSet<EdgeId> {
-    let mut by_ends: HashMap<(VertexId, VertexId), Vec<EdgeId>> = HashMap::new();
-    for e in brep.edge_ids() {
-        if let Ok(edge) = brep.edge(e)
-            && matches!(edge.curve, Curve::Line(_))
-        {
-            by_ends.entry((edge.start.min(edge.end), edge.start.max(edge.end))).or_default().push(e);
+/// The two copies of a seam are one line in space, so a diagonal from one copy to the other can join the
+/// same two mesh vertices as the seam does. Such diagonals are cut at their middle; the points this adds are
+/// numbered on from the last of `gid_of`.
+fn cut_doubled_diagonals(triangles: &mut Vec<[u32; 3]>, gid_of: &[u32], flat: &HashMap<u32, Vec2>) -> Result<Vec<(u32, Vec2)>> {
+    let gid = |i: u32| gid_of.get(i as usize).copied();
+    // Triangles that collapse onto a pole are dropped, and their edges with them.
+    let kept = |t: &[u32; 3]| gid(t[0]) != gid(t[1]) && gid(t[1]) != gid(t[2]) && gid(t[2]) != gid(t[0]);
+    let sorted = |a: u32, b: u32| (a.min(b), a.max(b));
+    let mut uses: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    let mut joins: BTreeMap<(Option<u32>, Option<u32>), usize> = BTreeMap::new();
+    for t in triangles.iter().filter(|t| kept(t)) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *uses.entry(sorted(a, b)).or_default() += 1;
+            let (p, q) = (gid(a), gid(b));
+            *joins.entry((p.min(q), p.max(q))).or_default() += 1;
         }
     }
-    by_ends.into_values().filter(|list| list.len() > 1).flatten().collect()
-}
-
-fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
-    let ab = b - a;
-    let len2 = ab.dot(ab);
-    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
-    (p - (a + ab * t)).norm()
+    let mut added = Vec::new();
+    for (&(a, b), _) in uses.iter().filter(|u| *u.1 == 2) {
+        let (p, q) = (gid(a), gid(b));
+        if joins.get(&(p.min(q), p.max(q))).is_none_or(|&n| n <= 2) {
+            continue;
+        }
+        let (Some(&from), Some(&to)) = (flat.get(&a), flat.get(&b)) else { continue };
+        let next = u32::try_from(gid_of.len() + added.len()).map_err(|_| BrepError::OutOfRange("more than 2^32 mesh vertices".into()))?;
+        added.push((next, (from + to) * 0.5));
+        for i in 0..triangles.len() {
+            let t = triangles[i];
+            let Some(k) = (0..3).find(|&k| sorted(t[k], t[(k + 1) % 3]) == (a, b)) else { continue };
+            let (x, y, z) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            triangles[i] = [x, next, z];
+            triangles.push([next, y, z]);
+        }
+    }
+    Ok(added)
 }
 
 fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
@@ -347,49 +349,29 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
     let face = brep.face(f)?;
     let surface = &face.surface;
     // Boundary samples and their unwrapped parameters.
-    let mut raw: Vec<(LoopUv, Vec<u32>, bool)> = Vec::new();
+    let mut raw: Vec<(LoopUv, Vec<u32>)> = Vec::new();
     let loops = brep.face_loops(f)?;
     for &l in &loops {
         let gids = ctx.loop_ids(l)?;
         let pts: Vec<Point3> = gids.iter().filter_map(|&g| ctx.mesh.vertices.get(g as usize).copied()).collect();
         let uv = loop_uv(surface, &pts, face.same_sense).map_err(|e| BrepError::Tessellation(format!("face {}: {e}", f.index())))?;
-        raw.push((uv, gids, l == face.outer));
+        raw.push((uv, gids));
     }
     // A rough extent to choose the metric (closure detours extend it to the pole).
-    let (mut lo, mut hi) = (Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN));
-    for (uv, _, _) in &raw {
-        for p in uv.polygon() {
-            lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
-            hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
-        }
-    }
+    let (lo, hi) = extent(raw.iter().flat_map(|(uv, _)| uv.polygon()));
     let m = metric(surface, ctx.chord, lo, hi)?;
     let mut polys: Vec<Vec<PolyPt>> = Vec::new();
-    for (uv, gids, _) in &raw {
+    for (uv, gids) in &raw {
         let hu = m.hu.unwrap_or(FRAC_PI_4);
         polys.push(polygon(ctx, surface, uv, gids, (hu, m.hv))?);
     }
-    // Shift every hole into the window of the outer loop on periodic surfaces.
-    let (per_u, per_v) = surface.periods();
-    if polys.len() > 1 {
-        let outer_idx = raw.iter().position(|r| r.2).unwrap_or(0);
-        let centre = |poly: &[PolyPt]| {
-            let (lo, hi) = poly_bounds(poly);
-            (lo + hi) * 0.5
-        };
-        let oc = polys.get(outer_idx).map_or(Vec2::ZERO, |p| centre(p));
-        for (i, poly) in polys.iter_mut().enumerate() {
-            if i == outer_idx {
-                continue;
-            }
-            let hc = centre(poly);
-            let shift = Vec2::new(per_u.map_or(0.0, |p| ((oc.x - hc.x) / p).round() * p), per_v.map_or(0.0, |p| ((oc.y - hc.y) / p).round() * p));
-            for p in poly.iter_mut() {
-                p.uv += shift;
-            }
-        }
+    // Shift every hole into the window of the outer loop (the first) on periodic surfaces.
+    let mut flat: Vec<Vec<Vec2>> = polys.iter().map(|poly| poly.iter().map(|p| p.uv).collect()).collect();
+    shift_holes(&mut flat, surface);
+    for (p, uv) in polys.iter_mut().flatten().zip(flat.into_iter().flatten()) {
+        p.uv = uv;
     }
-    let (lo, hi) = bounds(&polys);
+    let (lo, hi) = extent(polys.iter().flatten().map(|p| p.uv));
     let scale = |uv: Vec2| Vec2::new(uv.x * m.sx, uv.y * m.sy);
     let scaled: Vec<Vec<Vec2>> = polys.iter().map(|p| p.iter().map(|q| scale(q.uv)).collect()).collect();
     // Interior points for curved surfaces: a grid kept clear of the boundary.
@@ -412,7 +394,7 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
             for i in 0..cols as usize {
                 let uv = Vec2::new(lo.x + hu * (i as f64 + 0.5), lo.y + m.hv * (j as f64 + 0.5));
                 let s = scale(uv);
-                if inside_even_odd(&refs, s)? && !segments.iter().any(|&(a, b)| dist_to_segment(s, a, b) < margin) {
+                if inside_even_odd(&refs, s)? && !segments.iter().any(|&(a, b)| distance_to_segment(s, a, b) < margin) {
                     steiner.push(uv);
                 }
             }
@@ -430,10 +412,8 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
             let idx = cdt.insert(scale(p.uv).to_array())?;
             if idx as usize == gid_of.len() {
                 gid_of.push(p.gid);
-            } else if matches!(surface, Surface::Plane(_)) {
-                shared.insert(idx);
             } else {
-                return Err(BrepError::Tessellation(format!("face {}: two boundary samples coincide in parameter space", f.index())));
+                shared.insert(idx);
             }
             ring.push(idx);
         }
@@ -452,8 +432,13 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
             cdt.insert_constraint(a, ring[(i + 1) % ring.len()])?;
         }
     }
-    let flat: HashMap<u32, Vec2> = polys.iter().zip(&rings).flat_map(|(p, r)| r.iter().zip(p).map(|(&i, q)| (i, q.uv))).collect();
-    for t in cdt.finish()? {
+    let mut flat: HashMap<u32, Vec2> = polys.iter().zip(&rings).flat_map(|(p, r)| r.iter().zip(p).map(|(&i, q)| (i, q.uv))).collect();
+    let mut triangles = cdt.finish()?;
+    for (i, uv) in cut_doubled_diagonals(&mut triangles, &gid_of, &flat)? {
+        gid_of.push(ctx.new_vertex(surface.point(uv.x, uv.y))?);
+        flat.insert(i, uv);
+    }
+    for t in triangles {
         let mut g: Vec<u32> = t.iter().filter_map(|&i| gid_of.get(i as usize).copied()).collect();
         if t.iter().any(|i| shared.contains(i)) {
             let middle = t.iter().filter_map(|i| flat.get(i)).fold(Vec2::ZERO, |s, &p| s + p) * (1.0 / 3.0);
@@ -486,8 +471,26 @@ pub fn tessellate_faces(brep: &Brep, chord: f64) -> Result<Tessellation> {
     if !(chord.is_finite() && chord > 0.0) {
         return Err(BrepError::invalid("chord tolerance must be positive and finite"));
     }
-    let mut ctx =
-        Ctx { brep, chord, mesh: Mesh::default(), owner: Vec::new(), vertex_ids: HashMap::new(), edge_ids: HashMap::new(), twins: twin_edges(brep) };
+    let mut ctx = Ctx {
+        brep,
+        chord,
+        mesh: Mesh::default(),
+        owner: Vec::new(),
+        vertex_ids: HashMap::new(),
+        edge_ids: HashMap::new(),
+        samples: EdgeSamples::new(brep, chord),
+    };
+    // An edge refined for one face can come to cross another's polyline on its other side, so go round
+    // until nothing changes.
+    for _ in 0..MAX_REFINEMENTS {
+        let mut changed = false;
+        for f in brep.face_ids() {
+            changed |= ctx.samples.settle(brep, f).map_err(|e| BrepError::Tessellation(format!("face {}: {e}", f.index())))?;
+        }
+        if !changed {
+            break;
+        }
+    }
     for f in brep.face_ids() {
         tessellate_face(&mut ctx, f)?;
     }

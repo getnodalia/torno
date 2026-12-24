@@ -1,56 +1,71 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Boolean operations on planar solids (milestone M3, experimental).
+//! Boolean operations on solids with planar, cylindrical, conical and spherical faces (milestone M3,
+//! experimental).
 //!
-//! [`boolean`] takes two B-reps bounded by planar faces with straight edges and returns their
-//! regularised union, intersection or difference as a new, validated [`Brep`]. Coplanar faces,
-//! collinear edges and features that touch at an edge or a vertex are ordinary input: nothing
-//! assumes general position, or that anything is parallel to an axis.
+//! [`boolean`] takes two B-reps and returns their regularised union, intersection or difference as a
+//! new, validated [`Brep`]. Faces that coincide, edges that overlap, tangent faces and features that
+//! only touch are ordinary input: nothing assumes general position, or that anything is parallel to
+//! an axis, and planar solids take the same path as curved ones.
 //!
 //! # How it works
 //!
-//! 1. **One pool of points** ([`planar`]). Every vertex of both operands, every crossing of an edge
-//!    of one with a face of the other and every crossing of two edges goes into one pool where
-//!    points within the linear tolerance are the same point. Faces of both operands that lie in
-//!    one plane (either way up) share one plane record. Every later decision is made on pool and
-//!    plane numbers, so all the planes that meet at a point agree about it.
-//! 2. **Arrange each plane** ([`arrange`]). In each plane, the edges of the faces lying in it and the
-//!    segments where the other operand's faces cross them cut the plane into cells. For
-//!    each cell four facts are found: is the material of `a` just above it, just below it, and the
-//!    same for `b`. A face of an operand in this plane answers by its orientation; otherwise a ray
-//!    cast from inside the cell does.
-//! 3. **Select.** The operation is applied to those facts on each side of the cell. The cell
+//! 1. **One pool of points, one record per surface** ([`scene`], [`record`]). Points within the linear
+//!    tolerance of each other are one point, and faces of either operand that lie on one surface
+//!    (either way round) share one record. Every later decision is made on pool and record numbers,
+//!    so all the surfaces that meet at a point agree about it. The seams of the operands' faces
+//!    are parametrisation, not geometry, and are dropped.
+//! 2. **Arcs** ([`arcs`]). Every pair of surfaces is intersected in closed form
+//!    ([`crate::intersect`]). Those curves and the borders of the faces are cut at the points of the
+//!    pool that lie on them. Arcs with the same ends that run along each other are one arc.
+//! 3. **Arrange each surface** ([`cells`]). The arcs in a surface cut it into cells; around a point
+//!    they are ordered by direction and, where they are tangent, by curvature. For each
+//!    cell four facts are found: is the material of `a` just above it, just below it, and the
+//!    same for `b`. A face of an operand on this surface answers by its orientation; otherwise a ray
+//!    cast from the roomiest point of the cell does.
+//! 4. **Select.** The operation is applied to those facts on each side of the cell. The cell
 //!    is boundary of the result exactly when the result has material on one side and not on the other,
-//!    and the outward normal points to the empty side. Coplanar faces with the same or opposite
-//!    orientation need no rule of their own, and films of zero thickness cannot occur.
-//! 4. **Pair and merge.** Around every segment the cells of the result are paired across the
-//!    material between them, so each side of a face has exactly one neighbour and the shells are
-//!    always manifold. Two cells of one plane that are each other's neighbour are one face, so the
-//!    edge between them is never made: coplanar pieces come out merged, with holes where they belong.
-//! 5. **Assemble** ([`assemble`]). Pieces that only touch along an edge or at a point become
+//!    and the outward normal points to the empty side. Coincident faces with the same or opposite
+//!    orientation need no rule of their own. Where two *different* surfaces run within the tolerance
+//!    of each other all over a cell (a tangent sliver), one of them stands for both.
+//! 5. **Pair and merge** ([`cells`], [`sheet`]). Around every arc the cells of the result are paired
+//!    across the material between them, so each side of a face has exactly one neighbour and the
+//!    shells are always manifold. Two cells of one surface that are each other's neighbour are one
+//!    face, so the arc between them is never an edge.
+//! 6. **Seams** ([`seam`]). A face that goes all the way round a cylinder, cone or sphere is cut
+//!    along a meridian, and one that holds a pole is given an edge to it, which is the form the rest of
+//!    the crate builds and checks.
+//! 7. **Assemble** ([`assemble`]). Pieces that only touch along an edge or at a point become
 //!    separate solids, and a solid that touches itself has coincident but distinct edges and
-//!    vertices there. Straight runs of edges are merged, and shells are sorted into solids and
-//!    voids by volume and containment.
-//! 6. **Check.** The result goes through [`Brep::validate`]; a result that fails is an error, never a
+//!    vertices there. Shells are sorted into solids and voids by volume and containment.
+//! 8. **Check.** The result goes through [`Brep::validate`]; a result that fails is an error, never a
 //!    returned solid.
 //!
 //! # Limits
 //!
-//! * Curved faces and curved edges are refused as unsupported.
+//! * Two surfaces whose intersection has no closed form in [`crate::intersect`] are refused as
+//!   unsupported as soon as faces on them are near each other: cylinders with crossing axes, a sphere
+//!   or a cone off the axis of a cylinder or cone, a plane that cuts a cone in a parabola or
+//!   hyperbola, and two cones. Torus and NURBS faces are refused.
 //! * An operand that does not pass [`Brep::validate`] is refused.
 //! * An empty result (nothing in common, or everything cut away) is an error, because a `Brep`
 //!   without a solid is not valid.
 //! * Decisions compare distances with the linear tolerance. Features near that size (gaps, steps
 //!   or slivers of a few tolerances, faces tilted against each other by about the tolerance over
-//!   their length) are snapped together or refused.
+//!   their length, contacts that are almost but not quite tangent) are snapped together or refused.
 //! * The solids inside one operand must not overlap each other; that is not checked.
 
 use crate::error::{BrepError, Result};
 use crate::tol::Tolerance;
 use crate::topology::Brep;
 
-mod arrange;
+mod arcs;
 mod assemble;
-mod planar;
+mod cells;
+mod record;
+mod scene;
+mod seam;
+mod shape;
+mod sheet;
 
 /// Which boolean operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,13 +92,13 @@ impl BooleanOp {
 /// `a op b`, as one B-rep holding every solid of the result. See the [module
 /// documentation](self) for how it works and what is refused.
 pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<Brep> {
-    let mut scene = planar::Scene::read(a, b, tol)?;
-    let layouts = arrange::intersect(&mut scene)?;
-    let (faces, mates) = arrange::select(&scene, &layouts, op)?;
+    let mut scene = scene::Scene::read(a, b, tol)?;
+    let (arcs, layouts) = arcs::intersect_operands(&mut scene)?;
+    let (faces, uses) = cells::select(&scene, &arcs, &layouts, op)?;
     if faces.is_empty() {
         return Err(BrepError::degenerate("the result of the operation is empty"));
     }
-    let out = assemble::assemble(&scene, &faces, &mates)?;
+    let out = assemble::assemble(&scene, &faces, sheet::Sheet::new(&scene, &arcs, &faces, &uses)?)?;
     let report = out.validate(tol);
     if !report.is_valid() {
         return Err(BrepError::topology(format!("the boolean result is not a valid solid:\n{report}")));
