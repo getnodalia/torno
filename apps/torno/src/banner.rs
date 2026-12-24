@@ -1,4 +1,4 @@
-//! The loading banner over the setup's frames: Torno's portrait on a photograph of a mechanic at
+//! The loading banner over the setup's frames: Torno's icon on a photograph of a mechanic at
 //! work, with the step that runs (`torno_ui_egui::starting`). The Nodalia apps share it.
 
 use nodalia_splash::{Colors, Progress, Splash};
@@ -7,8 +7,8 @@ use torno_ui_egui::starting::Starting;
 const BACKDROP: &[u8] = include_bytes!("../../../assets/branding/splash/torno.jpg");
 /// Who made the photograph, as the banner prints it.
 const CREDIT: &str = "Lewis Hine, 1920";
-/// The portrait's side in pixels, twice its size on the banner.
-const ICON: u32 = 256;
+/// The icon's side in pixels, twice its size on the banner.
+const ICON: usize = 256;
 
 /// The banner; its colours are the theme's when it is drawn ([`show`]). It stays at least `stay`
 /// seconds, as chosen in Preferences.
@@ -18,13 +18,11 @@ pub fn new(stay: u64) -> Splash {
         0 => splash,
         seconds => splash.with_min_visible(std::time::Duration::from_secs(seconds.min(10))),
     };
-    match crate::app_icon::rgba(ICON as usize) {
-        Ok(rgba) => splash.with_icon_rgba(rgba, ICON, ICON),
-        Err(e) => {
-            log::warn!("loading banner icon: {e}");
-            splash
-        }
+    let icon = crate::chosen_icon().picture(ICON);
+    if icon.width == 0 {
+        return splash;
     }
+    splash.with_icon_rgba(icon.rgba, icon.width, icon.height)
 }
 
 /// One frame of the banner, in the theme the preferences applied.

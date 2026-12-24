@@ -245,7 +245,7 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             );
             let bar = TitleBar {
                 app: "Torno",
-                icon: app_mark_texture(ui.ctx()),
+                icon: app_mark_texture(ui.ctx(), 24.0),
                 documents: &documents,
                 active,
                 labels: TitleLabels {
@@ -371,22 +371,11 @@ fn publish_title_targets(targets: &[(nodalia_theme::engineering::TitleAction, Re
     }
 }
 
-/// Torno's icon as a texture, made once per context (the title bar and Home draw it).
-pub(crate) fn app_mark_texture(ctx: &egui::Context) -> Option<egui::TextureId> {
-    const SIDE: usize = 128;
-    let id = egui::Id::unique("torno_app_mark");
-    let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).or_else(|| {
-        let rgba = app_icon::rgba(SIDE).ok()?;
-        let image = egui::ColorImage::from_rgba_unmultiplied([SIDE, SIDE], &rgba);
-        let texture = ctx.load_texture("torno_app_mark", image, egui::TextureOptions::LINEAR);
-        ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
-        Some(texture)
-    });
-    texture.map(|texture| texture.id())
+/// Torno's icon at `points` (the title bar, Home and About draw it), drawn at that size so it stays
+/// sharp; made once per size.
+pub(crate) fn app_mark_texture(ctx: &egui::Context, points: f32) -> Option<egui::TextureId> {
+    nodalia_app_icon::texture(ctx, &nodalia_app_icon::apps::TORNO, nodalia_app_icon::Style::Face, points).map(|icon| icon.id())
 }
-
-#[path = "../../../assets/icons/app/shared/source/app_icon.rs"]
-mod app_icon;
 
 /// File, edit and application actions shared by the in-window and native menus.
 #[derive(Clone, Debug, PartialEq, Eq)]

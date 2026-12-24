@@ -1,6 +1,6 @@
 # Torno brand kit
 
-Torno's mark is its app icon: a drawing of Henry Maudslay in front of a large gear, in a rounded tile.
+Torno's mark is its app icon: the face of Henry Maudslay with a nut for an eye, in a rounded tile.
 The source picture is `assets/icons/app/shared/source/torno-portrait-512.rgba`, and every size is
 made from it, so the desktop, the packages, the web app and these files always show the same image.
 
@@ -22,6 +22,6 @@ The name is set in IBM Plex Sans Bold (SIL Open Font License 1.1, `crates/look/f
 
 ## Name and licence
 
-The icon and the card are MIT OR Apache-2.0; the source portrait is in the public domain. The name
+The icon and the card are MIT OR Apache-2.0. The name
 Torno identifies the project: if you publish a modified build, give it its own name and icon so
 people don't mistake it for Torno.
