@@ -399,10 +399,14 @@ impl EdgeSamples {
             shift_holes(&mut polygons, &face.surface);
             let views: Vec<&[Vec2]> = polygons.iter().map(Vec::as_slice).collect();
             let Some(found) = crossing_segments(&views, MAX_PAIRS)? else { return Ok(changed) };
+            // The chords of a thin loop can have it inside out without one of them crossing another.
+            let turned = |(k, l): (usize, &&[Vec2])| (polygon_area(l) > 0.0) != (face.same_sense == (k == 0));
+            let inside_out = if found.is_empty() { views.iter().enumerate().position(turned) } else { None };
             // Of two segments that cross, the one whose curve lies farther from the other than its chord does: cutting
             // that one parts them. When both are cut, two circles that touch from inside can stay crossed for ever.
             let stretch = |(k, i): Segment| stretches.get(k).and_then(|s| s.get(i).copied().flatten());
             let mut faults: Vec<Segment> = Vec::new();
+            faults.extend(inside_out.into_iter().flat_map(|k| (0..views[k].len()).map(move |i| (k, i))));
             for (a, b) in found {
                 let mut helps = [false; 2];
                 for (help, (one, other)) in helps.iter_mut().zip([(a, b), (b, a)]) {
