@@ -39,6 +39,8 @@ truck.
 | `cdt` | Constrained Delaunay triangulation with exact predicates |
 | `mesh` | Triangle meshes: area, volume, centroid, watertightness check |
 | `tessellate` | Watertight meshes of a solid, with a chord tolerance |
+| `boolean` | Union, intersection and difference of planar solids, coplanar and touching features included (see below) |
+| `trim`, `imprint` | A curve trimmed to a face; a curve imprinted on a face |
 
 ### The validity checker
 
@@ -46,15 +48,31 @@ truck.
 every edge is used by exactly two coedges of opposite orientation; that loops close and chain
 vertex to vertex; that every edge lies on both of its faces' surfaces (sampled, within the linear
 tolerance); that vertices lie on their edges and faces; that outer loops and holes have the right
-orientation and holes lie inside their outer loop (exact point-in-polygon); that the Euler–Poincaré
+orientation and holes lie inside their outer loop (exact point-in-polygon); that the faces at a
+vertex form one fan (two solids joined at a point need a vertex each); that the Euler–Poincaré
 formula `V − E + F − R = 2 − 2g` holds with an integral genus; that the enclosed volume is
 positive; and that ids, ownership and finite numbers are sound. Each defect class has a test that
-builds a solid, damages it in exactly that way, and expects exactly that finding.
+builds a solid, damages it in exactly that way, and expects exactly that finding. Two vertices at
+one point are an error unless every edge at both is properly shared by two faces: then the boundary
+only touches itself or another solid there, which is a note and not an error.
+
+### Booleans of planar solids
+
+`boolean::boolean(a, b, op, tol)` works on whole planes instead of cutting face against face. All
+vertices and crossings go into one pool of points, each plane that holds a face is divided into
+cells by every edge and crossing in it, and for each cell the kernel asks whether the material of
+`a` and of `b` is just above and just below. The operation applied to those four answers says
+whether the cell is boundary of the result. So coplanar faces, collinear edges and contacts at an
+edge or a vertex need no special rules; coplanar pieces and collinear edges come out merged. Around
+an edge where more than two faces meet, faces are paired across the material between them, so shells
+are always manifold: pieces that only touch are separate solids, and a solid that touches itself has
+coincident but distinct edges and vertices there. Results can have several solids, cavities and
+faces with holes, and so can the operands.
 
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-81 unit tests, 7 in `tests/check.rs`, 11 in `tests/edit.rs`, 6 in `tests/boolean.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+162 tests: 81 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 15 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 11 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -70,7 +88,8 @@ tolerance on the cases tested. It does not mean proved.
 | Euler characteristic and genus of every constructor | by hand (sphere V=1 E=1 F=2; torus V=1 E=2 F=1, genus 1) | exact |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
 | Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
-| Booleans of planar solids | two boxes offset in all three axes (closed-form volumes of union, intersection and both differences); a slot through a stock; a box turned 30 degrees against a box (volume from Sutherland-Hodgman clipping times the z overlap); 40 seeded random turned boxes times three operations, 114 results checked and 6 refused (disjoint, or not one piece); refusals for coplanar faces, curved faces and faces with holes. Every result is `validate`-clean with a watertight mesh | volume within `1e-9` (`1e-6` in the random sweep) |
+| Booleans of planar solids | seeded random integer boxes, chained (each result is the next operand), in four placements (two of them turned, two far from the origin or scaled), five operations each: volume, area, number of solids and shells, and (where the boundary does not touch itself) faces and vertices against unit-cell counting, 7,129 results; dense random cell clusters with many contacts, 714 results; right-angled wedges with diagonal faces, 2,075 results; boxes turned at random against clipping by half-spaces, 974 results; plus closed-form cases for flush, touching, hollow and pierced solids. Every result is `validate`-clean with a watertight mesh; none of these was refused (an empty result is an error and is counted apart) | volume and area within `1e-7` relative against cells, volume within `1e-9` relative against clipping |
+| Booleans near the tolerance | the random boxes shifted off the grid by `1e-12` to `1e-3 mm`, 450 operations per offset | no wrong or invalid result; none refused at `4e-7` and below or `1e-5` and above; 38, 9 and 6 of 450 refused at `1e-6`, `2e-6` and `5e-6` |
 | Imprint of a curve on a face | a plane through a box cuts four faces with four shared new vertices (none duplicated); a tilted plane through a cylinder cuts the side (two chords) and both caps; 39 seeded random planes through a box; refusals (a hole, a closed curve) leave the arena equal to the snapshot. Every accepted result is valid, has the same volume, area and centroid, and a watertight mesh | validity clean; volume and area within `1e-10` relative, centroid within `1e-9 mm` |
 | Cutting edges and faces (`split_edge`, `split_face`, `unsplit_edge`, `unsplit_face`) | `Brep::validate`, exact mass properties and watertight tessellation before and after, exact equality of the arena after split then unsplit of an edge (every edge of a box and of a cylinder; 24 random splits unwound in reverse on three solids, six seeds each), mass equality after cutting and merging faces; a mutation check (the inside-the-face test disabled makes the concave-face test fail) | validity clean; volume and area within `1e-10` relative, centroid within `1e-9 mm`; a sweep of every chord between every two vertices of three solids, on every face (accepted ones valid and mass-preserving, refused ones leave the B-rep identical) |
 | Surface/surface intersection (analytic pairs) | every returned curve sampled and projected on both surfaces with `Surface::closest_point`; radii and semi-axes against closed forms (cylinder cut at 45° has semi-axes `r√2` and `r`); a seeded random sweep of 600 placements | every sample within `1e-9`; classification (empty, point, tangent, coincident) checked at the exact thresholds |
@@ -81,20 +100,23 @@ tolerance on the cases tested. It does not mean proved.
 ## Scoreboard: Torno's kernel ladder
 
 `tests/ladder.rs` builds tiers 01 and 02 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 31; this crate passes 5
-(box, cylinder, cone, frustum, torus). It makes a sphere with two faces where the ladder wants one,
-and passes no boolean case yet: they need coplanar and touching faces, curved faces or faces with
-holes. The test's list of passing cases only grows.
+crate alone and grades them as the ladder does. The current kernel passes all 31; this crate passes 13:
+
+- 01-primitives: box, cylinder, cone, frustum, torus (001-004, 006). It makes a sphere with two faces
+  where the ladder wants one.
+- 02-booleans: the eight cases whose operands are all planar (001-004, 015, 016, 019, 020). The other
+  17 have a cylinder, sphere or other curved face and are refused.
+
+The test's list of passing cases only grows.
 
 ## What does not exist, or is limited
 
-- **Booleans only for planar solids in general position.** `boolean::boolean` does union,
-  intersection and difference of two straight-edged planar solids without holes, when no faces are
-  coplanar and nothing touches at a vertex or edge; the result must be one connected solid (a
-  disjoint union, a difference that cuts the stock in two or leaves a cavity, and an empty
-  intersection are errors). No curved faces, no degenerate classes (ladder tier 02 is **not** passed
-  by this kernel), no healing of the extra coplanar pieces. Edges and faces can be cut and the cuts
-  undone (`topology::edit`), only along a chord between two
+- **Booleans only for planar solids.** Every face must be planar and every edge straight; anything
+  curved is refused as unsupported. An empty result is an error, because a `Brep` without a solid is
+  not valid. Steps, gaps, slivers and tilts of about the linear tolerance (`1e-6` to `1e-5 mm`) may be
+  snapped together or refused. The solids inside one operand must not overlap; that is not checked.
+  There is no healing, and faces of the result do not say which operand they came from.
+- Edges and faces can be cut and the cuts undone (`topology::edit`), only along a chord between two
   vertices that each occur once on its outer loop, and only a chord whose interior is checked at
   sampled points (on the surface, inside the face, clear of the boundary), not proved. Surface/surface
   intersection exists for the analytic pairs in `intersect` only: it returns whole curves, not curves
@@ -116,7 +138,7 @@ holes. The test's list of passing cases only grows.
 - The tessellation deviation bound is measured, not proved: the grid step is derived from the
   sagitta of a circle of the surface's largest radius, times safety factors found by experiment
   (`GRID_SAFETY`, `TORUS_SHRINK`). Do not rely on it for surfaces outside the tested set.
-- Performance has not been measured at all.
+- Performance is not tracked by any benchmark.
 - Single-threaded; no incremental or parallel anything.
 
 ## Maturity
@@ -143,7 +165,7 @@ exists yet.
 | Cutting edges and faces | experimental | validity, mass and round-trip tests on three solids; faces with holes are supported (each hole goes to the side it lies on); closed chords refused; the chord-inside-the-face check is sampled, not proved |
 | Trimming a curve to a face (`trim`, `region`) | experimental | sampled (at least 512 points) and refined against the real edges, so crossings are on the edge to the linear tolerance; a piece shorter than the sample spacing or a tangential touch can be missed; a curve along a boundary edge is refused; checked on boxes, a cylinder seam, a plate with a hole and 300 random lines against an analytic clip |
 | Imprint (`Brep::imprint_curve`) | experimental | one curve on one face at a time; pieces must join two distinct vertices on the outer loop (closed curves, pieces ending on a hole or inside the face are refused, leaving the B-rep unchanged); checked on a box, a cylinder (side cut twice, caps once) and 39 random planes through a box |
-| Booleans (`boolean::boolean`) | experimental | planar straight-edged solids without holes, in general position, single-shell results only; checked against closed forms and 114 seeded random turned-box pairs (all three operations) against polygon clipping; the degenerate classes are refused or untested |
+| Booleans (`boolean::boolean`) | experimental | planar straight-edged solids only, coplanar and touching features included; checked on about 10,900 seeded random results against cell counting and half-space clipping; never used on a real model, curved faces refused |
 | Intersection (surface/surface) | experimental | closed form for plane, sphere, cylinder and cone pairs listed in `intersect`; whole curves only; torus, NURBS and general space curves refused |
 | Fillets, chamfers, shells, drafts, offsets | not implemented | |
 | Sweeps, lofts | not implemented | |

@@ -10,7 +10,10 @@
 //!
 //! 1. **Ownership**: every coedge, loop, face and shell is held by exactly the container that
 //!    claims it, and every face is in a shell and every shell in a solid.
-//! 2. **Vertices**: finite, no two within the linear tolerance of each other.
+//! 2. **Vertices**: finite, used, no two within the linear tolerance of each other (except where the
+//!    boundary only touches itself or another solid: two vertices whose edges are all properly
+//!    shared by two faces are two sheets meeting at a point, which is a note), and
+//!    the faces at a vertex form a single fan.
 //! 3. **Edges**: the curve at `t0` and `t1` is at the start and end vertex within tolerance, the
 //!    edge has length, it does not wrap its (periodic) curve more than once, and an edge joining
 //!    two distinct vertices is not closed in space.
@@ -124,6 +127,7 @@ impl Brep {
         check_edges(self, tol, &mut r);
         check_edge_use(self, &mut r);
         check_loops(self, &mut r);
+        check_fans(self, &mut r);
         for f in self.face_ids() {
             check_face(self, f, tol, &mut r);
         }
@@ -183,10 +187,16 @@ fn check_vertices(b: &Brep, tol: &Tolerance, r: &mut Report) {
     let key = |p: Vec3| ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64, (p.z / cell).floor() as i64);
     let mut grid: HashMap<(i64, i64, i64), Vec<(usize, Vec3)>> = HashMap::new();
     let mut used: HashSet<usize> = HashSet::new();
-    for e in b.edge_ids() {
+    // Vertices of an edge that is not shared by exactly two coedges.
+    let mut loose: HashSet<usize> = HashSet::new();
+    for (e, uses) in b.edge_ids().zip(b.edge_uses()) {
         if let Ok(edge) = b.edge(e) {
-            used.insert(edge.start.index());
-            used.insert(edge.end.index());
+            for v in [edge.start.index(), edge.end.index()] {
+                used.insert(v);
+                if uses.len() != 2 {
+                    loose.insert(v);
+                }
+            }
         }
     }
     for v in b.vertex_ids() {
@@ -205,8 +215,14 @@ fn check_vertices(b: &Brep, tol: &Tolerance, r: &mut Report) {
                 for dz in -1..=1 {
                     if let Some(list) = grid.get(&(kx + dx, ky + dy, kz + dz)) {
                         for &(o, q) in list {
-                            if tol.same_point(p, q) {
-                                r.error(format!("vertices {o} and {} are the same point within {:e}", v.index(), tol.linear));
+                            if !tol.same_point(p, q) {
+                                continue;
+                            }
+                            let message = format!("vertices {o} and {} are the same point within {:e}", v.index(), tol.linear);
+                            if [o, v.index()].iter().all(|i| used.contains(i) && !loose.contains(i)) {
+                                r.note(format!("{message}: the boundary touches itself there"));
+                            } else {
+                                r.error(message);
                             }
                         }
                     }
@@ -288,6 +304,43 @@ fn check_loops(b: &Brep, r: &mut Report) {
                 ));
             }
         }
+    }
+}
+
+/// The coedges leaving a vertex must be joined into one fan by the edges between their faces.
+/// Two fans at one vertex (two cones tip to tip) are a non-manifold point.
+fn check_fans(b: &Brep, r: &mut Report) {
+    let mut next: Vec<Option<usize>> = vec![None; b.coedge_count()];
+    for l in b.loop_ids() {
+        let Ok(lp) = b.loop_(l) else { continue };
+        for (i, c) in lp.coedges.iter().enumerate() {
+            if let (Some(slot), Some(n)) = (next.get_mut(c.index()), lp.coedges.get((i + 1) % lp.coedges.len())) {
+                *slot = Some(n.index());
+            }
+        }
+    }
+    let mut parent: Vec<usize> = (0..b.coedge_count()).collect();
+    for uses in b.edge_uses() {
+        let [c, d] = uses[..] else { return }; // reported by the edge check, and no fan can be judged
+        for (one, other) in [(c.index(), d.index()), (d.index(), c.index())] {
+            // One coedge leaves the vertex its partner arrives at.
+            let Some(after) = next.get(other).copied().flatten() else { continue };
+            let (x, y) = (find(&mut parent, one), find(&mut parent, after));
+            if let Some(slot) = parent.get_mut(x) {
+                *slot = y;
+            }
+        }
+    }
+    let mut fans: HashMap<usize, HashSet<usize>> = HashMap::new();
+    for c in b.coedge_ids() {
+        if let Ok(v) = b.coedge_start(c) {
+            fans.entry(v.index()).or_default().insert(find(&mut parent, c.index()));
+        }
+    }
+    let mut bad: Vec<(usize, usize)> = fans.into_iter().map(|(v, set)| (v, set.len())).filter(|&(_, n)| n > 1).collect();
+    bad.sort_unstable();
+    for (v, n) in bad {
+        r.error(format!("vertex {v} joins {n} separate fans of faces (each needs a vertex of its own)"));
     }
 }
 

@@ -20,8 +20,21 @@ use nodalia_brep::{BrepError, Frame, Tolerance, Vec2, Vec3, build, mass, tessell
 use std::f64::consts::{PI, TAU};
 
 /// The cases that pass today, by ladder id.
-const PASSING: &[&str] =
-    &["01-primitives/001-box", "01-primitives/002-cylinder", "01-primitives/003-cone", "01-primitives/004-frustum", "01-primitives/006-torus"];
+const PASSING: &[&str] = &[
+    "01-primitives/001-box",
+    "01-primitives/002-cylinder",
+    "01-primitives/003-cone",
+    "01-primitives/004-frustum",
+    "01-primitives/006-torus",
+    "02-booleans/001-coincident-face-join",
+    "02-booleans/002-coplanar-overlap-join",
+    "02-booleans/003-pocket-flush-with-top",
+    "02-booleans/004-edge-on-edge-no-overlap",
+    "02-booleans/015-knife-edge-wedge-cut",
+    "02-booleans/016-v-groove-pinches-bottom-to-line",
+    "02-booleans/019-notch-flush-with-end-face",
+    "02-booleans/020-part-back-wall",
+];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
 

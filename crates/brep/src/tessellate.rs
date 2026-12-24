@@ -25,14 +25,15 @@
 //! ([`BrepError::Unsupported`]).
 
 use crate::cdt::Cdt;
+use crate::curve::Curve;
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec2};
 use crate::mesh::Mesh;
 use crate::surface::Surface;
 use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
 use crate::uv::{LoopUv, inside_even_odd, loop_uv};
-use std::collections::HashMap;
-use std::f64::consts::FRAC_PI_4;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::f64::consts::{FRAC_PI_4, TAU};
 
 /// Most interior grid points per face.
 const MAX_GRID_POINTS: usize = 60_000;
@@ -48,6 +49,8 @@ struct Ctx<'a> {
     owner: Vec<FaceId>,
     vertex_ids: HashMap<VertexId, u32>,
     edge_ids: HashMap<EdgeId, Vec<u32>>,
+    /// Straight edges with the same two ends as another (a solid that touches itself along an edge).
+    twins: HashSet<EdgeId>,
 }
 
 impl Ctx<'_> {
@@ -73,7 +76,11 @@ impl Ctx<'_> {
             return Ok(ids.clone());
         }
         let edge = self.brep.edge(e)?;
-        let ts = edge.curve.sample_params(edge.t0, edge.t1, self.chord)?;
+        let mut ts = edge.curve.sample_params(edge.t0, edge.t1, self.chord)?;
+        if self.twins.contains(&e) {
+            // A middle point of its own keeps the mesh edges of coincident edges apart.
+            ts = vec![edge.t0, 0.5 * (edge.t0 + edge.t1), edge.t1];
+        }
         let mut ids = Vec::with_capacity(ts.len());
         let last = ts.len().saturating_sub(1);
         for (i, &t) in ts.iter().enumerate() {
@@ -222,6 +229,102 @@ fn polygon(ctx: &mut Ctx, surface: &Surface, uv: &LoopUv, gids: &[u32], metric_h
     Ok(poly)
 }
 
+/// One pass of a loop through a point that the boundary of the face passes several times. The
+/// passes may belong to different vertices, so a triangle there takes the vertex of the sector it is in.
+struct Pass {
+    gid: u32,
+    at: Vec2,
+    /// The neighbours along the boundary, such that the face lies counter-clockwise from the first to the second.
+    first: Vec2,
+    second: Vec2,
+}
+
+impl Pass {
+    /// Whether `p` is in this pass's sector of the face.
+    fn faces(&self, p: Vec2) -> bool {
+        let base = self.first - self.at;
+        let turn = |q: Vec2| {
+            let d = q - self.at;
+            let a = base.cross(d).atan2(base.dot(d));
+            if a < 0.0 { a + TAU } else { a }
+        };
+        turn(p) < turn(self.second)
+    }
+}
+
+fn passes_at(polys: &[Vec<PolyPt>], rings: &[Vec<u32>], shared: &HashSet<u32>, same_sense: bool) -> HashMap<u32, Vec<Pass>> {
+    let mut out: HashMap<u32, Vec<Pass>> = HashMap::new();
+    if shared.is_empty() {
+        return out;
+    }
+    for (poly, ring) in polys.iter().zip(rings) {
+        let n = poly.len();
+        for (i, (p, idx)) in poly.iter().zip(ring).enumerate() {
+            if shared.contains(idx) {
+                let (before, after) = (poly[(i + n - 1) % n].uv, poly[(i + 1) % n].uv);
+                let (first, second) = if same_sense { (after, before) } else { (before, after) };
+                out.entry(*idx).or_default().push(Pass { gid: p.gid, at: p.uv, first, second });
+            }
+        }
+    }
+    out
+}
+
+/// Two mesh edges with the same ends can only be told apart when one of them has a point of its
+/// own. A solid that touches itself can have a diagonal inside a plane face between the same two
+/// vertices as an edge or a diagonal elsewhere: such diagonals are cut at their middle.
+fn cut_repeated_diagonals(ctx: &mut Ctx) -> Result<()> {
+    let mut uses: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+    for (i, t) in ctx.mesh.triangles.iter().enumerate() {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            uses.entry((a.min(b), a.max(b))).or_default().push(i);
+        }
+    }
+    let repeated: Vec<((u32, u32), Vec<FaceId>)> = uses
+        .into_iter()
+        .filter(|(_, tris)| tris.len() > 2)
+        .map(|(e, tris)| {
+            let mut faces: Vec<FaceId> = tris.iter().filter_map(|&i| ctx.owner.get(i).copied()).collect();
+            faces.sort_unstable();
+            (e, faces.chunk_by(PartialEq::eq).filter(|c| c.len() == 2).map(|c| c[0]).collect())
+        })
+        .collect();
+    for ((a, b), faces) in repeated {
+        for f in faces {
+            if !matches!(ctx.brep.face(f)?.surface, Surface::Plane(_)) {
+                continue;
+            }
+            let (Some(&p), Some(&q)) = (ctx.mesh.vertices.get(a as usize), ctx.mesh.vertices.get(b as usize)) else { continue };
+            let middle = ctx.new_vertex(p.lerp(q, 0.5))?;
+            for i in 0..ctx.mesh.triangles.len() {
+                let t = ctx.mesh.triangles[i];
+                if ctx.owner[i] != f {
+                    continue;
+                }
+                let Some(k) = (0..3).find(|&k| (t[k], t[(k + 1) % 3]) == (a, b) || (t[k], t[(k + 1) % 3]) == (b, a)) else { continue };
+                let (x, y, z) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+                ctx.mesh.triangles[i] = [x, middle, z];
+                ctx.mesh.triangles.push([middle, y, z]);
+                ctx.owner.push(f);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The straight edges that join the same two vertices as another straight edge.
+fn twin_edges(brep: &Brep) -> HashSet<EdgeId> {
+    let mut by_ends: HashMap<(VertexId, VertexId), Vec<EdgeId>> = HashMap::new();
+    for e in brep.edge_ids() {
+        if let Ok(edge) = brep.edge(e)
+            && matches!(edge.curve, Curve::Line(_))
+        {
+            by_ends.entry((edge.start.min(edge.end), edge.start.max(edge.end))).or_default().push(e);
+        }
+    }
+    by_ends.into_values().filter(|list| list.len() > 1).flatten().collect()
+}
+
 fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     let ab = b - a;
     let len2 = ab.dot(ab);
@@ -308,17 +411,25 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
     let (slo, shi) = (scale(lo), scale(hi));
     let mut cdt = Cdt::new(slo.to_array(), shi.to_array())?;
     let mut gid_of: Vec<u32> = Vec::new();
-    let mut ring_starts: Vec<usize> = Vec::new();
+    // The points each loop runs through, and the points passed more than once.
+    let mut rings: Vec<Vec<u32>> = Vec::new();
+    let mut shared: HashSet<u32> = HashSet::new();
     for poly in &polys {
-        ring_starts.push(gid_of.len());
+        let mut ring = Vec::with_capacity(poly.len());
         for p in poly {
-            let idx = cdt.insert(scale(p.uv).to_array())? as usize;
-            if idx != gid_of.len() {
+            let idx = cdt.insert(scale(p.uv).to_array())?;
+            if idx as usize == gid_of.len() {
+                gid_of.push(p.gid);
+            } else if matches!(surface, Surface::Plane(_)) {
+                shared.insert(idx);
+            } else {
                 return Err(BrepError::Tessellation(format!("face {}: two boundary samples coincide in parameter space", f.index())));
             }
-            gid_of.push(p.gid);
+            ring.push(idx);
         }
+        rings.push(ring);
     }
+    let passes = passes_at(&polys, &rings, &shared, face.same_sense);
     for s in &steiner {
         let idx = cdt.insert(scale(*s).to_array())? as usize;
         if idx != gid_of.len() {
@@ -326,15 +437,22 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
         }
         gid_of.push(ctx.new_vertex(surface.point(s.x, s.y))?);
     }
-    for (r, poly) in polys.iter().enumerate() {
-        let base = ring_starts.get(r).copied().unwrap_or(0);
-        let n = poly.len();
-        for i in 0..n {
-            cdt.insert_constraint((base + i) as u32, (base + (i + 1) % n) as u32)?;
+    for ring in &rings {
+        for (i, &a) in ring.iter().enumerate() {
+            cdt.insert_constraint(a, ring[(i + 1) % ring.len()])?;
         }
     }
+    let flat: HashMap<u32, Vec2> = polys.iter().zip(&rings).flat_map(|(p, r)| r.iter().zip(p).map(|(&i, q)| (i, q.uv))).collect();
     for t in cdt.finish()? {
-        let g: Vec<u32> = t.iter().filter_map(|&i| gid_of.get(i as usize).copied()).collect();
+        let mut g: Vec<u32> = t.iter().filter_map(|&i| gid_of.get(i as usize).copied()).collect();
+        if t.iter().any(|i| shared.contains(i)) {
+            let middle = t.iter().filter_map(|i| flat.get(i)).fold(Vec2::ZERO, |s, &p| s + p) * (1.0 / 3.0);
+            for (slot, i) in g.iter_mut().zip(&t) {
+                if let Some(pass) = passes.get(i).and_then(|list| list.iter().find(|p| p.faces(middle))) {
+                    *slot = pass.gid;
+                }
+            }
+        }
         let [a, b, c] = g[..] else { return Err(BrepError::Tessellation("triangle index out of range".into())) };
         if a == b || b == c || c == a {
             continue; // collapsed onto a pole
@@ -358,10 +476,12 @@ pub fn tessellate_faces(brep: &Brep, chord: f64) -> Result<Tessellation> {
     if !(chord.is_finite() && chord > 0.0) {
         return Err(BrepError::invalid("chord tolerance must be positive and finite"));
     }
-    let mut ctx = Ctx { brep, chord, mesh: Mesh::default(), owner: Vec::new(), vertex_ids: HashMap::new(), edge_ids: HashMap::new() };
+    let mut ctx =
+        Ctx { brep, chord, mesh: Mesh::default(), owner: Vec::new(), vertex_ids: HashMap::new(), edge_ids: HashMap::new(), twins: twin_edges(brep) };
     for f in brep.face_ids() {
         tessellate_face(&mut ctx, f)?;
     }
+    cut_repeated_diagonals(&mut ctx)?;
     Ok(Tessellation { mesh: ctx.mesh, triangle_face: ctx.owner })
 }
 
