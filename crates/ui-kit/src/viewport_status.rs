@@ -6,11 +6,12 @@ mod summary;
 pub use presentation::StatusPresentation;
 pub use summary::viewport_status_summary;
 
+use crate::container::Area;
 use crate::type_face::semibold;
 use crate::{BackingTooltipExt as _, Button, Container, Surface, icons};
 use egui::{
-    Align, Align2, Area, Color32, Context, FontId, Frame, Id, Layout, Margin, Order, Rect, Response, RichText, Role, Sense, StrokeKind, TextWrapMode,
-    Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Order, Rect, Response, RichText, Role, Sense, StrokeKind, TextWrapMode, Ui,
+    WidgetInfo, pos2, vec2,
 };
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_count, publish_rect, publish_target};

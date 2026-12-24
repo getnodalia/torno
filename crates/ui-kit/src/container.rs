@@ -4,6 +4,8 @@
 //! workspace layout of the moment. Nothing else in the application may build one of egui's hosts,
 //! so that no window forgets the layout, the blocked input or the blur.
 use crate::frame::Side;
+/// The area type behind a [`Container`], for the hosts that adjust one before showing it.
+pub(crate) use egui::Area;
 use egui::menu::SubMenu;
 use egui::{
     CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Margin, Order, Painter, Panel, Rect, Shape, Stroke, StrokeKind, Ui,

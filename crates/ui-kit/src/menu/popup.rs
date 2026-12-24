@@ -2,7 +2,7 @@
 use super::{Menu, MenuItem, flyout};
 use crate::{Container, Surface};
 use egui::menu::{MenuConfig, SubMenu, SubMenuButton, is_in_menu};
-use egui::{Id, InnerResponse, Popup, PopupCloseBehavior, RectAlign, Response, Ui, WidgetText};
+use egui::{Id, InnerResponse, PopupCloseBehavior, RectAlign, Response, Ui, WidgetText};
 
 /// Where a menu opens from its button.
 #[derive(Clone, Copy, PartialEq)]
@@ -84,7 +84,7 @@ fn open<R>(ui: &mut Ui, from: From, button: impl FnOnce(&mut Ui, bool) -> Respon
 
     let in_menu = is_in_menu(ui);
     let response = button(ui, in_menu);
-    let id = if in_menu { SubMenu::id_from_widget_id(response.id) } else { Popup::default_response_id(&response) };
+    let id = if in_menu { SubMenu::id_from_widget_id(response.id) } else { egui::Popup::default_response_id(&response) };
     let press = Press::new(ui, &response, id);
     let rows = |ui: &mut Ui| {
         press.keep(ui);

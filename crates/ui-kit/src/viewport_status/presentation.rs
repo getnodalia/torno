@@ -1,7 +1,7 @@
 //! What stays from a frame to the next: the card that is open and who has the keyboard.
 use super::StatusItem;
 use crate::{details_control_owns_focus, details_field_owns_focus, dismiss_details_popups};
-use egui::{Context, Id, Popup};
+use egui::{Context, Id};
 
 #[derive(Default)]
 pub struct StatusPresentation {
@@ -113,7 +113,7 @@ impl StatusPresentation {
 
     fn close_list(&mut self, ctx: &Context) {
         if let Some(id) = self.popup.take() {
-            Popup::close_id(ctx, id);
+            egui::Popup::close_id(ctx, id);
         }
     }
 
@@ -139,7 +139,7 @@ impl StatusPresentation {
 
     /// Gives the keyboard back to `control` if it opened the card that was closed.
     pub(super) fn give_back(&mut self, ctx: &Context, control: Id) {
-        if self.returning && self.opener == Some(control) && !Popup::is_any_open(ctx) {
+        if self.returning && self.opener == Some(control) && !egui::Popup::is_any_open(ctx) {
             ctx.memory_mut(|memory| memory.request_focus(control));
             self.returning = false;
         }

@@ -11,10 +11,11 @@ pub use preview::*;
 pub use scroll::*;
 pub use tab::*;
 
+use crate::container::Area;
 use crate::frame::Side;
 use crate::{Container, Surface};
 use egui::accesskit::Role;
-use egui::{Area, Color32, Context, Frame, Id, LayerId, Order, Rect, Sense, Ui, UiBuilder, vec2};
+use egui::{Color32, Context, Frame, Id, LayerId, Order, Rect, Sense, Ui, UiBuilder, vec2};
 use std::f32::consts::FRAC_1_SQRT_2;
 use torno_theme::Tokens;
 

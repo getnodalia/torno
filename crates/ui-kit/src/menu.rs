@@ -75,7 +75,7 @@ impl Menu {
     /// A rule between two groups of rows.
     pub fn separator(ui: &mut Ui) {
         let t = Tokens::get();
-        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.space_10), Sense::hover());
+        let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.space_10 + 1.0), Sense::hover());
         ui.painter().hline(line.x_range().shrink(t.space_8), line.center().y, t.tertiary_border(t.dialog_rule));
     }
 

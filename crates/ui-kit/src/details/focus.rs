@@ -1,6 +1,6 @@
 //! Which of what the details show has the keyboard, for who shares Escape and the focus with
 //! them. It is noted as they are drawn and asked for in the next frame, before they are again.
-use egui::{Context, Id, Popup, Rect, Response, Ui};
+use egui::{Context, Id, Rect, Response, Ui};
 
 #[derive(Clone, Default)]
 struct Shown {
@@ -65,7 +65,7 @@ fn is_in(ctx: &Context, id: Id, rect: Rect) -> bool {
 /// Closes the lists of the details that are open.
 pub fn dismiss_details_popups(ctx: &Context) {
     for popup in shown(ctx).popups {
-        Popup::close_id(ctx, popup);
+        egui::Popup::close_id(ctx, popup);
     }
 }
 

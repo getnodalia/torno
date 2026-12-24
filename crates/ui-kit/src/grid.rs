@@ -31,7 +31,7 @@ pub use source::{CellEditor, CellKind, Edit, Gesture, GridColumn, GridOutput, Gr
 use crate::metrics::table_row_height;
 use crate::{Column, Table, table_custom};
 use draw::Click;
-use egui::{Context, FocusDirection, Id, Popup, Rect, Sense, Ui, vec2};
+use egui::{Context, FocusDirection, Id, Rect, Sense, Ui, vec2};
 use memory::{After, Caret, Editing, Memory, Place, Rows, Spot};
 use torno_theme::Tokens;
 
@@ -189,7 +189,7 @@ impl<S: GridSource> Pass<'_, S> {
         if (in_table || in_edit) && keys::moves(ui) {
             ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
         }
-        if in_table && self.memory.edit.is_none() && !Popup::is_any_open(ctx) {
+        if in_table && self.memory.edit.is_none() && !egui::Popup::is_any_open(ctx) {
             self.keys(ui);
         }
         in_table || in_edit || self.memory.wants_keyboard

@@ -2,7 +2,7 @@
 use super::{StatusAction, StatusItem, StatusKind, StatusPresentation, line_height, parts, pill, place, publish_row, show_card};
 use crate::type_face::semibold;
 use crate::{Button, Container, Menu, MenuItem, Surface, icons};
-use egui::{Context, FontId, Popup, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use egui::{Context, FontId, Rect, Response, Role, Sense, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
 use torno_ui_registry::publish_target;
 use torno_ui_text::{format as text, tr};
@@ -19,7 +19,7 @@ pub fn viewport_status_summary(
     let Some(latest) = items.iter().find(|item| item.id == newest) else { return Vec::new() };
     state.begin(items);
     let mut actions = Vec::new();
-    let was_open = state.popup.is_some_and(|id| Popup::is_id_open(ctx, id));
+    let was_open = state.popup.is_some_and(|id| egui::Popup::is_id_open(ctx, id));
     let container = Container::new(ctx, Surface::ViewportStatus);
     let row = place("viewport_status_summary", free)(&container).show(ctx, |ui| {
         let frame = pill(&container, ctx, Tokens::get().space_4);
@@ -29,7 +29,7 @@ pub fn viewport_status_summary(
             }
             let menu = Menu::button_with(ui, |ui, _| button(ui, latest, items), |ui| list(ui, items, state, &mut actions));
             let button = menu.response;
-            let popup = Popup::default_response_id(&button);
+            let popup = egui::Popup::default_response_id(&button);
             state.popup = Some(popup);
             state.owns(button.id);
             if state.open_key.is_some() {
@@ -37,7 +37,7 @@ pub fn viewport_status_summary(
             }
             state.give_back(ctx, button.id);
             // The list was closed with nothing done in it.
-            if was_open && !Popup::is_id_open(ctx, popup) && actions.is_empty() {
+            if was_open && !egui::Popup::is_id_open(ctx, popup) && actions.is_empty() {
                 button.request_focus();
             }
             if button.clicked() {
@@ -92,7 +92,7 @@ fn button(ui: &mut Ui, latest: &StatusItem, items: &[StatusItem]) -> Response {
         publish_target("viewport_status:summary:attention", place);
     }
     let place = next(vec2(mark, mark));
-    if Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) {
+    if egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&response)) {
         icons::paint_ink_flipped(painter, place, "chevron", t.text_dim);
     } else {
         icons::paint_icon(painter, place, "chevron", 1.0);
