@@ -3,8 +3,9 @@
 
 use super::BooleanOp;
 use super::arcs::{Arc, Arcs};
+use super::index::Tree;
 use super::record::{Path, Record};
-use super::scene::{Face, Scene};
+use super::scene::{Bounds, Scene};
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec3};
 use std::collections::BTreeMap;
@@ -47,10 +48,11 @@ pub(super) fn select(scene: &Scene, arcs: &Arcs, layouts: &super::arcs::Layouts,
     let mut uses = Uses::default();
     // For every arc, the half-edges along it whose left cell bounds the result.
     let mut around: Vec<Vec<Half>> = vec![Vec::new(); arcs.list.len()];
+    let points = scene.pool.tree();
     for (record, layout) in layouts.iter().enumerate() {
         let ids: Vec<usize> = layout.iter().copied().collect();
         let first = 2 * uses.arcs.len();
-        let cells = Cells::new(scene, record, ids.iter().map(|&i| &arcs.list[i]).collect(), op)?;
+        let cells = Cells::new(scene, &points, record, ids.iter().map(|&i| &arcs.list[i]).collect(), op)?;
         for (h, up) in cells.up.iter().enumerate() {
             if let Some(up) = *up {
                 around[ids[h / 2]].push(Half { number: first + h, record, up });
@@ -178,9 +180,12 @@ impl Sets {
 /// Half-edge `2k` runs along arc `k`, `2k + 1` back.
 struct Cells<'a> {
     scene: &'a Scene,
+    /// The points of the scene.
+    points: &'a Tree,
     on: &'a Record,
     record: usize,
     arcs: Vec<&'a Arc>,
+    tree: Tree,
     /// The half-edge that follows in the boundary of the cell on the left.
     next: Vec<usize>,
     /// Turning clockwise about the start point, the next half-edge that starts there.
@@ -222,7 +227,7 @@ struct Hit {
 }
 
 impl<'a> Cells<'a> {
-    fn new(scene: &'a Scene, record: usize, arcs: Vec<&'a Arc>, op: BooleanOp) -> Result<Cells<'a>> {
+    fn new(scene: &'a Scene, points: &'a Tree, record: usize, arcs: Vec<&'a Arc>, op: BooleanOp) -> Result<Cells<'a>> {
         let on = &scene.records[record];
         let n = 2 * arcs.len();
         let mut leaving: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -250,7 +255,8 @@ impl<'a> Cells<'a> {
             cycles += usize::from(cycle[start] == cycles);
         }
         let cells = Sets::new(cycles + 1);
-        let mut out = Cells { scene, on, record, arcs, next, clockwise, fans, cycle, cells, probes: BTreeMap::new(), up: Vec::new() };
+        let tree = Tree::new(arcs.iter().map(|a| a.span.bounds()).collect());
+        let mut out = Cells { scene, points, on, record, arcs, tree, next, clockwise, fans, cycle, cells, probes: BTreeMap::new(), up: Vec::new() };
         out.link(cycles)?;
         out.probe();
         out.classify(op, cycles)?;
@@ -269,7 +275,8 @@ impl<'a> Cells<'a> {
         // of the path that `m` looks to, which is as if the path ran a little to the other side.
         let off = |i: usize| Some((self.at(i) - o).dot(m)).filter(|g| g.abs() > 0.01 * self.scene.tol).unwrap_or(0.0);
         let mut best: Option<(f64, usize, f64)> = None;
-        for (k, arc) in self.arcs.iter().enumerate().filter(|(k, _)| !skip(*k)) {
+        for k in self.tree.across(o, m, self.scene.tol).into_iter().filter(|&k| !skip(k)) {
+            let arc = self.arcs[k];
             let (g0, g1) = (off(arc.from), off(arc.to));
             let mut ts = arc.span.crossings(o, m, g0, g1);
             if own == Some(k) {
@@ -309,19 +316,22 @@ impl<'a> Cells<'a> {
     /// set of arcs is another set of them, or nothing.
     fn link(&mut self, above: usize) -> Result<()> {
         let up = self.on.up();
-        let mut parts = Sets::new(self.scene.pool.len());
-        for a in &self.arcs {
-            parts.join(a.from, a.to);
+        let mut parts = Sets::new(self.arcs.len());
+        let mut at: BTreeMap<usize, usize> = BTreeMap::new();
+        for (k, a) in self.arcs.iter().enumerate() {
+            for end in [a.from, a.to] {
+                parts.join(k, *at.entry(end).or_insert(k));
+            }
         }
         let mut tops: BTreeMap<usize, (f64, usize, f64)> = BTreeMap::new();
         for (k, a) in self.arcs.iter().enumerate() {
             let (h, t) = a.span.highest(up);
-            let top = tops.entry(parts.find(a.from)).or_insert((h, k, t));
+            let top = tops.entry(parts.find(k)).or_insert((h, k, t));
             if h > top.0 {
                 *top = (h, k, t);
             }
         }
-        let part: Vec<usize> = self.arcs.iter().map(|a| parts.find(a.from)).collect();
+        let part: Vec<usize> = (0..self.arcs.len()).map(|k| parts.find(k)).collect();
         for (&name, &(_, k, t)) in &tops {
             let arc = self.arcs[k];
             let mut p = arc.span.point(t);
@@ -350,12 +360,6 @@ impl<'a> Cells<'a> {
         for h in 0..2 * self.arcs.len() {
             sides.entry(self.cells.find(self.cycle[h])).or_default().push(h);
         }
-        // Points where a solid only touches the surface are to be kept away from too.
-        let lone: Vec<Point3> = (0..self.scene.pool.len())
-            .filter(|i| !self.fans.contains_key(i))
-            .map(|i| self.at(i))
-            .filter(|&p| self.on.height(p).abs() <= self.scene.tol)
-            .collect();
         for (cell, mut list) in sides {
             // The longest sides first.
             let length = |h: usize| {
@@ -378,8 +382,12 @@ impl<'a> Cells<'a> {
                 }
                 for along in [0.5 * far, 0.31 * far] {
                     let p = path.point(along);
-                    let sides = self.arcs.iter().map(|a| a.span.closest(p).1);
-                    let room = sides.chain(lone.iter().map(|q| q.distance(p))).fold(along, f64::min);
+                    let room = self.tree.nearest(p, along, self.scene.tol, |k| self.arcs[k].span.closest(p).1);
+                    // Points where a solid only touches the surface are to be kept away from too.
+                    let room = self.points.nearest(p, room, 0.0, |i| {
+                        let lone = !self.fans.contains_key(&i) && self.on.height(self.at(i)).abs() <= self.scene.tol;
+                        if lone { self.at(i).distance(p) } else { f64::INFINITY }
+                    });
                     if best.is_none_or(|b| room > b.0) {
                         best = Some((room, p));
                     }
@@ -394,7 +402,7 @@ impl<'a> Cells<'a> {
     /// Whether operand `k` has material just above and just below a point of the surface.
     fn sides(&self, k: usize, q: Point3) -> Result<Option<(bool, bool)>> {
         let mut hit = None;
-        for f in self.scene.operands[k].faces.iter().filter(|f| f.record == self.record) {
+        for f in self.scene.operands[k].faces.on(self.record) {
             if f.contains(self.on, q)? {
                 let (above, below) = hit.unwrap_or((false, false));
                 hit = Some((above || !f.up, below || f.up));
@@ -407,7 +415,8 @@ impl<'a> Cells<'a> {
     /// cell around `q`, whose sides have the middles `round`; and the number of that surface.
     fn near_sides(&self, k: usize, q: Point3, round: &[Point3]) -> Result<Option<(bool, bool, usize)>> {
         let tol = self.scene.tol;
-        for f in self.scene.operands[k].faces.iter().filter(|f| f.record != self.record) {
+        let at = Bounds::of(std::iter::once(q));
+        for f in self.scene.operands[k].faces.near(&at, tol).filter(|f| f.record != self.record) {
             let other = &self.scene.records[f.record];
             if f.touches(other, q, tol)? && round.iter().all(|&p| other.height(p).abs() <= tol) {
                 let same = other.normal(q).dot(self.on.normal(q)) > 0.0;
@@ -433,8 +442,7 @@ impl<'a> Cells<'a> {
                 }
                 *side = Some((above, below));
             } else {
-                let faces: Vec<&Face> = self.scene.operands[k].faces.iter().collect();
-                let inside = self.scene.inside(q, &faces)?;
+                let inside = self.scene.inside(q, &self.scene.operands[k].faces)?;
                 *side = Some((inside, inside));
             }
         }

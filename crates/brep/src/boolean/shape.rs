@@ -165,11 +165,15 @@ impl Span {
                 }
             }
             Some((c, x, y)) => {
+                let (a, b, e) = (x.dot(m), y.dot(m), (c - o).dot(m));
+                let r = a.hypot(b);
+                if e.abs() > r && (g0 >= 0.0) == (g1 >= 0.0) {
+                    return out; // the plane misses the whole conic
+                }
                 let mut stops = vec![(self.t0, g0)];
                 stops.extend(self.turns(m).into_iter().map(|t| (t, (self.point(t) - o).dot(m))));
                 stops.push((self.t1, g1));
-                let (a, b, e) = (x.dot(m), y.dot(m), (c - o).dot(m));
-                let (r, phase) = (a.hypot(b), b.atan2(a));
+                let phase = b.atan2(a);
                 for w in stops.windows(2) {
                     let ((s, gs), (t, gt)) = (w[0], w[1]);
                     if (gs >= 0.0) == (gt >= 0.0) {

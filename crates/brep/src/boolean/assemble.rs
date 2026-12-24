@@ -2,7 +2,7 @@
 //! From the faces of the result to a B-rep: seams, loops, shells and solids.
 
 use super::cells::{Region, Sets};
-use super::scene::{Face, Rim, Scene};
+use super::scene::{Face, Faces, Rim, Scene};
 use super::seam;
 use super::sheet::Sheet;
 use crate::error::{BrepError, Result};
@@ -135,17 +135,18 @@ fn group_shells(scene: &Scene, faces: &[Region], sheet: &Sheet, out: &Brep, ids:
     }
     // A void belongs to the smallest solid around it.
     solids.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let shapes: Vec<Face> = if voids.is_empty() {
-        Vec::new()
-    } else {
-        faces.iter().zip(rims).map(|(r, rims)| Face::new(r.record, r.up, rims, &scene.records[r.record])).collect()
-    };
+    let mut outer: Vec<Faces> = Vec::new();
+    if !voids.is_empty() {
+        for (_, shells) in &solids {
+            let shape = |&f: &usize| Face::new(faces[f].record, faces[f].up, std::mem::take(&mut rims[f]), &scene.records[faces[f].record]);
+            outer.push(Faces::new(shells[0].iter().map(shape).collect(), scene.records.len()));
+        }
+    }
     for void in voids {
         let probe = faces[void[0]].probe;
         let mut home = None;
-        for (k, (_, shells)) in solids.iter().enumerate() {
-            let outer: Vec<&Face> = shells[0].iter().map(|&f| &shapes[f]).collect();
-            if scene.inside(probe, &outer)? {
+        for (k, solid) in outer.iter().enumerate() {
+            if scene.inside(probe, solid)? {
                 home = Some(k);
                 break;
             }

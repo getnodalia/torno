@@ -94,7 +94,7 @@ their distances from its axis overlap. So a hole drilled down inside a drafted b
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-213 tests: 92 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+217 tests: 96 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -152,8 +152,8 @@ The test's list of passing cases only grows.
   or refused; in the fuzzing behind these tests about one pair in seven that was `1e-6 mm` off tangency was refused.
   The solids inside one operand must not overlap; that is not checked. There is no healing, and faces of the
   result do not say which operand they came from.
-- **Booleans are slow on large models.** Every point is held against every face and every arc of a surface against every other. The
-  first hole in a plate took 3 ms, the 64th 180 ms, in one run on one machine.
+- **The cost of a boolean grows with the whole part,** not with what it changes: the part is read, put together again and
+  checked every time (see [Performance](#performance)).
 - Edges and faces can be cut and the cuts undone (`topology::edit`), only along a chord between two
   vertices that each occur once on its outer loop, and only a chord whose interior is checked at
   sampled points (on the surface, inside the face, clear of the boundary), not proved. Surface/surface
@@ -187,8 +187,30 @@ The test's list of passing cases only grows.
 - The tessellation deviation bound is measured, not proved: the grid step is derived from the
   sagitta of a circle of the surface's largest radius, times safety factors found by experiment
   (`GRID_SAFETY`, `TORUS_SHRINK`). Do not rely on it for surfaces outside the tested set.
-- Performance is not tracked by any benchmark.
+- Performance is measured by hand with one benchmark; no test or CI job watches it.
 - Single-threaded; no incremental or parallel anything.
+
+## Performance
+
+`cargo bench -p nodalia-brep --bench booleans` makes parts with many faces and checks their volumes. Best of three runs, one after
+the other on one shared machine (4 cores, one used), before and after the changes named below:
+
+| | before | after |
+|---|---|---|
+| plate with 16 holes, one boolean each | 290 ms | 65 ms |
+| plate with 64 holes, one boolean each | 4589 ms | 900 ms |
+| one more hole in the plate with 64 | 141 ms | 27 ms |
+| the plate joined to a lid with 64 holes | 324 ms | 68 ms |
+
+- `boolean/index.rs` is a tree of boxes. Faces, points and the arcs on a surface are looked up in it by box, plane, ray or
+  nearest distance, where everything used to be held against everything.
+- A result of a boolean remembers that it passed the checker, with which tolerance, until it is changed; as an operand it is
+  not checked again.
+- The inner integral of the mass properties of plane, cylinder and cone faces has two nodes and not eight, which is exact for
+  them, and circles and ellipses are integrated over longer arcs.
+
+256 holes, one boolean each, took 16.1 s: 18 times the time of 64, for 4 times the booleans on parts with 4 times the faces. About two
+fifths of a boolean is the check of its result.
 
 ## Maturity
 
