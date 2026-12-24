@@ -62,17 +62,24 @@ fn every_dialog_opens_at_the_right_within_its_width_limits() {
     assert!(bad.is_empty(), "{} problems:\n{}", bad.len(), bad.join("\n"));
 }
 
-/// Windows that are not command dialogs: each fits on screen.
+/// Windows that are not command dialogs: each fits on screen, also at the smallest window.
 #[test]
 fn other_windows_fit_on_screen() {
     let mut bad = Vec::new();
-    let opens: [(&str, Value); 3] = [("ui.help", json!({"item": "about"})), ("ui.key", json!({"key": "S"})), ("ui.prefs", json!({"open": true}))];
-    for (m, p) in opens {
-        let mut h = harness();
-        h.call(m, p.clone());
-        h.frames(4);
-        if let Err(e) = check(&mut h, &json!({"windows_fit": {"max_width": 900}})) {
-            bad.push(format!("{m} {p}: {e}"));
+    // Preferences is wider than the rest: a page list and a control and preview pair.
+    let preferences = torno_theme::Tokens::get().form_card_width * 13.0 / 3.0;
+    let opens: [(&str, Value, f32); 3] =
+        [("ui.help", json!({"item": "about"}), 900.0), ("ui.key", json!({"key": "S"}), 900.0), ("ui.prefs", json!({"open": true}), preferences + 4.0)];
+    for (m, p, widest) in opens {
+        for (width, height) in [(1600.0, 1000.0), (960.0, 600.0)] {
+            let mut h = harness();
+            h.call("ui.resize", json!({"width": width, "height": height}));
+            h.frames(2);
+            h.call(m, p.clone());
+            h.frames(4);
+            if let Err(e) = check(&mut h, &json!({"windows_fit": {"max_width": widest}})) {
+                bad.push(format!("{m} {p} at {width}x{height}: {e}"));
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -100,24 +107,11 @@ fn docked_ribbon_geometry_and_search() {
             assert_eq!(workspace.top(), ribbon.top());
             assert_eq!(workspace.bottom(), ribbon.bottom() - 1.0);
             assert_eq!(toolbar::TAB_ROW_HEIGHT, 30.0);
-            assert_eq!(search.height(), 22.0);
-            assert_eq!(search.top(), ribbon.top() + 4.0);
-            assert_eq!(search.right(), ribbon.right() - 4.0);
-            assert_eq!(search.center().y, ribbon.top() + 15.0);
+            // The search field is in the application bar, above the ribbon.
             let t = torno_theme::Tokens::get();
-            let (hint_width, key_width) = h.ctx.fonts_mut(|fonts| {
-                (
-                    fonts
-                        .layout_no_wrap(torno_ui_text::tr_label("Search commands").to_owned(), egui::FontId::proportional(t.font_button), t.form_dim)
-                        .size()
-                        .x,
-                    fonts.layout_no_wrap("S".to_owned(), egui::FontId::monospace(t.font_small), t.form_dim).size().x,
-                )
-            });
-            // Two outer paddings, two item gaps, and total keycap padding.
-            assert_eq!(search.width(), (hint_width + key_width + t.space_16 + t.space_4 * 5.0 + t.space_2).ceil());
-            assert!(ribbon.contains_rect(search));
-            assert!(search.left() > workspace.right());
+            assert_eq!(search.height(), t.control_height);
+            assert_eq!(search.center().y, ribbon.top() / 2.0);
+            assert!(search.left() >= 0.0 && search.right() <= width && search.bottom() <= ribbon.top(), "{search:?} at {width}");
             assert!(h.app.viewport.rect.unwrap().top() < ribbon.bottom(), "the ribbon overlays the viewport");
             h.step(&json!({"click":{"handle":"ribbon:search"}})).unwrap();
             assert!(h.app.ui.palette_open);

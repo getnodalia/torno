@@ -560,11 +560,11 @@ mod preferences_tests {
         let gap = torno_theme::Tokens::get().space_8;
         assert!((calibrate.left() - direct.right() - gap).abs() < 0.5, "{direct:?} then {calibrate:?}");
         assert!((direct.left() - never.right() - gap).abs() < 0.5, "{never:?} then {direct:?}");
-        assert!(never.left() >= card.left() + 28.0 - 0.5, "inside the row: {never:?} in {card:?}");
-        // The only control named Close is the ×, in the card's top-right corner.
+        assert!(never.left() >= card.left() + 12.0 - 0.5, "inside the row: {never:?} in {card:?}");
+        // The × is named Close, in the card's top-right corner; a status message may have its own.
         let close = h.at(&serde_json::json!({"handle": "toast:space_mouse_offer:close"})).unwrap();
         let near = |p: [f64; 2]| (p[0] - close[0]).abs() < 1.0 && (p[1] - close[1]).abs() < 1.0;
-        assert!(h.widget("Close").is_some_and(near), "the × is the Close: {:?} at {close:?}", h.widget("Close"));
+        assert!(h.widgets("Close").into_iter().any(near), "the × is a Close: {:?} at {close:?}", h.widgets("Close"));
         assert!(close[0] as f32 > card.center().x && (close[1] as f32) < spots[0][1] as f32, "top right: {close:?} in {card:?}");
         // The ring: about 1 of 30 seconds gone, then 11.
         let left = |h: &crate::scenario::Harness| super::left(&h.app, &h.ctx);

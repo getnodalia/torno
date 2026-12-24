@@ -128,30 +128,35 @@ fn crash_card_has_no_horizontal_bar_but_long_reports_still_scroll_vertically() {
                 let viewport = scenario::rect_of("dialog:list:reports:viewport")
                     .unwrap()
                     .intersect(scenario::rect_of("dialog:list:reports").unwrap().shrink(1.0));
-                let message = scenario::rect_of(&format!("dialog:report:message:{REPORT}")).unwrap();
-                let below = Rect::from_min_max(
-                    pos2(viewport.left() + 2.0, message.bottom() + 1.0),
-                    pos2(viewport.right() - 12.0, (message.bottom() + 20.0).min(viewport.bottom())),
-                );
+                // No horizontal bar: what the list holds is no wider than the list shows.
+                let held = scenario::count_of("dialog:list:reports:content_width").unwrap();
+                let shown = scenario::rect_of("dialog:list:reports:viewport").unwrap().width();
+                assert!(held <= f64::from(shown) + 0.5, "content {held} in a list {shown} wide: long={long}, dark={dark}, ppp={ppp}");
                 let divider = scenario::rect_of(&format!("dialog:divider:end:{REPORT}"));
                 if long {
                     // A divider separates reports only; it is a full-width hairline.
                     let divider = divider.unwrap();
                     let frame = scenario::rect_of("dialog:list:reports").unwrap();
-                    assert!((divider.left() - frame.left() - 1.0).abs() <= 1.0 / ppp);
-                    assert!((frame.right() - divider.right() - 1.0).abs() <= 1.0 / ppp);
+                    // The list has no outline, so the line reaches both its edges.
+                    assert!((divider.left() - frame.left()).abs() <= 1.0 / ppp);
+                    assert!((frame.right() - divider.right()).abs() <= 1.0 / ppp);
                     assert_eq!(divider.height(), 1.0);
                 } else {
                     assert!(divider.is_none(), "no divider after the last report");
                 }
-                let bar = Tokens::get().form_ink.to_array();
-                assert_eq!(
-                    crop(&image, below, ppp).pixels().filter(|p| p.0 == bar).count(),
-                    0,
-                    "no scrollbar pixels below the message: dark={dark}, ppp={ppp}, long={long}"
-                );
+                // The shared scroll bar is a translucent handle over the list, so it is told from the
+                // list's ground rather than by one colour. The rows of the dividers are not counted.
+                let inside = Rect::from_min_max(pos2(viewport.left() + 1.0, viewport.top() + 1.0), pos2(viewport.right(), viewport.bottom() - 1.0));
+                let ground = *crop(&image, inside, ppp).get_pixel(0, 0);
+                let marks = |area: Rect| {
+                    let image = crop(&image, area, ppp);
+                    let ruled = |y: u32| divider.is_some_and(|line| (area.top() + y as f32 / ppp - line.top()).abs() <= 1.0);
+                    // The list's ground is a blurred glass, a shade or two uneven.
+                    let stands_out = |p: &image::Rgba<u8>| p.0.iter().zip(ground.0).any(|(a, b)| a.abs_diff(b) > 8);
+                    image.enumerate_pixels().filter(|(_, y, p)| !ruled(*y) && stands_out(p)).count()
+                };
                 let right = Rect::from_min_max(pos2(viewport.right() - 4.0, viewport.top() + 2.0), pos2(viewport.right(), viewport.bottom() - 2.0));
-                let bar_pixels = crop(&image, right, ppp).pixels().filter(|p| p.0 == bar).count();
+                let bar_pixels = marks(right);
                 assert_eq!(bar_pixels > 0, long, "vertical scrollbar pixels: {bar_pixels}, long={long}, dark={dark}, ppp={ppp}");
             }
         }
