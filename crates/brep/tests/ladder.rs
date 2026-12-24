@@ -54,6 +54,7 @@ const PASSING: &[&str] = &[
     "02-booleans/025-flush-chord-layers-joined",
     "03-analytic-profiles/001-extrude-rect-with-arc-end",
     "03-analytic-profiles/002-extrude-annulus",
+    "03-analytic-profiles/003-extrude-tapered-circle",
     "03-analytic-profiles/004-revolve-full-off-axis",
     "03-analytic-profiles/005-revolve-touching-axis-hemisphere",
     "03-analytic-profiles/006-revolve-partial-90",
@@ -245,11 +246,6 @@ fn turn(profile: Profile2, degrees: f64) -> Result<Brep, BrepError> {
     build::revolve_by(&Profile::new(profile), &Frame::WORLD, degrees.to_radians(), &tol())
 }
 
-/// An operation the case needs and this crate does not have.
-fn missing(what: &str) -> Bodies {
-    Err(BrepError::Unsupported(what.to_string()))
-}
-
 fn boss_and_slot() -> Bodies {
     let part = join(&stock()?, &boxed([0.0, 30.0, 20.0], 60.0, 10.0, 15.0)?)?;
     let section = poly(&[(0.0, 20.0), (8.0, 20.0), (8.0, 30.0), (0.0, 30.0)])?;
@@ -355,7 +351,10 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("03-analytic-profiles/002-extrude-annulus", e(1, 14_137.166_941_154).area(4_712.388_980_385).faces(4), || {
             one(build::extrude(&ring(20.0, 10.0)?, &Frame::WORLD, 15.0, &tol()))
         }),
-        ("03-analytic-profiles/003-extrude-tapered-circle", e(1, 5_247.894_567_706).faces(3), || missing("tapered extrude")),
+        ("03-analytic-profiles/003-extrude-tapered-circle", e(1, 5_247.894_567_706).faces(3), || {
+            let circle = Profile::new(Profile2::circle(Vec2::ZERO, 10.0)?);
+            one(build::extrude_tapered(&circle, &Frame::WORLD, 20.0, (-5f64).to_radians(), &tol()))
+        }),
         ("03-analytic-profiles/004-revolve-full-off-axis", e(1, 28_274.333_882_308).area(7_539.822_368_616).faces(4), || {
             one(build::revolve(&poly(&[(10.0, 0.0), (20.0, 0.0), (20.0, 30.0), (10.0, 30.0)])?, &Frame::WORLD, &tol()))
         }),

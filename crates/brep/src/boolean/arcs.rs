@@ -2,12 +2,14 @@
 //! Where the operands meet: every edge and every curve in which two faces cross, cut into arcs
 //! that share nothing but their end points.
 
+use super::apart::apart;
 use super::record::Record;
 use super::scene::{Border, Face, Scene};
 use super::shape::Span;
 use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::intersect::{SurfaceIntersection, intersect};
+use crate::surface::Surface;
 use crate::tol::Tolerance;
 use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::TAU;
@@ -67,7 +69,7 @@ pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
             let mut pairs = Vec::new();
             for (one, other) in [(0, 1), (1, 0)] {
                 let faces = |k: usize, record: usize| scene.operands[k].faces.iter().filter(move |f| f.record == record);
-                if faces(one, r).any(|f| faces(other, s).any(|g| f.bounds.near(&g.bounds, scene.tol))) {
+                if faces(one, r).any(|f| faces(other, s).any(|g| may_meet(scene, f, g))) {
                     pairs.push((one, other));
                 }
             }
@@ -110,6 +112,13 @@ pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
         }
     }
     Ok((arcs, layouts))
+}
+
+/// Whether two faces come within the tolerance of each other, as far as can be told at a glance.
+fn may_meet(scene: &Scene, f: &Face, g: &Face) -> bool {
+    let (on, other) = (&scene.records[f.record], &scene.records[g.record]);
+    let clear = |f: &Face, on: &Record, g: &Face, other: &Record| matches!(&on.surface, Surface::Cone(k) if apart(k, f, g, other, 2.0 * scene.tol));
+    f.bounds.near(&g.bounds, scene.tol) && !clear(f, on, g, other) && !clear(g, other, f, on)
 }
 
 /// Add the points where an edge of either operand meets a face it does not belong to.

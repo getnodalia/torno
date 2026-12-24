@@ -171,7 +171,6 @@ impl Piece {
     }
 
     /// The least distance between two pieces, zero when they cross.
-    #[cfg(test)]
     pub(crate) fn gap(&self, o: &Piece) -> f64 {
         self.close_pairs(o).into_iter().map(|(p, q)| p.distance(q)).fold(f64::INFINITY, f64::min)
     }

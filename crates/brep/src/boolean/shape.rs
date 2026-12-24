@@ -85,6 +85,17 @@ impl Span {
         best
     }
 
+    /// A bound of the distance `off` (a norm) from every point of the span.
+    pub fn farthest(&self, off: &dyn Fn(Point3) -> f64) -> f64 {
+        let ends = off(self.point(self.t0)).max(off(self.point(self.t1)));
+        match &self.curve {
+            Curve::Line(_) => ends,
+            Curve::Circle(c) => off(c.frame.origin) + c.radius,
+            Curve::Ellipse(e) => off(e.frame.origin) + e.major,
+            Curve::Nurbs(_) => f64::INFINITY,
+        }
+    }
+
     pub fn bounds(&self) -> Bounds {
         let mut points = vec![self.point(self.t0), self.point(self.t1)];
         for axis in [Vec3::X, Vec3::Y, Vec3::Z] {

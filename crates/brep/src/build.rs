@@ -8,6 +8,7 @@
 //! * [`extrude`]: a [`Profile`] (outer loop with holes, lines and arcs) swept along its frame's
 //!   `z` by `height`. Line pieces make plane faces, arc pieces cylinder faces; a full circle
 //!   gets a seam edge so that its side face is a rectangle in `(u, v)`.
+//! * [`extrude_tapered`]: the same with the sides at a draft angle. Lines make planes, arcs cones.
 //! * [`revolve`] and [`revolve_by`]: a profile in the `(x, z)` half-plane (`x` is the distance from the
 //!   axis, `z` along it) turned about the frame's `z`, all the way or by any angle. See [`revolve_by`].
 //!
@@ -17,14 +18,16 @@ use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec2, Vec3};
 use crate::profile::{Piece, PieceKind, Profile, Profile2, Seg};
-use crate::surface::{Cylinder, Plane, Surface};
+use crate::surface::{Cone, Cylinder, Plane, Surface};
 use crate::tol::Tolerance;
 use crate::topology::{Brep, EdgeId, LoopId, VertexId};
 use std::f64::consts::PI;
 
 mod revolve;
+mod taper;
 
 pub use revolve::{revolve, revolve_by};
+pub use taper::extrude_tapered;
 
 /// Largest extent accepted for a constructor's dimensions.
 const MAX_DIM: f64 = 1.0e6;
@@ -96,18 +99,24 @@ pub fn extrude(profile: &Profile, frame: &Frame, height: f64, tol: &Tolerance) -
     frame.validate()?;
     let height = dimension(height, "extrusion height")?;
     let resolved = profile.resolve(tol)?;
-    let loops: Vec<&Vec<Piece>> = std::iter::once(&resolved.outer).chain(resolved.holes.iter()).collect();
+    let loops: Vec<(&[Piece], Vec<Piece>)> = std::iter::once(&resolved.outer).chain(&resolved.holes).map(|l| (l.as_slice(), l.clone())).collect();
+    prism(&loops, frame, height, 0.0)
+}
+
+/// The solid between loops at the bottom and as many at `height`, the outer one first, which match piece by piece.
+/// Away from the material, the top is `lean · height` further out.
+fn prism(loops: &[(&[Piece], Vec<Piece>)], frame: &Frame, height: f64, lean: f64) -> Result<Brep> {
     let mut brep = Brep::new();
     let mut faces = Vec::new();
     let mut bottom_loops: Vec<LoopId> = Vec::new();
     let mut top_loops: Vec<LoopId> = Vec::new();
-    for pieces in &loops {
+    for (pieces, above) in loops {
         let n = pieces.len();
         let bottom = ring(&mut brep, frame, pieces, 0.0)?;
-        let top = ring(&mut brep, frame, pieces, height)?;
+        let top = ring(&mut brep, frame, above, height)?;
         let mut verticals = Vec::with_capacity(n);
-        for i in 0..n {
-            let (pb, pt) = (world(frame, pieces[i].from.x, pieces[i].from.y, 0.0), world(frame, pieces[i].from.x, pieces[i].from.y, height));
+        for (i, (low, high)) in pieces.iter().zip(above).enumerate() {
+            let (pb, pt) = (world(frame, low.from.x, low.from.y, 0.0), world(frame, high.from.x, high.from.y, height));
             let (line, len) = Line::through(pb, pt)?;
             verticals.push(brep.add_edge(Curve::Line(line), 0.0, len, bottom.verts[i], top.verts[i])?);
         }
@@ -119,7 +128,12 @@ pub fn extrude(profile: &Profile, frame: &Frame, height: f64, tol: &Tolerance) -
             let (surface, same_sense) = match piece.kind {
                 PieceKind::Line => {
                     let d = frame.x * (piece.to.x - piece.from.x) + frame.y * (piece.to.y - piece.from.y);
-                    (Surface::Plane(Plane::new(Frame::from_xy(world(frame, piece.from.x, piece.from.y, 0.0), d, frame.z)?)?), true)
+                    let up = frame.z + d.cross(frame.z) * (lean / d.norm());
+                    (Surface::Plane(Plane::new(Frame::from_xy(world(frame, piece.from.x, piece.from.y, 0.0), d, up)?)?), true)
+                }
+                PieceKind::Arc { center, radius, sweep, .. } if lean != 0.0 => {
+                    let apex = world(frame, center.x, center.y, -radius / (sweep.signum() * lean));
+                    (Surface::Cone(Cone::new(frame_at(frame, apex)?, lean.abs().atan())?), sweep > 0.0)
                 }
                 PieceKind::Arc { center, radius, sweep, .. } => {
                     (Surface::Cylinder(Cylinder::new(frame_at(frame, world(frame, center.x, center.y, 0.0))?, radius)?), sweep > 0.0)

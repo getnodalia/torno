@@ -34,7 +34,7 @@ truck.
 | `uv` | Face loops unwrapped into the parameter plane, with loops round or through a pole, area and exact point-in-polygon |
 | `check` | `Brep::validate`: an exhaustive validity checker (see below) |
 | `profile` | Planar line-and-arc profiles with holes, resolved into oriented pieces |
-| `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), revolve by any angle up to a whole turn |
+| `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), extrude with a draft angle, revolve by any angle up to a whole turn |
 | `mass` | Volume, surface area and centroid by Green's theorem, with Gauss–Legendre quadrature |
 | `cdt` | Constrained Delaunay triangulation with exact predicates |
 | `mesh` | Triangle meshes: area, volume, centroid, watertightness check |
@@ -84,12 +84,13 @@ What it takes, by the pair of surfaces that meet:
 | **cone** | | | refused unless it is the same cone | centre on the axis; others refused |
 | **sphere** | | | | yes |
 
-Two surfaces are only intersected when faces on them come near each other. Torus and NURBS faces are always refused.
+Two surfaces are only intersected when faces on them come near each other: when their boxes do and, for a cone, when
+their distances from its axis overlap. So a hole drilled down inside a drafted boss works, and one that cuts its side is refused. Torus and NURBS faces are always refused.
 
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-189 tests: 86 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 26 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+200 tests: 86 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 26 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -105,6 +106,8 @@ tolerance on the cases tested. It does not mean proved.
 | Faces that pass a pole | spheres of four radii (0.01 to 250 mm) in three frames, one 4,800 mm from the origin; the wedge of a ball between two meridians at seven angles in two frames (`(2/3)·angle·r³`), all `validate`-clean with watertight meshes | wedge volume and area `1e-11` relative; sphere volume `1e-12`, area `1e-9` (rounding of the far, small ones) |
 | Revolves by any angle (`tests/revolve.rs`) | Pappus's theorems with the profile integrated by Simpson's rule in the test: 23 profiles (off the axis, along it, touching it at a corner, with holes, arcs whose circle passes, touches or misses the axis, cavities) by 12 angles from 0.01 to 2π in three frames, one 811 mm from the origin; 828 solids, all `validate`-clean with watertight meshes, none refused | volume `1e-10`, area `1e-9` relative, centroid `1e-9 mm`, each plus `1e-12` of distance from the origin × area |
 | Partial revolves as operands of booleans | point membership along a grid of lines, and the three operations against each other: tubes, rods, frustums, cones and balls turned by 1 to 5.9 radians against boxes and cylinders placed across, flush, coaxial and tangent, 219 pairs, none refused; a wedge joined to the rest of the turn against the whole | common volume within about `1e-2` of the smaller operand against the grid, the operations agree within `1e-8`; wedge and rest `1e-12` |
+| Extrusions with a draft angle (`tests/taper.rs`) | the area of an offset outline is a square function of the offset, integrated exactly in the test: 11 outlines (circles, polygons, rounded and filleted ones, slots, with and without holes) at tapers from −16° to 70° in three frames, 174 solids; 1,500 random polygons, each built with the right volume and area and a top outline that does not cross itself, or refused | volume `1e-10`, area `1e-9` relative (random polygons `1e-8`) |
+| Drafted solids as operands of booleans | point membership as above: blocks, rounded blocks and rods at ±0.5°, ±5° and ±20° against boxes, cylinders and a drafted hole, 137 pairs, none refused; a plate with a drafted rounded pocket and a drafted boss in closed form; 240 random upright and tilted solids in and around a drafted rod, 91 answered and 149 refused as unsupported, none wrong | as above; the plate `1e-11` |
 | Euler characteristic and genus of every constructor | by hand (sphere V=2 E=1 F=1; torus V=1 E=2 F=1, genus 1) | exact |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
 | Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
@@ -124,14 +127,13 @@ tolerance on the cases tested. It does not mean proved.
 ## Scoreboard: Torno's kernel ladder
 
 `tests/ladder.rs` builds tiers 01 to 03 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 41; this crate passes 40.
-The one it fails needs a tapered extrusion:
+crate alone and grades them as the ladder does. The current kernel passes all 41, and so does this crate:
 
 - 01-primitives: all six (box, cylinder, cone, frustum, sphere, torus).
 - 02-booleans: all 25, among them tangent cylinders and gaps and overlaps of `1e-6 mm`.
-- 03-analytic-profiles: 9 of 10.
+- 03-analytic-profiles: all 10.
 
-31 cases are few: they say that these cases work and not that booleans are finished.
+41 cases are few: they say that these cases work and not that booleans are finished.
 
 The test's list of passing cases only grows.
 
@@ -153,7 +155,7 @@ The test's list of passing cases only grows.
   trimmed to faces. A torus, a NURBS surface, a plane cutting a cone in a parabola or hyperbola, a
   sphere or cone off the axis of the other surface, cylinders with non-parallel axes, and
   cone/cone are refused as unsupported.
-- **No fillets, chamfers, shells, drafts, offsets, sweeps, lofts, patterns, sheet metal, threads.**
+- **No fillets, chamfers, shells, drafts of existing faces, offsets, sweeps, lofts, patterns, sheet metal, threads.**
 - **No STEP, IGES or native-record I/O.** The kernel cannot read or write a file.
 - **NURBS faces are not supported by mass properties or tessellation** (they return
   `BrepError::Unsupported`). NURBS curves and surfaces exist and evaluate, nothing builds a solid
@@ -166,6 +168,12 @@ The test's list of passing cases only grows.
 - A loop may pass through a pole only at a sample point (in practice at a vertex), and mass
   properties need its edges to reach the pole along a meridian; an edge that crosses a pole between
   its ends is not detected.
+- Tapered extrusions: every joint of an arc must be tangent to its neighbour. A half disc, or a straight side that meets an
+  arc at an angle, is refused, because its drafted faces meet in a parabola or hyperbola. A taper is also refused when a side,
+  a radius or a gap between parts of the profile would vanish before the full height (there is no roof), and below `1e-6 rad`
+  when the profile has arcs, unless it moves the sides by less than the tolerance: that is taken as no taper.
+  As operands of booleans, drafted round sides are cones, so an upright plane or a cylinder that cuts one
+  beside its axis, and two drafted round sides that meet, are refused.
 - Extrude and revolve profiles are lines and arcs only; hole nesting is checked on polygonal
   approximations of arcs.
 - A face on a sphere or cone whose hole touches the pole is untested.
@@ -203,7 +211,7 @@ exists yet.
 | Imprint (`Brep::imprint_curve`) | experimental | one curve on one face at a time; pieces must join two distinct vertices on the outer loop (closed curves, pieces ending on a hole or inside the face are refused, leaving the B-rep unchanged); checked on a box, a cylinder (side cut twice, caps once) and 39 random planes through a box |
 | Booleans (`boolean::boolean`) | experimental | planes, and cylinders, cones and spheres where they meet in lines, circles and ellipses; checked on about 10,900 seeded random planar results and 4,500 curved ones against independent volumes; a wrong *shape* with the right volume that is also valid would not be noticed; never used on a real model |
 | Intersection (surface/surface) | experimental | closed form for plane, sphere, cylinder and cone pairs listed in `intersect`; whole curves only; torus, NURBS and general space curves refused |
-| Fillets, chamfers, shells, drafts, offsets | not implemented | |
+| Fillets, chamfers, shells, drafts of existing faces, offsets | not implemented | |
 | Sweeps, lofts | not implemented | |
 | STEP and file I/O | not implemented | |
 | Sheet metal | not implemented | |

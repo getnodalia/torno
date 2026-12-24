@@ -45,7 +45,7 @@
 //! * Two surfaces whose intersection has no closed form in [`crate::intersect`] are refused as
 //!   unsupported as soon as faces on them are near each other: cylinders with crossing axes, a sphere
 //!   or a cone off the axis of a cylinder or cone, a plane that cuts a cone in a parabola or
-//!   hyperbola, and two cones. Torus and NURBS faces are refused.
+//!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis. Torus and NURBS faces are refused.
 //! * An operand that does not pass [`Brep::validate`] is refused.
 //! * An empty result (nothing in common, or everything cut away) is an error, because a `Brep`
 //!   without a solid is not valid.
@@ -58,6 +58,7 @@ use crate::error::{BrepError, Result};
 use crate::tol::Tolerance;
 use crate::topology::Brep;
 
+mod apart;
 mod arcs;
 mod assemble;
 mod cells;

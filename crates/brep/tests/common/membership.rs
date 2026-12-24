@@ -23,11 +23,11 @@ pub fn volume(b: &Brep) -> f64 {
     b.solid_ids().map(|s| solid_properties(b, s).unwrap().volume).sum()
 }
 
-/// The volume of the points inside both within the cube of half side `reach` about the origin, over `n` by `n`
+/// The volume of the points inside both within `reach` of `center`, over `n` by `n`
 /// parallel lines. A line is looked at in `4n` places and every change between two of them is bisected.
-pub fn common(a: &Operand, b: &Operand, reach: f64, n: usize) -> f64 {
-    let f = Frame::new(Vec3::ZERO, Vec3::new(0.31, -0.52, 0.79), Some(Vec3::new(0.77, 0.6, 0.1))).unwrap();
-    let r = reach * 3f64.sqrt();
+pub fn common(a: &Operand, b: &Operand, center: Vec3, reach: f64, n: usize) -> f64 {
+    let f = Frame::new(center, Vec3::new(0.31, -0.52, 0.79), Some(Vec3::new(0.77, 0.6, 0.1))).unwrap();
+    let r = reach;
     let step = 2.0 * r / n as f64;
     let steps = 4 * n;
     let mut sum = 0.0;
@@ -57,12 +57,17 @@ pub fn common(a: &Operand, b: &Operand, reach: f64, n: usize) -> f64 {
     sum * step * step
 }
 
-/// All three operations. Every result must be valid, with a watertight mesh, and the three must agree on the
-/// common volume to a billionth; that volume must be the one of [`common`]. Returns the refusals.
+/// [`judge_near`] for solids within the cube of half side `reach` about the origin.
 pub fn judge(a: &Operand, b: &Operand, reach: f64, what: &str) -> Vec<String> {
+    judge_near(a, b, Vec3::ZERO, reach * 3f64.sqrt(), what)
+}
+
+/// All three operations on solids that have nothing in common farther than `reach` from `center`. Every result must be valid, with a watertight mesh, and the three must agree on the
+/// common volume to a billionth; that volume must be the one of [`common`]. Returns the refusals.
+pub fn judge_near(a: &Operand, b: &Operand, center: Vec3, reach: f64, what: &str) -> Vec<String> {
     assert!((volume(&a.brep) / a.volume - 1.0).abs() < 1e-9, "{what}: first operand");
     assert!((volume(&b.brep) / b.volume - 1.0).abs() < 1e-9, "{what}: second operand");
-    let (coarse, fine) = (common(a, b, reach, 40), common(a, b, reach, 80));
+    let (coarse, fine) = (common(a, b, center, reach, 40), common(a, b, center, reach, 80));
     let small = a.volume.min(b.volume);
     let slack = 4.0 * (fine - coarse).abs() + 6e-3 * small;
     let mut refused = Vec::new();
@@ -82,10 +87,10 @@ pub fn judge(a: &Operand, b: &Operand, reach: f64, what: &str) -> Vec<String> {
         };
         let report = r.validate(&T);
         assert!(report.is_valid(), "{what}: {op:?}: {report}");
-        let mesh = tessellate(&r, 0.05).unwrap_or_else(|e| panic!("{what}: {op:?}: {e}"));
+        let mesh = tessellate(&r, 0.02).unwrap_or_else(|e| panic!("{what}: {op:?}: {e}"));
         assert!(mesh.check().is_watertight(), "{what}: {op:?}: {:?}", mesh.check());
         let v = volume(&r);
-        assert!((mesh.volume() - v).abs() < 0.03 * v + 0.03 * small, "{what}: {op:?}: mesh {} is not {v}", mesh.volume());
+        assert!((mesh.volume() - v).abs() < 0.02 * mesh.area(), "{what}: {op:?}: mesh {} is not {v}", mesh.volume());
         measured.push(match op {
             BooleanOp::Union => a.volume + b.volume - v,
             BooleanOp::Intersection => v,
