@@ -3771,7 +3771,7 @@ version = "0.7.0"
 [[package]]
 name = "nodalia-caption"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=e862fd8e6151bde3903a45d0f659fd0087652011#e862fd8e6151bde3903a45d0f659fd0087652011"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=000fba1a5442f962e57dbd81fa456542a847516a#000fba1a5442f962e57dbd81fa456542a847516a"
 dependencies = [
  "egui",
  "windows-sys 0.59.0",

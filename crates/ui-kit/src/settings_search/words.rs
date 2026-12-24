@@ -97,7 +97,7 @@ fn also(text: &str) -> &'static [&'static str] {
 
 /// `text` in lower case and with no marks, so that "preferences" finds "Préférences".
 pub(super) fn fold(text: &str) -> String {
-    const PLAIN: [(&str, &str); 13] = [
+    const PLAIN: &[(&str, &str)] = &[
         ("a", "àáâãäåāăą"),
         ("ae", "æ"),
         ("c", "çćč"),
