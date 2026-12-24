@@ -872,7 +872,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         name: app.tr("ui.start_page").into(),
         interactive,
         header: (app.home.section == Section::Start).then(|| start_page::Header {
-            icon: crate::toolbar::app_mark_texture(ui.ctx()),
+            icon: crate::toolbar::app_mark_texture(ui.ctx(), 52.0),
             app: "Torno".into(),
             caption: torno_ui_text::format("help.version", &[("version", env!("CARGO_PKG_VERSION"))]).into(),
         }),
