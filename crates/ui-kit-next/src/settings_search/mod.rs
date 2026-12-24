@@ -461,6 +461,22 @@ pub fn reveal(ui: &mut Ui) {
     }
 }
 
+/// The current section draws its own heading: the page name goes above it if it is the page's
+/// first, and results below do not name the section again.
+pub(crate) fn announce_heading(ui: &mut Ui) {
+    let page = open(ui.ctx(), |f| {
+        if !f.counting() {
+            return None;
+        }
+        f.section_drawn = true;
+        (!std::mem::replace(&mut f.page_drawn, true)).then(|| f.page_label.clone())
+    });
+    if let Some(page) = page.filter(|p| !p.is_empty()) {
+        let t = Tokens::get();
+        ui.label(RichText::new(torno_ui_text::tr_label(&page)).font(type_face::semibold(t.font_label)).color(t.form_ink));
+    }
+}
+
 /// The answer of a control that was not drawn.
 pub fn hidden_response(ui: &mut Ui) -> Response {
     let at = Rect::from_min_size(ui.cursor().min, Vec2::ZERO);

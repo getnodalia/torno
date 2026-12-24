@@ -4,25 +4,45 @@
 //! Written from behaviour specifications. Visual values come from the theme tokens and from
 //! [`style`]; every name a widget publishes in `torno_ui_registry` is part of the interface.
 
+mod actions;
 mod catalog;
+pub mod checks;
+mod choice;
 mod compare;
+mod container;
 mod dash;
 mod disclosure;
 mod drag;
+mod fields;
+mod form;
 mod framing;
+mod help_icon;
 pub mod icons;
 mod keyboard_focus;
 mod metrics;
+mod name_list;
+mod note;
 mod picture;
 pub mod recent_colors;
+mod reports;
+mod section;
+mod segments;
+mod settings_block;
+mod settings_marks;
 pub mod settings_search;
+mod shortcuts;
+mod stages;
+mod status;
 pub mod style;
+mod suggestions;
 mod swatch;
 pub mod text;
+mod text_menu;
 mod tooltip;
 pub mod type_face;
 mod value_focus;
 mod wheel;
+mod widget;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -31,19 +51,44 @@ pub use test_support::{raster as raster_ui, raster as raster_test_shapes, textur
 #[cfg(any(test, feature = "test-support"))]
 pub use test_support::{raster as test_raster, textures_update as test_textures_update};
 
+pub use actions::*;
 pub use catalog::*;
+pub use checks::*;
+pub use choice::*;
 pub use compare::*;
 pub use dash::dashed_line;
 pub use disclosure::*;
 pub use drag::*;
+pub use fields::{Count, count_field};
+pub use form::{
+    FigureSlot, StatusTone, action_row, below_row_control, caption, checked_row, choice_row, count_row, divider, expr_row, expr_row_positive,
+    figure_rows, hint_row, hint_row_positive, ink_on, label as row_label, named_control, row, scope, scope_grow, selection_ink, settings_form,
+    sized_row, status_line, text_row, value_row, warning_caption,
+};
 pub use framing::*;
+pub use help_icon::help_icon;
 pub use keyboard_focus::*;
 pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
+pub use name_list::{NameList, NameRow, name_list};
+pub use note::*;
 pub use picture::Icon;
+pub use reports::*;
+pub use section::*;
+pub use segments::{IconSegment, SegmentGlyph, Segments, segmented, segmented_icons};
+pub use settings_block::*;
+pub use settings_marks::{
+    SettingsBadgeTone, SettingsChip, settings_bindings, settings_change_dot, settings_chip, settings_precision_sample, settings_profile_button,
+    settings_state_badge,
+};
+pub use shortcuts::*;
+pub use stages::StageAction;
+pub use status::*;
+pub use suggestions::{PopupOption, popup_list};
 pub use swatch::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use text::ellipsize_middle;
 pub use text::paint_text;
+pub use text_menu::text_menu_open;
 pub use tooltip::BackingTooltipExt;
 pub use value_focus::*;
 

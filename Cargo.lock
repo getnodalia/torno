@@ -6847,6 +6847,7 @@ dependencies = [
 name = "torno-ui-kit-next"
 version = "0.8.0"
 dependencies = [
+ "arboard",
  "egui",
  "image",
  "log",

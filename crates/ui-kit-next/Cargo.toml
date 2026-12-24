@@ -26,5 +26,9 @@ quick-xml = { workspace = true }
 tiny-skia = { workspace = true }
 image = { workspace = true, optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Reading the clipboard for the Paste entry of the text menu.
+arboard = { version = "3.6", default-features = false }
+
 [dev-dependencies]
 image = { workspace = true }
