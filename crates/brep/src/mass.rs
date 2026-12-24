@@ -19,7 +19,7 @@
 //!
 //! `u′` along an edge comes from solving `γ′ = Sᵤ u′ + Sᵥ v′` in the least-squares sense, so an
 //! edge through a singular point of the parametrisation is reported instead of integrated, and so is
-//! one that reaches a pole along anything but a meridian.
+//! one that reaches a pole along anything but a meridian. The piece of a meridian next to a pole has `u′ = 0`.
 //!
 //! NURBS faces are not supported (their parameter recovery is not trustworthy enough for a
 //! boundary integral); asking for them returns [`BrepError::Unsupported`].
@@ -37,7 +37,7 @@ use std::f64::consts::FRAC_PI_4;
 const OUTLINE_CHORD: f64 = 1.0e-2;
 /// How far (radians) an edge may stray from its meridian next to a pole.
 const MERIDIAN_TOLERANCE: f64 = 1.0e-6;
-/// The longest piece of an edge integrated by one rule, as a share of its distance from the axis of a sphere or cone.
+/// The longest piece of an edge integrated by one rule, as a share of its distance from the axis of a surface with poles.
 const AXIS_SHARE: f64 = 0.7;
 /// Most times a panel is halved to get there.
 const MAX_HALVINGS: usize = 32;
@@ -93,10 +93,10 @@ fn antiderivative(surface: &Surface, u: f64, v: f64, v0: f64) -> [f64; N] {
     acc.map(|x| -x)
 }
 
-/// The panel `(a, b)` cut into pieces that are short compared with their distance from the axis of a sphere or a
-/// cone, in the order they are run through. Near a pole the longitude turns so fast that the rule cannot follow it over a longer piece.
+/// The panel `(a, b)` cut into pieces that are short compared with their distance from the axis of a surface with
+/// poles, in the order they are run through. Near a pole the longitude turns so fast that the rule cannot follow it over a longer piece.
 fn clear_of_axis(surface: &Surface, curve: &Curve, a: f64, b: f64, dir: f64) -> Vec<(f64, f64)> {
-    let (Surface::Sphere(_) | Surface::Cone(_), Some(frame)) = (surface, surface.frame()) else { return vec![(a, b)] };
+    let Some(frame) = surface.frame().filter(|_| !surface.singular_v().is_empty()) else { return vec![(a, b)] };
     let from_axis = |t: f64| {
         let q = frame.to_local(curve.point(t));
         q.x.hypot(q.y)
@@ -160,8 +160,13 @@ fn loop_integral(brep: &Brep, surface: &Surface, loop_id: LoopId, same_sense: bo
                 let d = edge.curve.derivative(t);
                 let uv = surface.parameters(p, Some(last))?;
                 last = uv;
-                if along_meridian && (uv.x - from.x).abs() > MERIDIAN_TOLERANCE {
-                    return Err(BrepError::unsupported("an edge reaches a pole of its surface other than along a meridian"));
+                if along_meridian {
+                    if (uv.x - from.x).abs() > MERIDIAN_TOLERANCE {
+                        return Err(BrepError::unsupported("an edge reaches a pole of its surface other than along a meridian"));
+                    }
+                    // The outline has the pole at this very longitude, so the piece adds nothing. What `u′` would
+                    // say next to the pole is the rounding of the point divided by its distance from the axis.
+                    continue;
                 }
                 let (su, sv) = surface.partials(uv.x, uv.y);
                 let (e, f, g) = (su.dot(su), su.dot(sv), sv.dot(sv));

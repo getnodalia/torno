@@ -101,6 +101,88 @@ impl Piece {
         }
     }
 
+    /// Whether the direction `d` from the centre of an arc meets the arc.
+    fn sees(&self, d: Vec2) -> bool {
+        match self.kind {
+            PieceKind::Line => false,
+            PieceKind::Arc { a0, sweep, .. } => {
+                let turn = (d.y.atan2(d.x) - a0) * sweep.signum();
+                turn.rem_euclid(TAU) <= sweep.abs()
+            }
+        }
+    }
+
+    /// The point of the piece nearest to `p`.
+    fn nearest(&self, p: Vec2) -> Vec2 {
+        match self.kind {
+            PieceKind::Line => {
+                let d = self.to - self.from;
+                let len2 = d.dot(d);
+                if len2 > 0.0 { self.from + d * ((p - self.from).dot(d) / len2).clamp(0.0, 1.0) } else { self.from }
+            }
+            PieceKind::Arc { center, radius, .. } => {
+                let d = p - center;
+                if d.norm() > 0.0 && self.sees(d) {
+                    center + d * (radius / d.norm())
+                } else if p.distance(self.from) <= p.distance(self.to) {
+                    self.from
+                } else {
+                    self.to
+                }
+            }
+        }
+    }
+
+    /// Pairs of points of two pieces, among them every crossing and the nearest pair: where the pieces cross, where
+    /// one ends, and where they run side by side at the least or largest distance.
+    fn close_pairs(&self, o: &Piece) -> Vec<(Vec2, Vec2)> {
+        let mut out: Vec<(Vec2, Vec2)> = vec![(self.from, o.nearest(self.from)), (self.to, o.nearest(self.to))];
+        out.extend([(self.nearest(o.from), o.from), (self.nearest(o.to), o.to)]);
+        match (self.kind, o.kind) {
+            (PieceKind::Line, PieceKind::Line) => {
+                let (d, e) = (self.to - self.from, o.to - o.from);
+                let det = d.cross(e);
+                if det != 0.0 {
+                    let p = self.from + d * ((o.from - self.from).cross(e) / det);
+                    out.push((self.nearest(p), o.nearest(p)));
+                }
+            }
+            (PieceKind::Line, PieceKind::Arc { center, radius, .. }) => out.extend(line_and_arc(self, o, center, radius)),
+            (PieceKind::Arc { center, radius, .. }, PieceKind::Line) => {
+                out.extend(line_and_arc(o, self, center, radius).into_iter().map(|(p, q)| (q, p)));
+            }
+            (PieceKind::Arc { center: c, radius: r, .. }, PieceKind::Arc { center: k, radius: s, .. }) => {
+                let d = k.distance(c);
+                if d > 0.0 {
+                    let x = (k - c) * (1.0 / d);
+                    let y = Vec2::new(-x.y, x.x);
+                    for (i, j) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                        out.push((self.nearest(c + x * (i * r)), o.nearest(k + x * (j * s))));
+                    }
+                    let along = (d + (r - s) * (r + s) / d) * 0.5;
+                    let across = ((r - along) * (r + along)).max(0.0).sqrt();
+                    for p in [c + x * along + y * across, c + x * along - y * across] {
+                        out.push((self.nearest(p), o.nearest(p)));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The least distance between two pieces, zero when they cross.
+    #[cfg(test)]
+    pub(crate) fn gap(&self, o: &Piece) -> f64 {
+        self.close_pairs(o).into_iter().map(|(p, q)| p.distance(q)).fold(f64::INFINITY, f64::min)
+    }
+
+    fn radius(&self) -> Option<f64> {
+        match self.kind {
+            PieceKind::Line => None,
+            PieceKind::Arc { radius, .. } => Some(radius),
+        }
+    }
+
     /// `∫ ½ (x dy − y dx)` along the piece: its contribution to the signed area of the loop.
     fn area_term(&self) -> f64 {
         match self.kind {
@@ -121,6 +203,50 @@ pub fn signed_area(pieces: &[Piece]) -> f64 {
 /// The same loop traversed the other way.
 pub fn reverse_loop(pieces: &[Piece]) -> Vec<Piece> {
     pieces.iter().rev().map(Piece::reversed).collect()
+}
+
+/// [`Piece::close_pairs`] of a line and an arc.
+fn line_and_arc(line: &Piece, arc: &Piece, center: Vec2, radius: f64) -> Vec<(Vec2, Vec2)> {
+    let d = line.to - line.from;
+    let len = d.norm();
+    if !(len > 0.0) {
+        return Vec::new();
+    }
+    let d = d * (1.0 / len);
+    let foot = line.from + d * (center - line.from).dot(d);
+    let off = foot - center;
+    // Through the centre, the arc is as near as it gets in both directions across the line.
+    let across = if off.norm() > 0.0 { off * (radius / off.norm()) } else { Vec2::new(-d.y, d.x) * radius };
+    let half = ((radius - off.norm()) * (radius + off.norm())).max(0.0).sqrt();
+    let mut out = vec![(line.nearest(foot), arc.nearest(center + across)), (line.nearest(foot), arc.nearest(center - across))];
+    out.extend([foot + d * half, foot - d * half].map(|p| (line.nearest(p), arc.nearest(p))));
+    out
+}
+
+/// Refuse loops that cross or touch themselves or each other: pieces that are not neighbours keep more than the
+/// tolerance apart, and neighbours meet only where one follows the other.
+pub(crate) fn check_simple(loops: &[&[Piece]], tol: &Tolerance) -> Result<()> {
+    let all: Vec<(usize, usize, &Piece)> = loops.iter().enumerate().flat_map(|(k, l)| l.iter().enumerate().map(move |(i, p)| (k, i, p))).collect();
+    let touching = || BrepError::Topology("the profile crosses or touches itself".into());
+    for (n, &(k, i, a)) in all.iter().enumerate() {
+        for &(l, j, b) in all.iter().skip(n + 1) {
+            let count = loops[k].len();
+            let mut shared: Vec<Vec2> = Vec::new();
+            if k == l && j == i + 1 {
+                shared.push(b.from);
+            }
+            if k == l && i == 0 && j + 1 == count {
+                shared.push(a.from);
+            }
+            // Curves that leave a point in one direction stay within the tolerance of each other this far.
+            let bend = a.radius().into_iter().chain(b.radius()).fold(f64::INFINITY, f64::min);
+            let reach = if bend.is_finite() { (4.0 * bend * tol.linear).sqrt() } else { 0.0 }.max(2.0 * tol.linear);
+            if a.close_pairs(b).into_iter().any(|(p, q)| p.distance(q) <= tol.linear && shared.iter().all(|s| s.distance(p) > reach)) {
+                return Err(touching());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn finite2(p: Vec2, what: &str) -> Result<()> {
@@ -338,6 +464,49 @@ mod tests {
         let pieces = p.resolve(&T).unwrap();
         assert!((signed_area(&pieces) - 0.5 * PI * r * r).abs() < 1e-12);
         assert!((pieces[0].to - Vec2::new(-r, 0.0)).norm() < 1e-12);
+    }
+
+    #[test]
+    fn the_gap_between_two_pieces_matches_dense_sampling() {
+        let mut k = 5u64;
+        let mut r = move || {
+            k = k.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (k >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+        };
+        let mut piece = || {
+            let (p, q) = (Vec2::new(r(), r()), Vec2::new(r(), r()));
+            if r() < 0.0 {
+                return Piece { from: p, to: q, kind: PieceKind::Line };
+            }
+            let (radius, a0, sweep) = (0.1 + 0.5 * r().abs(), 3.0 * r(), 6.0 * r());
+            let at = |a: f64| p + Vec2::new(a.cos(), a.sin()) * radius;
+            Piece { from: at(a0), to: at(a0 + sweep), kind: PieceKind::Arc { center: p, radius, a0, sweep } }
+        };
+        let (mut crossing, mut apart) = (0, 0);
+        for _ in 0..400 {
+            let (a, b) = (piece(), piece());
+            let gap = a.gap(&b);
+            assert!((gap - b.gap(&a)).abs() < 1e-7);
+            let sampled = (0..=3000).map(|i| a.at(f64::from(i) / 3000.0)).map(|p| p.distance(b.nearest(p))).fold(f64::MAX, f64::min);
+            assert!(gap <= sampled + 1e-9 && gap > sampled - 2e-3, "{gap} against {sampled}: {a:?} {b:?}");
+            if gap < 1e-7 { crossing += 1 } else { apart += 1 }
+        }
+        assert!(crossing > 50 && apart > 100, "{crossing} {apart}");
+    }
+
+    #[test]
+    fn profiles_that_touch_themselves_are_told_from_those_that_only_turn() {
+        let simple = |segs: Vec<Seg>, x: f64, y: f64| {
+            let p = Profile2 { start: Vec2::new(x, y), segs }.resolve(&T).unwrap();
+            check_simple(&[&p], &T).is_ok()
+        };
+        let line = |x: f64, y: f64| Seg::Line { to: Vec2::new(x, y) };
+        let arc = |x: f64, y: f64, sweep: f64| Seg::Arc { center: Vec2::new(x, y), sweep };
+        assert!(simple(vec![line(4.0, -1.0), arc(4.0, 0.0, PI), line(0.0, 1.0), arc(0.0, 0.0, PI)], 0.0, -1.0), "a slot");
+        assert!(simple(vec![arc(0.0, 0.0, PI), arc(0.0, 0.0, PI)], 1.0, 0.0), "a circle in two halves");
+        assert!(!simple(vec![line(3.0, 0.0), line(3.0, 1.0), line(1.0, -1.0), line(0.0, 3.0), line(0.0, 0.0)], 0.0, 0.0), "crossing");
+        assert!(!simple(vec![line(3.0, 0.0), line(1.0, 0.0), line(1.0, 2.0), line(0.0, 0.0)], 0.0, 0.0), "folded back");
+        assert!(!simple(vec![line(4.0, 0.0), line(4.0, 4.0), line(2.0, 0.0), line(0.0, 4.0), line(0.0, 0.0)], 0.0, 0.0), "a corner on a side");
     }
 
     #[test]

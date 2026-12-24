@@ -27,14 +27,14 @@ truck.
 | `quad` | Gauss–Legendre quadrature with nodes computed at run time |
 | `nurbs` | NURBS curves and surfaces: Cox–de Boor evaluation, derivatives, knot insertion, validated on construction |
 | `curve` | Line, circle, ellipse, NURBS curve: points, derivatives, closest point, sampling |
-| `surface` | Plane, cylinder, cone, sphere, torus, NURBS surface: points, partials, normals, inverse parametrisation, closest point |
+| `surface` | Plane, cylinder, cone, sphere, torus (also one that reaches its axis), NURBS surface: points, partials, normals, inverse parametrisation, closest point |
 | `intersect` | Closed-form intersection of analytic surface pairs (plane, sphere, cylinder, cone): whole curves, tangent contacts, coincidence, emptiness |
 | `topology` | An arena B-rep (vertex, edge, coedge, loop, face, shell, solid) with typed ids, checked on every use |
 | `topology::edit` | Cutting an edge at a parameter, cutting a face along a chord between two of its vertices, and the exact inverses (see below) |
 | `uv` | Face loops unwrapped into the parameter plane, with loops round or through a pole, area and exact point-in-polygon |
 | `check` | `Brep::validate`: an exhaustive validity checker (see below) |
 | `profile` | Planar line-and-arc profiles with holes, resolved into oriented pieces |
-| `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), revolve |
+| `build` | Constructors: box, cylinder, cone, sphere, torus, extrude (with holes), revolve by any angle up to a whole turn |
 | `mass` | Volume, surface area and centroid by Green's theorem, with Gauss–Legendre quadrature |
 | `cdt` | Constrained Delaunay triangulation with exact predicates |
 | `mesh` | Triangle meshes: area, volume, centroid, watertightness check |
@@ -89,7 +89,7 @@ Two surfaces are only intersected when faces on them come near each other. Torus
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-177 tests: 83 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 26 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+189 tests: 86 unit tests, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 26 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 11 in `tests/intersect.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 5 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -103,6 +103,8 @@ tolerance on the cases tested. It does not mean proved.
 | Closest point | brute-force sampling and closed forms | per test |
 | Primitive volume, area, centroid (box, cylinder, cone, frustum, sphere, torus, extrudes, revolves, placed frames) | closed-form values (`πr²h`, `4πr²`, `2π²Rr²`, ...) | relative error about `1e-12` |
 | Faces that pass a pole | spheres of four radii (0.01 to 250 mm) in three frames, one 4,800 mm from the origin; the wedge of a ball between two meridians at seven angles in two frames (`(2/3)·angle·r³`), all `validate`-clean with watertight meshes | wedge volume and area `1e-11` relative; sphere volume `1e-12`, area `1e-9` (rounding of the far, small ones) |
+| Revolves by any angle (`tests/revolve.rs`) | Pappus's theorems with the profile integrated by Simpson's rule in the test: 23 profiles (off the axis, along it, touching it at a corner, with holes, arcs whose circle passes, touches or misses the axis, cavities) by 12 angles from 0.01 to 2π in three frames, one 811 mm from the origin; 828 solids, all `validate`-clean with watertight meshes, none refused | volume `1e-10`, area `1e-9` relative, centroid `1e-9 mm`, each plus `1e-12` of distance from the origin × area |
+| Partial revolves as operands of booleans | point membership along a grid of lines, and the three operations against each other: tubes, rods, frustums, cones and balls turned by 1 to 5.9 radians against boxes and cylinders placed across, flush, coaxial and tangent, 219 pairs, none refused; a wedge joined to the rest of the turn against the whole | common volume within about `1e-2` of the smaller operand against the grid, the operations agree within `1e-8`; wedge and rest `1e-12` |
 | Euler characteristic and genus of every constructor | by hand (sphere V=2 E=1 F=1; torus V=1 E=2 F=1, genus 1) | exact |
 | Validity checker | every constructor passes; each of the defect tests fails with its own finding | as tested |
 | Trimming curves to faces (`trim_to_face`) | closed forms: a line across a box face, a diagonal through two corners (vertices reported), circle arcs crossing four sides (span `pi/2 - 2 acos(d/rho)` each), the ellipse section of a tilted plane on a cylinder (two pieces, ends at the rims, across the seam), a line through a plate with a hole (two pieces of length 4); 300 seeded random lines against a Liang-Barsky clip; the result feeds `split_edge` and `split_face` and the cut solid stays valid with the same volume and area | span within `1e-6`, crossings on their edges within `1e-6 mm` |
@@ -122,12 +124,12 @@ tolerance on the cases tested. It does not mean proved.
 ## Scoreboard: Torno's kernel ladder
 
 `tests/ladder.rs` builds tiers 01 to 03 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 41; this crate passes 37.
-The four it fails need a tapered extrusion (one case) and a partial revolve (three):
+crate alone and grades them as the ladder does. The current kernel passes all 41; this crate passes 40.
+The one it fails needs a tapered extrusion:
 
 - 01-primitives: all six (box, cylinder, cone, frustum, sphere, torus).
 - 02-booleans: all 25, among them tangent cylinders and gaps and overlaps of `1e-6 mm`.
-- 03-analytic-profiles: 6 of 10.
+- 03-analytic-profiles: 9 of 10.
 
 31 cases are few: they say that these cases work and not that booleans are finished.
 
@@ -156,10 +158,11 @@ The test's list of passing cases only grows.
 - **NURBS faces are not supported by mass properties or tessellation** (they return
   `BrepError::Unsupported`). NURBS curves and surfaces exist and evaluate, nothing builds a solid
   from them yet.
-- Revolves: only full revolutions; only profiles on one side of the axis; spindle and apple tori
-  (a circle touching or crossing the axis) are refused. A profile that
-  encloses a cavity on the axis (a half-ring for a hollow ball) comes out as one shell in two pieces,
-  which `validate` reports as an error.
+- Revolves: only profiles on one side of the axis that do not cross or touch themselves (touching the axis is
+  fine); parts within the linear tolerance of the axis are taken to it. The two ends of a partial revolve must lie more
+  than the tolerance apart, so angles that leave a thinner wedge or slit are refused; an angle that is half
+  or a whole turn within the tolerance is taken as exactly that. Toroidal faces, those that reach the axis
+  included, cannot be operands of booleans.
 - A loop may pass through a pole only at a sample point (in practice at a vertex), and mass
   properties need its edges to reach the pole along a meridian; an edge that crosses a pole between
   its ends is not detected.

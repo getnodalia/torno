@@ -12,9 +12,9 @@
 //!
 //! * **closed**: the path returns to its start (every loop of a plane, cylinder or torus face made
 //!   of a disk, a seam-cut rectangle, ...);
-//! * **around a pole**: on a sphere or cone the path advances by exactly `±2π` in `u`; the loop
+//! * **around a pole**: on a sphere, a cone or a torus that reaches its axis the path advances by exactly `±2π` in `u`; the loop
 //!   is closed through the pole, a vertical run up to the pole, a horizontal run across, and a
-//!   vertical run back. Which pole of a sphere is decided by the loop's direction and the face's
+//!   vertical run back. Which of two poles is decided by the loop's direction and the face's
 //!   sense (the face lies to the left of its boundary);
 //! * **through a pole**: a loop with a sample at a pole arrives there on one meridian and leaves
 //!   on another. In the plane that is a horizontal run along the pole's line, whose direction
@@ -30,7 +30,7 @@ use crate::surface::Surface;
 use crate::tol::Tolerance;
 use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
 use std::collections::{HashMap, HashSet};
-use std::f64::consts::{FRAC_PI_2, TAU};
+use std::f64::consts::TAU;
 
 /// How near (in parameter units) a loop sample may come to a pole without being at it.
 const POLE_REFUSAL: f64 = 1e-7;
@@ -104,6 +104,8 @@ pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool)
     for &p in pts {
         poles.push(pole_at(surface, &singular, p)?);
     }
+    // The two poles of a horn torus are one point.
+    let one_point = matches!(singular[..], [a, b] if surface.point(0.0, a).distance(surface.point(0.0, b)) <= Tolerance::DEFAULT.linear);
     // Start at a sample that has a longitude.
     let Some(start) = poles.iter().position(Option::is_none) else {
         return Err(BrepError::unsupported("a boundary has no sample off the poles of its surface"));
@@ -118,9 +120,13 @@ pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool)
     let mut passed: Vec<f64> = Vec::new();
     for k in 1..=n {
         let i = (start + k) % n;
-        if let Some(vp) = poles[i] {
+        if let Some(mut vp) = poles[i] {
             if at_pole.is_some() {
                 return Err(BrepError::unsupported("two boundary samples in a row are at a pole of the surface"));
+            }
+            if one_point {
+                // Both poles are here: it is the one on the side the loop comes from.
+                vp = if last.y < 0.0 { -vp.abs() } else { vp.abs() };
             }
             at_pole = Some((vp, i));
             continue;
@@ -130,6 +136,9 @@ pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool)
             let below = last.y < vp;
             if (next.y < vp) != below {
                 return Err(BrepError::unsupported("a boundary passes through the apex to the other side of its cone"));
+            }
+            if one_point && (next.y < 0.0) != (last.y < 0.0) {
+                return Err(BrepError::unsupported("a boundary passes from one cusp of a horn torus to the other"));
             }
             // The face is on the left of its boundary (seen in (u, v), on the right when the sense is reversed), so the
             // way along the pole is known; how far is known up to a turn. Leaving where it came means all the way round.
@@ -157,10 +166,13 @@ pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool)
     }
     let winds_u = period_u.is_some_and(|per| scale_ok(net.x.abs() - per)) && scale_ok(net.y);
     if winds_u && !singular.is_empty() {
-        let v_pole = match surface {
-            Surface::Sphere(_) => {
-                let dir = if net.x > 0.0 { 1.0 } else { -1.0 };
-                dir * if same_sense { FRAC_PI_2 } else { -FRAC_PI_2 }
+        let v_pole = match singular[..] {
+            [south, north] => {
+                if (net.x > 0.0) == same_sense {
+                    north
+                } else {
+                    south
+                }
             }
             _ => singular[0],
         };
@@ -188,7 +200,7 @@ fn pole_at(surface: &Surface, singular: &[f64], p: crate::math::Point3) -> Resul
             return Ok(Some(vs));
         }
         if (v - vs).abs() < POLE_REFUSAL {
-            return Err(BrepError::unsupported("a boundary passes next to a pole of its surface (sphere pole or cone apex)"));
+            return Err(BrepError::unsupported("a boundary passes next to a pole of its surface (a pole or an apex)"));
         }
     }
     Ok(None)
@@ -477,7 +489,7 @@ mod tests {
     use super::*;
     use crate::math::{Frame, Vec3};
     use crate::surface::{Cone, Cylinder, Plane, Sphere};
-    use std::f64::consts::PI;
+    use std::f64::consts::{FRAC_PI_2, PI};
 
     fn circle_pts(r: f64, z: f64, n: usize, ccw: bool) -> Vec<Vec3> {
         (0..n)

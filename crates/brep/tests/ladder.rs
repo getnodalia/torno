@@ -56,8 +56,11 @@ const PASSING: &[&str] = &[
     "03-analytic-profiles/002-extrude-annulus",
     "03-analytic-profiles/004-revolve-full-off-axis",
     "03-analytic-profiles/005-revolve-touching-axis-hemisphere",
+    "03-analytic-profiles/006-revolve-partial-90",
+    "03-analytic-profiles/007-revolve-180-touching-axis",
     "03-analytic-profiles/008-extrude-slot",
     "03-analytic-profiles/009-part-boss-and-slot",
+    "03-analytic-profiles/010-revolve-horn-torus-270",
 ];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
@@ -237,6 +240,11 @@ fn slot(x0: f64, x1: f64, y: f64, r: f64) -> Profile2 {
     }
 }
 
+/// A profile on the XZ plane revolved about Z by an angle in degrees.
+fn turn(profile: Profile2, degrees: f64) -> Result<Brep, BrepError> {
+    build::revolve_by(&Profile::new(profile), &Frame::WORLD, degrees.to_radians(), &tol())
+}
+
 /// An operation the case needs and this crate does not have.
 fn missing(what: &str) -> Bodies {
     Err(BrepError::Unsupported(what.to_string()))
@@ -362,15 +370,23 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             };
             one(build::revolve(&quarter, &Frame::WORLD, &tol()))
         }),
-        ("03-analytic-profiles/006-revolve-partial-90", e(1, 2_356.194_490_192).faces(6), || missing("partial revolve")),
+        ("03-analytic-profiles/006-revolve-partial-90", e(1, 2_356.194_490_192).faces(6), || {
+            one(turn(poly(&[(10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 10.0)])?, 90.0))
+        }),
         ("03-analytic-profiles/007-revolve-180-touching-axis", e(1, 7_068.583_470_577).area(2_249.336_143_135).faces(4), || {
-            missing("partial revolve")
+            one(turn(poly(&[(0.0, 0.0), (15.0, 0.0), (15.0, 20.0), (0.0, 20.0)])?, 180.0))
         }),
         ("03-analytic-profiles/008-extrude-slot", e(1, 11_141.592_653_59).area(3_656.637_061_436).faces(6), || {
             prism(slot(0.0, 40.0, 0.0, 10.0), 10.0)
         }),
         ("03-analytic-profiles/009-part-boss-and-slot", e(1, 55_605.309_649_149).faces(14), boss_and_slot),
-        ("03-analytic-profiles/010-revolve-horn-torus-270", e(1, 28_932.176_098_892), || missing("partial revolve")),
+        ("03-analytic-profiles/010-revolve-horn-torus-270", e(1, 28_932.176_098_892), || {
+            let half_disc = Profile2 {
+                start: Vec2::new(14.0, -14.0),
+                segs: vec![Seg::Arc { center: Vec2::new(14.0, 0.0), sweep: PI }, Seg::Line { to: Vec2::new(14.0, -14.0) }],
+            };
+            one(turn(half_disc, 270.0))
+        }),
     ]
 }
 

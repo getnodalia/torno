@@ -8,26 +8,23 @@
 //! * [`extrude`]: a [`Profile`] (outer loop with holes, lines and arcs) swept along its frame's
 //!   `z` by `height`. Line pieces make plane faces, arc pieces cylinder faces; a full circle
 //!   gets a seam edge so that its side face is a rectangle in `(u, v)`.
-//! * [`revolve`]: a closed [`Profile2`] in the `(x, z)` half-plane (`x` is the distance from the
-//!   axis, `z` along it) turned a full turn about the frame's `z`. Pieces perpendicular to the
-//!   axis make planes (disks, or annuli), parallel ones cylinders, inclined ones cones, arcs
-//!   about a centre on the axis spheres and arcs about an off-axis centre ring tori. A piece
-//!   that touches the axis at one end becomes a face whose single loop is the circle at the
-//!   other end (the axis point is a pole of the surface, not a vertex); an arc from
-//!   axis to axis is a whole sphere, one face with a seam between two pole vertices; any other piece gets a
-//!   seam edge. Segments lying on the axis make no face.
+//! * [`revolve`] and [`revolve_by`]: a profile in the `(x, z)` half-plane (`x` is the distance from the
+//!   axis, `z` along it) turned about the frame's `z`, all the way or by any angle. See [`revolve_by`].
 //!
-//! Limits (each is a clear [`BrepError`], never a panic): partial revolutions, profiles crossing
-//! the axis, spindle and apple tori (`major ≤ minor`), arcs about a centre on the negative side.
+//! Dimensions are checked, and every limit is a clear [`BrepError`], never a panic.
 
 use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec2, Vec3};
-use crate::profile::{Piece, PieceKind, Profile, Profile2, Seg, reverse_loop, signed_area};
-use crate::surface::{Cone, Cylinder, Plane, Sphere, Surface, Torus};
+use crate::profile::{Piece, PieceKind, Profile, Profile2, Seg};
+use crate::surface::{Cylinder, Plane, Surface};
 use crate::tol::Tolerance;
 use crate::topology::{Brep, EdgeId, LoopId, VertexId};
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::PI;
+
+mod revolve;
+
+pub use revolve::{revolve, revolve_by};
 
 /// Largest extent accepted for a constructor's dimensions.
 const MAX_DIM: f64 = 1.0e6;
@@ -49,6 +46,15 @@ fn world(frame: &Frame, x: f64, y: f64, z: f64) -> Point3 {
 /// A frame with this frame's axes and a new origin.
 fn frame_at(frame: &Frame, origin: Point3) -> Result<Frame> {
     Frame::from_xy(origin, frame.x, frame.y)
+}
+
+/// The finished solid, if it is one: whatever a constructor did not foresee ends here as an error.
+fn checked(brep: Brep, tol: &Tolerance) -> Result<Brep> {
+    let report = brep.validate(tol);
+    if !report.is_valid() || report.shells.iter().any(|s| s.volume.is_none()) {
+        return Err(BrepError::Topology(format!("the profile does not make a valid solid:\n{report}")));
+    }
+    Ok(brep)
 }
 
 struct Ring {
@@ -190,147 +196,4 @@ pub fn torus(frame: &Frame, major: f64, minor: f64, tol: &Tolerance) -> Result<B
         return Err(BrepError::Unsupported("a torus needs major radius greater than minor radius (spindle and apple tori are not supported)".into()));
     }
     revolve(&Profile2::circle(Vec2::new(major, 0.0), minor)?, frame, tol)
-}
-
-/// The kind of surface a revolved piece lies on, with its sense.
-struct Swept {
-    surface: Surface,
-    same_sense: bool,
-}
-
-/// Revolve a closed profile in the `(x, z)` half-plane of `frame` a full turn about its `z` axis.
-pub fn revolve(profile: &Profile2, frame: &Frame, tol: &Tolerance) -> Result<Brep> {
-    frame.validate()?;
-    let mut pieces = profile.resolve(tol)?;
-    if signed_area(&pieces) < 0.0 {
-        pieces = reverse_loop(&pieces);
-    }
-    let on_axis = |p: Vec2| p.x.abs() <= tol.linear;
-    // The profile must stay on one side of the axis.
-    for p in &pieces {
-        let mut min_x = p.from.x.min(p.to.x);
-        if let PieceKind::Arc { center, radius, a0, sweep } = p.kind {
-            let (lo, hi) = (a0.min(a0 + sweep), a0.max(a0 + sweep));
-            let mut a = PI;
-            while a - TAU >= lo {
-                a -= TAU;
-            }
-            while a < lo {
-                a += TAU;
-            }
-            if a <= hi {
-                min_x = min_x.min(center.x - radius);
-            }
-        }
-        if min_x < -tol.linear {
-            return Err(BrepError::Topology("the profile crosses the axis of revolution".into()));
-        }
-    }
-    let n = pieces.len();
-    let mut brep = Brep::new();
-    // One vertex and one circle edge per profile point off the axis.
-    let mut verts: Vec<Option<VertexId>> = Vec::with_capacity(n);
-    let mut circles: Vec<Option<EdgeId>> = Vec::with_capacity(n);
-    for p in &pieces {
-        if on_axis(p.from) {
-            verts.push(None);
-            circles.push(None);
-            continue;
-        }
-        let v = brep.add_vertex(world(frame, p.from.x, 0.0, p.from.y))?;
-        let circle = Circle::new(frame_at(frame, world(frame, 0.0, 0.0, p.from.y))?, p.from.x)?;
-        circles.push(Some(brep.add_edge(Curve::Circle(circle), 0.0, TAU, v, v)?));
-        verts.push(Some(v));
-    }
-    let mut faces = Vec::new();
-    for (i, p) in pieces.iter().enumerate() {
-        let j = (i + 1) % n;
-        let (a_on, b_on) = (on_axis(p.from), on_axis(p.to));
-        if matches!(p.kind, PieceKind::Line) && a_on && b_on {
-            continue; // a segment on the axis: no face
-        }
-        let (a, b) = (p.from, p.to);
-        let sense_swept = |surface: Surface, same_sense: bool| Swept { surface, same_sense };
-        let swept = match p.kind {
-            PieceKind::Line => {
-                let (dx, dz) = (b.x - a.x, b.y - a.y);
-                if dz.abs() <= tol.linear {
-                    let same = -dx > 0.0;
-                    let plane = Surface::Plane(Plane::new(frame_at(frame, world(frame, 0.0, 0.0, a.y))?)?);
-                    let (ci, cj) = (circles[i], circles[j]);
-                    let loops = match (ci, cj) {
-                        (Some(ci), Some(cj)) => {
-                            let (big, small) = if a.x > b.x { (ci, cj) } else { (cj, ci) };
-                            let outer = brep.add_loop(&[(big, !same)])?;
-                            let inner = brep.add_loop(&[(small, same)])?;
-                            (outer, vec![inner])
-                        }
-                        (Some(c), None) | (None, Some(c)) => (brep.add_loop(&[(c, !same)])?, Vec::new()),
-                        (None, None) => continue,
-                    };
-                    faces.push(brep.add_face(plane, same, loops.0, &loops.1)?);
-                    continue;
-                } else if dx.abs() <= tol.linear {
-                    sense_swept(Surface::Cylinder(Cylinder::new(*frame, a.x)?), dz > 0.0)
-                } else {
-                    let apex = a.y - a.x * dz / dx;
-                    let half = (dx / dz).abs().atan();
-                    sense_swept(Surface::Cone(Cone::new(frame_at(frame, world(frame, 0.0, 0.0, apex))?, half)?), dz > 0.0)
-                }
-            }
-            PieceKind::Arc { center, radius, sweep, .. } => {
-                let origin = frame_at(frame, world(frame, 0.0, 0.0, center.y))?;
-                if center.x.abs() <= tol.linear {
-                    sense_swept(Surface::Sphere(Sphere::new(origin, radius)?), sweep > 0.0)
-                } else if center.x > radius + tol.linear {
-                    sense_swept(Surface::Torus(Torus::new(origin, center.x, radius)?), sweep > 0.0)
-                } else {
-                    return Err(BrepError::Unsupported(
-                        "a revolved arc must be about a centre on the axis (sphere) or farther from it than its radius (torus)".into(),
-                    ));
-                }
-            }
-        };
-        let Swept { surface, same_sense } = swept;
-        let boundary = if let (true, true, PieceKind::Arc { center, radius, .. }) = (a_on, b_on, p.kind) {
-            // Pole to pole: a whole sphere, whose only edge is a meridian used up and down.
-            let pole = |v: f64| world(frame, 0.0, 0.0, center.y + v);
-            let (south, north) = (brep.add_vertex(pole(-radius))?, brep.add_vertex(pole(radius))?);
-            let meridian = Circle::new(Frame::from_xy(pole(0.0), frame.x, frame.z)?, radius)?;
-            let seam = brep.add_edge(Curve::Circle(meridian), -FRAC_PI_2, FRAC_PI_2, south, north)?;
-            brep.add_loop(&[(seam, false), (seam, true)])?
-        } else if a_on || b_on {
-            // One end on the axis: the circle at the other end is the whole boundary.
-            let off = if a_on { circles[j] } else { circles[i] };
-            let c = off.ok_or_else(|| BrepError::Topology("a piece has no circle at its off-axis end".into()))?;
-            brep.add_loop(&[(c, a_on)])?
-        } else {
-            let (Some(ci), Some(cj), Some(vi), Some(vj)) = (circles[i], circles[j], verts[i], verts[j]) else {
-                return Err(BrepError::Topology("a piece is missing its end circles".into()));
-            };
-            let seam = match p.kind {
-                PieceKind::Line => {
-                    let (line, len) = Line::through(world(frame, a.x, 0.0, a.y), world(frame, b.x, 0.0, b.y))?;
-                    (brep.add_edge(Curve::Line(line), 0.0, len, vi, vj)?, false)
-                }
-                PieceKind::Arc { center, radius, a0, sweep } => {
-                    let fr = Frame::from_xy(world(frame, center.x, 0.0, center.y), frame.x, frame.z)?;
-                    let circle = Circle::new(fr, radius)?;
-                    if sweep > 0.0 {
-                        (brep.add_edge(Curve::Circle(circle), a0, a0 + sweep, vi, vj)?, false)
-                    } else {
-                        (brep.add_edge(Curve::Circle(circle), a0 + sweep, a0, vj, vi)?, true)
-                    }
-                }
-            };
-            brep.add_loop(&[(ci, false), seam, (cj, true), (seam.0, !seam.1)])?
-        };
-        faces.push(brep.add_face(surface, same_sense, boundary, &[])?);
-    }
-    if faces.is_empty() {
-        return Err(BrepError::Degenerate("the profile makes no faces".into()));
-    }
-    let shell = brep.add_shell(&faces)?;
-    brep.add_solid(&[shell])?;
-    Ok(brep)
 }

@@ -10,11 +10,17 @@
 //! | cylinder | `o + r·e(u) + v·z` | `u` periodic 2π, `v ∈ ℝ` |
 //! | cone     | `o + v·z + v·tanα·e(u)` (origin is the **apex**) | `u` periodic 2π, `v ∈ ℝ`; `v < 0` is the opposite nappe |
 //! | sphere   | `o + r(cos v·e(u) + sin v·z)` | `u` periodic 2π, `v ∈ [−π/2, π/2]` |
-//! | torus    | `o + (R + r cos v)·e(u) + r sin v·z` | `u`, `v` periodic 2π |
+//! | ring torus, `R > r` | `o + (R + r cos v)·e(u) + r sin v·z` | `u`, `v` periodic 2π |
+//! | torus reaching its axis, `−r < R ≤ r` | the same | `u` periodic 2π, `v ∈ [−p, p]` with `cos p = −R/r` |
 //!
 //! Natural normals point away from the axis (plane: along `z`; cone: away from the axis on both
 //! nappes; sphere and torus: out of the solid). The sphere's poles (`v = ±π/2`) and the cone's
 //! apex (`v = 0`) are singular: `u` has no meaning there.
+//!
+//! A torus whose generating circle touches or crosses the axis is only the part swept by the arc of that circle
+//! on the far side of the axis, which is what a revolved arc makes: a horn torus for `R = r`, the outside of
+//! an apple for `0 < R < r`, a lemon for `R < 0`. It has two poles like a sphere (which is the case `R = 0`), at
+//! `v = ±p`; those of a horn torus are the same point.
 
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec2, Vec3, nearest_periodic};
@@ -44,7 +50,7 @@ pub struct Sphere {
     pub frame: Frame,
     pub radius: f64,
 }
-/// A ring torus: `major > minor > 0`.
+/// A torus. A ring when `major > minor > 0`; see [`Torus::swept`] for the rest.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Torus {
     pub frame: Frame,
@@ -125,6 +131,25 @@ impl Torus {
             return Err(BrepError::unsupported(format!("torus with major radius {major} <= minor radius {minor} (only ring tori)")));
         }
         Ok(Torus { frame, major, minor })
+    }
+
+    /// The surface swept by an arc about a centre at the signed distance `major` from the axis, on the side of the
+    /// axis where the arc is: a ring torus, or one that reaches its axis (see the [module documentation](self)).
+    pub fn swept(frame: Frame, major: f64, minor: f64) -> Result<Torus> {
+        frame.validate()?;
+        if !major.is_finite() {
+            return Err(BrepError::non_finite("torus major radius"));
+        }
+        let minor = size(minor, "torus minor radius")?;
+        if !(major > -minor && major <= MAX_SIZE) {
+            return Err(BrepError::OutOfRange(format!("torus major radius {major} must be within (-{minor}, {MAX_SIZE:e}]")));
+        }
+        Ok(Torus { frame, major, minor })
+    }
+
+    /// The `v` of the upper pole when the torus reaches its axis; the lower one is its opposite.
+    pub fn pole(&self) -> Option<f64> {
+        (self.major <= self.minor).then(|| (-self.major / self.minor).clamp(-1.0, 1.0).acos())
     }
 }
 
@@ -211,15 +236,16 @@ impl Surface {
         match self {
             Surface::Plane(_) | Surface::Nurbs(_) => (None, None),
             Surface::Cylinder(_) | Surface::Cone(_) | Surface::Sphere(_) => (Some(TAU), None),
-            Surface::Torus(_) => (Some(TAU), Some(TAU)),
+            Surface::Torus(t) => (Some(TAU), t.pole().is_none().then_some(TAU)),
         }
     }
 
-    /// The values of `v` at which `u` is meaningless (the sphere's poles, the cone's apex).
+    /// The values of `v` at which `u` is meaningless (the cone's apex, or the lower and the upper pole).
     pub fn singular_v(&self) -> Vec<f64> {
         match self {
             Surface::Sphere(_) => vec![-FRAC_PI_2, FRAC_PI_2],
             Surface::Cone(_) => vec![0.0],
+            Surface::Torus(t) => t.pole().map_or(Vec::new(), |p| vec![-p, p]),
             _ => Vec::new(),
         }
     }
@@ -278,7 +304,9 @@ impl Surface {
                 let l = s.frame.to_local(p);
                 let rho = l.x.hypot(l.y);
                 let u = if rho > 1e-300 { l.y.atan2(l.x) } else { 0.0 };
-                Ok(make(Vec2::new(u, l.z.atan2(rho - s.major))))
+                let v = l.z.atan2(rho - s.major);
+                // Beyond a pole the nearest point of the arc is its end.
+                Ok(make(Vec2::new(u, s.pole().map_or(v, |p| v.clamp(-p, p)))))
             }
             Surface::Cone(s) => {
                 let l = s.frame.to_local(p);
@@ -363,6 +391,10 @@ mod tests {
             ("sphere", Surface::Sphere(Sphere::new(frame(), 3.0).unwrap())),
             ("torus", Surface::Torus(Torus::new(frame(), 5.0, 1.5).unwrap())),
         ]
+    }
+    /// Tori that reach their axis: horn, apple and lemon.
+    fn poled() -> Vec<(&'static str, Surface)> {
+        [("horn", 2.0), ("apple", 1.2), ("lemon", -1.1)].map(|(n, major)| (n, Surface::Torus(Torus::swept(frame(), major, 2.0).unwrap()))).to_vec()
     }
     /// Parameters strictly inside every domain and away from singularities.
     fn samples() -> Vec<(f64, f64)> {
@@ -458,6 +490,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn tori_that_reach_their_axis_have_poles_and_project_like_the_arc_that_sweeps_them() {
+        for (name, s) in poled() {
+            let [south, north] = s.singular_v()[..] else { panic!("{name}: two poles") };
+            assert_eq!(s.periods(), (Some(TAU), None));
+            for v in [south, north] {
+                let l = frame().to_local(s.point(0.7, v));
+                assert!(l.x.hypot(l.y) < 1e-12, "{name}: the pole is on the axis");
+            }
+            for i in 0..12 {
+                for j in 1..20 {
+                    let (u, v) = (-3.0 + 0.5 * f64::from(i), south + (north - south) * f64::from(j) / 20.0);
+                    let (p, h) = (s.point(u, v), 1e-6);
+                    let uv = s.parameters(p, Some(Vec2::new(u, v))).unwrap();
+                    assert!((uv - Vec2::new(u, v)).norm() < 1e-8, "{name}: {uv:?} at {u}, {v}");
+                    let (su, sv) = s.partials(u, v);
+                    assert!(su.distance((s.point(u + h, v) - s.point(u - h, v)) / (2.0 * h)) < 1e-6);
+                    assert!(sv.distance((s.point(u, v + h) - s.point(u, v - h)) / (2.0 * h)) < 1e-6);
+                    let n = s.normal(u, v).unwrap();
+                    assert!(n.dot(su.cross(sv)) > 0.0, "{name}: normal");
+                    // Off the surface: against the arc in the same half-plane, sampled finely.
+                    let q = p + n * 0.7 - frame().z * 0.4;
+                    let l = frame().to_local(q);
+                    let a = l.y.atan2(l.x);
+                    let brute = (0..=4000).map(|k| s.point(a, south + (north - south) * f64::from(k) / 4000.0).distance(q)).fold(f64::MAX, f64::min);
+                    let d = s.closest_point(q).unwrap().distance;
+                    assert!(d <= brute + 1e-9 && d > brute - 1e-3, "{name}: {d} against {brute}");
+                }
+            }
+        }
+        assert!(Torus::swept(frame(), -2.0, 2.0).is_err());
+        assert!(Torus::swept(frame(), f64::NAN, 2.0).is_err());
+        assert!(Torus::swept(frame(), 1.0, 0.0).is_err());
+        assert_eq!(Torus::swept(frame(), 5.0, 1.5).unwrap(), Torus::new(frame(), 5.0, 1.5).unwrap());
     }
 
     #[test]

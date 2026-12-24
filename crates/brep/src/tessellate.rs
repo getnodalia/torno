@@ -308,7 +308,8 @@ fn cut_repeated_diagonals(ctx: &mut Ctx) -> Result<()> {
 }
 
 /// The two copies of a seam are one line in space, so a diagonal from one copy to the other can join the
-/// same two mesh vertices as the seam does. Such diagonals are cut at their middle; the points this adds are
+/// same two mesh vertices as the seam does. A pole is one point in space too: a point inside a narrow face can
+/// be joined to several of its copies. Such diagonals are cut at their middle; the points this adds are
 /// numbered on from the last of `gid_of`.
 fn cut_doubled_diagonals(triangles: &mut Vec<[u32; 3]>, gid_of: &[u32], flat: &HashMap<u32, Vec2>) -> Result<Vec<(u32, Vec2)>> {
     let gid = |i: u32| gid_of.get(i as usize).copied();
@@ -420,19 +421,21 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
         rings.push(ring);
     }
     let passes = passes_at(&polys, &rings, &shared, face.same_sense);
+    let mut interior: Vec<(u32, Vec2)> = Vec::with_capacity(steiner.len());
     for s in &steiner {
-        let idx = cdt.insert(scale(*s).to_array())? as usize;
-        if idx != gid_of.len() {
+        let idx = cdt.insert(scale(*s).to_array())?;
+        if idx as usize != gid_of.len() {
             return Err(BrepError::Tessellation(format!("face {}: an interior point coincides with another point", f.index())));
         }
         gid_of.push(ctx.new_vertex(surface.point(s.x, s.y))?);
+        interior.push((idx, *s));
     }
     for ring in &rings {
         for (i, &a) in ring.iter().enumerate() {
             cdt.insert_constraint(a, ring[(i + 1) % ring.len()])?;
         }
     }
-    let mut flat: HashMap<u32, Vec2> = polys.iter().zip(&rings).flat_map(|(p, r)| r.iter().zip(p).map(|(&i, q)| (i, q.uv))).collect();
+    let mut flat: HashMap<u32, Vec2> = polys.iter().zip(&rings).flat_map(|(p, r)| r.iter().zip(p).map(|(&i, q)| (i, q.uv))).chain(interior).collect();
     let mut triangles = cdt.finish()?;
     for (i, uv) in cut_doubled_diagonals(&mut triangles, &gid_of, &flat)? {
         gid_of.push(ctx.new_vertex(surface.point(uv.x, uv.y))?);
