@@ -34,11 +34,10 @@
 
 use crate::error::BrepError;
 use crate::math::{Vec2, Vec3};
-use crate::robust::segments_cross_properly;
 use crate::surface::Surface;
 use crate::tol::Tolerance;
 use crate::topology::{Brep, CoedgeId, EdgeId, FaceId, LoopId, ShellId};
-use crate::uv::{LoopUv, inside_even_odd, loop_points, loop_uv, polygon_area};
+use crate::uv::{EdgeSamples, LoopUv, crossing_segments, inside_even_odd, loop_uv, polygon_area};
 use std::collections::{HashMap, HashSet};
 
 /// Chord tolerance used to cut edges into sample points for the face checks.
@@ -128,8 +127,9 @@ impl Brep {
         check_edge_use(self, &mut r);
         check_loops(self, &mut r);
         check_fans(self, &mut r);
+        let mut samples = EdgeSamples::new(self, CHECK_CHORD);
         for f in self.face_ids() {
-            check_face(self, f, tol, &mut r);
+            check_face(self, f, tol, &mut samples, &mut r);
         }
         for s in self.shell_ids() {
             check_shell(self, s, &mut r);
@@ -350,7 +350,7 @@ struct Unwrapped {
     uv: LoopUv,
 }
 
-fn check_face(b: &Brep, f: FaceId, tol: &Tolerance, r: &mut Report) {
+fn check_face(b: &Brep, f: FaceId, tol: &Tolerance, samples: &mut EdgeSamples, r: &mut Report) {
     let Ok(face) = b.face(f) else { return };
     let loops = match b.face_loops(f) {
         Ok(l) => l,
@@ -363,9 +363,12 @@ fn check_face(b: &Brep, f: FaceId, tol: &Tolerance, r: &mut Report) {
         r.note(format!("face {} is on a NURBS surface: edge containment, orientation and hole nesting are not verified", f.index()));
         return;
     }
+    // Curves nearer to each other than the chord are not to be taken for curves that cross. What goes wrong here is
+    // found again, and reported, below.
+    let _ = samples.settle(b, f);
     let mut unwrapped: Vec<Unwrapped> = Vec::new();
     for &l in &loops {
-        let pts = match loop_points(b, l, CHECK_CHORD) {
+        let pts = match samples.loop_points(b, l) {
             Ok(p) => p,
             Err(e) => {
                 r.error(format!("face {}: loop {} cannot be sampled: {e}", f.index(), l.index()));
@@ -441,37 +444,24 @@ fn check_face(b: &Brep, f: FaceId, tol: &Tolerance, r: &mut Report) {
         }
         polys.push(poly);
     }
-    let segments: usize = polys.iter().map(Vec::len).sum();
-    if segments.saturating_mul(segments) / 2 > MAX_CROSSING_PAIRS {
-        r.note(format!("face {}: too many boundary samples ({segments}) to test its loops for crossings", f.index()));
-        return;
-    }
-    for (i, a) in polys.iter().enumerate() {
-        for (j, c) in polys.iter().enumerate().skip(i) {
-            match crossing(a, c, i == j) {
-                Ok(true) => r.error(format!("face {}: its boundary loops cross each other or themselves", f.index())),
-                Ok(false) => {}
-                Err(e) => r.error(format!("face {}: {e}", f.index())),
+    let polys: Vec<&[Vec2]> = polys.iter().map(Vec::as_slice).collect();
+    match crossing_segments(&polys, MAX_CROSSING_PAIRS) {
+        Ok(None) => {
+            let segments: usize = polys.iter().map(|p| p.len()).sum();
+            r.note(format!("face {}: too many boundary samples ({segments}) to test its loops for crossings", f.index()));
+        }
+        Ok(Some(found)) => {
+            let mut loops: Vec<(usize, usize)> = found.iter().map(|((a, _), (b, _))| (*a.min(b), *a.max(b))).collect();
+            loops.sort_unstable();
+            loops.dedup();
+            for _ in &loops {
+                r.error(format!("face {}: its boundary loops cross each other or themselves", f.index()));
             }
         }
-    }
-}
-
-fn crossing(a: &[Vec2], c: &[Vec2], same: bool) -> crate::error::Result<bool> {
-    let (na, nc) = (a.len(), c.len());
-    for i in 0..na {
-        let (p, q) = (a[i], a[(i + 1) % na]);
-        for j in 0..nc {
-            if same && (j <= i || j == (i + 1) % na || (j + 1) % nc == i) {
-                continue;
-            }
-            let (s, t) = (c[j], c[(j + 1) % nc]);
-            if segments_cross_properly(p.to_array(), q.to_array(), s.to_array(), t.to_array())? {
-                return Ok(true);
-            }
+        Err(e) => {
+            r.error(format!("face {}: {e}", f.index()));
         }
     }
-    Ok(false)
 }
 
 fn find(parent: &mut [usize], x: usize) -> usize {

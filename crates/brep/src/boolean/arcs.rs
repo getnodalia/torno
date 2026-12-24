@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Where the operands meet: every edge and every curve in which two faces cross, cut into arcs
+//! that share nothing but their end points.
+
+use super::record::Record;
+use super::scene::{Border, Face, Scene};
+use super::shape::Span;
+use crate::curve::{Circle, Curve, Line};
+use crate::error::{BrepError, Result};
+use crate::intersect::{SurfaceIntersection, intersect};
+use crate::tol::Tolerance;
+use std::collections::{BTreeSet, HashMap};
+use std::f64::consts::TAU;
+
+/// Surfaces and curves that come within this part of the tolerance touch: they meet at one point or along one
+/// line there, not at two very near each other. It is less than the tolerance so that everything
+/// found from different sides of one contact falls on the same point.
+const TOUCH: f64 = 0.5;
+
+/// A piece of a curve between two numbered points (`from` is at its smaller parameter).
+#[derive(Debug, Clone)]
+pub(super) struct Arc {
+    pub span: Span,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Every arc once, whichever faces it was found from.
+#[derive(Debug, Default)]
+pub(super) struct Arcs {
+    pub list: Vec<Arc>,
+    by_ends: HashMap<(usize, usize), Vec<usize>>,
+}
+
+impl Arcs {
+    fn add(&mut self, arc: Arc, tol: f64) -> usize {
+        let known = self.by_ends.entry((arc.from.min(arc.to), arc.from.max(arc.to))).or_default();
+        if let Some(&i) = known.iter().find(|&&i| self.list[i].span.runs_along(&arc.span, tol)) {
+            return i;
+        }
+        known.push(self.list.len());
+        self.list.push(arc);
+        self.list.len() - 1
+    }
+}
+
+/// The arcs that lie on each surface.
+pub(super) type Layouts = Vec<BTreeSet<usize>>;
+
+/// Find every point and curve in which the operands meet. The points are added to the scene's pool.
+pub(super) fn intersect_operands(scene: &mut Scene) -> Result<(Arcs, Layouts)> {
+    add_contacts(scene)?;
+    let on = points_on_faces(scene)?;
+    let mut arcs = Arcs::default();
+    let mut layouts: Layouts = vec![BTreeSet::new(); scene.records.len()];
+    for border in scene.operands.iter().flat_map(|o| &o.borders) {
+        for arc in cut_border(scene, border)? {
+            let i = arcs.add(arc, scene.tol);
+            for r in border.records {
+                layouts[r].insert(i);
+            }
+        }
+    }
+    let within = Tolerance { linear: TOUCH * scene.tol, ..Tolerance::DEFAULT };
+    for r in 0..scene.records.len() {
+        for s in r + 1..scene.records.len() {
+            let mut pairs = Vec::new();
+            for (one, other) in [(0, 1), (1, 0)] {
+                let faces = |k: usize, record: usize| scene.operands[k].faces.iter().filter(move |f| f.record == record);
+                if faces(one, r).any(|f| faces(other, s).any(|g| f.bounds.near(&g.bounds, scene.tol))) {
+                    pairs.push((one, other));
+                }
+            }
+            if pairs.is_empty() {
+                continue;
+            }
+            let curves = match intersect(&scene.records[r].surface, &scene.records[s].surface, &within)? {
+                SurfaceIntersection::Empty => continue,
+                SurfaceIntersection::Point(p) => {
+                    // Nothing is cut there, but it is a bad place to ask what is on either side.
+                    scene.pool.add(p);
+                    continue;
+                }
+                SurfaceIntersection::Coincident => {
+                    return Err(BrepError::unsupported("two faces that are nearly, but not exactly, on one surface"));
+                }
+                SurfaceIntersection::Branches(b) => b,
+            };
+            for curve in curves {
+                for &(one, other) in &pairs {
+                    for arc in cut_branch(scene, &curve.curve, [(one, r), (other, s)], &on)? {
+                        let i = arcs.add(arc, scene.tol);
+                        layouts[r].insert(i);
+                        layouts[s].insert(i);
+                    }
+                }
+            }
+        }
+    }
+    // A whole sphere has no sides. One arc anywhere on it gives its only cell something to stand on.
+    for (r, layout) in layouts.iter_mut().enumerate() {
+        if layout.is_empty() {
+            let f = *scene.records[r].frame();
+            let radius = scene.records[r].height(f.origin).abs();
+            let (o, m) = scene.records[r].path_up(f.origin + f.x * radius).plane();
+            let frame = crate::math::Frame::new(o, m, Some(f.x))?;
+            let span = Span { curve: Curve::Circle(Circle::new(frame, radius)?), t0: 0.0, t1: 0.5 };
+            let (from, to) = (scene.pool.add(span.point(span.t0)), scene.pool.add(span.point(span.t1)));
+            layout.insert(arcs.add(Arc { span, from, to }, scene.tol));
+        }
+    }
+    Ok((arcs, layouts))
+}
+
+/// Add the points where an edge of either operand meets a face it does not belong to.
+fn add_contacts(scene: &mut Scene) -> Result<()> {
+    let tol = scene.tol;
+    let mut found = Vec::new();
+    for border in scene.operands.iter().flat_map(|o| &o.borders) {
+        for (r, record) in scene.records.iter().enumerate() {
+            let near: Vec<&Face> =
+                scene.operands.iter().flat_map(|o| &o.faces).filter(|f| f.record == r && f.bounds.near(&border.bounds, tol)).collect();
+            if border.records.contains(&r) || near.is_empty() {
+                continue;
+            }
+            for t in border.span.contacts(&record.surface, TOUCH * tol, tol).unwrap_or_default() {
+                let p = border.span.point(t);
+                for f in &near {
+                    if f.touches(record, p, tol)? {
+                        found.push(p);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for p in found {
+        scene.pool.add(p);
+    }
+    // The tip of a cone is a point where curves can meet, though no edge ends there.
+    for r in 0..scene.records.len() {
+        let record = &scene.records[r];
+        let tip = record.frame().origin;
+        if matches!(record.surface, crate::surface::Surface::Cone(_)) {
+            let mut used = false;
+            for f in scene.operands.iter().flat_map(|o| &o.faces).filter(|f| f.record == r) {
+                used |= f.touches(record, tip, tol)?;
+            }
+            if used {
+                scene.pool.add(tip);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// For each operand and surface, the points on its faces there, their sides included.
+type OnFaces = [Vec<Vec<usize>>; 2];
+
+fn points_on_faces(scene: &Scene) -> Result<OnFaces> {
+    let mut out: OnFaces = [vec![Vec::new(); scene.records.len()], vec![Vec::new(); scene.records.len()]];
+    for (lists, operand) in out.iter_mut().zip(&scene.operands) {
+        for f in &operand.faces {
+            for i in 0..scene.pool.len() {
+                if f.touches(&scene.records[f.record], scene.pool.at(i), scene.tol)? {
+                    lists[f.record].push(i);
+                }
+            }
+        }
+        for list in lists {
+            list.sort_unstable();
+            list.dedup();
+        }
+    }
+    Ok(out)
+}
+
+/// The edge cut at every point that lies on it.
+fn cut_border(scene: &Scene, border: &Border) -> Result<Vec<Arc>> {
+    let [a, b] = border.ends;
+    let mut stops = vec![(border.span.t0, a)];
+    for i in 0..scene.pool.len() {
+        let p = scene.pool.at(i);
+        if i != a && i != b && border.bounds.near_point(p, scene.tol) {
+            let (t, d) = border.span.closest(p);
+            if d <= scene.tol && t > border.span.t0 && t < border.span.t1 {
+                stops.push((t, i));
+            }
+        }
+    }
+    stops.push((border.span.t1, b));
+    pieces(scene, &border.span.curve, stops)
+}
+
+/// The arcs between points in order along a curve. A straight one runs exactly through its points.
+fn pieces(scene: &Scene, curve: &Curve, mut stops: Vec<(f64, usize)>) -> Result<Vec<Arc>> {
+    stops.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut out = Vec::new();
+    for w in stops.windows(2) {
+        let ((t0, from), (t1, to)) = (w[0], w[1]);
+        let span = if matches!(curve, Curve::Line(_)) {
+            let (line, length) = Line::through(scene.pool.at(from), scene.pool.at(to))?;
+            Span { curve: Curve::Line(line), t0: 0.0, t1: length }
+        } else {
+            Span { curve: curve.clone(), t0, t1 }
+        };
+        out.push(Arc { span, from, to });
+    }
+    Ok(out)
+}
+
+/// The parts of an intersection curve that lie on a face of one operand and on a face of the other.
+fn cut_branch(scene: &mut Scene, curve: &Curve, sides: [(usize, usize); 2], on: &OnFaces) -> Result<Vec<Arc>> {
+    let tol = scene.tol;
+    let [(one, r), (other, s)] = sides;
+    let closed = curve.period().is_some();
+    let whole = if closed {
+        Span { curve: curve.clone(), t0: 0.0, t1: TAU }
+    } else {
+        Span { curve: curve.clone(), t0: f64::NEG_INFINITY, t1: f64::INFINITY }
+    };
+    let mut stops: Vec<(f64, usize)> = Vec::new();
+    for &i in on[one][r].iter().filter(|i| on[other][s].binary_search(i).is_ok()) {
+        let (t, d) = whole.closest(scene.pool.at(i));
+        if d <= tol {
+            stops.push((t, i));
+        }
+    }
+    let shared = |scene: &Scene, span: &Span| -> Result<bool> {
+        // Nothing starts or ends inside the span, so one point answers for all of it.
+        let p = span.middle();
+        for (k, record) in sides {
+            let on: &Record = &scene.records[record];
+            let mut hit = false;
+            for f in scene.operands[k].faces.iter().filter(|f| f.record == record) {
+                hit |= f.touches(on, p, tol)?;
+            }
+            if !hit {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    if closed && stops.is_empty() {
+        if !shared(scene, &whole)? {
+            return Ok(Vec::new());
+        }
+        let start = 0.7;
+        let at = scene.pool.add(curve.point(start));
+        return Ok(vec![Arc { span: Span { curve: curve.clone(), t0: start, t1: start + TAU }, from: at, to: at }]);
+    }
+    if closed {
+        stops.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let (t, i) = stops[0];
+        stops.push((t + TAU, i));
+    }
+    let mut out = Vec::new();
+    for arc in pieces(scene, curve, stops)? {
+        if shared(scene, &arc.span)? {
+            out.push(arc);
+        }
+    }
+    Ok(out)
+}

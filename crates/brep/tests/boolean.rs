@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Booleans on planar solids: volumes against closed forms, clipping and cell counting (coplanar,
-//! touching and chained cases included), validity, watertight meshes, and the refusals.
+//! Booleans: volumes against closed forms, clipping, cell counting and integration over lines
+//! (coplanar, tangent, touching and chained cases included), validity, watertight meshes, and the
+//! refusals.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
-use nodalia_brep::build::{cuboid, cylinder, extrude};
+use nodalia_brep::build::{cuboid, cylinder, extrude, torus};
 use nodalia_brep::mass::solid_properties;
 use nodalia_brep::profile::{Profile, Profile2};
 use nodalia_brep::tessellate::tessellate;
@@ -115,23 +116,21 @@ fn a_turned_prism_against_a_box_matches_polygon_clipping() {
 }
 
 #[test]
-fn empty_results_and_curved_operands_are_errors() {
+fn empty_results_and_operands_that_cannot_be_taken_are_errors() {
     let a = boxed(0.0, 0.0, 0.0, 2.0, 2.0, 2.0);
     let far = boxed(10.0, 10.0, 10.0, 2.0, 2.0, 2.0);
     // Nothing in common, everything cut away, or only a face in common: no solid.
     assert!(matches!(boolean(&a, &far, BooleanOp::Intersection, &T), Err(BrepError::Degenerate(_))));
     assert!(matches!(boolean(&a, &a, BooleanOp::Difference, &T), Err(BrepError::Degenerate(_))));
     assert!(matches!(boolean(&a, &boxed(2.0, 0.0, 0.0, 2.0, 2.0, 2.0), BooleanOp::Intersection, &T), Err(BrepError::Degenerate(_))));
-    let can = cylinder(&Frame::WORLD, 1.0, 2.0, &T).unwrap();
-    assert!(matches!(boolean(&a, &can, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
-    let holed = extrude(
-        &Profile { outer: Profile2::rectangle(0.0, 0.0, 6.0, 6.0).unwrap(), holes: vec![Profile2::circle(Vec2::new(3.0, 3.0), 1.0).unwrap()] },
-        &Frame::WORLD,
-        2.0,
-        &T,
-    )
-    .unwrap();
-    assert!(matches!(boolean(&a, &holed, BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
+    let ring = torus(&Frame::WORLD, 3.0, 1.0, &T).unwrap();
+    for op in OPS {
+        assert!(matches!(boolean(&a, &ring, op, &T), Err(BrepError::Unsupported(_))));
+        assert!(matches!(boolean(&ring, &a, op, &T), Err(BrepError::Unsupported(_))));
+    }
+    // Two pipes that cross meet in a curve this kernel has no name for.
+    let pipe = |axis: Vec3| cylinder(&Frame::new(axis * -4.0, axis, None).unwrap(), 1.0, 8.0, &T).unwrap();
+    assert!(matches!(boolean(&pipe(Vec3::X), &pipe(Vec3::Z), BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
     // An operand without a solid is refused, not read as empty space.
     assert!(matches!(boolean(&a, &Brep::new(), BooleanOp::Union, &T), Err(BrepError::Invalid(_))));
 }
