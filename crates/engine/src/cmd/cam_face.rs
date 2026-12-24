@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use solidcore_record::brep::Loop;
 use solidcore_record::{Loop2, Seg2, Vec2, Vec3};
 use torno_geom::prelude::*;
-use torno_kernel::{Body, MeshTolerance};
+use torno_kernel::Body;
 
 use super::cam_frame::{Frame, height};
 use super::cam_sketch::{MAX_POINTS, MAX_PROFILES, TOLERANCE, reach_of};
@@ -88,12 +88,29 @@ pub(super) fn read(s: &Session, cmd: &str, p: &Value) -> Result<Face> {
     Ok(Face { body: name, frame, z, top, reach: [[lo[0], lo[1]], [hi[0], hi[1]]], outer, inner: loops, standing })
 }
 
-/// The outlines of what `body` has a hair above the height `z` of `frame`.
+/// The outlines of what `body` has a hair above the height `z` of `frame`: the faces a cut there
+/// leaves, taken from the exact body. Every loop of them is one outline.
 fn standing(cmd: &str, body: &Body, frame: &Frame, z: f64) -> Result<Vec<Vec<[f64; 2]>>> {
-    let mesh = body.mesh(&MeshTolerance::chord(TOLERANCE)).map_err(|e| bad(cmd, e.to_string()))?;
-    let points = frame.points(&mesh.positions, 0.0);
-    let part = nodalia_cam::Surface { points: &points, triangles: &mesh.triangles };
-    nodalia_cam::section(&part, z + TOLERANCE).map_err(|e| bad(cmd, e.to_string()))
+    let above = z + TOLERANCE;
+    let level = frame.level(above).ok_or_else(|| bad(cmd, "that face's height is not a number"))?;
+    let (cut, _) = torno_kernel::half_space(body, &level, true).map_err(|e| bad(cmd, e.to_string()))?;
+    let Some(cut) = cut else { return Ok(Vec::new()) };
+    let at_level = |plane: &solidcore_record::Plane| {
+        plane.normal().dot(frame.up()).abs() > 1.0 - 1e-9 && (frame.height(plane.origin) - above).abs() < TOLERANCE / 10.0
+    };
+    let mut out = Vec::new();
+    for index in (0..cut.face_count()).filter(|index| cut.planar_face(*index).is_some_and(|plane| at_level(&plane))) {
+        let rings = crate::drawing_view::face_rings(&cut, index, &level, TOLERANCE)
+            .ok_or_else(|| bad(cmd, "an edge of what stands beside that face is not read exactly, so it gives no outline"))?;
+        for ring in rings {
+            let points = ring.polyline(TOLERANCE);
+            if points.len() > MAX_POINTS {
+                return Err(bad(cmd, format!("an edge loop of what stands beside that face has more than {MAX_POINTS} points")));
+            }
+            out.push(points.iter().map(|v| [v.x, v.y]).collect());
+        }
+    }
+    Ok(out)
 }
 
 /// For each loop of edges of face `index`, how far down what lies beyond it goes when it goes down
@@ -424,6 +441,32 @@ mod tests {
         let open = length(&s.execute("cam.pocket", &p).unwrap());
         assert!((open / shut - 1.0).abs() < 1e-3, "{open} against {shut}");
         assert!(s.execute("cam.contour", &p).unwrap_err().to_string().contains("`open` applies to a pocket"));
+    }
+
+    #[test]
+    fn what_stands_above_a_floor_is_read_from_the_exact_body() {
+        let mut s = stepped();
+        // On the step, a tube: 8 mm across with a bore of 4.
+        s.execute("solid.cylinder", &json!({"base": [10, 30, 12], "diameter": 8, "height": 5, "operation": "join", "targets": ["Part"]})).unwrap();
+        s.execute("solid.cylinder", &json!({"base": [10, 30, 12], "diameter": 4, "height": 5, "operation": "cut", "targets": ["Part"]})).unwrap();
+        let state = s.world_state().unwrap();
+        let body = &state.body("Part").unwrap().body;
+        let frame = Frame::facing(Vec3::Z).unwrap();
+        let mut areas: Vec<f64> = standing("cam.pocket", body, &frame, 12.0)
+            .unwrap()
+            .iter()
+            .map(|l| l.iter().zip(l.iter().cycle().skip(1)).map(|(a, b)| a[0] * b[1] - b[0] * a[1]).sum::<f64>().abs() / 2.0)
+            .collect();
+        areas.sort_by(f64::total_cmp);
+        // The bore, the post out on the ledge, the tube and what is left of the block beside the step.
+        let pi = std::f64::consts::PI;
+        let expected = [4.0 * pi, 24.0, 16.0 * pi, 40.0 * 40.0];
+        assert_eq!(areas.len(), expected.len(), "{areas:?}");
+        for (area, expected) in areas.iter().zip(expected) {
+            assert!((area - expected).abs() < 0.25, "{areas:?}");
+        }
+        // Nothing stands above the top.
+        assert!(standing("cam.pocket", body, &frame, 20.0).unwrap().is_empty());
     }
 
     #[test]
