@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use torno_color::AnalysisColors;
 
 use crate::Tokens;
-use crate::color::alpha;
+use crate::color::{alpha, mix};
 use crate::icon_strokes as strokes;
 use crate::ndl::c;
 use crate::palette::{ramp, stroke};
@@ -167,7 +167,8 @@ fn dark_red_green(t: &mut Tokens) {
     t.sketch = ndl_colour!(Dark, Vortia, accent_pressed);
     t.sketch_point_free = t.sketch;
     t.sketch_locked = ndl_colour!(Dark, Codigo, accent_hover);
-    t.sketch_centerline = ndl_colour!(Light, Forja, accent_default);
+    // Lightened a touch so it reads on the 3D view.
+    t.sketch_centerline = mix(ndl_colour!(Light, Forja, accent_default), Color32::WHITE, 6);
     t.axis_y = ndl_colour!(Dark, Brujula, accent_pressed);
     t.joint_axis = ndl_colour!(Dark, Codigo, accent_hover);
     t.preview_cut = alpha(ndl_colour!(Light, Buzon, accent_default), PREVIEW_ALPHA);

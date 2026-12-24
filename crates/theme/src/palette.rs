@@ -52,10 +52,12 @@ const fn build(dark: bool) -> Tokens {
     let danger = c(p.status_danger_fg);
     let info = c(p.status_info_fg);
 
-    // The viewport sits one step behind the panels: recessed in light, the window ground in dark.
-    let viewport = if dark { c(p.surface_window) } else { sunken };
-    let grid = if dark { c(p.border_subtle) } else { c(p.control_bg_pressed) };
-    let grid_major = c(p.border_default);
+    // The flat 3D view the engineering apps share: the background and its two grid inks.
+    let [viewport, grid, grid_major] = if dark {
+        [Color32::from_rgb(43, 46, 56), Color32::from_rgb(56, 60, 72), Color32::from_rgb(71, 76, 90)]
+    } else {
+        [Color32::from_rgb(240, 241, 245), Color32::from_rgb(212, 215, 223), Color32::from_rgb(188, 192, 204)]
+    };
     // Solids are a neutral mid-grey that both the edges and the tints read on.
     let body = if dark { c(Mode::Dark.palette().border_strong) } else { c(p.border_default) };
     let body_edge = if dark { c(p.surface_window) } else { dim };
