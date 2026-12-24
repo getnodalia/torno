@@ -365,7 +365,26 @@ impl EdgeSamples {
             shift_holes(&mut polygons, &face.surface);
             let views: Vec<&[Vec2]> = polygons.iter().map(Vec::as_slice).collect();
             let Some(found) = crossing_segments(&views, MAX_PAIRS)? else { return Ok(changed) };
-            let mut faults: Vec<Segment> = found.into_iter().flat_map(|(a, b)| [a, b]).collect();
+            // Of two segments that cross, the one whose curve lies farther from the other than its chord does: cutting
+            // that one parts them. When both are cut, two circles that touch from inside can stay crossed for ever.
+            let stretch = |(k, i): Segment| stretches.get(k).and_then(|s| s.get(i).copied().flatten());
+            let mut faults: Vec<Segment> = Vec::new();
+            for (a, b) in found {
+                let mut helps = [false; 2];
+                for (help, (one, other)) in helps.iter_mut().zip([(a, b), (b, a)]) {
+                    let (Some((e, lo, hi)), Some((g, _, _))) = (stretch(one), stretch(other)) else { continue };
+                    let (edge, against) = (brep.edge(e)?, brep.edge(g)?);
+                    let (k, i) = one;
+                    let chord = (views[k][i] + views[k][(i + 1) % views[k].len()]) * 0.5;
+                    let middle = edge.curve.point(0.5 * (lo + hi));
+                    let at = face.surface.parameters(middle, Some(chord))?;
+                    let near = against.curve.closest_point(middle, against.t0, against.t1)?.point;
+                    let apart = at - face.surface.parameters(near, Some(at))?;
+                    *help = (at - chord).dot(apart) > 0.0;
+                }
+                let neither = helps == [false; 2];
+                faults.extend([a, b].into_iter().zip(helps).filter(|&(_, h)| h || neither).map(|(s, _)| s));
+            }
             if let (true, Some((outer, holes))) = (faults.is_empty(), views.split_first()) {
                 for hole in holes {
                     if let Some(&p) = hole.first()

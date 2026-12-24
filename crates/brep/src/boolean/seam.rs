@@ -55,10 +55,12 @@ struct Meridians {
     /// `(sin, cos)` of the half angle of a cone, `(0, 1)` for a cylinder.
     slope: (f64, f64),
     tip: bool,
+    /// What is this near to the tip of a cone is not met by one meridian more than by another.
+    blunt: f64,
 }
 
 impl Meridians {
-    fn of(surface: &Surface) -> Option<Meridians> {
+    fn of(surface: &Surface, tol: f64) -> Option<Meridians> {
         let frame = *surface.frame()?;
         let (ball, slope, tip) = match surface {
             Surface::Cylinder(_) => (None, (0.0, 1.0), false),
@@ -66,7 +68,7 @@ impl Meridians {
             Surface::Sphere(s) => (Some(s.radius), (0.0, 1.0), false),
             _ => return None,
         };
-        Some(Meridians { frame, ball, slope, tip })
+        Some(Meridians { frame, ball, slope, tip, blunt: if tip { 2.0 * tol } else { 0.0 } })
     }
 
     fn v(&self, p: Point3, side: Vec3) -> f64 {
@@ -92,7 +94,7 @@ impl Meridians {
                 let [g0, g1] = ends.map(|e| (sheet.points[e] - o).dot(m));
                 for t in s.span.crossings(o, m, g0, g1) {
                     let p = s.span.point(t);
-                    if (p - o).dot(side) <= 0.0 {
+                    if (p - o).dot(side) <= 0.0 || p.distance(o) <= self.blunt {
                         continue;
                     }
                     let along = s.span.bend(t).0 * if s.forward { 1.0 } else { -1.0 };
@@ -178,12 +180,12 @@ pub(super) fn surface_for(sheet: &Sheet, rings: &[Vec<usize>], on: &Record) -> R
 
 /// Give a face the seams it needs, and return the side its outer boundary has to start with, if that matters.
 pub(super) fn close(sheet: &mut Sheet, face: usize, surface: &Surface, up: bool, tol: f64) -> Result<Option<usize>> {
-    let Some(meridians) = Meridians::of(surface) else { return Ok(None) };
+    let Some(meridians) = Meridians::of(surface, tol) else { return Ok(None) };
     let rings = sheet.rings(face);
     let outward = if up { 1.0 } else { -1.0 };
     // A boundary through the tip of a cone says itself how it goes round the tip.
     let tip = meridians.tip.then_some(meridians.frame.origin);
-    let at_tip = |ring: &Vec<usize>| tip.is_some_and(|tip| ring.iter().any(|&i| sheet.points[sheet.sides[i].from].distance(tip) <= 2.0 * tol));
+    let at_tip = |ring: &Vec<usize>| tip.is_some_and(|tip| ring.iter().any(|&i| sheet.points[sheet.sides[i].from].distance(tip) <= meridians.blunt));
     let through: Vec<bool> = rings.iter().map(at_tip).collect();
     let by_tip = through.contains(&true);
     if by_tip && rings.len() == 1 {

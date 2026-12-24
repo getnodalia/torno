@@ -15,6 +15,8 @@ use std::f64::consts::{PI, TAU};
 const REACH: f64 = 0.3;
 /// Curves that leave a point within this angle of each other, curvature included, cannot be ordered.
 const SAME_WAY: f64 = 1.0e-13;
+/// How far beside a path, as an angle, the cell is looked for in which it leaves or reaches a point.
+const ASIDE: f64 = 1.0e-5;
 /// Middles of arcs tried in search of the roomiest point of a cell.
 const PROBES: usize = 12;
 
@@ -87,14 +89,12 @@ impl Half {
     }
 }
 
-/// The length over which curves or surfaces whose curvatures differ by at most `range` are compared.
-fn reach(tol: f64, range: f64) -> f64 {
-    if range > 0.0 { REACH * (2.0 * tol / range).sqrt() } else { 0.0 }
-}
-
-fn range(values: impl Iterator<Item = f64>) -> f64 {
-    let (lo, hi) = values.fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
-    hi - lo
+/// How far each of several curves or surfaces that bend by `curvatures` turns over the length on which they are
+/// compared, counted from the one that bends least: only the differences part them.
+fn turns(tol: f64, curvatures: &[f64]) -> Vec<f64> {
+    let (lo, hi) = curvatures.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+    let reach = if hi > lo { REACH * (2.0 * tol / (hi - lo)).sqrt() } else { 0.0 };
+    curvatures.iter().map(|k| 0.5 * (k - lo) * reach).collect()
 }
 
 /// The angle in `(−π, π]`.
@@ -126,10 +126,10 @@ fn pair(scene: &Scene, arc: &Arc, list: &[Half], mates: &mut [usize]) -> Result<
                 (d, on.curvature(at, d) * n.dot(axis.cross(d)))
             })
             .collect();
-        let step = reach(scene.tol, range(into.iter().map(|x| x.1)));
+        let turns = turns(scene.tol, &into.iter().map(|x| x.1).collect::<Vec<_>>());
         let x = into[0].0;
         let y = axis.cross(x);
-        fan.extend(into.iter().zip(list).map(|(&(d, k), &h)| (wrapped(d.dot(y).atan2(d.dot(x)) + 0.5 * k * step), h)));
+        fan.extend(into.iter().zip(turns).zip(list).map(|((&(d, _), turn), &h)| (wrapped(d.dot(y).atan2(d.dot(x)) + turn), h)));
         fan.sort_by(|a, b| a.0.total_cmp(&b.0));
         if fan.windows(2).any(|w| w[1].0 - w[0].0 < SAME_WAY) {
             return Err(BrepError::unsupported("two faces that leave an edge along one another"));
@@ -265,9 +265,12 @@ impl<'a> Cells<'a> {
     /// from the middle of.
     fn first_hit(&self, path: &Path, own: Option<usize>, skip: &dyn Fn(usize) -> bool) -> Option<Hit> {
         let (o, m) = path.plane();
+        // A path can run straight along arcs and through the points where they end. All such points count as on the side
+        // of the path that `m` looks to, which is as if the path ran a little to the other side.
+        let off = |i: usize| Some((self.at(i) - o).dot(m)).filter(|g| g.abs() > 0.01 * self.scene.tol).unwrap_or(0.0);
         let mut best: Option<(f64, usize, f64)> = None;
         for (k, arc) in self.arcs.iter().enumerate().filter(|(k, _)| !skip(*k)) {
-            let (g0, g1) = ((self.at(arc.from) - o).dot(m), (self.at(arc.to) - o).dot(m));
+            let (g0, g1) = (off(arc.from), off(arc.to));
             let mut ts = arc.span.crossings(o, m, g0, g1);
             if own == Some(k) {
                 // The path starts here: that is not a meeting.
@@ -295,7 +298,7 @@ impl<'a> Cells<'a> {
             if self.at(end).distance(q) <= 4.0 * self.scene.tol
                 && let Some(fan) = self.fans.get(&end)
             {
-                return Some(Hit { ahead, from: fan.sector(-travel) });
+                return Some(Hit { ahead, from: fan.sector(-travel - m * ASIDE) });
             }
         }
         let left = self.on.normal(q).cross(arc.span.bend(t).0);
@@ -332,7 +335,7 @@ impl<'a> Cells<'a> {
             let path = self.on.path_up(p);
             let travel = path.direction(p);
             let here = match own {
-                Some(fan) => fan.sector(travel),
+                Some(fan) => fan.sector(travel - path.plane().1 * ASIDE),
                 None => 2 * k + usize::from(self.on.normal(p).cross(arc.span.bend(t).0).dot(travel) < 0.0),
             };
             let there = self.first_hit(&path, None, &|j| part[j] == name).map_or(above, |hit| self.cycle[hit.from]);
@@ -551,9 +554,8 @@ fn sort_around(scene: &Scene, on: &Record, p: usize, arcs: &[&Arc], list: &[usiz
     let x = away.first().and_then(|a| flat(a.0).normalized()).ok_or_else(|| BrepError::degenerate("a curve that leaves its surface"))?;
     let y = n.cross(x);
     let bend: Vec<f64> = away.iter().map(|&(t, k)| k.dot(n.cross(flat(t).normalized().unwrap_or(x)))).collect();
-    let step = reach(scene.tol, range(bend.iter().copied()));
     let mut order: Vec<(f64, usize)> =
-        away.iter().zip(&bend).zip(list).map(|((a, k), &h)| (wrapped(a.0.dot(y).atan2(a.0.dot(x)) + 0.5 * k * step), h)).collect();
+        away.iter().zip(turns(scene.tol, &bend)).zip(list).map(|((a, turn), &h)| (wrapped(a.0.dot(y).atan2(a.0.dot(x)) + turn), h)).collect();
     order.sort_by(|a, b| a.0.total_cmp(&b.0));
     let round = order.first().zip(order.last()).filter(|_| order.len() > 1).map_or(TAU, |(a, b)| a.0 + TAU - b.0);
     if round < SAME_WAY || order.windows(2).any(|w| w[1].0 - w[0].0 < SAME_WAY) {
