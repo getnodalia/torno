@@ -57,6 +57,11 @@ zip = { workspace = true }
 # Rasterises the icon SVGs (crates/look/icons/design/svg) at the size they are drawn.
 tiny-skia = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The macOS menu bar (window_chrome::native_menu; MIT OR Apache-2.0, already in the tree through
+# the desktop app).
+muda = { version = "0.21.2", default-features = false }
+
 [target.'cfg(unix)'.dependencies]
 # Ends an agent's process group with the system call (MIT; already in the tree through zip).
 nix = { workspace = true }
