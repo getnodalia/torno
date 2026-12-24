@@ -6781,6 +6781,7 @@ dependencies = [
  "log",
  "lopdf",
  "minisign-verify",
+ "muda",
  "nix 0.31.3",
  "nodalia-app-icon",
  "nodalia-caption",
