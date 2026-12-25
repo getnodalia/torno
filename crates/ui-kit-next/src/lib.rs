@@ -9,15 +9,19 @@ pub mod blur;
 mod catalog;
 pub mod checks;
 mod choice;
+pub mod color;
 mod compare;
 pub mod container;
 mod dash;
 mod disclosure;
 mod drag;
-mod fields;
+pub mod fields;
 mod form;
 pub mod frame;
 mod framing;
+pub mod grid;
+pub mod grid_tsv;
+pub use grid_tsv::*;
 mod help_icon;
 pub mod icons;
 mod keyboard_focus;
@@ -40,6 +44,7 @@ mod status;
 pub mod style;
 mod suggestions;
 mod swatch;
+pub mod table;
 pub mod text;
 mod text_menu;
 pub mod type_face;
@@ -58,18 +63,20 @@ pub use actions::*;
 pub use catalog::*;
 pub use checks::*;
 pub use choice::*;
+pub use color::*;
 pub use compare::*;
 pub use container::{BackingTooltipExt, Container, DockEdges, LayoutMode, Surface, input_blocked, set_input_blocked};
 pub use dash::dashed_line;
 pub use disclosure::*;
 pub use drag::*;
-pub use fields::{Count, count_field};
+pub use fields::*;
 pub use form::{
     FigureSlot, StatusTone, action_row, below_row_control, caption, checked_row, choice_row, count_row, divider, expr_row, expr_row_positive,
     figure_rows, hint_row, hint_row_positive, ink_on, label as row_label, named_control, row, scope, scope_grow, selection_ink, settings_form,
     sized_row, status_line, text_row, value_row, warning_caption,
 };
 pub use framing::*;
+pub use grid::*;
 pub use help_icon::help_icon;
 pub use keyboard_focus::*;
 pub use menu::{Item, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
@@ -91,6 +98,7 @@ pub use stages::StageAction;
 pub use status::*;
 pub use suggestions::{PopupOption, popup_list};
 pub use swatch::*;
+pub use table::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use text::ellipsize_middle;
 pub use text::paint_text;

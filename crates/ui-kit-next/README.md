@@ -30,6 +30,11 @@ Licence: MIT OR Apache-2.0.
   `radial_menu`.
 - `blur`: the backing behind translucent surfaces, its wgpu compositor and what it reports. It
   draws nothing on the web or without a host GPU.
+- Value fields (`fields`): text and number fields, sliders, dropdowns and searched pickers, drag
+  on a row label, and the `Expressions` a host installs for its expression language.
+- `table` (scrolling tables, sorting, resizable columns), `grid` (an editable grid over data the
+  host owns) and `grid_tsv` (its clipboard form).
+- `color`: colour fields and the picker.
 - `test_support` (feature `test-support`): test context, events and a CPU rasteriser.
 
 The names widgets publish in `torno_ui_registry` are part of the interface.
@@ -41,10 +46,6 @@ The names widgets publish in `torno_ui_registry` are part of the interface.
 
 ## Not here yet
 
-Value fields and tables, panels and windows, theming and preferences, and the shell surfaces.
+Panels and windows, theming and preferences, and the shell surfaces.
 
-Controls and forms use stand-ins for what later packages own, to be replaced by them:
-
-- `src/fields.rs`: the fields of form rows are egui's text box and combo box with the kit's names,
-  focus reports and text menu. No completion, units or dragging a row label.
-- `StageAction`: a minimal shape of the stage action.
+A stand-in for what a later package owns: `StageAction` is a minimal shape of the stage action.

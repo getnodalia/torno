@@ -53,7 +53,6 @@ pub fn canvas_value_focus(ctx: &Context) -> Option<Field> {
 }
 
 /// An enabled expression field reports itself; outside a collection nothing is kept of the list.
-#[allow(dead_code, reason = "called by the value fields of the controls package")]
 pub(crate) fn report_field(ctx: &Context, field: Id, chars: usize, focused: bool) {
     write(ctx, |b| {
         if let Some(fields) = &mut b.collecting {
@@ -65,8 +64,12 @@ pub(crate) fn report_field(ctx: &Context, field: Id, chars: usize, focused: bool
     });
 }
 
-#[allow(dead_code, reason = "called by the on-canvas value field of the value package")]
 pub(crate) fn report_canvas_field(ctx: &Context, field: Id, chars: usize) {
     let pass = ctx.cumulative_pass_nr();
     write(ctx, |b| b.canvas = Some(((field, chars), pass)));
+}
+
+/// A focused field that is not one of the value fields.
+pub(crate) fn report_editor(ctx: &Context, field: Id) {
+    write(ctx, |b| b.editor = Some(field));
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A form: a column of labels and a column of controls.
 
+use std::cell::Cell;
 use std::sync::Arc;
 
 use egui::{
@@ -166,6 +167,8 @@ pub fn named_control<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R
 pub(crate) struct RowExtras<'a> {
     /// A help icon at the end of the label.
     pub help: Option<&'a str>,
+    /// Where the label's place is written, for a row whose label is used.
+    pub label_at: Option<&'a Cell<Rect>>,
 }
 
 pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtras<'_>, control: impl FnOnce(&mut Ui) -> R) -> R {
@@ -232,6 +235,11 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
         }
     }
     label_rect.max.y = top.y + used;
+    if let Some(label_at) = extras.label_at
+        && !text.is_empty()
+    {
+        label_at.set(label_rect);
+    }
     if !text.is_empty() && ui.is_visible() {
         publish_target(&format!("dialog:row:{text}"), row);
         publish_rect(&format!("dialog:label:{text}"), label_rect);
@@ -290,30 +298,39 @@ pub fn status_line(ui: &mut Ui, text: &str, tone: StatusTone) -> Response {
     response
 }
 
-fn expression(ui: &mut Ui, label: &str, value: &mut String, hint: &str) -> bool {
-    row(ui, label, |ui| fields::expression(ui, value, hint, false).enter)
+/// A row with an expression field whose plain number is changed by dragging the label.
+fn expression(ui: &mut Ui, label: &str, value: &mut String, hint: &str, positive: bool) -> bool {
+    let label_at = Cell::new(Rect::NOTHING);
+    let extras = RowExtras { label_at: Some(&label_at), ..RowExtras::default() };
+    let enter = row_with(ui, label, row_height(), extras, |ui| fields::expression(ui, value, hint, false).enter);
+    let rect = label_at.get();
+    if rect.is_positive() {
+        let id = ui.scope_id().with(("scrub", label));
+        let tip = translated_label(label);
+        if fields::drag_label(ui, id, rect, value, positive, tip.trim_start()) {
+            ui.ctx().request_repaint();
+        }
+    }
+    enter
 }
 
-/// A row with an expression field. Returns whether Enter accepted it.
-///
-/// Dragging the label to change the number waits for the host's expression language, which the
-/// fields package brings; the `_positive` rows, which keep a drag from going below zero, are the
-/// same until then.
+/// A row with an expression field; dragging its label changes a plain number. Returns whether
+/// Enter accepted the field.
 pub fn expr_row(ui: &mut Ui, label: &str, value: &mut String) -> bool {
-    expression(ui, label, value, "")
+    expression(ui, label, value, "", false)
 }
 
 /// [`expr_row`] whose value is not dragged below zero.
 pub fn expr_row_positive(ui: &mut Ui, label: &str, value: &mut String) -> bool {
-    expression(ui, label, value, "")
+    expression(ui, label, value, "", true)
 }
 
 pub fn hint_row(ui: &mut Ui, label: &str, value: &mut String, hint: &str) -> bool {
-    expression(ui, label, value, hint)
+    expression(ui, label, value, hint, false)
 }
 
 pub fn hint_row_positive(ui: &mut Ui, label: &str, value: &mut String, hint: &str) -> bool {
-    expression(ui, label, value, hint)
+    expression(ui, label, value, hint, true)
 }
 
 /// A field that is flagged while there is a warning, with the warning under it.

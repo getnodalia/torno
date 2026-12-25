@@ -12,6 +12,7 @@ mod ledger;
 mod modal;
 mod popup;
 mod tips;
+pub(crate) mod value_hosts;
 
 use egui::containers::menu::SubMenu;
 use egui::epaint::{Shadow, Shape};
