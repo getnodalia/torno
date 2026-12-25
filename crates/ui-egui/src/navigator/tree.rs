@@ -610,7 +610,7 @@ pub fn tree_header(ui: &mut egui::Ui, title: &str, lens: &mut usize, labels: &[&
     let t = Ink::get();
     let (band, _) = ui.allocate_exact_size(vec2(ui.available_width(), t.form_header_height), Sense::hover());
     let search = Rect::from_center_size(pos2(band.right() - t.space_8 - t.space_12, band.center().y), vec2(t.space_24, t.space_24));
-    let response = torno_ui_kit::quiet_icon_button_at(ui, search, "zoom", search_label);
+    let response = torno_ui_kit::quiet_icon_button_at(ui, search, "ndl:search", search_label);
     torno_ui_registry::publish_target("render:tree:search", search);
     let lens_width = labels
         .iter()

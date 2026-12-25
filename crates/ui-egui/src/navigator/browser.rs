@@ -1245,7 +1245,7 @@ fn header_band(ui: &mut egui::Ui, header: &Header<'_>, state: &mut BrowserState)
     let mut right = band.right() - t.space_6;
     if let Some(hint) = header.search {
         let button = Rect::from_center_size(pos2(right - t.space_12, band.center().y), vec2(t.space_24, t.space_24));
-        let response = torno_ui_kit::quiet_icon_button_at(ui, button, "zoom", hint);
+        let response = torno_ui_kit::quiet_icon_button_at(ui, button, "ndl:search", hint);
         torno_ui_registry::publish_target("browser:search", button);
         torno_ui_registry::publish_handle("browser:search", button.center());
         if response.clicked() {

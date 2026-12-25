@@ -242,6 +242,9 @@ fn ndl_name(name: &str, mirror: Mirror) -> Option<&str> {
         ("bug_report", _) => "flag",
         // "dots" is also the modelling master for sketch points; as a menu button it is "more".
         ("dots", _) => "more-horizontal",
+        // A plain magnifier; "zoom" is the one with a plus. Panel actions name it so, as their
+        // icon has to be an identifier.
+        ("search", _) => "search",
         (
             "home" | "save" | "undo" | "redo" | "help" | "settings" | "close" | "plus" | "folder" | "zoom" | "pan" | "orbit" | "fit" | "grid"
             | "moon" | "stop" | "send" | "shield",
@@ -300,6 +303,7 @@ mod ndl_tests {
             assert!(flat.join(format!("{name}.svg")).exists(), "{name} is a flat interface master");
         }
         assert_eq!(ndl_name("ndl:menu", Mirror::None), Some("menu"));
+        assert!(ndl_equivalent("search", Mirror::None).is_some(), "the panels' search action");
         for model in ["extrude", "revolve", "fillet", "sketch", "shell", "presspull", "copy", "delete"] {
             assert_eq!(ndl_name(model, Mirror::None), None, "{model} keeps its volumetric master");
         }

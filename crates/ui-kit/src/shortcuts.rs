@@ -104,10 +104,10 @@ impl SearchBox {
         let place = Rect::from_center_size(pos2(rect.left() + t.space_8 + t.space_14 / 2.0, rect.center().y), Vec2::splat(t.space_14));
         let magnifier = end.map(|name| {
             let button = Rect::from_center_size(place.center(), Vec2::splat(rect.height() - t.space_8));
-            ui.push_id(id.with("magnifier"), |ui| quiet_icon_button_at(ui, button, "zoom", name)).inner
+            ui.push_id(id.with("magnifier"), |ui| quiet_icon_button_at(ui, button, "ndl:search", name)).inner
         });
         if magnifier.is_none() {
-            icons::paint_ink(ui.painter(), place, "zoom", t.form_dim);
+            icons::paint_ink(ui.painter(), place, "ndl:search", t.form_dim);
         }
         Self { rect, id, ground, magnifier }
     }
