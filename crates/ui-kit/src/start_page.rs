@@ -343,7 +343,6 @@ fn recent<A>(ui: &mut egui::Ui, kit: &Kit<'_>, empty: &str, mut rows: Vec<Recent
 /// Paints a Nodalia Design icon with its accent parts in the accent.
 fn paint_icon(kit: &Kit<'_>, painter: &egui::Painter, rect: egui::Rect, name: &str, ink: egui::Color32) {
     if let Some(glyph) = ndl_icons::get(name) {
-        let style = ndl_icons::Style { accent: Some(kit.ink(|p| p.accent_default)), ..ndl_icons::Style::regular(ink) };
-        ndl_icons::paint(painter, rect, glyph, style);
+        ndl_icons::suite::paint_tool(painter, rect, glyph, ink, kit.ink(|p| p.accent_default));
     }
 }

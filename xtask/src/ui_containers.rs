@@ -369,6 +369,9 @@ pub fn run(root: &Path) -> Result<(), String> {
                 && path.components().any(|c| c.as_os_str() == "src" || c.as_os_str() == "examples")
                 && path != root.join("crates/ui-kit/src/container.rs")
                 && !path.starts_with(root.join("crates/ui-kit/src/container"))
+                // The same one module of the kit being written to replace it; goes with the swap.
+                && path != root.join("crates/ui-kit-next/src/container.rs")
+                && !path.starts_with(root.join("crates/ui-kit-next/src/container"))
             {
                 files.push(path);
             }

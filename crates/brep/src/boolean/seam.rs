@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Seams: making every face a region of its surface's parameter plane.
 //!
-//! A face that goes all the way round its axis is not one: its boundary does not close there. Such a
+//! A face that goes all the way round its axis (or round a closed spline that was extruded) is not one: its boundary does not close there. Such a
 //! face has exactly two things that part it from the rest of the axis, each a boundary that goes round or a pole
 //! (of a sphere, or the tip of a cone) inside the face. A single boundary round a pole closes through the
 //! pole; in all other cases the two are joined by a seam along a meridian, an edge with the face on both sides.
 
-use super::record::Record;
-
+use super::record::{ON_RULING, Record};
 use super::shape::Span;
 use super::sheet::{Sheet, Side};
 use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3};
 use crate::surface::{Sphere, Surface};
+use crate::swept::Extrusion;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// Meridians tried for a seam.
@@ -47,9 +47,19 @@ struct Crossing {
     turn: i32,
 }
 
+/// One of them: from the point `o` of the axis outwards along `side`. For an extruded spline `o` is a point of it and
+/// `side` its normal there, and the meridian is only the ruling through `o`.
+#[derive(Debug, Clone, Copy)]
+struct Meridian {
+    o: Point3,
+    side: Vec3,
+}
+
 /// The meridian half-planes of a surface.
 struct Meridians {
     frame: Frame,
+    /// A closed spline that was extruded.
+    spline: Option<Extrusion>,
     /// Radius of a sphere.
     ball: Option<f64>,
     /// `(sin, cos)` of the half angle of a cone, `(0, 1)` for a cylinder.
@@ -62,13 +72,51 @@ struct Meridians {
 impl Meridians {
     fn of(surface: &Surface, tol: f64) -> Option<Meridians> {
         let frame = *surface.frame()?;
+        let mut spline = None;
         let (ball, slope, tip) = match surface {
+            Surface::Extrusion(e) if e.base.period().is_some() => {
+                spline = Some(Extrusion::clone(e));
+                (None, (0.0, 1.0), false)
+            }
             Surface::Cylinder(_) => (None, (0.0, 1.0), false),
             Surface::Cone(c) => (None, c.half_angle.sin_cos(), true),
             Surface::Sphere(s) => (Some(s.radius), (0.0, 1.0), false),
             _ => return None,
         };
-        Some(Meridians { frame, ball, slope, tip, blunt: if tip { 2.0 * tol } else { 0.0 } })
+        Some(Meridians { frame, spline, ball, slope, tip, blunt: if tip { 2.0 * tol } else { 0.0 } })
+    }
+
+    /// The meridian at a part of the way round.
+    fn at(&self, part: f64) -> Meridian {
+        let f = &self.frame;
+        match &self.spline {
+            None => {
+                let (s, c) = (TAU * part).sin_cos();
+                Meridian { o: f.origin, side: f.x * c + f.y * s }
+            }
+            Some(e) => {
+                let u = e.base.curve().domain().0 + part * e.base.period().unwrap_or(0.0);
+                self.through(e.point(u, 0.0)).unwrap_or(Meridian { o: f.origin, side: f.x })
+            }
+        }
+    }
+
+    /// The meridian through a point, which has to be off the axis.
+    fn through(&self, p: Point3) -> Option<Meridian> {
+        let f = &self.frame;
+        match &self.spline {
+            None => {
+                let d = p - f.origin;
+                Some(Meridian { o: f.origin, side: (d - f.z * d.dot(f.z)).normalized()? })
+            }
+            Some(e) => Some(Meridian { o: e.point(e.nearest(p).x, 0.0), side: e.bend(p).0 }),
+        }
+    }
+
+    /// Whether `p`, a point of the plane of the meridian, is on it.
+    fn holds(&self, on: Meridian, p: Point3) -> bool {
+        let off = (p - on.o).dot(on.side);
+        if self.spline.is_some() { off.abs() <= ON_RULING } else { off > 0.0 && p.distance(on.o) > self.blunt }
     }
 
     fn v(&self, p: Point3, side: Vec3) -> f64 {
@@ -82,10 +130,10 @@ impl Meridians {
         self.frame.z * c + side * s
     }
 
-    /// Everything the meridian on the side `side` of the axis meets, from the bottom up, and the least sine of an
-    /// angle at which it does.
-    fn crossings(&self, sheet: &Sheet, rings: &[Vec<usize>], outward: f64, side: Vec3) -> (Vec<Crossing>, f64) {
-        let (o, m) = (self.frame.origin, self.frame.z.cross(side));
+    /// Everything a meridian meets, from the bottom up, and the least sine of an angle at which it does.
+    fn crossings(&self, sheet: &Sheet, rings: &[Vec<usize>], outward: f64, on: Meridian) -> (Vec<Crossing>, f64) {
+        let Meridian { o, side } = on;
+        let m = self.frame.z.cross(side);
         let (mut out, mut steep) = (Vec::new(), 1.0f64);
         for (ring, list) in rings.iter().enumerate() {
             for &i in list {
@@ -94,7 +142,7 @@ impl Meridians {
                 let [g0, g1] = ends.map(|e| (sheet.points[e] - o).dot(m));
                 for t in s.span.crossings(o, m, g0, g1) {
                     let p = s.span.point(t);
-                    if (p - o).dot(side) <= 0.0 || p.distance(o) <= self.blunt {
+                    if !self.holds(on, p) {
                         continue;
                     }
                     let along = s.span.bend(t).0 * if s.forward { 1.0 } else { -1.0 };
@@ -191,11 +239,10 @@ pub(super) fn close(sheet: &mut Sheet, face: usize, surface: &Surface, up: bool,
     if by_tip && rings.len() == 1 {
         return Ok(None);
     }
-    let side_at = |u: f64| meridians.frame.x * u.cos() + meridians.frame.y * u.sin();
-    let mut best: Option<(f64, Vec3, Vec<Crossing>, Vec<End>)> = None;
+    let mut best: Option<(f64, Meridian, Vec<Crossing>, Vec<End>)> = None;
     let mut goes_round = None;
     // The first one tried is where the operands have their seams.
-    let spread = (0..MERIDIANS).map(|k| side_at(TAU * ((k as f64 * 0.618_033_988_749_895).fract() + if k == 0 { 0.0 } else { 0.003 })));
+    let spread = (0..MERIDIANS).map(|k| meridians.at((k as f64 * 0.618_033_988_749_895).fract() + if k == 0 { 0.0 } else { 0.003 }));
     let aimed = rings.iter().filter_map(|ring| towards(sheet, &meridians, ring));
     for (k, side) in spread.chain(aimed).enumerate() {
         if k >= MERIDIANS && goes_round.is_some() && best.is_some() {
@@ -239,18 +286,19 @@ pub(super) fn close(sheet: &mut Sheet, face: usize, surface: &Surface, up: bool,
     {
         return Ok(Some(start));
     }
-    insert(sheet, face, &meridians, side, crossings, &ends)?;
+    insert(sheet, face, &meridians, side.side, crossings, &ends)?;
     Ok(None)
 }
 
 /// The side of the axis that a boundary is on, as seen from its middle: a small one is met there or nowhere.
-fn towards(sheet: &Sheet, meridians: &Meridians, ring: &[usize]) -> Option<Vec3> {
+fn towards(sheet: &Sheet, meridians: &Meridians, ring: &[usize]) -> Option<Meridian> {
     let f = &meridians.frame;
     let middle = ring.iter().fold(Vec3::ZERO, |sum, &i| {
         let s = &sheet.sides[i].span;
         (0..16).fold(sum, |sum, k| sum + s.point(s.at((f64::from(k) + 0.5) / 16.0)) - f.origin)
     });
-    (middle - f.z * middle.dot(f.z)).normalized()
+    let count = 16.0 * ring.len().max(1) as f64;
+    meridians.through(f.origin + middle / count)
 }
 
 fn lost() -> BrepError {
@@ -260,18 +308,23 @@ fn lost() -> BrepError {
 /// Whether a boundary goes round the axis, by adding up the angles between its samples.
 fn winds(sheet: &Sheet, meridians: &Meridians, rings: &[Vec<usize>]) -> bool {
     let f = &meridians.frame;
+    // How far round it is from one point to the next, in radians.
+    let step = |a: Vec3, b: Vec3| match &meridians.spline {
+        None => {
+            let (a, b) = ((a.dot(f.x), a.dot(f.y)), (b.dot(f.x), b.dot(f.y)));
+            (a.0 * b.1 - a.1 * b.0).atan2(a.0 * b.0 + a.1 * b.1)
+        }
+        Some(e) => {
+            let part = (e.nearest(f.origin + b).x - e.nearest(f.origin + a).x) / e.base.period().unwrap_or(1.0);
+            (part - part.round()) * TAU
+        }
+    };
     rings.iter().any(|ring| {
         let mut total = 0.0;
         for &i in ring {
             let s = &sheet.sides[i];
             let points: Vec<Vec3> = (0..=64).map(|k| s.span.point(s.span.at(f64::from(k) / 64.0)) - f.origin).collect();
-            let turn: f64 = points
-                .windows(2)
-                .map(|w| {
-                    let (a, b) = ((w[0].dot(f.x), w[0].dot(f.y)), (w[1].dot(f.x), w[1].dot(f.y)));
-                    (a.0 * b.1 - a.1 * b.0).atan2(a.0 * b.0 + a.1 * b.1)
-                })
-                .sum();
+            let turn: f64 = points.windows(2).map(|w| step(w[0], w[1])).sum();
             total += if s.forward { turn } else { -turn };
         }
         total.abs() > 1.0
@@ -300,15 +353,14 @@ fn starts_clear(sheet: &Sheet, meridians: &Meridians, rings: &[Vec<usize>], outw
     let (s, p) = (&sheet.sides[i], sheet.points[sheet.sides[i].from]);
     let before = &sheet.sides[s.prev];
     let f = &meridians.frame;
-    let d = p - f.origin;
-    let Some(side) = (d - f.z * d.dot(f.z)).normalized() else { return false };
-    let m = f.z.cross(side);
+    let Some(on) = meridians.through(p) else { return false };
+    let m = f.z.cross(on.side);
     let leaves = s.span.departure(s.forward).0.dot(m);
     let arrives = -before.span.departure(!before.forward).0.dot(m);
     if leaves.abs() < STEEP || arrives.abs() < STEEP || leaves * arrives < 0.0 {
         return false;
     }
-    let (crossings, _) = meridians.crossings(sheet, rings, outward, side);
+    let (crossings, _) = meridians.crossings(sheet, rings, outward, on);
     crossings.iter().all(|c| sheet.sides[c.side].span.point(c.t).distance(p) <= 10.0 * tol)
 }
 
@@ -369,7 +421,7 @@ fn insert(sheet: &mut Sheet, face: usize, meridians: &Meridians, side: Vec3, mut
         let span = meridians.span(side, (v0, sheet.points[p0]), (v1, sheet.points[p1]))?;
         let (up, down) = (sheet.sides.len(), sheet.sides.len() + 1);
         for (forward, from, to, mate) in [(true, p0, p1, down), (false, p1, p0, up)] {
-            sheet.sides.push(Side { face, span: span.clone(), forward, from, to, next: 0, prev: 0, mate, alive: true });
+            sheet.push(Side { face, span: span.clone(), forward, from, to, next: 0, prev: 0, mate, alive: true });
         }
         let mut link = |a: usize, b: usize| (sheet.sides[a].next, sheet.sides[b].prev) = (b, a);
         match over {

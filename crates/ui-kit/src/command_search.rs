@@ -83,7 +83,7 @@ impl SearchField<'_> {
             bevel.paint(ui.painter(), rect.shrink(edge.width), self.radius(), true, ui.is_enabled());
         }
         let icon = |ui: &Ui, x: f32| {
-            icons::paint_icon(ui.painter(), Rect::from_center_size(pos2(x, rect.center().y), vec2(t.space_16, t.space_16)), "zoom", 1.0)
+            icons::paint_icon(ui.painter(), Rect::from_center_size(pos2(x, rect.center().y), vec2(t.space_16, t.space_16)), "ndl:search", 1.0)
         };
         // In a narrow bar there is only the icon.
         if !self.open && self.progress == 0.0 && rect.width() + 0.5 < CommandSearch::closed_width(ui.ctx(), self.key) {

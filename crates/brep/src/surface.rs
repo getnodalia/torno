@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Surfaces: plane, cylinder, cone, sphere, torus and NURBS.
+//! Surfaces: plane, cylinder, cone, sphere, torus, splines swept along a line or round an axis
+//! ([`crate::swept`]), the lines between two curves ([`crate::ruled`]) and NURBS.
 //!
 //! Every surface is a map `(u, v) ↦ S(u, v)` placed by a [`Frame`] (origin, `x`, `y`, `z`), with
 //! the **natural normal** `Sᵤ × Sᵥ / |Sᵤ × Sᵥ|`. Conventions, with `e(u) = cos u · x + sin u · y`:
@@ -25,7 +26,10 @@
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec2, Vec3, nearest_periodic};
 use crate::nurbs::NurbsSurface;
+use crate::ruled::Ruled;
+use crate::swept::{Extrusion, Revolution};
 use std::f64::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
 
 const MAX_SIZE: f64 = crate::curve::MAX_SIZE;
 
@@ -66,6 +70,9 @@ pub enum Surface {
     Cone(Cone),
     Sphere(Sphere),
     Torus(Torus),
+    Extrusion(Arc<Extrusion>),
+    Revolution(Arc<Revolution>),
+    Ruled(Arc<Ruled>),
     Nurbs(Box<NurbsSurface>),
 }
 
@@ -170,7 +177,9 @@ impl Surface {
             Surface::Cone(s) => Some(&s.frame),
             Surface::Sphere(s) => Some(&s.frame),
             Surface::Torus(s) => Some(&s.frame),
-            Surface::Nurbs(_) => None,
+            Surface::Extrusion(s) => Some(&s.frame),
+            Surface::Revolution(s) => Some(&s.frame),
+            Surface::Ruled(_) | Surface::Nurbs(_) => None,
         }
     }
 
@@ -181,6 +190,9 @@ impl Surface {
             Surface::Cone(s) => s.frame.origin + s.frame.z * v + radial(&s.frame, u) * (v * s.tan()),
             Surface::Sphere(s) => s.frame.origin + (radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()) * s.radius,
             Surface::Torus(s) => s.frame.origin + radial(&s.frame, u) * (s.major + s.minor * v.cos()) + s.frame.z * (s.minor * v.sin()),
+            Surface::Extrusion(s) => s.point(u, v),
+            Surface::Revolution(s) => s.point(u, v),
+            Surface::Ruled(s) => s.point(u, v),
             Surface::Nurbs(s) => s.point(u, v),
         }
     }
@@ -202,6 +214,9 @@ impl Surface {
                 let (sv, cv) = v.sin_cos();
                 (tangential(&s.frame, u) * (s.major + s.minor * cv), (radial(&s.frame, u) * -sv + s.frame.z * cv) * s.minor)
             }
+            Surface::Extrusion(s) => s.partials(u, v),
+            Surface::Revolution(s) => s.partials(u, v),
+            Surface::Ruled(s) => s.partials(u, v),
             Surface::Nurbs(s) => {
                 let d = s.derivatives(u, v, 1);
                 (d[1][0], d[0][1])
@@ -224,19 +239,21 @@ impl Surface {
             }
             Surface::Sphere(s) => Some(radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()),
             Surface::Torus(s) => Some(radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()),
-            Surface::Nurbs(_) => {
+            Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_) => {
                 let (su, sv) = self.partials(u, v);
                 su.cross(sv).normalized()
             }
         }
     }
 
-    /// The periods of the parametrisation in `u` and `v` (`2π` where periodic).
+    /// The periods of the parametrisation in `u` and `v` (`2π`, or the length of a closed spline's domain, where periodic).
     pub fn periods(&self) -> (Option<f64>, Option<f64>) {
         match self {
-            Surface::Plane(_) | Surface::Nurbs(_) => (None, None),
+            Surface::Plane(_) | Surface::Ruled(_) | Surface::Nurbs(_) => (None, None),
             Surface::Cylinder(_) | Surface::Cone(_) | Surface::Sphere(_) => (Some(TAU), None),
             Surface::Torus(t) => (Some(TAU), t.pole().is_none().then_some(TAU)),
+            Surface::Extrusion(s) => (s.base.period(), None),
+            Surface::Revolution(s) => (Some(TAU), s.base.period()),
         }
     }
 
@@ -271,7 +288,7 @@ impl Surface {
     ///
     /// Closed form for the plane, cylinder, cone, sphere and torus (exact to rounding; the
     /// ambiguous cases, a point on an axis or at a centre, return one of the equally close
-    /// answers). For a NURBS surface a Newton iteration from the best of a parameter grid: the
+    /// answers), and the zeros of polynomials for a swept spline. For a NURBS surface a Newton iteration from the best of a parameter grid: the
     /// result is a local minimum near the best grid sample, flagged `converged` only when the
     /// iteration met its step tolerance.
     pub fn closest_point(&self, p: Point3) -> Result<SurfaceProjection> {
@@ -326,6 +343,9 @@ impl Surface {
                 let (up, down) = (make(candidate(1.0)), make(candidate(-1.0)));
                 Ok(if down.distance < up.distance { down } else { up })
             }
+            Surface::Extrusion(s) => Ok(make(s.nearest(p))),
+            Surface::Revolution(s) => Ok(make(s.nearest(p))),
+            Surface::Ruled(s) => Ok(make(s.nearest(p))),
             Surface::Nurbs(s) => closest_nurbs(s, p),
         }
     }

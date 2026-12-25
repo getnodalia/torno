@@ -4,17 +4,23 @@
 //! Every question about regions of a surface ("which cell is above this one?", "is this point in that face?") is
 //! answered by walking along a path and looking for the first curve it crosses. The paths used are the
 //! sections of a surface by one plane (straight lines of a plane; meridians and parallels of the others), so
-//! where a line, circle or ellipse crosses a path has a closed form.
+//! where a line, circle or ellipse crosses a path has a closed form. On an extruded spline they are its rulings
+//! and the spline itself.
 
 use super::shape::{gradient, height, normal_curvature};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3};
 use crate::surface::{Cone, Sphere, Surface};
+use crate::swept::Extrusion;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// The "up" of a plane is turned by this angle from its frame, so that paths do not run along the
 /// edges of ordinary parts; a sphere's axis is tilted for the same reason.
 const TURN: f64 = 0.7391;
+
+/// Whatever is on the ruling of an extruded spline that a path follows is within this distance of it (mm). Two rulings
+/// of one spline are farther apart.
+pub(super) const ON_RULING: f64 = 2.0e-6;
 
 /// A surface that holds faces of either operand.
 #[derive(Debug)]
@@ -45,8 +51,8 @@ impl Record {
                 out.surface = Surface::Cone(Cone { frame: out.frame, half_angle: k.half_angle });
                 (out.original, out.up) = (out.surface.clone(), out.frame.z);
             }
-            Surface::Cylinder(_) | Surface::Cone(_) => {}
-            _ => return Err(BrepError::unsupported("booleans of faces on tori and NURBS surfaces")),
+            Surface::Cylinder(_) | Surface::Cone(_) | Surface::Extrusion(_) => {}
+            _ => return Err(BrepError::unsupported("booleans of faces on tori, revolved splines, twisted lines and NURBS surfaces")),
         }
         Ok(out)
     }
@@ -93,18 +99,23 @@ impl Record {
     }
 
     /// The path straight up from `q`.
-    pub fn path_up(&self, q: Point3) -> Path {
+    pub fn path_up(&self, q: Point3) -> Path<'_> {
         if self.is_plane() { self.straight(q, self.up) } else { self.meridian(q, 1.0) }
     }
 
     /// A path that leaves `q` on the side of the tangent direction `w`.
-    pub fn path_towards(&self, q: Point3, w: Vec3) -> Path {
+    pub fn path_towards(&self, q: Point3, w: Vec3) -> Path<'_> {
         if self.is_plane() {
             return self.straight(q, w);
         }
         let climb = w.dot(self.meridian(q, 1.0).direction(q));
         if climb.abs() > 0.6 {
             return self.meridian(q, climb.signum());
+        }
+        if let Surface::Extrusion(e) = &self.surface {
+            let uv = e.nearest(q);
+            let sign = w.dot(e.partials(uv.x, uv.y).0).signum();
+            return Path::Following { on: e, from: q, u: uv.x, v: uv.y, sign, speed: e.base.speed() };
         }
         let d = q - self.frame.origin;
         let side = self.side(q);
@@ -113,14 +124,18 @@ impl Record {
         Path::Parallel { centre, axis: self.frame.z, side, across: across * w.dot(across).signum(), radius: d.dot(side) }
     }
 
-    fn straight(&self, from: Point3, dir: Vec3) -> Path {
+    fn straight(&self, from: Point3, dir: Vec3) -> Path<'_> {
         Path::Straight { from, dir, m: self.frame.z.cross(dir) }
     }
 
-    fn meridian(&self, q: Point3, sign: f64) -> Path {
+    fn meridian(&self, q: Point3, sign: f64) -> Path<'_> {
         let (o, z, side) = (self.frame.origin, self.frame.z, self.side(q));
         let m = z.cross(side);
         match &self.surface {
+            Surface::Extrusion(e) => {
+                let normal = e.bend(q).0;
+                Path::Riser { from: q, dir: z * sign, normal, m: z.cross(normal) }
+            }
             Surface::Sphere(s) => {
                 let d = q - o;
                 Path::Turning { o, z, side, m, sign, from: d.dot(z).atan2(d.dot(side)), radius: s.radius }
@@ -133,6 +148,16 @@ impl Record {
         }
     }
 
+    /// Whether the natural normal of `other`, which holds the same faces, is this one's: of a plane and of an extruded spline
+    /// it depends on how they were made.
+    pub fn faces_like(&self, other: &Record, p: Point3) -> bool {
+        match &self.surface {
+            Surface::Plane(_) => self.frame.z.dot(other.frame.z) > 0.0,
+            Surface::Extrusion(_) => self.normal(p).dot(other.normal(p)) > 0.0,
+            _ => true,
+        }
+    }
+
     /// Whether `other` holds the same faces: every one of `points` lies here too, facing the same line.
     pub fn holds(&self, other: &Surface, points: &[Point3], tol: f64) -> bool {
         match (&self.surface, other) {
@@ -142,6 +167,7 @@ impl Record {
                 let tip = |p: Point3| matches!(self.surface, Surface::Cone(_)) && p.distance(self.frame.origin) <= 2.0 * tol;
                 points.iter().all(|&p| self.height(p).abs() <= tol && (aligned(p) || tip(p)))
             }
+            (Surface::Extrusion(a), Surface::Extrusion(b)) => a.is_same(b, tol),
             _ => false,
         }
     }
@@ -149,7 +175,7 @@ impl Record {
 
 /// A path on a surface, the section of the surface by one plane.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Path {
+pub(super) enum Path<'a> {
     /// On a plane.
     Straight { from: Point3, dir: Vec3, m: Vec3 },
     /// Along a ruling of a cylinder or cone.
@@ -158,15 +184,21 @@ pub(super) enum Path {
     Turning { o: Point3, z: Vec3, side: Vec3, m: Vec3, sign: f64, from: f64, radius: f64 },
     /// Round the axis.
     Parallel { centre: Point3, axis: Vec3, side: Vec3, across: Vec3, radius: f64 },
+    /// Along a ruling of an extruded spline, which the plane across the spline meets elsewhere too.
+    Riser { from: Point3, dir: Vec3, normal: Vec3, m: Vec3 },
+    /// Along an extruded spline at one height, from the parameter `u`; the way is counted at the spline's greatest speed.
+    Following { on: &'a Extrusion, from: Point3, u: f64, v: f64, sign: f64, speed: f64 },
 }
 
-impl Path {
+impl Path<'_> {
     /// A point and the normal of the plane that holds the path.
     pub fn plane(&self) -> (Point3, Vec3) {
         match *self {
             Path::Straight { from, m, .. } => (from, m),
             Path::Ruling { o, m, .. } | Path::Turning { o, m, .. } => (o, m),
             Path::Parallel { centre, axis, .. } => (centre, axis),
+            Path::Riser { from, m, .. } => (from, m),
+            Path::Following { on, from, .. } => (from, on.frame.z),
         }
     }
 
@@ -183,6 +215,11 @@ impl Path {
                 let d = p - centre;
                 Some(d.dot(across).atan2(d.dot(side)).rem_euclid(TAU) * radius)
             }
+            Path::Riser { from, dir, normal, .. } => ((p - from).dot(normal).abs() <= ON_RULING).then(|| (p - from).dot(dir)),
+            Path::Following { on, u, sign, speed, .. } => {
+                let along = sign * (on.nearest(p).x - u);
+                Some(on.base.period().map_or(along, |period| along.rem_euclid(period)) * speed)
+            }
         }
     }
 
@@ -193,12 +230,15 @@ impl Path {
             Path::Ruling { limit, .. } => limit,
             Path::Turning { sign, from, radius, .. } => (FRAC_PI_2 - sign * from) * radius,
             Path::Parallel { radius, .. } => TAU * radius,
+            Path::Riser { .. } => f64::INFINITY,
+            Path::Following { on, speed, .. } => on.base.period().map_or(f64::INFINITY, |period| period * speed),
         }
     }
 
     pub fn point(&self, along: f64) -> Point3 {
         match *self {
-            Path::Straight { from, dir, .. } | Path::Ruling { from, dir, .. } => from + dir * along,
+            Path::Straight { from, dir, .. } | Path::Ruling { from, dir, .. } | Path::Riser { from, dir, .. } => from + dir * along,
+            Path::Following { on, u, v, sign, speed, .. } => on.point(u + sign * along / speed, v),
             Path::Turning { o, z, side, sign, from, radius, .. } => {
                 let (s, c) = (from + sign * along / radius).sin_cos();
                 o + (side * c + z * s) * radius
@@ -213,7 +253,11 @@ impl Path {
     /// The unit direction of travel at `p`, a point of the path.
     pub fn direction(&self, p: Point3) -> Vec3 {
         match *self {
-            Path::Straight { dir, .. } | Path::Ruling { dir, .. } => dir,
+            Path::Straight { dir, .. } | Path::Ruling { dir, .. } | Path::Riser { dir, .. } => dir,
+            Path::Following { on, sign, .. } => {
+                let d = on.partials(on.nearest(p).x, 0.0).0;
+                d * (sign / d.norm())
+            }
             Path::Turning { o, z, side, sign, .. } => {
                 let d = p - o;
                 let (s, c) = d.dot(z).atan2(d.dot(side)).sin_cos();

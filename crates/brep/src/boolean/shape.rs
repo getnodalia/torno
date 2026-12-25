@@ -3,10 +3,20 @@
 //! surfaces, extremes, tangents and curvatures, all to rounding and not to a sampling step.
 
 use super::scene::Bounds;
+use crate::crossing::{Meets, height_turns, keeps_clear, meets, ray_through};
 use crate::curve::Curve;
-use crate::math::{Point3, Vec3, nearest_periodic};
-use crate::surface::Surface;
+use crate::error::{BrepError, Result};
+use crate::math::{Frame, Point3, Vec3, nearest_periodic};
+use crate::quartic::Quartic;
+use crate::surface::{Cylinder, Plane, Surface};
+use crate::swept::Extrusion;
 use std::f64::consts::{PI, TAU};
+
+/// A line that leaves the direction of an extruded spline by less than this but is not along it is not followed over it.
+const LEAST_LEAN: f64 = 1.0e-6;
+
+/// The distance from a plane (mm) at which a curve turns back is zero when it is less than this.
+const IN_PLANE: f64 = 1.0e-10;
 
 /// A bounded piece of a curve.
 #[derive(Debug, Clone)]
@@ -54,7 +64,15 @@ impl Span {
     }
 
     /// The parameters strictly inside the span where `P(t)·m` is extreme.
+    ///
+    /// For a spline, the places where one piece of it ends and the next begins are among them.
     pub fn turns(&self, m: Vec3) -> Vec<f64> {
+        if let Curve::Nurbs(n) = &self.curve {
+            return height_turns(n, m, self.t0, self.t1);
+        }
+        if let Curve::Quartic(q) = &self.curve {
+            return self.turns_of(q, m);
+        }
         let Some((_, x, y)) = conic(&self.curve) else { return Vec::new() };
         let (a, b) = (x.dot(m), y.dot(m));
         if a.hypot(b) <= 1.0e-14 * x.norm().max(y.norm()) {
@@ -70,6 +88,29 @@ impl Span {
             }
             k += 1.0;
         }
+        out
+    }
+
+    /// [`Span::turns`] of a space curve: a change of sign of the slope between two marks, or a pair of them on
+    /// either side of the place where the slope itself turns.
+    fn turns_of(&self, q: &Quartic, m: Vec3) -> Vec<f64> {
+        let slope = |t: f64| q.jet(t)[1].dot(m);
+        let bend = |t: f64| q.jet(t)[2].dot(m);
+        let marks: Vec<(f64, f64, f64)> = q.marks(self.t0, self.t1).into_iter().map(|t| (t, slope(t), bend(t))).collect();
+        let mut out = Vec::new();
+        for w in marks.windows(2) {
+            let ((a, sa, ba), (b, sb, bb)) = (w[0], w[1]);
+            if (sa >= 0.0) != (sb >= 0.0) {
+                out.extend(zero(&slope, a, b));
+            } else if (ba >= 0.0) != (bb >= 0.0)
+                && let Some(t) = zero(&bend, a, b)
+                && (slope(t) >= 0.0) != (sa >= 0.0)
+            {
+                out.extend(zero(&slope, a, t));
+                out.extend(zero(&slope, t, b));
+            }
+        }
+        out.retain(|&t| t > self.t0 && t < self.t1);
         out
     }
 
@@ -92,7 +133,12 @@ impl Span {
             Curve::Line(_) => ends,
             Curve::Circle(c) => off(c.frame.origin) + c.radius,
             Curve::Ellipse(e) => off(e.frame.origin) + e.major,
-            Curve::Nurbs(_) => f64::INFINITY,
+            Curve::Quartic(q) => {
+                let (centre, radius) = q.ball();
+                off(centre) + radius
+            }
+            // It stays within the hull of its control points.
+            Curve::Nurbs(n) => n.control_points().iter().map(|&p| off(p)).fold(ends, f64::max),
         }
     }
 
@@ -110,6 +156,23 @@ impl Span {
     /// pass it on one side by all of them.
     pub fn crossings(&self, o: Point3, m: Vec3, g0: f64, g1: f64) -> Vec<f64> {
         let mut out = Vec::new();
+        if let Curve::Quartic(_) | Curve::Nurbs(_) = &self.curve {
+            let above = |t: f64| (self.point(t) - o).dot(m);
+            // A curve that runs in the plane is not seen to cross it over and over by rounding.
+            let level = |t: f64| Some(above(t)).filter(|g| g.abs() > IN_PLANE).unwrap_or(0.0);
+            let mut stops = vec![(self.t0, g0)];
+            stops.extend(self.turns(m).into_iter().map(|t| (t, level(t))));
+            stops.push((self.t1, g1));
+            for w in stops.windows(2) {
+                let ((s, gs), (t, gt)) = (w[0], w[1]);
+                if (gs >= 0.0) != (gt >= 0.0) {
+                    // An end point's own distance can have the other sign than the one it is given; the crossing is there then.
+                    let end = if above(s).abs() <= above(t).abs() { s } else { t };
+                    out.push(zero(&above, s, t).unwrap_or(end));
+                }
+            }
+            return out;
+        }
         match conic(&self.curve) {
             None => {
                 if (g0 >= 0.0) != (g1 >= 0.0) {
@@ -119,11 +182,15 @@ impl Span {
                 }
             }
             Some((c, x, y)) => {
+                let (a, b, e) = (x.dot(m), y.dot(m), (c - o).dot(m));
+                let r = a.hypot(b);
+                if e.abs() > r && (g0 >= 0.0) == (g1 >= 0.0) {
+                    return out; // the plane misses the whole conic
+                }
                 let mut stops = vec![(self.t0, g0)];
                 stops.extend(self.turns(m).into_iter().map(|t| (t, (self.point(t) - o).dot(m))));
                 stops.push((self.t1, g1));
-                let (a, b, e) = (x.dot(m), y.dot(m), (c - o).dot(m));
-                let (r, phase) = (a.hypot(b), b.atan2(a));
+                let phase = b.atan2(a);
                 for w in stops.windows(2) {
                     let ((s, gs), (t, gt)) = (w[0], w[1]);
                     if (gs >= 0.0) == (gt >= 0.0) {
@@ -142,12 +209,13 @@ impl Span {
         out
     }
 
-    /// The parameter in the span nearest to `p` and the distance. For an ellipse and a point well off it this is
+    /// The parameter in the span nearest to `p` and the distance. For an ellipse or a space curve and a point well off it this is
     /// only a point near it, whose distance is an upper bound.
     pub fn closest(&self, p: Point3) -> (f64, f64) {
         let Some((c, x, y)) = conic(&self.curve) else {
             let t = match &self.curve {
                 Curve::Line(l) => (p - l.origin).dot(l.direction).clamp(self.t0, self.t1),
+                Curve::Quartic(q) => return self.nearest_of(p, q.parameter(p)),
                 _ => return self.curve.closest_point(p, self.t0, self.t1).map_or((self.t0, f64::INFINITY), |c| (c.t, c.distance)),
             };
             return (t, self.point(t).distance(p));
@@ -166,6 +234,11 @@ impl Span {
                 }
             }
         }
+        self.nearest_of(p, t)
+    }
+
+    /// The nearest to `p` of the two ends and of the point at `t`, a whole number of turns away, if the span has it.
+    fn nearest_of(&self, p: Point3, t: f64) -> (f64, f64) {
         let t = self.t0 + (t - self.t0).rem_euclid(TAU);
         let distance = |t: f64| self.point(t).distance(p);
         let mut best = (self.t0, distance(self.t0));
@@ -186,8 +259,83 @@ impl Span {
 
     /// The parameters where the span meets `surface`: where it crosses, and where it comes within `touch` without
     /// crossing (or crosses twice without getting farther than that in between), which counts as one contact.
-    /// `None` when the whole span lies on the surface within `tol`.
-    pub fn contacts(&self, surface: &Surface, touch: f64, tol: f64) -> Option<Vec<f64>> {
+    /// `None` when the whole span lies on the surface within `tol`. Refused: a curve that may meet an extruded spline
+    /// where it cannot be told how.
+    pub fn contacts(&self, surface: &Surface, touch: f64, tol: f64) -> Result<Option<Vec<f64>>> {
+        if let Surface::Extrusion(e) = surface {
+            return self.contacts_extruded(e, touch, tol);
+        }
+        if let Curve::Nurbs(n) = &self.curve
+            && let Some(meets) = meets(n, (self.t0, self.t1), surface, touch, false)?
+        {
+            return Ok(match meets {
+                Meets::Along => None,
+                Meets::At(places) => Some(places.into_iter().map(|p| p.0).collect()),
+            });
+        }
+        Ok(self.contacts_sampled(surface, touch, tol))
+    }
+
+    /// [`Span::contacts`] with an extruded spline. In its direction, a line is a point or a line and a circle across it is
+    /// a circle, so the spline meets them where it meets the plane or the cylinder that they sweep.
+    fn contacts_extruded(&self, e: &Extrusion, touch: f64, tol: f64) -> Result<Option<Vec<f64>>> {
+        let z = e.frame.z;
+        let along = |s: Surface, at: &dyn Fn(Point3) -> f64| -> Result<Option<Vec<f64>>> {
+            let base = e.section()?;
+            let places = match meets(&base, base.domain(), &s, touch, true)? {
+                Some(Meets::At(places)) => places,
+                _ => return Err(BrepError::unsupported("an edge along an extruded spline")),
+            };
+            let mut out: Vec<f64> = places.into_iter().map(|p| at(base.point(p.0))).filter(|&t| t >= self.t0 && t <= self.t1).collect();
+            out.sort_by(f64::total_cmp);
+            Ok(Some(out))
+        };
+        match &self.curve {
+            Curve::Line(l) => {
+                let flat = l.direction - z * l.direction.dot(z);
+                if flat.norm() <= 1.0e-9 {
+                    let near = [self.t0, self.t1].iter().all(|&t| e.offset(self.point(t)).abs() <= tol);
+                    return Ok((!near).then(Vec::new));
+                }
+                if flat.norm() >= LEAST_LEAN {
+                    let frame = Frame::new(l.origin, l.direction.cross(z), None)?;
+                    return along(Surface::Plane(Plane { frame }), &|p| (p - l.origin).dot(flat) / flat.norm_sq());
+                }
+            }
+            Curve::Circle(c) if c.frame.z.cross(z).norm() <= 1.0e-9 => {
+                let at = |p: Point3| {
+                    let d = p - c.frame.origin;
+                    self.t0 + (d.dot(c.frame.y).atan2(d.dot(c.frame.x)) - self.t0).rem_euclid(TAU)
+                };
+                return along(Surface::Cylinder(Cylinder { frame: c.frame, radius: c.radius }), &at);
+            }
+            _ => {}
+        }
+        // Nothing exact is known of the others: they lie on it or have to keep clear.
+        let mut places: Vec<f64> = (0..=64).map(|i| self.at(f64::from(i) / 64.0)).collect();
+        if let Curve::Nurbs(n) = &self.curve {
+            let parts = n.pieces().iter().flat_map(|b| (0..=8).map(|i| b.from + (b.to - b.from) * f64::from(i) / 8.0));
+            places.extend(parts.filter(|&t| t > self.t0 && t < self.t1));
+        }
+        if places.into_iter().all(|t| e.offset(self.point(t)).abs() <= tol) {
+            return Ok(None);
+        }
+        let speed = match &self.curve {
+            Curve::Line(_) => 1.0,
+            Curve::Circle(c) => c.radius,
+            Curve::Ellipse(c) => c.major,
+            Curve::Quartic(_) | Curve::Nurbs(_) => {
+                let at = |i: i32| self.curve.derivative(self.at(f64::from(i) / 64.0)).norm();
+                2.0 * (0..=64).map(at).fold(0.0, f64::max)
+            }
+        };
+        if keeps_clear(e, &|t| self.point(t), (self.t0, self.t1), speed, touch) {
+            return Ok(Some(Vec::new()));
+        }
+        Err(BrepError::unsupported("an edge that meets an extruded spline, neither straight nor a circle square to it"))
+    }
+
+    fn contacts_sampled(&self, surface: &Surface, touch: f64, tol: f64) -> Option<Vec<f64>> {
         let f = |t: f64| height(surface, self.point(t));
         let slope = |t: f64| gradient(surface, self.point(t)).dot(self.curve.derivative(t));
         let n = match (&self.curve, surface) {
@@ -195,7 +343,13 @@ impl Span {
             (Curve::Line(_), _) => 12,
             _ => ((self.t1 - self.t0) * 48.0 / TAU).ceil().clamp(8.0, 64.0) as usize,
         };
-        let samples: Vec<(f64, f64)> = (0..=n).map(|i| self.at(i as f64 / n as f64)).map(|t| (t, f(t))).collect();
+        let mut places: Vec<f64> = (0..=n).map(|i| self.at(i as f64 / n as f64)).collect();
+        if let Curve::Quartic(q) = &self.curve {
+            places.extend(q.marks(self.t0, self.t1));
+            places.sort_by(f64::total_cmp);
+            places.dedup();
+        }
+        let samples: Vec<(f64, f64)> = places.into_iter().map(|t| (t, f(t))).collect();
         if samples.iter().all(|s| s.1.abs() <= tol) {
             return None;
         }
@@ -252,7 +406,10 @@ fn zero(f: &dyn Fn(f64) -> f64, a: f64, b: f64) -> Option<f64> {
 
 /// The signed distance of `p` from the surface, positive on the side of the natural normal. A cone counts as its
 /// upper nappe only.
-pub(super) fn height(surface: &Surface, p: Point3) -> f64 {
+pub(crate) fn height(surface: &Surface, p: Point3) -> f64 {
+    if let Surface::Extrusion(e) = surface {
+        return e.offset(p);
+    }
     let Some(f) = surface.frame() else { return f64::NAN };
     let d = p - f.origin;
     let h = d.dot(f.z);
@@ -279,6 +436,7 @@ pub(super) fn gradient(surface: &Surface, p: Point3) -> Vec3 {
     };
     match surface {
         Surface::Plane(_) => f.z,
+        Surface::Extrusion(e) => e.bend(p).0,
         Surface::Cylinder(_) => radial(),
         Surface::Sphere(_) => d.normalized().unwrap_or(f.z),
         Surface::Cone(c) => {
@@ -299,6 +457,10 @@ pub(super) fn normal_curvature(surface: &Surface, p: Point3, w: Vec3) -> f64 {
         -along * along / radius
     };
     match surface {
+        Surface::Extrusion(e) => {
+            let (n, bend) = e.bend(p);
+            w.dot(f.z.cross(n)).powi(2) * bend
+        }
         Surface::Cylinder(c) => across(c.radius),
         Surface::Sphere(s) => -1.0 / s.radius,
         Surface::Cone(c) => across((r.norm() / c.half_angle.cos()).max(f64::MIN_POSITIVE)),
@@ -309,6 +471,9 @@ pub(super) fn normal_curvature(surface: &Surface, p: Point3, w: Vec3) -> f64 {
 /// The parameters of the points where the line `p + t d` meets the surface (its upper nappe, for a cone); `None`
 /// when it is too nearly tangent to say.
 pub(super) fn ray_hits(surface: &Surface, p: Point3, d: Vec3) -> Option<Vec<f64>> {
+    if let Surface::Extrusion(e) = surface {
+        return ray_through(e, p, d);
+    }
     let f = surface.frame()?;
     let o = p - f.origin;
     let (oz, dz) = (o.dot(f.z), d.dot(f.z));

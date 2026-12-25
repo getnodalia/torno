@@ -3,10 +3,12 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod bernstein;
 pub mod boolean;
 pub mod build;
 pub mod cdt;
 pub mod check;
+pub(crate) mod crossing;
 pub mod curve;
 pub mod error;
 pub mod imprint;
@@ -17,9 +19,12 @@ pub mod mesh;
 pub mod nurbs;
 pub mod profile;
 pub mod quad;
+pub mod quartic;
 pub mod region;
 pub mod robust;
+pub mod ruled;
 pub mod surface;
+pub mod swept;
 pub mod tessellate;
 pub mod tol;
 pub mod topology;

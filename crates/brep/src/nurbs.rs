@@ -6,9 +6,18 @@
 //! and the quotient rule for derivatives, and Boehm's single knot insertion. The structures
 //! validate their invariants on construction (knot count, order, positive weights, finite
 //! numbers), so evaluation inside the parameter domain cannot index out of range.
+//!
+//! [`mod@bezier`] has the polynomial pieces of a curve and what is exact on them (nearest point, area, meeting
+//! curves); the constructors of curves and surfaces are in `make`.
 
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec3};
+use std::sync::Arc;
+
+pub mod bezier;
+mod make;
+
+use bezier::Bezier;
 
 /// Highest degree accepted.
 pub const MAX_DEGREE: usize = 16;
@@ -154,6 +163,7 @@ pub struct NurbsCurve {
     points: Vec<Point3>,
     weights: Vec<f64>,
     domain: (f64, f64),
+    pieces: Arc<[Bezier]>,
 }
 
 impl NurbsCurve {
@@ -169,7 +179,8 @@ impl NurbsCurve {
         if points.iter().any(|p| !p.is_finite()) {
             return Err(BrepError::non_finite("NURBS curve: control point"));
         }
-        Ok(NurbsCurve { degree, knots, points, weights, domain })
+        let pieces = NurbsCurve::cut_at_knots(degree, &knots, &points, &weights).into();
+        Ok(NurbsCurve { degree, knots, points, weights, domain, pieces })
     }
 
     /// A clamped uniform curve through the given control points' hull (non-rational).
@@ -211,6 +222,14 @@ impl NurbsCurve {
     /// domain; derivatives of order above the degree are zero.
     pub fn derivatives(&self, t: f64, order: usize) -> Vec<Vec3> {
         let t = self.clamp_t(t);
+        match self.quick(t).filter(|_| order <= 2) {
+            Some(jet) => jet[..=order].to_vec(),
+            None => self.derivatives_by_basis(t, order),
+        }
+    }
+
+    /// [`NurbsCurve::derivatives`] at `t` in the domain from the basis functions, to any order.
+    fn derivatives_by_basis(&self, t: f64, order: usize) -> Vec<Vec3> {
         let n = self.points.len();
         let p = self.degree;
         let span = find_span(n, p, t, &self.knots);
@@ -243,7 +262,8 @@ impl NurbsCurve {
     }
 
     pub fn point(&self, t: f64) -> Point3 {
-        self.derivatives(t, 0).first().copied().unwrap_or(Vec3::ZERO)
+        let t = self.clamp_t(t);
+        self.quick(t).map(|jet| jet[0]).or_else(|| self.derivatives_by_basis(t, 0).first().copied()).unwrap_or(Vec3::ZERO)
     }
 
     /// Insert the knot `t` once more (`t` strictly inside the domain). The curve's shape is
@@ -413,6 +433,36 @@ mod tests {
             assert!((d[0].iter().sum::<f64>() - 1.0).abs() < 1e-14);
             for (k, row) in d.iter().enumerate().skip(1) {
                 assert!(row.iter().sum::<f64>().abs() < 1e-11, "k={k} t={t}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pieces_give_the_same_derivatives_as_the_basis_functions() {
+        let mut state = 7u64;
+        let mut next = || {
+            state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for degree in 1..=9 {
+            for rational in [false, true] {
+                // A knot of its own and one that is repeated.
+                let mut knots = vec![2.0; degree + 1];
+                knots.push(2.7);
+                knots.extend(vec![3.1; degree.min(2)]);
+                knots.extend(vec![5.0; degree + 1]);
+                let n = knots.len() - degree - 1;
+                let points = (0..n).map(|_| Vec3::new(10.0 * next(), 10.0 * next(), 10.0 * next())).collect();
+                let c = NurbsCurve::new(degree, knots, points, (0..n).map(|_| if rational { 0.5 + next() } else { 1.0 }).collect()).unwrap();
+                assert_eq!(c.quick(2.5).is_some(), degree <= 7);
+                for i in 0..=60 {
+                    let t = 2.0 + 3.0 * f64::from(i) / 60.0;
+                    let (got, want) = (c.derivatives(t, 2), c.derivatives_by_basis(t, 2));
+                    for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+                        assert!(g.distance(*w) < 1.0e-10 * (1.0 + w.norm()), "degree {degree}, derivative {k} at {t}: {g:?} against {w:?}");
+                    }
+                    assert_eq!(c.point(t), got[0]);
+                }
             }
         }
     }

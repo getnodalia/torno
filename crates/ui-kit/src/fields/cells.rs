@@ -168,7 +168,7 @@ fn wide_note(ui: &mut Ui, (text, wrong): (&str, bool)) {
 /// Paints the magnifier of a search, `size` big around `x`.
 fn magnifier(ui: &Ui, rect: Rect, x: f32, size: f32) {
     let place = Rect::from_center_size(pos2(x, rect.center().y), vec2(size, size));
-    crate::icons::paint_ink(ui.painter(), place, "zoom", Tokens::get().form_dim);
+    crate::icons::paint_ink(ui.painter(), place, "ndl:search", Tokens::get().form_dim);
 }
 
 /// A search. In a catalogue it is lower and takes a short text.

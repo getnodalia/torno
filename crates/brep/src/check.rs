@@ -127,9 +127,13 @@ impl Brep {
         check_edge_use(self, &mut r);
         check_loops(self, &mut r);
         check_fans(self, &mut r);
-        let mut samples = EdgeSamples::new(self, CHECK_CHORD);
-        for f in self.face_ids() {
-            check_face(self, f, tol, &mut samples, &mut r);
+        match EdgeSamples::new(self, CHECK_CHORD) {
+            Ok(mut samples) => {
+                for f in self.face_ids() {
+                    check_face(self, f, tol, &mut samples, &mut r);
+                }
+            }
+            Err(e) => r.error(format!("the edges cannot be sampled: {e}")),
         }
         for s in self.shell_ids() {
             check_shell(self, s, &mut r);

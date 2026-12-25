@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Torno's UI kit on Nodalia Design: controls drawn from plain data.
+//!
+//! Written from behaviour specifications. Visual values come from the theme tokens and from
+//! [`style`]; every name a widget publishes in `torno_ui_registry` is part of the interface.
+
+mod actions;
+pub mod blur;
+mod catalog;
+pub mod checks;
+mod choice;
+pub mod color;
+mod compare;
+pub mod container;
+mod dash;
+mod disclosure;
+mod drag;
+pub mod fields;
+mod form;
+pub mod frame;
+mod framing;
+pub mod grid;
+pub mod grid_tsv;
+pub use grid_tsv::*;
+mod help_icon;
+pub mod icons;
+mod keyboard_focus;
+pub mod menu;
+mod metrics;
+mod name_list;
+mod note;
+mod picture;
+mod radial;
+pub mod recent_colors;
+mod reports;
+mod section;
+mod segments;
+mod settings_block;
+mod settings_marks;
+pub mod settings_search;
+mod shortcuts;
+mod stages;
+mod status;
+pub mod style;
+mod suggestions;
+mod swatch;
+pub mod table;
+pub mod text;
+mod text_menu;
+pub mod type_face;
+mod value_focus;
+mod wheel;
+mod widget;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::{raster as raster_ui, raster as raster_test_shapes, textures_update as update_test_textures, textures_update};
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::{raster as test_raster, textures_update as test_textures_update};
+
+pub use actions::*;
+pub use catalog::*;
+pub use checks::*;
+pub use choice::*;
+pub use color::*;
+pub use compare::*;
+pub use container::{BackingTooltipExt, Container, DockEdges, LayoutMode, Surface, input_blocked, set_input_blocked};
+pub use dash::dashed_line;
+pub use disclosure::*;
+pub use drag::*;
+pub use fields::*;
+pub use form::{
+    FigureSlot, StatusTone, action_row, below_row_control, caption, checked_row, choice_row, count_row, divider, expr_row, expr_row_positive,
+    figure_rows, hint_row, hint_row_positive, ink_on, label as row_label, named_control, row, scope, scope_grow, selection_ink, settings_form,
+    sized_row, status_line, text_row, value_row, warning_caption,
+};
+pub use framing::*;
+pub use grid::*;
+pub use help_icon::help_icon;
+pub use keyboard_focus::*;
+pub use menu::{Item, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
+pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
+pub use name_list::{NameList, NameRow, name_list};
+pub use note::*;
+pub use picture::Icon;
+pub use radial::{RADIAL_RADIUS, radial_menu};
+pub use reports::*;
+pub use section::*;
+pub use segments::{IconSegment, SegmentGlyph, Segments, segmented, segmented_icons};
+pub use settings_block::*;
+pub use settings_marks::{
+    SettingsBadgeTone, SettingsChip, settings_bindings, settings_change_dot, settings_chip, settings_precision_sample, settings_profile_button,
+    settings_state_badge,
+};
+pub use shortcuts::*;
+pub use stages::StageAction;
+pub use status::*;
+pub use suggestions::{PopupOption, popup_list};
+pub use swatch::*;
+pub use table::*;
+#[cfg(any(test, feature = "test-support"))]
+pub use text::ellipsize_middle;
+pub use text::paint_text;
+pub use text_menu::text_menu_open;
+pub use value_focus::*;
+
+/// Whether `need` fits in `have`, with hysteresis: once it has fitted, it keeps fitting while the
+/// lack is smaller than a scroll bar, so a layout that toggles one cannot flicker.
+pub fn fits_steadily(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug, need: f32, have: f32) -> bool {
+    let id = egui::Id::unique("torno-kit/fits").with(key);
+    let fitted = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+    let slack = if fitted { ui.spacing().scroll.allocated_width() } else { 0.0 };
+    let fits = need <= have + slack;
+    ui.data_mut(|d| d.insert_temp(id, fits));
+    fits
+}

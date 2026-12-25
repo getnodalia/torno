@@ -214,7 +214,7 @@ impl Product {
             Self::RenderBrowser => vec![
                 ("by-object", "render.tree_by_object", "list"),
                 ("by-look", "render.tree_by_look", "list"),
-                ("search", "render.tree_search", "zoom"),
+                ("search", "render.tree_search", "search"),
             ],
             Self::RenderLibrary => vec![
                 ("grid", "render.library_grid", "grid"),
@@ -223,7 +223,7 @@ impl Product {
             ],
             Self::RenderInspector => vec![("remove", "render.inspector_remove", "delete")],
             Self::DrawingSheets => vec![("add-sheet", "ui.drawing_sheets.add", "plus")],
-            Self::Browser => vec![("magnifier", "ui.browser_search_hint", "zoom")],
+            Self::Browser => vec![("magnifier", "ui.browser_search_hint", "search")],
             Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
         };
         entries.into_iter().map(|(id, key, icon)| HeaderActionSpec { id: ControlId(id.into()), label_key: key.into(), icon: icon.into() }).collect()

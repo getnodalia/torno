@@ -14,24 +14,36 @@
 //! | plane / cylinder | a circle (plane normal to the axis), an ellipse, two lines or one tangent line (plane parallel to the axis), or empty |
 //! | plane / cone | a circle, an ellipse, one or two lines through the apex, the apex alone, or empty; a parabola or hyperbola is refused as unsupported |
 //! | sphere / sphere | a circle, a tangent point, coincident (same sphere) or empty |
-//! | sphere / cylinder, sphere / cone | circles, when the sphere's centre lies on the axis |
-//! | cylinder / cylinder | lines, when the axes are parallel; coincident when the same cylinder |
+//! | sphere / cylinder | circles, when the sphere's centre lies on the axis; else one or two space curves ([`Quartic`]), a tangent point, or empty |
+//! | sphere / cone | circles, when the sphere's centre lies on the axis |
+//! | cylinder / cylinder | lines, when the axes are parallel; coincident when the same cylinder; two ellipses, when equal ones cross; else one or two space curves, a tangent point, or empty |
 //! | cylinder / cone | circles, when the axes coincide |
+//! | plane / extruded spline | the spline moved onto the plane ([`crate::curve::Curve::Nurbs`]), or lines when the plane runs along the extrusion |
+//! | cylinder / extruded spline | lines, when they run along one direction |
+//! | extruded spline / extruded spline | empty, when they run along one direction and the splines are proved to be apart |
 //!
-//! Everything else (a torus, a NURBS surface, or a pair whose contact is a general space curve) is
-//! refused with [`BrepError::Unsupported`](crate::BrepError::Unsupported): a clear error, never a
+//! Two cylinders, or a cylinder and a sphere, that touch from inside at one point and cross elsewhere meet in a curve that
+//! crosses itself there, which is refused. So is everything else (a torus, a NURBS surface, or a pair whose contact is another space curve):
+//!  [`BrepError::Unsupported`](crate::BrepError::Unsupported): a clear error, never a
 //! wrong curve.
 
+use crate::crossing;
 use crate::curve::{Circle, Curve, Ellipse, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3};
+use crate::quartic::{Axes, Extent, Quartic};
 use crate::surface::{Cone, Cylinder, Plane, Sphere, Surface};
+use crate::swept::Extrusion;
 use crate::tol::Tolerance;
+
+/// Cylinders whose axes are closer to parallel than this (radians) but not parallel are refused: they would meet in a curve
+/// thousands of times longer than their radius.
+const MIN_SKEW: f64 = 1.0e-4;
 
 /// One curve along which two surfaces meet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Branch {
-    /// The whole curve (a full circle or ellipse, an infinite line).
+    /// The whole curve (a full circle, ellipse or space curve, an infinite line).
     pub curve: Curve,
     /// `true` when the surfaces touch along it instead of crossing (equal normals up to sign).
     pub tangent: bool,
@@ -69,6 +81,13 @@ pub fn intersect(a: &Surface, b: &Surface, tol: &Tolerance) -> Result<SurfaceInt
         (Surface::Sphere(s), Surface::Cone(c)) | (Surface::Cone(c), Surface::Sphere(s)) => sphere_cone(s, c, tol),
         (Surface::Cylinder(c), Surface::Cylinder(d)) => cylinder_cylinder(c, d, tol),
         (Surface::Cylinder(c), Surface::Cone(k)) | (Surface::Cone(k), Surface::Cylinder(c)) => cylinder_cone(c, k, tol),
+        (Surface::Plane(p), Surface::Extrusion(e)) | (Surface::Extrusion(e), Surface::Plane(p)) => plane_extrusion(p, e, tol),
+        (c @ Surface::Cylinder(k), Surface::Extrusion(e)) | (Surface::Extrusion(e), c @ Surface::Cylinder(k))
+            if k.frame.z.cross(e.frame.z).norm() <= tol.angular =>
+        {
+            rulings(e, c, tol)
+        }
+        (Surface::Extrusion(e), Surface::Extrusion(f)) if crossing::apart(e, f, tol.linear)? => Ok(SurfaceIntersection::Empty),
         _ => Err(BrepError::unsupported(format!("intersection of a {} with a {}", kind(a), kind(b)))),
     }?;
     check_result(&out)?;
@@ -82,6 +101,9 @@ fn kind(s: &Surface) -> &'static str {
         Surface::Cone(_) => "cone",
         Surface::Sphere(_) => "sphere",
         Surface::Torus(_) => "torus",
+        Surface::Extrusion(_) => "extruded spline",
+        Surface::Revolution(_) => "revolved spline",
+        Surface::Ruled(_) => "ruled surface",
         Surface::Nurbs(_) => "NURBS surface",
     }
 }
@@ -123,7 +145,8 @@ fn check_result(out: &SurfaceIntersection) -> Result<()> {
             Curve::Line(l) => l.origin.is_finite() && l.direction.is_finite(),
             Curve::Circle(c) => c.frame.origin.is_finite() && c.radius.is_finite(),
             Curve::Ellipse(e) => e.frame.origin.is_finite() && e.major.is_finite() && e.minor.is_finite(),
-            Curve::Nurbs(_) => true,
+            // Checked when it was made.
+            Curve::Quartic(_) | Curve::Nurbs(_) => true,
         }),
         _ => true,
     };
@@ -208,6 +231,30 @@ fn plane_cylinder(p: &Plane, c: &Cylinder, tol: &Tolerance) -> Result<SurfaceInt
     let major_dir = reject(z, n).normalized().ok_or_else(|| BrepError::degenerate("plane normal parallel to the cylinder axis"))?;
     let frame = Frame::new(center, n, Some(major_dir))?;
     Ok(SurfaceIntersection::Branches(vec![Branch { curve: Curve::Ellipse(Ellipse::new(frame, c.radius / cos.abs(), c.radius)?), tangent: false }]))
+}
+
+fn plane_extrusion(p: &Plane, e: &Extrusion, tol: &Tolerance) -> Result<SurfaceIntersection> {
+    let cos = p.frame.z.dot(e.frame.z).abs();
+    if cos <= tol.angular {
+        return rulings(e, &Surface::Plane(*p), tol);
+    }
+    if cos < MIN_SKEW {
+        return Err(BrepError::unsupported("a plane at next to no angle to the direction of an extruded spline"));
+    }
+    let curve = Curve::Nurbs(crossing::section(e, p.frame.origin, p.frame.z)?);
+    Ok(SurfaceIntersection::Branches(vec![Branch { curve, tangent: false }]))
+}
+
+/// The lines in which an extruded spline meets a surface that runs along the same direction.
+fn rulings(e: &Extrusion, other: &Surface, tol: &Tolerance) -> Result<SurfaceIntersection> {
+    let base = e.section()?;
+    match crossing::meets(&base, base.domain(), other, tol.linear, true)? {
+        Some(crossing::Meets::At(places)) => {
+            Ok(branches(places.into_iter().map(|(t, tangent)| line(base.point(t), e.frame.z, tangent)).collect::<Result<_>>()?))
+        }
+        Some(crossing::Meets::Along) => Err(BrepError::unsupported("a spline that is a straight line or an arc of a surface it meets")),
+        None => Err(BrepError::unsupported("lines common to an extruded spline and another surface")),
+    }
 }
 
 fn plane_cone(p: &Plane, k: &Cone, tol: &Tolerance) -> Result<SurfaceIntersection> {
@@ -306,7 +353,7 @@ fn off_axis(p: Point3, origin: Point3, axis: Vec3) -> f64 {
 fn sphere_cylinder(s: &Sphere, c: &Cylinder, tol: &Tolerance) -> Result<SurfaceIntersection> {
     let z = c.frame.z;
     if off_axis(s.frame.origin, c.frame.origin, z) > tol.linear {
-        return Err(BrepError::unsupported("a sphere meeting a cylinder off the sphere's centre line is a space curve of degree four"));
+        return sphere_beside_axis(s, c, tol);
     }
     let (r, big) = (c.radius, s.radius);
     if big < r - tol.linear {
@@ -318,6 +365,47 @@ fn sphere_cylinder(s: &Sphere, c: &Cylinder, tol: &Tolerance) -> Result<SurfaceI
     }
     let h = ((big - r) * (big + r)).sqrt();
     Ok(SurfaceIntersection::Branches(vec![circle(centre + z * h, z, c.frame.x, r, false)?, circle(centre - z * h, z, c.frame.x, r, false)?]))
+}
+
+/// A sphere and a cylinder whose axis misses the sphere's centre.
+///
+/// Seen along the axis, with `x` towards the centre at a distance `e` from it, the square of the height of a point of the
+/// cylinder over the centre is `R² − (x − e)² − (r² − x²)`, which is linear in `x`.
+fn sphere_beside_axis(s: &Sphere, c: &Cylinder, tol: &Tolerance) -> Result<SurfaceIntersection> {
+    let (z, r, big) = (c.frame.z, c.radius, s.radius);
+    let offset = reject(s.frame.origin - c.frame.origin, z);
+    let e = offset.norm();
+    let n = offset.normalized().ok_or_else(|| BrepError::degenerate("a sphere on the axis of a cylinder"))?;
+    let origin = s.frame.origin - offset;
+    // How far the sphere's surface passes the near wall of the cylinder, and the far one.
+    let (near, far) = (big - (e - r).abs(), big - (e + r));
+    if near < -tol.linear {
+        return Ok(SurfaceIntersection::Empty);
+    }
+    if near <= tol.linear {
+        return Ok(SurfaceIntersection::Point(origin + n * r));
+    }
+    if far.abs() <= tol.linear {
+        return Err(BrepError::unsupported("a sphere and a cylinder that touch at one point and cross elsewhere"));
+    }
+    let axes = Axes { origin, n, u: z.cross(n), v: z };
+    let wall = Extent { gain: 1.0, lo: -r, hi: Some(r) };
+    let ball = Extent { gain: 2.0 * e, lo: ((r - big) * (r + big) + e * e) / (2.0 * e), hi: None };
+    if far > 0.0 {
+        return rings(axes, wall, ball);
+    }
+    // The bite begins where the sphere does.
+    let axes = Axes { u: axes.v, v: axes.u, ..axes };
+    Ok(SurfaceIntersection::Branches(vec![space(Quartic::bite(axes, ball, wall)?)]))
+}
+
+fn space(q: Quartic) -> Branch {
+    Branch { curve: Curve::Quartic(Box::new(q)), tangent: false }
+}
+
+/// Both curves along which a surface goes right through another; see [`Quartic::ring`].
+fn rings(axes: Axes, inner: Extent, outer: Extent) -> Result<SurfaceIntersection> {
+    Ok(SurfaceIntersection::Branches(vec![space(Quartic::ring(axes, inner, outer, 1.0)?), space(Quartic::ring(axes, inner, outer, -1.0)?)]))
 }
 
 fn sphere_cone(s: &Sphere, k: &Cone, tol: &Tolerance) -> Result<SurfaceIntersection> {
@@ -359,7 +447,7 @@ fn sphere_cone(s: &Sphere, k: &Cone, tol: &Tolerance) -> Result<SurfaceIntersect
 fn cylinder_cylinder(c: &Cylinder, d: &Cylinder, tol: &Tolerance) -> Result<SurfaceIntersection> {
     let (z1, z2) = (c.frame.z, d.frame.z);
     if !tol.parallel(z1, z2, true) {
-        return Err(BrepError::unsupported("two cylinders with non-parallel axes (a space curve of degree four)"));
+        return skew_cylinders(c, d, tol);
     }
     let delta = reject(d.frame.origin - c.frame.origin, z1);
     let dist = delta.norm();
@@ -383,6 +471,58 @@ fn cylinder_cylinder(c: &Cylinder, d: &Cylinder, tol: &Tolerance) -> Result<Surf
     let h = ((r1 - a) * (r1 + a)).max(0.0).sqrt();
     let foot = c.frame.origin + e * a;
     Ok(SurfaceIntersection::Branches(vec![line(foot + w * h, z1, false)?, line(foot - w * h, z1, false)?]))
+}
+
+/// Two cylinders whose axes are not parallel.
+///
+/// Along the common normal `n` of the axes each cylinder reaches from its axis less its radius to its axis plus its
+/// radius. How the two reaches lie to each other says how the cylinders meet.
+fn skew_cylinders(c: &Cylinder, d: &Cylinder, tol: &Tolerance) -> Result<SurfaceIntersection> {
+    let (z1, z2) = (c.frame.z, d.frame.z);
+    let cross = z1.cross(z2);
+    let sin = cross.norm();
+    if sin < MIN_SKEW {
+        return Err(BrepError::unsupported(format!("two cylinders with axes at an angle below {MIN_SKEW:e} rad that are not parallel")));
+    }
+    let n = cross / sin;
+    let between = d.frame.origin - c.frame.origin;
+    // The foot of the common normal on the first axis.
+    let origin = c.frame.origin + z1 * (between.cross(z2).dot(n) / sin);
+    let away = between.dot(n);
+    let (one, two) = ((-c.radius, c.radius), (away - d.radius, away + d.radius));
+    let (lo, hi) = (one.0.max(two.0), one.1.min(two.1));
+    if hi < lo - tol.linear {
+        return Ok(SurfaceIntersection::Empty);
+    }
+    if hi <= lo + tol.linear {
+        return Ok(SurfaceIntersection::Point(origin + n * (0.5 * (lo + hi))));
+    }
+    let level = [(one.0 - two.0).abs() <= tol.linear, (one.1 - two.1).abs() <= tol.linear];
+    if level == [true, true] {
+        // Equal cylinders with axes that cross: an ellipse in each of the planes halfway between the axes.
+        let (centre, r) = (origin + n * (0.5 * (lo + hi)), 0.5 * (hi - lo));
+        let ellipse = |along: Vec3| {
+            // Half the long axis is the radius over the sine of the angle to either cylinder's axis.
+            let along = along.normalized().ok_or_else(|| BrepError::degenerate("cylinders with parallel axes"))?;
+            let major = r / along.cross(z1).norm();
+            Ok(Branch { curve: Curve::Ellipse(Ellipse::new(Frame::from_xy(centre, along, n)?, major, r)?), tangent: false })
+        };
+        return Ok(SurfaceIntersection::Branches(vec![ellipse(z1 + z2)?, ellipse(z1 - z2)?]));
+    }
+    if level != [false, false] {
+        return Err(BrepError::unsupported("two cylinders that touch at one point and cross elsewhere"));
+    }
+    // A point at `y1` beside the first axis and `y2` beside the second is `y1·z2 − y2·z1` over the sine.
+    let axes = Axes { origin, n, u: z2 / sin, v: -z1 / sin };
+    let swapped = Axes { u: axes.v, v: axes.u, ..axes };
+    let extent = |(lo, hi): (f64, f64)| Extent { gain: 1.0, lo, hi: Some(hi) };
+    let (first, second) = (extent(one), extent(two));
+    match (one.0 > two.0, one.1 < two.1) {
+        (true, true) => rings(axes, first, second),
+        (false, false) => rings(swapped, second, first),
+        (true, false) => Ok(SurfaceIntersection::Branches(vec![space(Quartic::bite(axes, first, second)?)])),
+        (false, true) => Ok(SurfaceIntersection::Branches(vec![space(Quartic::bite(swapped, second, first)?)])),
+    }
 }
 
 fn cylinder_cone(c: &Cylinder, k: &Cone, tol: &Tolerance) -> Result<SurfaceIntersection> {

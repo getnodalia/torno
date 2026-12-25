@@ -878,7 +878,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         }),
         back: Some(start_page::Back {
             template: app.tr("home.back").into(),
-            document: app.session.doc.name.as_str().into(),
+            document: open_design_name(&app.preferences.language, &app.session.doc.name).into(),
             shortcut: "Esc".into(),
             chosen: FileAction::Back,
             // The File view handles Escape above, after its own windows and questions.
@@ -907,6 +907,12 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     if let Some(action) = start_page::show(ui, page) {
         dispatch(app, ui.ctx(), action);
     }
+}
+
+/// The open design as its tab names it: the default name in the person's language.
+fn open_design_name(language: &str, name: &str) -> String {
+    use crate::i18n::LocaleNames as _;
+    torno_ui_text::Locale::for_language(language).given_name(name)
 }
 
 /// Torno's rail: Start, New, Open, Recover; the design's own entries; the app's.
@@ -1284,6 +1290,14 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_way_back_names_a_new_design_in_the_persons_language() {
+        crate::i18n::install();
+        assert_eq!(super::open_design_name("es", "Untitled"), "Sin título");
+        assert_eq!(super::open_design_name("en", "Untitled"), "Untitled");
+        assert_eq!(super::open_design_name("es", "Bracket"), "Bracket");
+    }
+
     /// The count that decides whether a design gets a picture is the number of bodies its placed
     /// world holds, counted without placing it: a part's bodies at each of its placements, and
     /// the design's own. Past [`PICTURE_MAX_BODIES`] no picture is made.
