@@ -31,7 +31,7 @@ pub fn settings_page_active(ui: &Ui) -> bool {
 
 /// A form row with a help icon beside its label.
 pub fn settings_row_help<R>(ui: &mut Ui, label: &str, help: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
-    form::row_with(ui, label, row_height(), RowExtras { help: Some(help) }, add)
+    form::row_with(ui, label, row_height(), RowExtras { help: Some(help), ..RowExtras::default() }, add)
 }
 
 /// A caption over a group of controls that share one line.

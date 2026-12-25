@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The box that shows what has been picked.
+
+use egui::{Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
+use torno_theme::Tokens;
+use torno_ui_registry::{publish_count, publish_handle, publish_rect, publish_target};
+
+use crate::{style, type_face, widget};
+
+pub struct Selection {
+    /// It is the one that takes picks now.
+    pub active: bool,
+    pub filled: bool,
+}
+
+pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response {
+    let t = Tokens::get();
+    let width = widget::available(ui).min(ui.spacing().text_edit_width);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height), Sense::click());
+    let response = widget::hand(response);
+    let shown = torno_ui_text::tr_label(text);
+    if ui.is_rect_visible(rect) {
+        let radius = style::control_radius(&t);
+        let shaded = !options.active && options.filled && t.form_primary == t.accent;
+        let (fill, edge, ink) = if options.active {
+            (t.selected_bg, Stroke::new(style::LINE, t.form_primary), crate::selection_ink(&t))
+        } else if shaded {
+            (widget::mix(t.control_fill, t.form_ink, 0.06), Stroke::new(style::LINE, t.control_border), t.form_ink)
+        } else {
+            let ink = if options.filled { t.form_ink } else { t.form_dim };
+            (t.input_fill(), t.control_border_stroke(t.control_border), ink)
+        };
+        let fill = if response.hovered() { widget::mix(fill, t.hover, 0.5) } else { fill };
+        ui.painter().rect(rect, radius, fill, edge, StrokeKind::Inside);
+        widget::focus_ring(ui.painter(), rect, radius, &response, &t);
+        let free = if options.filled { t.space_24 } else { t.space_8 };
+        let room = crate::dimension(rect.width() - t.form_inset - free);
+        let galley = widget::line(ui, shown, type_face::medium(t.font_label), ink, room);
+        let at = pos2(rect.left() + t.form_inset, rect.center().y - galley.size().y / 2.0);
+        ui.painter().galley(at, galley, ink);
+    }
+    let enabled = response.enabled();
+    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, options.active, shown));
+    let row = widget::row_label(ui);
+    if ui.is_visible() {
+        publish_target(&format!("dialog:button:{row}:{text}"), rect);
+        publish_handle(&format!("dialog:field:{row}"), rect.center());
+        publish_rect(&format!("dialog:field:{row}"), rect);
+        publish_count(&format!("dialog:selection:{row}:filled"), f64::from(u8::from(options.filled)));
+        publish_count(&format!("dialog:selection:{row}:active"), f64::from(u8::from(options.active)));
+    }
+    widget::publish_value(ui, &response);
+    widget::remember(ui, text, rect);
+    response
+}

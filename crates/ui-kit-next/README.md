@@ -24,6 +24,11 @@ Licence: MIT OR Apache-2.0.
   choices, form rows, segmented values, folding sections, settings page layout and marks, text
   styles, progress and check results, completion popup, report lists, name lists, shortcuts and the
   search box, and the text context menu.
+- Value fields (`fields`): text and number fields, sliders, dropdowns and searched pickers, drag
+  on a row label, and the `Expressions` a host installs for its expression language.
+- `table` (scrolling tables, sorting, resizable columns), `grid` (an editable grid over data the
+  host owns) and `grid_tsv` (its clipboard form).
+- `color`: colour fields and the picker.
 - `test_support` (feature `test-support`): test context, events and a CPU rasteriser.
 
 The names widgets publish in `torno_ui_registry` are part of the interface.
@@ -35,12 +40,10 @@ The names widgets publish in `torno_ui_registry` are part of the interface.
 
 ## Not here yet
 
-Containers and menus, value fields and tables, panels and windows, theming and preferences, and
-the shell surfaces.
+Containers and menus, panels and windows, theming and preferences, and the shell surfaces.
 
-Controls and forms use stand-ins for what later packages own, to be replaced by them:
+Stand-ins for what the containers package owns, to be replaced by it:
 
-- `src/fields.rs`: the fields of form rows are egui's text box and combo box with the kit's names,
-  focus reports and text menu. No completion, units or dragging a row label.
-- `src/container.rs`: the completion popup's host. Tooltips are egui's.
+- `src/container.rs`: the completion popup's host and, in `value_hosts`, the popups of the value
+  fields, grid and colour picker. Tooltips are egui's.
 - `command_menu_button` and `StageAction`: minimal shapes of the menu row and stage action.
