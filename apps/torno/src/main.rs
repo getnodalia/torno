@@ -17,8 +17,6 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![deny(unsafe_code)]
 
-#[path = "../../../assets/icons/app/shared/source/app_icon.rs"]
-mod app_icon;
 mod banner;
 #[cfg(test)]
 mod clipboard_tests;
@@ -1212,15 +1210,16 @@ const FLOAT_DEPTH_BITS: u8 = 32;
 const STENCIL_BITS: u8 = 8;
 const MSAA: u16 = 4;
 
+/// The app's icon, in the drawing the person chose in Preferences (La cara until they do). The
+/// macOS and Windows bundles carry the official one in `assets/app-icon`.
+fn chosen_icon() -> nodalia_app_icon::Chooser {
+    nodalia_app_icon::Chooser::load(&nodalia_app_icon::apps::TORNO, settings_dir().ok().flatten())
+}
+
 /// `custom_titlebar`: no OS decorations, the application bar is the title bar.
 fn app_viewport(custom_titlebar: bool) -> Result<egui::ViewportBuilder, eframe::Error> {
-    // Let macOS use the bundle's layered icon; eframe's default bitmap would replace it.
-    #[cfg(target_os = "macos")]
-    let icon = egui::IconData::default();
-    #[cfg(not(target_os = "macos"))]
-    let icon =
-        egui::IconData { rgba: app_icon::rgba(64).map_err(|e| eframe::Error::AppCreation(std::io::Error::other(e).into()))?, width: 64, height: 64 };
-    Ok(torno_ui_egui::window_chrome::viewport("Torno", APP_ID, custom_titlebar).with_icon(icon))
+    // On macOS it is empty, which leaves the bundle's layered icon in the Dock.
+    Ok(torno_ui_egui::window_chrome::viewport("Torno", APP_ID, custom_titlebar).with_icon(chosen_icon().window_icon()))
 }
 
 /// The window's app id: it names the desktop entry, so it is the packages' reverse-DNS id.
@@ -1530,6 +1529,9 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             // Number fields and sliders follow the system's decimal mark.
             cc.egui_ctx.options_mut(|o| o.decimal_separator = nodalia_region::system().decimal);
+            if let Err(e) = chosen_icon().install(&cc.egui_ctx) {
+                log::warn!("the app icon was not shown in the system: {e}");
+            }
             created_in_app.store(true, std::sync::atomic::Ordering::SeqCst);
             torno_engine::crash::phase("app setup");
             mark("window and device ready");
@@ -2446,8 +2448,10 @@ mod viewport_tests {
     fn desktop_viewport_supplies_the_original_mark_to_the_window() {
         let viewport = super::app_viewport(super::CUSTOM_TITLEBAR).expect("viewport");
         let icon = viewport.icon.expect("running window must have an icon");
-        assert_eq!((icon.width, icon.height), (64, 64));
-        assert_eq!(icon.rgba, super::app_icon::rgba(64).expect("original mark"));
+        let chosen = super::chosen_icon().window_icon();
+        assert!(icon.width >= 64 && icon.width == icon.height, "{}x{}", icon.width, icon.height);
+        assert_eq!(icon.rgba, chosen.rgba);
+        assert!(icon.rgba.chunks(4).any(|p| p[3] > 0), "the icon isn't blank");
         assert_eq!(viewport.app_id.as_deref(), Some(super::APP_ID));
     }
 

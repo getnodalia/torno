@@ -1,4 +1,4 @@
-//! Torno app icon, shared by desktop, packaging and CLI: a portrait of Henry Maudslay over the
+//! Torno app icon, shared by desktop, packaging and CLI: Henry Maudslay over the
 //! app colour, in a rounded tile. The picture is `torno-portrait-512.rgba`, and every size is
 //! resampled from it, so the window, the packages and the CLI always show the same image.
 

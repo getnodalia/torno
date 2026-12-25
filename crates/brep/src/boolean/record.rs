@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! The surfaces that hold faces, and simple paths on them.
+//!
+//! Every question about regions of a surface ("which cell is above this one?", "is this point in that face?") is
+//! answered by walking along a path and looking for the first curve it crosses. The paths used are the
+//! sections of a surface by one plane (straight lines of a plane; meridians and parallels of the others), so
+//! where a line, circle or ellipse crosses a path has a closed form.
+
+use super::shape::{gradient, height, normal_curvature};
+use crate::error::{BrepError, Result};
+use crate::math::{Frame, Point3, Vec3};
+use crate::surface::{Cone, Sphere, Surface};
+use std::f64::consts::{FRAC_PI_2, TAU};
+
+/// The "up" of a plane is turned by this angle from its frame, so that paths do not run along the
+/// edges of ordinary parts; a sphere's axis is tilted for the same reason.
+const TURN: f64 = 0.7391;
+
+/// A surface that holds faces of either operand.
+#[derive(Debug)]
+pub(super) struct Record {
+    /// The surface; a sphere has a frame of its own here, a cone always its upper nappe in use.
+    pub surface: Surface,
+    /// The surface as the operand had it.
+    pub original: Surface,
+    frame: Frame,
+    up: Vec3,
+}
+
+impl Record {
+    pub fn new(surface: &Surface, reference: Point3) -> Result<Record> {
+        let frame = *surface.frame().ok_or_else(|| BrepError::unsupported("booleans of faces on NURBS surfaces"))?;
+        let (s, c) = TURN.sin_cos();
+        let mut out = Record { surface: surface.clone(), original: surface.clone(), frame, up: frame.z };
+        match surface {
+            Surface::Plane(_) => out.up = frame.x * c + frame.y * s,
+            Surface::Sphere(b) => {
+                let z = frame.x * 0.36 + frame.y * 0.48 + frame.z * 0.8;
+                out.frame = Frame::new(frame.origin, z, Some(frame.x * c + frame.y * s))?;
+                out.surface = Surface::Sphere(Sphere { frame: out.frame, radius: b.radius });
+                out.up = out.frame.z;
+            }
+            Surface::Cone(k) if (reference - frame.origin).dot(frame.z) < 0.0 => {
+                out.frame = frame.flipped();
+                out.surface = Surface::Cone(Cone { frame: out.frame, half_angle: k.half_angle });
+                (out.original, out.up) = (out.surface.clone(), out.frame.z);
+            }
+            Surface::Cylinder(_) | Surface::Cone(_) => {}
+            _ => return Err(BrepError::unsupported("booleans of faces on tori and NURBS surfaces")),
+        }
+        Ok(out)
+    }
+
+    pub fn is_plane(&self) -> bool {
+        matches!(self.surface, Surface::Plane(_))
+    }
+
+    pub fn is_sphere(&self) -> bool {
+        matches!(self.surface, Surface::Sphere(_))
+    }
+
+    pub fn frame(&self) -> &Frame {
+        &self.frame
+    }
+
+    /// The signed distance of `p`, positive on the side of the natural normal.
+    pub fn height(&self, p: Point3) -> f64 {
+        height(&self.surface, p)
+    }
+
+    /// The natural normal. At the apex of a cone it is the direction out of the tip.
+    pub fn normal(&self, p: Point3) -> Vec3 {
+        let d = p - self.frame.origin;
+        if matches!(self.surface, Surface::Cone(_)) && (d - self.frame.z * d.dot(self.frame.z)).norm() <= 1.0e-9 {
+            return -self.frame.z;
+        }
+        gradient(&self.surface, p)
+    }
+
+    pub fn curvature(&self, p: Point3, w: Vec3) -> f64 {
+        normal_curvature(&self.surface, p, w)
+    }
+
+    /// The direction whose largest value marks the topmost point of a curve.
+    pub fn up(&self) -> Vec3 {
+        self.up
+    }
+
+    /// Outwards from the axis at `p`.
+    fn side(&self, p: Point3) -> Vec3 {
+        let d = p - self.frame.origin;
+        (d - self.frame.z * d.dot(self.frame.z)).normalized().unwrap_or(self.frame.x)
+    }
+
+    /// The path straight up from `q`.
+    pub fn path_up(&self, q: Point3) -> Path {
+        if self.is_plane() { self.straight(q, self.up) } else { self.meridian(q, 1.0) }
+    }
+
+    /// A path that leaves `q` on the side of the tangent direction `w`.
+    pub fn path_towards(&self, q: Point3, w: Vec3) -> Path {
+        if self.is_plane() {
+            return self.straight(q, w);
+        }
+        let climb = w.dot(self.meridian(q, 1.0).direction(q));
+        if climb.abs() > 0.6 {
+            return self.meridian(q, climb.signum());
+        }
+        let d = q - self.frame.origin;
+        let side = self.side(q);
+        let across = self.frame.z.cross(side);
+        let centre = self.frame.origin + self.frame.z * d.dot(self.frame.z);
+        Path::Parallel { centre, axis: self.frame.z, side, across: across * w.dot(across).signum(), radius: d.dot(side) }
+    }
+
+    fn straight(&self, from: Point3, dir: Vec3) -> Path {
+        Path::Straight { from, dir, m: self.frame.z.cross(dir) }
+    }
+
+    fn meridian(&self, q: Point3, sign: f64) -> Path {
+        let (o, z, side) = (self.frame.origin, self.frame.z, self.side(q));
+        let m = z.cross(side);
+        match &self.surface {
+            Surface::Sphere(s) => {
+                let d = q - o;
+                Path::Turning { o, z, side, m, sign, from: d.dot(z).atan2(d.dot(side)), radius: s.radius }
+            }
+            Surface::Cone(k) => {
+                let (si, co) = k.half_angle.sin_cos();
+                Path::Ruling { from: q, dir: (z * co + side * si) * sign, o, side, m, limit: if sign < 0.0 { q.distance(o) } else { f64::INFINITY } }
+            }
+            _ => Path::Ruling { from: q, dir: z * sign, o, side, m, limit: f64::INFINITY },
+        }
+    }
+
+    /// Whether `other` holds the same faces: every one of `points` lies here too, facing the same line.
+    pub fn holds(&self, other: &Surface, points: &[Point3], tol: f64) -> bool {
+        match (&self.surface, other) {
+            (Surface::Sphere(a), Surface::Sphere(b)) => a.frame.origin.distance(b.frame.origin) + (a.radius - b.radius).abs() <= tol,
+            (Surface::Plane(_), Surface::Plane(_)) | (Surface::Cylinder(_), Surface::Cylinder(_)) | (Surface::Cone(_), Surface::Cone(_)) => {
+                let aligned = |p: Point3| self.normal(p).cross(gradient(other, p)).norm() <= 1.0e-3;
+                let tip = |p: Point3| matches!(self.surface, Surface::Cone(_)) && p.distance(self.frame.origin) <= 2.0 * tol;
+                points.iter().all(|&p| self.height(p).abs() <= tol && (aligned(p) || tip(p)))
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A path on a surface, the section of the surface by one plane.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Path {
+    /// On a plane.
+    Straight { from: Point3, dir: Vec3, m: Vec3 },
+    /// Along a ruling of a cylinder or cone.
+    Ruling { from: Point3, dir: Vec3, o: Point3, side: Vec3, m: Vec3, limit: f64 },
+    /// Along a meridian of a sphere, from latitude `from` up or down.
+    Turning { o: Point3, z: Vec3, side: Vec3, m: Vec3, sign: f64, from: f64, radius: f64 },
+    /// Round the axis.
+    Parallel { centre: Point3, axis: Vec3, side: Vec3, across: Vec3, radius: f64 },
+}
+
+impl Path {
+    /// A point and the normal of the plane that holds the path.
+    pub fn plane(&self) -> (Point3, Vec3) {
+        match *self {
+            Path::Straight { from, m, .. } => (from, m),
+            Path::Ruling { o, m, .. } | Path::Turning { o, m, .. } => (o, m),
+            Path::Parallel { centre, axis, .. } => (centre, axis),
+        }
+    }
+
+    /// How far along the path `p` is, for a point of the plane; negative or `None` when it is not ahead.
+    pub fn ahead(&self, p: Point3) -> Option<f64> {
+        match *self {
+            Path::Straight { from, dir, .. } => Some((p - from).dot(dir)),
+            Path::Ruling { from, dir, o, side, .. } => ((p - o).dot(side) > 0.0).then(|| (p - from).dot(dir)),
+            Path::Turning { o, z, side, sign, from, radius, .. } => {
+                let d = p - o;
+                (d.dot(side) > 0.0).then(|| sign * (d.dot(z).atan2(d.dot(side)) - from) * radius)
+            }
+            Path::Parallel { centre, side, across, radius, .. } => {
+                let d = p - centre;
+                Some(d.dot(across).atan2(d.dot(side)).rem_euclid(TAU) * radius)
+            }
+        }
+    }
+
+    /// Where the path ends or comes back to its start.
+    pub fn limit(&self) -> f64 {
+        match *self {
+            Path::Straight { .. } => f64::INFINITY,
+            Path::Ruling { limit, .. } => limit,
+            Path::Turning { sign, from, radius, .. } => (FRAC_PI_2 - sign * from) * radius,
+            Path::Parallel { radius, .. } => TAU * radius,
+        }
+    }
+
+    pub fn point(&self, along: f64) -> Point3 {
+        match *self {
+            Path::Straight { from, dir, .. } | Path::Ruling { from, dir, .. } => from + dir * along,
+            Path::Turning { o, z, side, sign, from, radius, .. } => {
+                let (s, c) = (from + sign * along / radius).sin_cos();
+                o + (side * c + z * s) * radius
+            }
+            Path::Parallel { centre, side, across, radius, .. } => {
+                let (s, c) = (along / radius).sin_cos();
+                centre + (side * c + across * s) * radius
+            }
+        }
+    }
+
+    /// The unit direction of travel at `p`, a point of the path.
+    pub fn direction(&self, p: Point3) -> Vec3 {
+        match *self {
+            Path::Straight { dir, .. } | Path::Ruling { dir, .. } => dir,
+            Path::Turning { o, z, side, sign, .. } => {
+                let d = p - o;
+                let (s, c) = d.dot(z).atan2(d.dot(side)).sin_cos();
+                (z * c - side * s) * sign
+            }
+            Path::Parallel { centre, side, across, .. } => {
+                let d = p - centre;
+                let (s, c) = d.dot(across).atan2(d.dot(side)).sin_cos();
+                across * c - side * s
+            }
+        }
+    }
+}

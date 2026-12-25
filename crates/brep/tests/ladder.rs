@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Tiers 01 to 03 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! crate alone: the scoreboard for replacing the current kernel.
+//!
+//! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
+//! the numbers of its `expected.json` (volume and area within 1e-3 relative, bounding box within
+//! 1e-3 of its diagonal, body and face, edge and vertex counts exactly), a clean
+//! [`Brep::validate`] and a watertight mesh.
+//!
+//! [`PASSING`] lists the cases this kernel passes. The test fails both when one of them stops
+//! passing and when a case outside the list starts to pass, so the list only ever grows.
+//! `cargo test -p nodalia-brep --test ladder -- --nocapture` prints every case and why it fails.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use nodalia_brep::boolean::{BooleanOp, boolean};
+use nodalia_brep::profile::{Profile, Profile2, Seg};
+use nodalia_brep::topology::Brep;
+use nodalia_brep::{BrepError, Frame, Tolerance, Vec2, Vec3, build, mass, tessellate};
+use std::f64::consts::{PI, TAU};
+
+/// The cases that pass today, by ladder id.
+const PASSING: &[&str] = &[
+    "01-primitives/001-box",
+    "01-primitives/002-cylinder",
+    "01-primitives/003-cone",
+    "01-primitives/004-frustum",
+    "01-primitives/005-sphere",
+    "01-primitives/006-torus",
+    "02-booleans/001-coincident-face-join",
+    "02-booleans/002-coplanar-overlap-join",
+    "02-booleans/003-pocket-flush-with-top",
+    "02-booleans/004-edge-on-edge-no-overlap",
+    "02-booleans/005-vertex-on-face-no-overlap",
+    "02-booleans/006-tangent-along-line-no-overlap",
+    "02-booleans/007-near-tangent-gap-1e-3",
+    "02-booleans/008-near-tangent-gap-1e-6",
+    "02-booleans/009-near-tangent-overlap-1e-3",
+    "02-booleans/010-near-tangent-overlap-1e-6",
+    "02-booleans/011-tangent-along-circle-through-hole",
+    "02-booleans/012-tangent-along-circle-bowl",
+    "02-booleans/013-cut-across-cylinder-seam",
+    "02-booleans/014-cut-through-sphere-pole",
+    "02-booleans/015-knife-edge-wedge-cut",
+    "02-booleans/016-v-groove-pinches-bottom-to-line",
+    "02-booleans/017-cylinder-tangent-top-and-bottom",
+    "02-booleans/018-hole-tangent-to-side-face",
+    "02-booleans/019-notch-flush-with-end-face",
+    "02-booleans/020-part-back-wall",
+    "02-booleans/021-holes-touching-at-a-point",
+    "02-booleans/022-cylinder-grazing-a-hole-edge",
+    "02-booleans/023-lips-1e-4-off-the-walls-joined",
+    "02-booleans/024-wall-halves-merged-into-a-flange",
+    "02-booleans/025-flush-chord-layers-joined",
+    "03-analytic-profiles/001-extrude-rect-with-arc-end",
+    "03-analytic-profiles/002-extrude-annulus",
+    "03-analytic-profiles/003-extrude-tapered-circle",
+    "03-analytic-profiles/004-revolve-full-off-axis",
+    "03-analytic-profiles/005-revolve-touching-axis-hemisphere",
+    "03-analytic-profiles/006-revolve-partial-90",
+    "03-analytic-profiles/007-revolve-180-touching-axis",
+    "03-analytic-profiles/008-extrude-slot",
+    "03-analytic-profiles/009-part-boss-and-slot",
+    "03-analytic-profiles/010-revolve-horn-torus-270",
+];
+
+type Bodies = Result<Vec<Brep>, BrepError>;
+
+/// What the case's `expected.json` says.
+struct Expect {
+    bodies: usize,
+    volume: f64,
+    area: Option<f64>,
+    faces: Option<usize>,
+    edges: Option<usize>,
+    vertices: Option<usize>,
+    bbox: Option<([f64; 3], [f64; 3])>,
+}
+
+const fn e(bodies: usize, volume: f64) -> Expect {
+    Expect { bodies, volume, area: None, faces: None, edges: None, vertices: None, bbox: None }
+}
+
+impl Expect {
+    fn area(mut self, a: f64) -> Self {
+        self.area = Some(a);
+        self
+    }
+    fn faces(mut self, f: usize) -> Self {
+        self.faces = Some(f);
+        self
+    }
+    fn box_like(mut self) -> Self {
+        (self.faces, self.edges, self.vertices) = (Some(6), Some(12), Some(8));
+        self
+    }
+    fn counts(mut self, f: usize, edges: usize, v: usize) -> Self {
+        (self.faces, self.edges, self.vertices) = (Some(f), Some(edges), Some(v));
+        self
+    }
+    fn bbox(mut self, min: [f64; 3], max: [f64; 3]) -> Self {
+        self.bbox = Some((min, max));
+        self
+    }
+}
+
+fn tol() -> Tolerance {
+    Tolerance::default()
+}
+
+fn at(x: f64, y: f64, z: f64) -> Frame {
+    Frame { origin: Vec3::new(x, y, z), ..Frame::WORLD }
+}
+
+/// A box by corner and extents, as `solid.box`.
+fn boxed(corner: [f64; 3], l: f64, w: f64, h: f64) -> Result<Brep, BrepError> {
+    build::cuboid(&at(corner[0], corner[1], corner[2]), l, w, h, &tol())
+}
+
+/// A cylinder along Z from its base centre, as `solid.cylinder`.
+fn cyl(base: [f64; 3], r: f64, h: f64) -> Result<Brep, BrepError> {
+    build::cylinder(&at(base[0], base[1], base[2]), r, h, &tol())
+}
+
+/// A cylinder along X from its base centre.
+fn cyl_x(base: [f64; 3], r: f64, h: f64) -> Result<Brep, BrepError> {
+    let frame = Frame::new(Vec3::new(base[0], base[1], base[2]), Vec3::X, None)?;
+    build::cylinder(&frame, r, h, &tol())
+}
+
+fn poly(points: &[(f64, f64)]) -> Result<Profile2, BrepError> {
+    Profile2::polygon(&points.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>())
+}
+
+/// The ladder's starting stock, `01-primitives/001-box`.
+fn stock() -> Result<Brep, BrepError> {
+    boxed([0.0, 0.0, 0.0], 60.0, 40.0, 20.0)
+}
+
+fn join(a: &Brep, b: &Brep) -> Result<Brep, BrepError> {
+    boolean(a, b, BooleanOp::Union, &tol())
+}
+
+fn cut(a: &Brep, b: &Brep) -> Result<Brep, BrepError> {
+    boolean(a, b, BooleanOp::Difference, &tol())
+}
+
+fn one(b: Result<Brep, BrepError>) -> Bodies {
+    Ok(vec![b?])
+}
+
+/// A triangle drawn on the XZ plane at y = 41 and extruded 42 mm towards -Y, cut from the stock.
+fn wedge_cut(points: &[(f64, f64)]) -> Bodies {
+    let frame = Frame::from_xy(Vec3::new(0.0, 41.0, 0.0), Vec3::X, Vec3::Z)?;
+    let tool = build::extrude(&Profile::new(poly(points)?), &frame, 42.0, &tol())?;
+    one(cut(&stock()?, &tool))
+}
+
+/// A stadium of two straight sides 20 apart on Y and two half circles of radius `r`.
+fn stadium(r: f64) -> Profile2 {
+    Profile2 {
+        start: Vec2::new(r, -10.0),
+        segs: vec![
+            Seg::Line { to: Vec2::new(r, 10.0) },
+            Seg::Arc { center: Vec2::new(0.0, 10.0), sweep: PI },
+            Seg::Line { to: Vec2::new(-r, -10.0) },
+            Seg::Arc { center: Vec2::new(0.0, -10.0), sweep: PI },
+        ],
+    }
+}
+
+/// Half an annulus of radii 4 and 5 about `(cx, cy)`, on the `dir` side of the centre.
+fn lip(cx: f64, cy: f64, dir: f64) -> Profile2 {
+    let c = Vec2::new(cx, cy);
+    Profile2 {
+        start: Vec2::new(cx + 5.0 * dir, cy),
+        segs: vec![
+            Seg::Arc { center: c, sweep: PI },
+            Seg::Line { to: Vec2::new(cx - 4.0 * dir, cy) },
+            Seg::Arc { center: c, sweep: -PI },
+            Seg::Line { to: Vec2::new(cx + 5.0 * dir, cy) },
+        ],
+    }
+}
+
+/// The part of the disc of radius 37 between the chords `y0` and `y1` (±37 is the rim itself).
+fn band(y0: f64, y1: f64) -> Profile2 {
+    let r: f64 = 37.0;
+    let x = |y: f64| (r * r - y * y).max(0.0).sqrt();
+    let angle = |px: f64, py: f64| py.atan2(px);
+    let turn = |from: f64, to: f64| (to - from).rem_euclid(TAU);
+    let arc = |from: f64, to: f64| Seg::Arc { center: Vec2::ZERO, sweep: turn(from, to) };
+    if y0 <= -r {
+        let (a, b) = (angle(-x(y1), y1), angle(x(y1), y1));
+        return Profile2 { start: Vec2::new(-x(y1), y1), segs: vec![arc(a, b), Seg::Line { to: Vec2::new(-x(y1), y1) }] };
+    }
+    if y1 >= r {
+        let (a, b) = (angle(x(y0), y0), angle(-x(y0), y0));
+        return Profile2 { start: Vec2::new(x(y0), y0), segs: vec![arc(a, b), Seg::Line { to: Vec2::new(x(y0), y0) }] };
+    }
+    Profile2 {
+        start: Vec2::new(x(y0), y0),
+        segs: vec![
+            arc(angle(x(y0), y0), angle(x(y1), y1)),
+            Seg::Line { to: Vec2::new(-x(y1), y1) },
+            arc(angle(-x(y1), y1), angle(-x(y0), y0)),
+            Seg::Line { to: Vec2::new(x(y0), y0) },
+        ],
+    }
+}
+
+fn ring(outer: f64, inner: f64) -> Result<Profile, BrepError> {
+    Ok(Profile { outer: Profile2::circle(Vec2::ZERO, outer)?, holes: vec![Profile2::circle(Vec2::ZERO, inner)?] })
+}
+
+fn flush_chord_layers() -> Bodies {
+    let mut top = cyl([0.0, 0.0, -1.2], 37.0, 1.2)?;
+    for (y0, y1) in [(-37.0, -29.0), (-24.0, -13.0), (-8.0, 8.0), (11.0, 24.0), (27.0, 37.0)] {
+        top = join(&top, &build::extrude(&Profile::new(band(y0, y1)), &at(0.0, 0.0, -3.6), 2.4, &tol())?)?;
+    }
+    let annulus = build::extrude(&ring(37.0, 35.0)?, &at(0.0, 0.0, -5.6), 2.0, &tol())?;
+    let lower = join(&annulus, &cyl([0.0, 0.0, -8.0], 37.0, 2.4)?)?;
+    one(join(&top, &lower))
+}
+
+/// A plain extrusion of one loop from the XY plane.
+fn prism(outer: Profile2, height: f64) -> Bodies {
+    one(build::extrude(&Profile::new(outer), &Frame::WORLD, height, &tol()))
+}
+
+/// A slot: two half circles of radius `r` about `(x0, y)` and `(x1, y)` and the two lines between them.
+fn slot(x0: f64, x1: f64, y: f64, r: f64) -> Profile2 {
+    Profile2 {
+        start: Vec2::new(x0, y - r),
+        segs: vec![
+            Seg::Line { to: Vec2::new(x1, y - r) },
+            Seg::Arc { center: Vec2::new(x1, y), sweep: PI },
+            Seg::Line { to: Vec2::new(x0, y + r) },
+            Seg::Arc { center: Vec2::new(x0, y), sweep: PI },
+        ],
+    }
+}
+
+/// A profile on the XZ plane revolved about Z by an angle in degrees.
+fn turn(profile: Profile2, degrees: f64) -> Result<Brep, BrepError> {
+    build::revolve_by(&Profile::new(profile), &Frame::WORLD, degrees.to_radians(), &tol())
+}
+
+fn boss_and_slot() -> Bodies {
+    let part = join(&stock()?, &boxed([0.0, 30.0, 20.0], 60.0, 10.0, 15.0)?)?;
+    let section = poly(&[(0.0, 20.0), (8.0, 20.0), (8.0, 30.0), (0.0, 30.0)])?;
+    let boss = build::revolve(&section, &at(15.0, 15.0, 0.0), &tol())?;
+    let tool = build::extrude(&Profile::new(slot(35.0, 50.0, 10.0, 4.0)), &Frame::WORLD, 20.0, &tol())?;
+    one(cut(&join(&part, &boss)?, &tool))
+}
+
+fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
+    vec![
+        ("01-primitives/001-box", e(1, 48000.0).area(8800.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || one(stock())),
+        (
+            "01-primitives/002-cylinder",
+            e(1, 9_424.777_960_769).area(2_513.274_122_872).faces(3).bbox([-10.0, -10.0, 0.0], [10.0, 10.0, 30.0]),
+            || one(cyl([0.0; 3], 10.0, 30.0)),
+        ),
+        ("01-primitives/003-cone", e(1, 3_141.592_653_59).area(1_307.618_091_939).faces(2).bbox([-10.0, -10.0, 0.0], [10.0, 10.0, 30.0]), || {
+            one(build::revolve(&poly(&[(0.0, 0.0), (10.0, 0.0), (0.0, 30.0)])?, &Frame::WORLD, &tol()))
+        }),
+        ("01-primitives/004-frustum", e(1, 3_665.191_429_188).area(1_364.182_957_455).faces(3), || {
+            one(build::revolve(&poly(&[(0.0, 0.0), (10.0, 0.0), (5.0, 20.0), (0.0, 20.0)])?, &Frame::WORLD, &tol()))
+        }),
+        ("01-primitives/005-sphere", e(1, 4_188.790_204_786).area(1_256.637_061_436).faces(1).bbox([-10.0; 3], [10.0; 3]), || {
+            one(build::sphere(&Frame::WORLD, 10.0, &tol()))
+        }),
+        ("01-primitives/006-torus", e(1, 9_869.604_401_089).area(3_947.841_760_436).faces(1).bbox([-25.0, -25.0, -5.0], [25.0, 25.0, 5.0]), || {
+            one(build::torus(&Frame::WORLD, 20.0, 5.0, &tol()))
+        }),
+        ("02-booleans/001-coincident-face-join", e(1, 72000.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 30.0]), || {
+            one(join(&stock()?, &boxed([0.0, 0.0, 20.0], 60.0, 40.0, 10.0)?))
+        }),
+        ("02-booleans/002-coplanar-overlap-join", e(1, 84000.0).faces(10), || one(join(&stock()?, &boxed([30.0, 20.0, 0.0], 60.0, 40.0, 20.0)?))),
+        ("02-booleans/003-pocket-flush-with-top", e(1, 44000.0).faces(11), || one(cut(&stock()?, &boxed([20.0, 10.0, 10.0], 20.0, 20.0, 10.0)?))),
+        ("02-booleans/004-edge-on-edge-no-overlap", e(1, 48000.0).box_like(), || one(cut(&stock()?, &boxed([0.0, -10.0, 20.0], 60.0, 10.0, 10.0)?))),
+        ("02-booleans/005-vertex-on-face-no-overlap", e(1, 48000.0).box_like(), || {
+            let cone = build::revolve(&poly(&[(0.0, 20.0), (10.0, 30.0), (0.0, 30.0)])?, &at(30.0, 20.0, 0.0), &tol())?;
+            one(cut(&stock()?, &cone))
+        }),
+        ("02-booleans/006-tangent-along-line-no-overlap", e(1, 48000.0).box_like(), || one(cut(&stock()?, &cyl_x([-5.0, 20.0, 30.0], 10.0, 70.0)?))),
+        ("02-booleans/007-near-tangent-gap-1e-3", e(1, 48000.0).box_like(), || one(cut(&stock()?, &cyl_x([-5.0, 20.0, 30.001], 10.0, 70.0)?))),
+        ("02-booleans/008-near-tangent-gap-1e-6", e(1, 48000.0).box_like(), || one(cut(&stock()?, &cyl_x([-5.0, 20.0, 30.000_001], 10.0, 70.0)?))),
+        ("02-booleans/009-near-tangent-overlap-1e-3", e(1, 47_999.988_686_461).faces(8), || {
+            one(cut(&stock()?, &cyl_x([-5.0, 20.0, 29.999], 10.0, 70.0)?))
+        }),
+        ("02-booleans/010-near-tangent-overlap-1e-6", e(1, 48000.0), || one(cut(&stock()?, &cyl_x([-5.0, 20.0, 29.999_999], 10.0, 70.0)?))),
+        ("02-booleans/011-tangent-along-circle-through-hole", e(1, 41_716.814_692_82).faces(7), || {
+            let holed = cut(&stock()?, &cyl([30.0, 20.0, -1.0], 10.0, 22.0)?)?;
+            one(cut(&holed, &build::sphere(&at(30.0, 20.0, 20.0), 10.0, &tol())?))
+        }),
+        ("02-booleans/012-tangent-along-circle-bowl", e(1, 42_764.012_244_017).faces(8), || {
+            let holed = cut(&stock()?, &cyl([30.0, 20.0, 10.0], 10.0, 11.0)?)?;
+            one(cut(&holed, &build::sphere(&at(30.0, 20.0, 10.0), 10.0, &tol())?))
+        }),
+        ("02-booleans/013-cut-across-cylinder-seam", e(1, 5_888.551_106_754).faces(6), || {
+            one(cut(&cyl([0.0; 3], 10.0, 20.0)?, &boxed([5.0, -2.0, -1.0], 10.0, 4.0, 22.0)?))
+        }),
+        ("02-booleans/014-cut-through-sphere-pole", e(1, 4_110.943_902_105).faces(6), || {
+            one(cut(&build::sphere(&Frame::WORLD, 10.0, &tol())?, &boxed([-2.0, -2.0, 5.0], 4.0, 4.0, 6.0)?))
+        }),
+        ("02-booleans/015-knife-edge-wedge-cut", e(1, 24000.0).counts(5, 9, 6), || wedge_cut(&[(0.0, 0.0), (60.0, 20.0), (0.0, 20.0)])),
+        ("02-booleans/016-v-groove-pinches-bottom-to-line", e(2, 38400.0), || wedge_cut(&[(15.0, 25.0), (30.0, 0.0), (45.0, 25.0)])),
+        ("02-booleans/017-cylinder-tangent-top-and-bottom", e(2, 29_150.444_078_461), || {
+            one(cut(&stock()?, &cyl_x([-5.0, 20.0, 10.0], 10.0, 70.0)?))
+        }),
+        ("02-booleans/018-hole-tangent-to-side-face", e(1, 41_716.814_692_82), || one(cut(&stock()?, &cyl([30.0, 10.0, -1.0], 10.0, 22.0)?))),
+        ("02-booleans/019-notch-flush-with-end-face", e(1, 32000.0).faces(10), || one(cut(&stock()?, &boxed([20.0, 10.0, -1.0], 40.0, 20.0, 22.0)?))),
+        ("02-booleans/020-part-back-wall", e(1, 57000.0).faces(8).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
+            one(join(&stock()?, &boxed([0.0, 30.0, 20.0], 60.0, 10.0, 15.0)?))
+        }),
+        ("02-booleans/021-holes-touching-at-a-point", e(1, 44_858.407_346_41).faces(8), || {
+            let first = cut(&stock()?, &cyl([25.0, 20.0, -1.0], 5.0, 22.0)?)?;
+            one(cut(&first, &cyl([35.0, 20.0, -1.0], 5.0, 22.0)?))
+        }),
+        ("02-booleans/022-cylinder-grazing-a-hole-edge", e(1, 700.169_466_214), || {
+            let part = cut(&boxed([-6.0, -6.0, -5.0], 12.0, 12.0, 5.1)?, &cyl([0.0, 0.0, -4.0], 1.6, 4.1)?)?;
+            let tool = cut(&boxed([0.0, 0.0, -3.9], 1.5, 1.5, 7.1)?, &cyl([0.0003, 0.0, -4.0], 1.5, 7.5)?)?;
+            one(cut(&part, &tool))
+        }),
+        ("02-booleans/023-lips-1e-4-off-the-walls-joined", e(1, 769.468_974_796), || {
+            let base = build::extrude(&Profile { outer: stadium(5.0), holes: vec![stadium(3.0)] }, &Frame::WORLD, 2.0, &tol())?;
+            let near = build::extrude(&Profile::new(lip(0.0001, 10.0, 1.0)), &at(0.0, 0.0, 2.0), 18.0, &tol())?;
+            let far = build::extrude(&Profile::new(lip(-0.0001, -10.0, -1.0)), &at(0.0, 0.0, 2.0), 18.0, &tol())?;
+            one(join(&join(&base, &near)?, &far))
+        }),
+        ("02-booleans/024-wall-halves-merged-into-a-flange", e(1, 37_875.041_031_679), || {
+            let section = poly(&[(8.0, 0.0), (30.0, 0.0), (30.0, 6.0), (18.0, 6.0), (18.0, 22.0), (8.0, 22.0)])?;
+            let hub = build::revolve(&section, &Frame::WORLD, &tol())?;
+            one(join(&hub, &build::extrude(&ring(30.0, 18.0)?, &at(0.0, 0.0, 6.0), 5.0, &tol())?))
+        }),
+        ("02-booleans/025-flush-chord-layers-joined", e(1, 24_340.935_804_077), flush_chord_layers),
+        ("03-analytic-profiles/001-extrude-rect-with-arc-end", e(1, 60_566.370_614_359).area(10_513.274_122_872).faces(6), || {
+            let outline = Profile2 {
+                start: Vec2::new(60.0, 0.0),
+                segs: vec![
+                    Seg::Arc { center: Vec2::new(60.0, 20.0), sweep: PI },
+                    Seg::Line { to: Vec2::new(0.0, 40.0) },
+                    Seg::Line { to: Vec2::new(0.0, 0.0) },
+                    Seg::Line { to: Vec2::new(60.0, 0.0) },
+                ],
+            };
+            prism(outline, 20.0)
+        }),
+        ("03-analytic-profiles/002-extrude-annulus", e(1, 14_137.166_941_154).area(4_712.388_980_385).faces(4), || {
+            one(build::extrude(&ring(20.0, 10.0)?, &Frame::WORLD, 15.0, &tol()))
+        }),
+        ("03-analytic-profiles/003-extrude-tapered-circle", e(1, 5_247.894_567_706).faces(3), || {
+            let circle = Profile::new(Profile2::circle(Vec2::ZERO, 10.0)?);
+            one(build::extrude_tapered(&circle, &Frame::WORLD, 20.0, (-5f64).to_radians(), &tol()))
+        }),
+        ("03-analytic-profiles/004-revolve-full-off-axis", e(1, 28_274.333_882_308).area(7_539.822_368_616).faces(4), || {
+            one(build::revolve(&poly(&[(10.0, 0.0), (20.0, 0.0), (20.0, 30.0), (10.0, 30.0)])?, &Frame::WORLD, &tol()))
+        }),
+        ("03-analytic-profiles/005-revolve-touching-axis-hemisphere", e(1, 16_755.160_819_146).area(3_769.911_184_308).faces(2), || {
+            let quarter = Profile2 {
+                start: Vec2::new(0.0, 20.0),
+                segs: vec![
+                    Seg::Line { to: Vec2::new(0.0, 0.0) },
+                    Seg::Line { to: Vec2::new(20.0, 0.0) },
+                    Seg::Arc { center: Vec2::ZERO, sweep: PI / 2.0 },
+                ],
+            };
+            one(build::revolve(&quarter, &Frame::WORLD, &tol()))
+        }),
+        ("03-analytic-profiles/006-revolve-partial-90", e(1, 2_356.194_490_192).faces(6), || {
+            one(turn(poly(&[(10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 10.0)])?, 90.0))
+        }),
+        ("03-analytic-profiles/007-revolve-180-touching-axis", e(1, 7_068.583_470_577).area(2_249.336_143_135).faces(4), || {
+            one(turn(poly(&[(0.0, 0.0), (15.0, 0.0), (15.0, 20.0), (0.0, 20.0)])?, 180.0))
+        }),
+        ("03-analytic-profiles/008-extrude-slot", e(1, 11_141.592_653_59).area(3_656.637_061_436).faces(6), || {
+            prism(slot(0.0, 40.0, 0.0, 10.0), 10.0)
+        }),
+        ("03-analytic-profiles/009-part-boss-and-slot", e(1, 55_605.309_649_149).faces(14), boss_and_slot),
+        ("03-analytic-profiles/010-revolve-horn-torus-270", e(1, 28_932.176_098_892), || {
+            let half_disc = Profile2 {
+                start: Vec2::new(14.0, -14.0),
+                segs: vec![Seg::Arc { center: Vec2::new(14.0, 0.0), sweep: PI }, Seg::Line { to: Vec2::new(14.0, -14.0) }],
+            };
+            one(turn(half_disc, 270.0))
+        }),
+    ]
+}
+
+/// Why a case fails, or nothing when it passes.
+fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
+    let (mut solids, mut faces, mut edges, mut vertices) = (0, 0, 0, 0);
+    let (mut volume, mut area) = (0.0, 0.0);
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for body in bodies {
+        let report = body.validate(&tol());
+        if !report.is_valid() {
+            return Err(format!("invalid: {report:?}"));
+        }
+        solids += body.solid_count();
+        faces += body.face_ids().count();
+        edges += body.edge_ids().count();
+        vertices += body.vertex_ids().count();
+        for solid in body.solid_ids() {
+            let p = mass::solid_properties(body, solid).map_err(|x| x.to_string())?;
+            volume += p.volume;
+            area += p.area;
+        }
+        let mesh = tessellate::tessellate(body, 0.01).map_err(|x| x.to_string())?;
+        if !mesh.check().is_watertight() {
+            return Err("the mesh is not watertight".into());
+        }
+        for p in &mesh.vertices {
+            for (axis, value) in [p.x, p.y, p.z].into_iter().enumerate() {
+                min[axis] = min[axis].min(value);
+                max[axis] = max[axis].max(value);
+            }
+        }
+    }
+    let near = |got: f64, want: f64| (got - want).abs() <= 1.0e-3 * want.abs();
+    if solids != want.bodies {
+        return Err(format!("{solids} bodies, want {}", want.bodies));
+    }
+    if !near(volume, want.volume) {
+        return Err(format!("volume {volume}, want {}", want.volume));
+    }
+    if let Some(a) = want.area
+        && !near(area, a)
+    {
+        return Err(format!("area {area}, want {a}"));
+    }
+    for (got, want, what) in [(faces, want.faces, "faces"), (edges, want.edges, "edges"), (vertices, want.vertices, "vertices")] {
+        if let Some(w) = want
+            && got != w
+        {
+            return Err(format!("{got} {what}, want {w}"));
+        }
+    }
+    if let Some((lo, hi)) = want.bbox {
+        let diagonal = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt();
+        if (0..3).any(|i| (min[i] - lo[i]).abs() > 1.0e-3 * diagonal || (max[i] - hi[i]).abs() > 1.0e-3 * diagonal) {
+            return Err(format!("bounding box {min:?} to {max:?}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn ladder_tiers_01_to_03() {
+    let mut passed = Vec::new();
+    let cases = cases();
+    for (id, want, build) in &cases {
+        let start = std::time::Instant::now();
+        let verdict = build().map_err(|x| x.to_string()).and_then(|bodies| grade(&bodies, want));
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        match verdict {
+            Ok(()) => {
+                println!("pass {id} ({ms:.1} ms)");
+                passed.push(*id);
+            }
+            Err(why) => println!("FAIL {id} ({ms:.1} ms): {why}"),
+        }
+    }
+    println!("{} of {} cases pass", passed.len(), cases.len());
+    let lost: Vec<&&str> = PASSING.iter().filter(|p| !passed.contains(p)).collect();
+    let new: Vec<&&str> = passed.iter().filter(|p| !PASSING.contains(p)).collect();
+    assert!(lost.is_empty(), "these cases passed before and no longer do: {lost:?}");
+    assert!(new.is_empty(), "these cases pass now; add them to PASSING: {new:?}");
+}

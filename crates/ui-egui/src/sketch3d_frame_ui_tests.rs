@@ -151,6 +151,8 @@ fn second_occurrence_drawn_wire_fit_picks_and_world_triad_drag_stay_aligned() {
     );
     h.call("ui.view", json!({"view":"home"}));
     h.call("ui.view", json!({"view":"fit"}));
+    // Out a little, so the lower end of the box stays clear of the History panel.
+    h.call("ui.camera", json!({"distance": h.app.cam.distance * 1.4}));
     h.app.start("sketch.line");
     h.frames(2);
     // The clickable Line instruction toast covers the fitted lower endpoint. This scenario

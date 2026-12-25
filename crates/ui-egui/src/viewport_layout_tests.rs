@@ -402,8 +402,9 @@ fn host_fit_uses_the_actual_contour_and_model_extent_with_the_full_projection() 
     assert!(usable.free.iter().any(|piece| egui_rect(*piece).contains(pos2(100.0, 700.0))), "the short-panel gap is part of the retained contour");
     for style in [crate::prefs::NavigatorStyle::Axes] {
         // Clear of the panels, as the app places it.
-        let row = crate::navigation_bar::NavigationBar { edge: crate::ui_kit::NavigationEdge::Bottom, ..Default::default() };
+        // The default bar lists the registered controls, so they are registered first.
         crate::navigation_slots::install();
+        let row = crate::navigation_bar::NavigationBar { edge: crate::ui_kit::NavigationEdge::Bottom, ..Default::default() };
         let shown = |slot: &crate::navigation_bar::Slot| crate::navigation::NavCaps::MODEL.shows(slot);
         let navigation = crate::ui_kit::nav_bar_layout::measure(viewport, &row, shown, |_| 0.0).rect;
         let layout = Layout::host(viewport, &usable, style, egui::Vec2::ZERO, navigation);

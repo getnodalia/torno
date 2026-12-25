@@ -12,21 +12,27 @@
 //!
 //! * **closed**: the path returns to its start (every loop of a plane, cylinder or torus face made
 //!   of a disk, a seam-cut rectangle, ...);
-//! * **around a pole**: on a sphere or cone the path advances by exactly `±2π` in `u`; the loop
+//! * **around a pole**: on a sphere, a cone or a torus that reaches its axis the path advances by exactly `±2π` in `u`; the loop
 //!   is closed through the pole, a vertical run up to the pole, a horizontal run across, and a
-//!   vertical run back. Which pole of a sphere is decided by the loop's direction and the face's
+//!   vertical run back. Which of two poles is decided by the loop's direction and the face's
 //!   sense (the face lies to the left of its boundary);
-//! * anything else is refused: a loop that winds the wrong way round a cylinder or torus, or
-//!   passes through a pole, cannot be represented and says so.
+//! * **through a pole**: a loop with a sample at a pole arrives there on one meridian and leaves
+//!   on another. In the plane that is a horizontal run along the pole's line, whose direction
+//!   follows from the face lying to the left of its boundary. A whole sphere is the extreme case:
+//!   its boundary goes up one meridian and back down the same one, and unwraps to a rectangle;
+//! * anything else is refused: a loop that winds the wrong way round a cylinder or torus cannot
+//!   be represented and says so.
 
 use crate::error::{BrepError, Result};
 use crate::math::Vec2;
-use crate::robust::{Sign, orient2d};
+use crate::robust::{Sign, orient2d, segments_cross_properly};
 use crate::surface::Surface;
-use crate::topology::{Brep, LoopId};
-use std::f64::consts::{FRAC_PI_2, TAU};
+use crate::tol::Tolerance;
+use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
+use std::collections::{HashMap, HashSet};
+use std::f64::consts::TAU;
 
-/// How near (in parameter units) a loop sample may come to a pole before it is refused.
+/// How near (in parameter units) a loop sample may come to a pole without being at it.
 const POLE_REFUSAL: f64 = 1e-7;
 /// How close to a whole turn the winding of a pole loop must be.
 const WINDING_TOLERANCE: f64 = 1e-6;
@@ -43,12 +49,20 @@ pub struct PoleClosure {
 /// A loop in parameter space.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoopUv {
-    /// The unwrapped sample points, first point not repeated.
+    /// The unwrapped sample points, first point not repeated. A sample at a pole is here twice in a
+    /// row, with the longitude the loop arrives at and the one it leaves at. The first point is the
+    /// first sample that is not at a pole.
     pub points: Vec<Vec2>,
+    /// For every point, the index of the sample it comes from.
+    pub source: Vec<usize>,
     pub closure: Option<PoleClosure>,
 }
 
 impl LoopUv {
+    /// The runs along a pole: where each one starts and ends.
+    pub fn pole_runs(&self) -> impl Iterator<Item = (Vec2, Vec2)> {
+        self.points.windows(2).zip(self.source.windows(2)).filter(|(_, s)| s[0] == s[1]).map(|(p, _)| (p[0], p[1]))
+    }
     /// The closed polygon: the points, followed by the pole detour when there is one.
     pub fn polygon(&self) -> Vec<Vec2> {
         let mut poly = self.points.clone();
@@ -78,44 +92,118 @@ pub fn polygon_area(poly: &[Vec2]) -> f64 {
 
 /// Unwrap the 3D points of a loop (in traversal order, the first point not repeated at the end)
 /// into the parameter plane of `surface`. `same_sense` is the face's sense, used to pick the
-/// pole of a sphere.
+/// pole of a sphere and the way round a pole the loop passes through.
 pub fn loop_uv(surface: &Surface, pts: &[crate::math::Point3], same_sense: bool) -> Result<LoopUv> {
     if pts.len() < 2 {
         return Err(BrepError::degenerate("a loop needs at least two sample points"));
     }
     let singular = surface.singular_v();
     let (period_u, period_v) = surface.periods();
-    let mut uv: Vec<Vec2> = Vec::with_capacity(pts.len());
-    for p in pts {
-        let next = surface.parameters(*p, uv.last().copied())?;
-        if singular.iter().any(|&vs| (next.y - vs).abs() < POLE_REFUSAL) {
-            return Err(BrepError::unsupported("a boundary passes through a pole of its surface (sphere pole or cone apex)"));
-        }
-        uv.push(next);
+    // Which samples are a pole.
+    let mut poles: Vec<Option<f64>> = Vec::with_capacity(pts.len());
+    for &p in pts {
+        poles.push(pole_at(surface, &singular, p)?);
     }
-    let first = uv[0];
-    let first_unwrapped = surface.parameters(pts[0], uv.last().copied())?;
+    // The two poles of a horn torus are one point.
+    let one_point = matches!(singular[..], [a, b] if surface.point(0.0, a).distance(surface.point(0.0, b)) <= Tolerance::DEFAULT.linear);
+    // Start at a sample that has a longitude.
+    let Some(start) = poles.iter().position(Option::is_none) else {
+        return Err(BrepError::unsupported("a boundary has no sample off the poles of its surface"));
+    };
+    let n = pts.len();
+    let first = surface.parameters(pts[start], None)?;
+    let mut uv: Vec<Vec2> = vec![first];
+    let mut source: Vec<usize> = vec![start];
+    let mut last = first;
+    // The pole just reached, and the sample it was reached with.
+    let mut at_pole: Option<(f64, usize)> = None;
+    let mut passed: Vec<f64> = Vec::new();
+    for k in 1..=n {
+        let i = (start + k) % n;
+        if let Some(mut vp) = poles[i] {
+            if at_pole.is_some() {
+                return Err(BrepError::unsupported("two boundary samples in a row are at a pole of the surface"));
+            }
+            if one_point {
+                // Both poles are here: it is the one on the side the loop comes from.
+                vp = if last.y < 0.0 { -vp.abs() } else { vp.abs() };
+            }
+            at_pole = Some((vp, i));
+            continue;
+        }
+        let mut next = surface.parameters(pts[i], Some(last))?;
+        if let Some((vp, at)) = at_pole.take() {
+            let below = last.y < vp;
+            if (next.y < vp) != below {
+                return Err(BrepError::unsupported("a boundary passes through the apex to the other side of its cone"));
+            }
+            if one_point && (next.y < 0.0) != (last.y < 0.0) {
+                return Err(BrepError::unsupported("a boundary passes from one cusp of a horn torus to the other"));
+            }
+            // The face is on the left of its boundary (seen in (u, v), on the right when the sense is reversed), so the
+            // way along the pole is known; how far is known up to a turn. Leaving where it came means all the way round.
+            let way = if below == same_sense { -1.0 } else { 1.0 };
+            let mut turn = ((next.x - last.x) * way).rem_euclid(TAU);
+            if turn < WINDING_TOLERANCE || turn > TAU - WINDING_TOLERANCE {
+                turn = TAU;
+            }
+            next.x = last.x + way * turn;
+            uv.extend([Vec2::new(last.x, vp), Vec2::new(next.x, vp)]);
+            source.extend([at, at]);
+            passed.push(vp);
+        }
+        last = next;
+        if k < n {
+            uv.push(next);
+            source.push(i);
+        }
+    }
+    let first_unwrapped = last;
     let net = first_unwrapped - first;
     let scale_ok = |x: f64| x.abs() < WINDING_TOLERANCE;
     if scale_ok(net.x) && scale_ok(net.y) {
-        return Ok(LoopUv { points: uv, closure: None });
+        return Ok(LoopUv { points: uv, source, closure: None });
     }
     let winds_u = period_u.is_some_and(|per| scale_ok(net.x.abs() - per)) && scale_ok(net.y);
     if winds_u && !singular.is_empty() {
-        let v_pole = match surface {
-            Surface::Sphere(_) => {
-                let dir = if net.x > 0.0 { 1.0 } else { -1.0 };
-                dir * if same_sense { FRAC_PI_2 } else { -FRAC_PI_2 }
+        let v_pole = match singular[..] {
+            [south, north] => {
+                if (net.x > 0.0) == same_sense {
+                    north
+                } else {
+                    south
+                }
             }
             _ => singular[0],
         };
-        return Ok(LoopUv { points: uv, closure: Some(PoleClosure { first_unwrapped, v_pole }) });
+        if passed.contains(&v_pole) {
+            return Err(BrepError::topology("a loop passes through a pole of its surface and also goes round it"));
+        }
+        return Ok(LoopUv { points: uv, source, closure: Some(PoleClosure { first_unwrapped, v_pole }) });
     }
     let _ = period_v;
     Err(BrepError::topology(format!(
         "a loop does not close in the parameter plane (it advances by ({:.6}, {:.6}) around the surface): a face on a periodic surface needs seam edges",
         net.x, net.y
     )))
+}
+
+/// The `v` of the pole that `p` is at, if it is at one. A point so near a pole that its longitude
+/// is not to be trusted, but not at it, is refused.
+fn pole_at(surface: &Surface, singular: &[f64], p: crate::math::Point3) -> Result<Option<f64>> {
+    if singular.is_empty() {
+        return Ok(None);
+    }
+    let v = surface.parameters(p, None)?.y;
+    for &vs in singular {
+        if surface.point(0.0, vs).distance(p) <= Tolerance::DEFAULT.linear {
+            return Ok(Some(vs));
+        }
+        if (v - vs).abs() < POLE_REFUSAL {
+            return Err(BrepError::unsupported("a boundary passes next to a pole of its surface (a pole or an apex)"));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `p` is inside the polygons taken together under the even-odd rule: an exact test (the
@@ -137,6 +225,221 @@ pub fn inside_even_odd(polygons: &[&[Vec2]], p: Vec2) -> Result<bool> {
         }
     }
     Ok(inside)
+}
+
+/// A segment of one of several polygons: the polygon and the point the segment starts at.
+pub type Segment = (usize, usize);
+
+/// Every pair of segments that cross properly (exactly: see [`segments_cross_properly`]), or `None` when more than
+/// `most` pairs would have to be compared.
+pub fn crossing_segments(polygons: &[&[Vec2]], most: usize) -> Result<Option<Vec<(Segment, Segment)>>> {
+    // Sweep along u: only segments whose boxes overlap are compared.
+    let mut all: Vec<(Vec2, Vec2, Vec2, Vec2, Segment)> = Vec::new();
+    for (k, poly) in polygons.iter().enumerate() {
+        for (i, &a) in poly.iter().enumerate() {
+            let b = poly[(i + 1) % poly.len()];
+            all.push((Vec2::new(a.x.min(b.x), a.y.min(b.y)), Vec2::new(a.x.max(b.x), a.y.max(b.y)), a, b, (k, i)));
+        }
+    }
+    all.sort_by(|p, q| p.0.x.total_cmp(&q.0.x));
+    let (mut out, mut compared) = (Vec::new(), 0usize);
+    let mut open: Vec<usize> = Vec::new();
+    for (n, &(lo, hi, a, b, name)) in all.iter().enumerate() {
+        open.retain(|&m| !(all[m].1.x < lo.x));
+        compared = compared.saturating_add(open.len());
+        if compared > most {
+            return Ok(None);
+        }
+        for &m in &open {
+            let (other_lo, other_hi, c, d, other) = all[m];
+            if !(other_lo.y > hi.y || other_hi.y < lo.y) && segments_cross_properly(a.to_array(), b.to_array(), c.to_array(), d.to_array())? {
+                out.push((other, name));
+            }
+        }
+        open.push(n);
+    }
+    Ok(Some(out))
+}
+
+/// Move every polygon but the first (the outer boundary) by whole periods to where the first is.
+pub fn shift_holes(polygons: &mut [Vec<Vec2>], surface: &Surface) {
+    let (per_u, per_v) = surface.periods();
+    let centre = |poly: &[Vec2]| {
+        let (mut lo, mut hi) = (Vec2::new(f64::MAX, f64::MAX), Vec2::new(f64::MIN, f64::MIN));
+        for p in poly {
+            lo = Vec2::new(lo.x.min(p.x), lo.y.min(p.y));
+            hi = Vec2::new(hi.x.max(p.x), hi.y.max(p.y));
+        }
+        (lo + hi) * 0.5
+    };
+    let Some((outer, holes)) = polygons.split_first_mut() else { return };
+    let oc = centre(outer);
+    for poly in holes {
+        let hc = centre(poly);
+        let shift = Vec2::new(per_u.map_or(0.0, |p| ((oc.x - hc.x) / p).round() * p), per_v.map_or(0.0, |p| ((oc.y - hc.y) / p).round() * p));
+        for p in poly.iter_mut() {
+            *p += shift;
+        }
+    }
+}
+
+/// Most rounds of [`EdgeSamples::settle`]; each halves the segments that are in the way.
+const MAX_ROUNDS: usize = 40;
+/// Most segments halved in one face. Curves that run into each other over a length would go on for ever.
+const MAX_HALVED: usize = 4096;
+/// Most pairs of segments compared in one round.
+const MAX_PAIRS: usize = 20_000_000;
+
+/// The parameters at which the edges of a B-rep are cut into segments: by a chord tolerance, and finer
+/// where another edge of the same face is nearer than that.
+///
+/// Two curves nearer to each other than the chord tolerance can have polylines that cross though the curves do
+/// not, and a small hole can fall outside the polyline round it. [`EdgeSamples::settle`] halves the segments
+/// at fault until neither happens. Curves that really cross do so however finely they are cut.
+#[derive(Debug, Clone)]
+pub struct EdgeSamples {
+    chord: f64,
+    /// Edges with the same two ends as another.
+    twins: HashSet<EdgeId>,
+    refined: HashMap<EdgeId, Vec<f64>>,
+}
+
+/// The samples of a loop, and the stretch of edge that follows each of them.
+type LoopSamples = (Vec<crate::math::Point3>, Vec<(EdgeId, f64, f64)>);
+
+impl EdgeSamples {
+    pub fn new(brep: &Brep, chord: f64) -> EdgeSamples {
+        let mut by_ends: HashMap<(VertexId, VertexId), Vec<EdgeId>> = HashMap::new();
+        for e in brep.edge_ids() {
+            if let Ok(edge) = brep.edge(e) {
+                by_ends.entry((edge.start.min(edge.end), edge.start.max(edge.end))).or_default().push(e);
+            }
+        }
+        let twins = by_ends.into_values().filter(|list| list.len() > 1).flatten().collect();
+        EdgeSamples { chord, twins, refined: HashMap::new() }
+    }
+
+    /// The parameters at which an edge is cut, from its start to its end.
+    pub fn params(&self, brep: &Brep, e: EdgeId) -> Result<Vec<f64>> {
+        if let Some(ts) = self.refined.get(&e) {
+            return Ok(ts.clone());
+        }
+        let edge = brep.edge(e)?;
+        let ts = edge.curve.sample_params(edge.t0, edge.t1, self.chord)?;
+        if ts.len() == 2 && self.twins.contains(&e) {
+            // A middle point of its own tells it from the other edges with the same ends.
+            return Ok(vec![edge.t0, 0.5 * (edge.t0 + edge.t1), edge.t1]);
+        }
+        Ok(ts)
+    }
+
+    /// Like [`loop_points`].
+    pub fn loop_points(&self, brep: &Brep, loop_id: LoopId) -> Result<Vec<crate::math::Point3>> {
+        Ok(self.loop_samples(brep, loop_id)?.0)
+    }
+
+    fn loop_samples(&self, brep: &Brep, loop_id: LoopId) -> Result<LoopSamples> {
+        let (mut points, mut after) = (Vec::new(), Vec::new());
+        for &c in &brep.loop_(loop_id)?.coedges {
+            let co = brep.coedge(c)?;
+            let edge = brep.edge(co.edge)?;
+            let mut ts = self.params(brep, co.edge)?;
+            if co.reversed {
+                ts.reverse();
+            }
+            let start = brep.vertex(brep.coedge_start(c)?)?.point;
+            for (i, w) in ts.windows(2).enumerate() {
+                points.push(if i == 0 { start } else { edge.curve.point(w[0]) });
+                after.push((co.edge, w[0].min(w[1]), w[0].max(w[1])));
+            }
+        }
+        Ok((points, after))
+    }
+
+    /// Cut the edges of a face finer until its loops, as polygons, neither cross nor leave a hole outside. Says
+    /// whether anything changed; a face for which it does not help keeps what was tried.
+    pub fn settle(&mut self, brep: &Brep, f: FaceId) -> Result<bool> {
+        let face = brep.face(f)?;
+        if matches!(face.surface, Surface::Nurbs(_)) {
+            return Ok(false);
+        }
+        let (mut changed, mut halved) = (false, 0);
+        for _ in 0..MAX_ROUNDS {
+            let mut polygons: Vec<Vec<Vec2>> = Vec::new();
+            // For every point of a polygon, the stretch of edge that leaves it.
+            let mut stretches: Vec<Vec<Option<(EdgeId, f64, f64)>>> = Vec::new();
+            for l in brep.face_loops(f)? {
+                let (points, after) = self.loop_samples(brep, l)?;
+                let uv = loop_uv(&face.surface, &points, face.same_sense)?;
+                stretches.push(uv.source.iter().map(|&i| after.get(i).copied()).collect());
+                polygons.push(uv.polygon());
+            }
+            shift_holes(&mut polygons, &face.surface);
+            let views: Vec<&[Vec2]> = polygons.iter().map(Vec::as_slice).collect();
+            let Some(found) = crossing_segments(&views, MAX_PAIRS)? else { return Ok(changed) };
+            // Of two segments that cross, the one whose curve lies farther from the other than its chord does: cutting
+            // that one parts them. When both are cut, two circles that touch from inside can stay crossed for ever.
+            let stretch = |(k, i): Segment| stretches.get(k).and_then(|s| s.get(i).copied().flatten());
+            let mut faults: Vec<Segment> = Vec::new();
+            for (a, b) in found {
+                let mut helps = [false; 2];
+                for (help, (one, other)) in helps.iter_mut().zip([(a, b), (b, a)]) {
+                    let (Some((e, lo, hi)), Some((g, _, _))) = (stretch(one), stretch(other)) else { continue };
+                    let (edge, against) = (brep.edge(e)?, brep.edge(g)?);
+                    let (k, i) = one;
+                    let chord = (views[k][i] + views[k][(i + 1) % views[k].len()]) * 0.5;
+                    let middle = edge.curve.point(0.5 * (lo + hi));
+                    let at = face.surface.parameters(middle, Some(chord))?;
+                    let near = against.curve.closest_point(middle, against.t0, against.t1)?.point;
+                    let apart = at - face.surface.parameters(near, Some(at))?;
+                    *help = (at - chord).dot(apart) > 0.0;
+                }
+                let neither = helps == [false; 2];
+                faults.extend([a, b].into_iter().zip(helps).filter(|&(_, h)| h || neither).map(|(s, _)| s));
+            }
+            if let (true, Some((outer, holes))) = (faults.is_empty(), views.split_first()) {
+                for hole in holes {
+                    if let Some(&p) = hole.first()
+                        && !inside_even_odd(&[outer], p)?
+                    {
+                        let away = |i: usize| distance_to_segment(p, outer[i], outer[(i + 1) % outer.len()]);
+                        faults.extend((0..outer.len()).min_by(|&i, &j| away(i).total_cmp(&away(j))).map(|i| (0, i)));
+                    }
+                }
+            }
+            let mut again = false;
+            faults.sort_unstable();
+            faults.dedup();
+            for (k, i) in faults {
+                let Some((e, lo, hi)) = stretches.get(k).and_then(|s| s.get(i).copied().flatten()) else { continue };
+                let middle = 0.5 * (lo + hi);
+                if matches!(brep.edge(e)?.curve, crate::curve::Curve::Line(_)) || !(lo < middle && middle < hi) {
+                    continue;
+                }
+                let ts = self.params(brep, e)?;
+                let ts = self.refined.entry(e).or_insert(ts);
+                let at = ts.partition_point(|&t| t < middle);
+                if ts.get(at) != Some(&middle) {
+                    ts.insert(at, middle);
+                    halved += 1;
+                    again = true;
+                }
+            }
+            changed |= again;
+            if !again || halved > MAX_HALVED {
+                break;
+            }
+        }
+        Ok(changed)
+    }
+}
+
+/// The distance from `p` to the segment `ab`.
+pub fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let ab = b - a;
+    let len2 = ab.dot(ab);
+    let t = if len2 > 0.0 { ((p - a).dot(ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    (p - (a + ab * t)).norm()
 }
 
 /// Samples needed by callers to tell whether a loop winds once around the axis of a periodic
@@ -186,6 +489,7 @@ mod tests {
     use super::*;
     use crate::math::{Frame, Vec3};
     use crate::surface::{Cone, Cylinder, Plane, Sphere};
+    use std::f64::consts::{FRAC_PI_2, PI};
 
     fn circle_pts(r: f64, z: f64, n: usize, ccw: bool) -> Vec<Vec3> {
         (0..n)
@@ -265,11 +569,61 @@ mod tests {
     }
 
     #[test]
-    fn a_loop_through_a_pole_is_refused() {
+    fn a_loop_through_a_pole_runs_along_it_on_the_side_of_the_face() {
         let s = Surface::Sphere(Sphere::new(Frame::WORLD, 1.0).unwrap());
-        let pts = vec![Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)];
-        assert!(matches!(loop_uv(&s, &pts, true), Err(BrepError::Unsupported(_))));
-        assert!(loop_uv(&s, &pts[..1], true).is_err());
+        // An octant: the pole takes a quarter turn.
+        let pts = [Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)];
+        let octant = loop_uv(&s, &pts, true).unwrap();
+        assert!(octant.closure.is_none());
+        assert_eq!(octant.source, [1, 2, 0, 0]);
+        assert!((octant.signed_area() - FRAC_PI_2 * FRAC_PI_2).abs() < 1e-12);
+        // The same loop as the boundary of an inward face: everything but the octant, round the south pole.
+        let rest = loop_uv(&s, &pts, false).unwrap();
+        assert!((rest.closure.unwrap().v_pole + FRAC_PI_2).abs() < 1e-15);
+        assert!((rest.signed_area() + 2.0 * PI * PI - FRAC_PI_2 * FRAC_PI_2).abs() < 1e-12, "{}", rest.signed_area());
+        // Up a meridian and back down it: the whole sphere, either way out.
+        let meridian = [Vec3::new(0.0, 0.0, -1.0), Vec3::X, Vec3::Z, Vec3::X];
+        for (sense, sign) in [(true, 1.0), (false, -1.0)] {
+            let whole = loop_uv(&s, &meridian, sense).unwrap();
+            assert!((whole.signed_area() - sign * TAU * PI).abs() < 1e-12, "{}", whole.signed_area());
+            assert_eq!(whole.pole_runs().count(), 2);
+        }
+    }
+
+    #[test]
+    fn loops_that_cannot_be_unwrapped_at_a_pole_are_refused() {
+        let s = Surface::Sphere(Sphere::new(Frame::WORLD, 1000.0).unwrap());
+        let (north, x, y) = (Vec3::new(0.0, 0.0, 1000.0), Vec3::new(1000.0, 0.0, 0.0), Vec3::new(0.0, 1000.0, 0.0));
+        assert!(loop_uv(&s, &[north], true).is_err());
+        assert!(matches!(loop_uv(&s, &[north, -north], true), Err(BrepError::Unsupported(_))));
+        assert!(matches!(loop_uv(&s, &[north, north, x, y], true), Err(BrepError::Unsupported(_))));
+        // 0.01 micrometres is at the pole; 0.05 mm at this radius is a longitude to be trusted; between them, neither.
+        for (off, fine) in [(1e-8, true), (5e-5, false), (5e-3, true)] {
+            assert_eq!(loop_uv(&s, &[north + Vec3::X * off, x, y], true).is_ok(), fine, "{off}");
+        }
+        let cone = Surface::Cone(Cone::new(Frame::WORLD, 0.5).unwrap());
+        let through = [Vec3::ZERO, Vec3::new(0.5f64.tan(), 0.0, 1.0), Vec3::new(0.0, 0.5f64.tan(), 1.0)];
+        assert!(loop_uv(&cone, &through, false).is_ok());
+        let both = [Vec3::ZERO, through[1], -through[2]];
+        assert!(loop_uv(&cone, &both, true).is_err());
+    }
+
+    #[test]
+    fn crossing_segments_are_named_and_counted() {
+        let square = [Vec2::new(0.0, 0.0), Vec2::new(4.0, 0.0), Vec2::new(4.0, 4.0), Vec2::new(0.0, 4.0)];
+        let inner = [Vec2::new(1.0, 1.0), Vec2::new(2.0, 1.0), Vec2::new(1.0, 2.0)];
+        assert_eq!(crossing_segments(&[&square, &inner], 1000).unwrap(), Some(Vec::new()));
+        let through = [Vec2::new(1.0, 1.0), Vec2::new(5.0, 1.0), Vec2::new(1.0, 2.0)];
+        let mut found = crossing_segments(&[&square, &through], 1000).unwrap().unwrap();
+        for pair in &mut found {
+            *pair = (pair.0.min(pair.1), pair.0.max(pair.1));
+        }
+        found.sort_unstable();
+        assert_eq!(found, [((0, 1), (1, 0)), ((0, 1), (1, 1))]);
+        // Touching at a corner is not crossing, and a limit that is too low is said.
+        let touching = [Vec2::new(4.0, 4.0), Vec2::new(6.0, 4.0), Vec2::new(6.0, 6.0)];
+        assert_eq!(crossing_segments(&[&square, &touching], 1000).unwrap(), Some(Vec::new()));
+        assert_eq!(crossing_segments(&[&square, &through], 3).unwrap(), None);
     }
 
     #[test]

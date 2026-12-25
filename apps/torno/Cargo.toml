@@ -68,6 +68,7 @@ keyring = { version = "3.6", default-features = false, features = ["windows-nati
 # domain socket on Linux and macOS, a named pipe on Windows, both local to the user.
 interprocess = "2.4"
 # The loading banner shown while the setup runs.
+nodalia-app-icon = { workspace = true }
 nodalia-splash = { workspace = true }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))'.dependencies]

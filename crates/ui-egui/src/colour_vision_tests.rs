@@ -701,16 +701,12 @@ fn pairs(t: &Tokens) -> Vec<(String, Rgb8, Rgb8)> {
 /// the floor for normal vision too, and construction and centerline lines also differ by their
 /// dash patterns.
 fn left_as_they_are(mode: ColorVision, dark: bool) -> BTreeSet<String> {
-    let mut v = vec!["sketch lines: sketch_construction vs sketch_centerline"];
-    if mode == ColorVision::Tritan {
-        v.push("sketch lines: sketch_lost vs sketch_centerline");
-        // On the light theme NDL's cream accent wash sits next to the neutral rows for a
-        // blue-yellow loss.
-        if !dark {
-            v.push("timeline: hover vs accent_soft");
-            v.push("timeline: timeline_item vs accent_soft");
-        }
-        v.push("selection: sel_face vs preview_add");
+    let mut v = Vec::new();
+    // On the light theme NDL's cream accent wash sits next to the neutral rows for a
+    // blue-yellow loss.
+    if mode == ColorVision::Tritan && !dark {
+        v.push("timeline: hover vs accent_soft");
+        v.push("timeline: timeline_item vs accent_soft");
     }
     v.into_iter().map(String::from).collect()
 }
@@ -834,98 +830,86 @@ fn changed_fields(a: &Tokens, b: &Tokens) -> BTreeSet<String> {
 
 #[test]
 fn each_mode_changes_only_its_table() {
-    let set = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<BTreeSet<_>>();
-    let red_green_both = [
-        "axis_x",
+    // What every mode changes, and then what each one changes besides.
+    const EVERY: &[&str] =
+        &["analysis.access", "analysis.draft", "analysis.hatch", "figure_axis_x", "figure_axis_y", "figure_axis_z", "figure_ok", "figure_warn"];
+    const RED_GREEN_LIGHT: &[&str] = &[
+        "construction_plane",
+        "origin_plane",
+        "origin_plane_edge",
         "axis_y",
-        "figure_axis_x",
-        "figure_axis_y",
-        "figure_axis_z",
-        "figure_ok",
-        "figure_warn",
+        "construction_geom",
+        "error",
         "figure_conflict",
-        "analysis.draft",
-        "analysis.access",
-        "analysis.hatch",
-        "bend_up",
-        "bend_down",
-        "surface_accent",
-        "mesh_accent",
-        "form_accent",
-        "sketch_accent",
-        "preview_sketch",
+        "form_error",
         "form_success_fill",
+        "glyph_text",
+        "preview_cut",
+        "sketch_accent",
         "sketch_conflict",
-    ];
-    let mut red_green_light =
-        red_green_both.into_iter().filter(|name| !["surface_accent", "mesh_accent", "form_accent"].contains(name)).collect::<Vec<_>>();
-    red_green_light.extend([
-        "sketch_projected",
+        "sketch_construction",
         "sketch_locked",
+        "sketch_projected",
         "timeline_item_error",
+        "warning",
+    ];
+    const RED_GREEN_DARK: &[&str] = &[
+        "axis_y",
+        "form_success",
+        "form_success_fill",
+        "joint_axis",
+        "preview_cut",
+        "sketch",
+        "sketch_accent",
+        "sketch_centerline",
+        "sketch_ink",
+        "sketch_locked",
+        "sketch_point_free",
+        "sketch_soft",
+    ];
+    const BLUE_YELLOW_LIGHT: &[&str] = &[
+        "construction_plane",
+        "origin_plane",
+        "origin_plane_edge",
+        "box_window",
         "construction_geom",
         "glyph_text",
-        "form_success",
+        "preview_new",
+        "preview_sketch",
+        "sel_face",
+        "sketch_construction",
+        "sketch_locked",
+        "sketch_lost",
+    ];
+    const BLUE_YELLOW_DARK: &[&str] = &[
+        "construction_plane",
+        "origin_plane",
+        "origin_plane_edge",
+        "box_crossing",
+        "construction_geom",
         "error",
-        "figure_reference",
-    ]);
-    let mut red_green_dark = red_green_both.to_vec();
-    red_green_dark.extend(["form_success", "timeline_item_error"]);
+        "figure_conflict",
+        "glyph_text",
+        "joint_manipulator",
+        "preview_cut",
+        "preview_new",
+        "preview_sketch",
+        "sel_face",
+        "sketch",
+        "sketch_centerline",
+        "sketch_conflict",
+        "sketch_construction",
+        "sketch_locked",
+        "sketch_point_free",
+    ];
+    let set = |s: &[&str]| EVERY.iter().chain(s).map(|x| x.to_string()).collect::<BTreeSet<_>>();
     for (dark, mode, want) in [
-        (false, ColorVision::Protan, set(&red_green_light)),
-        (true, ColorVision::Protan, set(&red_green_dark)),
-        (false, ColorVision::Deutan, set(&red_green_light)),
-        (true, ColorVision::Deutan, set(&red_green_dark)),
-        (
-            false,
-            ColorVision::Tritan,
-            set(&[
-                "figure_axis_x",
-                "figure_axis_y",
-                "figure_axis_z",
-                "figure_ok",
-                "figure_warn",
-                "figure_conflict",
-                "surface_accent",
-                "mesh_accent",
-                "form_accent",
-                "agent_busy",
-                "sketch_locked",
-                "box_crossing",
-                "construction_geom",
-                "glyph_text",
-                "preview_sketch",
-                "sketch_conflict",
-                "analysis.hatch",
-                "timeline_item_error",
-                "error",
-                "figure_reference",
-            ]),
-        ),
-        (
-            true,
-            ColorVision::Tritan,
-            set(&[
-                "figure_axis_x",
-                "figure_axis_y",
-                "figure_axis_z",
-                "figure_ok",
-                "figure_warn",
-                "figure_conflict",
-                "surface_accent",
-                "mesh_accent",
-                "form_accent",
-                "agent_busy",
-                "sketch_locked",
-                "box_crossing",
-                "construction_geom",
-                "glyph_text",
-                "preview_sketch",
-                "sketch_conflict",
-                "analysis.hatch",
-                "warning",
-            ]),
-        ),
+        (false, ColorVision::Protan, set(RED_GREEN_LIGHT)),
+        (true, ColorVision::Protan, set(RED_GREEN_DARK)),
+        (false, ColorVision::Deutan, set(RED_GREEN_LIGHT)),
+        (true, ColorVision::Deutan, set(RED_GREEN_DARK)),
+        (false, ColorVision::Tritan, set(BLUE_YELLOW_LIGHT)),
+        (true, ColorVision::Tritan, set(BLUE_YELLOW_DARK)),
     ] {
         let base = Tokens::themed(dark, ColorVision::Off);
         assert_eq!(changed_fields(&base, &Tokens::themed(dark, mode)), want, "{mode:?}, dark {dark}");

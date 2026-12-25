@@ -18,6 +18,10 @@ SolidCraft's open code; it should not look like SolidCraft unless the maintainer
       ramps, sizes and spacing that give SolidCraft its appearance.
    d. The SolidCraft name, logo, app icon and brand kit (`assets/branding`, `assets/icons/app`).
 
+   Not covered: `crates/theme` (torno-theme) has since been rewritten by Nodalia from a
+   behaviour specification, without the previous source. The new code is under the MIT License
+   or the Apache License 2.0, like the rest of Torno, so item c no longer applies to it.
+
    Third-party material inside these folders keeps its own licence, listed in ATTRIBUTION.md.
    In particular the IBM Plex fonts are under the SIL Open Font License 1.1, and nothing here
    limits what that licence allows.

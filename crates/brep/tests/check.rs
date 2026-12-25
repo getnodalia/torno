@@ -54,6 +54,53 @@ fn a_plate_with_holes_has_genus_equal_to_its_hole_count() {
     assert_eq!(report.shells[0].genus, Some(3));
 }
 
+/// Adds a tetrahedron on the given vertices (positively oriented) as a solid of its own.
+fn add_tetrahedron(b: &mut Brep, vs: [VertexId; 4], at: [Vec3; 4]) {
+    let mut edges: HashMap<(usize, usize), EdgeId> = HashMap::new();
+    let mut faces = Vec::new();
+    for face in [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]] {
+        let uses: Vec<(EdgeId, bool)> = (0..3)
+            .map(|i| {
+                let (from, to) = (face[i], face[(i + 1) % 3]);
+                let (lo, hi): (usize, usize) = (from.min(to), from.max(to));
+                let id = *edges.entry((lo, hi)).or_insert_with(|| {
+                    let (line, len) = Line::through(at[lo], at[hi]).unwrap();
+                    b.add_edge(Curve::Line(line), 0.0, len, vs[lo], vs[hi]).unwrap()
+                });
+                (id, from > to)
+            })
+            .collect();
+        let l = b.add_loop(&uses).unwrap();
+        let n = (at[face[1]] - at[face[0]]).cross(at[face[2]] - at[face[0]]);
+        let plane = Surface::Plane(Plane::new(Frame::new(at[face[0]], n, None).unwrap()).unwrap());
+        faces.push(b.add_face(plane, true, l, &[]).unwrap());
+    }
+    let shell = b.add_shell(&faces).unwrap();
+    b.add_solid(&[shell]).unwrap();
+}
+
+/// Two tetrahedra tip to tip at the origin, with one vertex there or one each.
+fn tip_to_tip(shared: bool) -> Brep {
+    let mut b = Brep::new();
+    let tip = b.add_vertex(Vec3::ZERO).unwrap();
+    let other = if shared { tip } else { b.add_vertex(Vec3::ZERO).unwrap() };
+    for (v, corners) in [(tip, [Vec3::X, Vec3::Y, Vec3::Z]), (other, [-Vec3::Y, -Vec3::X, -Vec3::Z])] {
+        let [p, q, r] = corners;
+        let ids = corners.map(|c| b.add_vertex(c).unwrap());
+        add_tetrahedron(&mut b, [v, ids[0], ids[1], ids[2]], [Vec3::ZERO, p, q, r]);
+    }
+    b
+}
+
+#[test]
+fn solids_touching_at_a_point_need_a_vertex_each() {
+    let apart = tip_to_tip(false).validate(&T);
+    assert!(apart.is_valid(), "{apart}");
+    assert!(apart.findings.iter().any(|f| f.message.contains("touches itself")), "the contact is noted:\n{apart}");
+    let joined = tip_to_tip(true).validate(&T);
+    assert!(joined.errors().any(|f| f.message.contains("joins 2 separate fans")), "{joined}");
+}
+
 /// A box assembled by hand, with one deliberate defect.
 #[derive(Clone, Copy, PartialEq)]
 enum Defect {

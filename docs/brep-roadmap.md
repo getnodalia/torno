@@ -14,7 +14,7 @@ face along a chord (faces with holes included), and undo both exactly (`topology
 can be trimmed to a face with its crossings on the boundary edges (`trim`). The imprint of a curve on a face
 builds on them (`imprint_curve`, which splits the neighbouring faces' edges too). Missing from M2: imprint
 of two solids against each other (several curves per face, bridges to holes, islands), closed-form line
-and circle crossings in place of sampling, and the property test over real two-solid intersections. M3 has a first step: `boolean::boolean` for planar solids in general position (no coplanar or touching features, no curved faces, one-piece results), not the ladder's degenerate classes. No tracing of other pairs, no fillets, no file I/O. Torno does not use
+and circle crossings in place of sampling, and the property test over real two-solid intersections. M3 has the pairs with closed forms: `boolean::boolean` for solids with planar, cylindrical, conical and spherical faces that meet in lines, circles and ellipses, coincident, tangent and touching features, cavities and several solids included (all 31 cases of ladder tiers 01 and 02 pass). Crossing cylinders, spheres and cones off axis, hyperbolic sections and tori are refused. No tracing of other pairs, no fillets, no file I/O. Torno does not use
 it, and nothing in Torno changes because of it.
 
 The cross-area status for Torno as a whole is in [industrial-parity.md](industrial-parity.md).
@@ -32,7 +32,7 @@ replacement has to meet. Grouped by what each needs from a kernel:
 
 | Group | Torno's API (examples from `crates/kernel`) | What a native kernel needs | Estimate |
 |---|---|---|---|
-| Primitives and profiles | `box_solid`, `cylinder`, `sphere`, `torus`, `extrude`, `extrude_tapered`, `revolve`, `revolve_whole` | Constructors on analytic surfaces; tapers need cones/planes at an angle; partial revolves need partial seams | Done for full primitives, extrude with holes and full revolve (experimental). Partial revolve, taper: small |
+| Primitives and profiles | `box_solid`, `cylinder`, `sphere`, `torus`, `extrude`, `extrude_tapered`, `revolve`, `revolve_whole` | Constructors on analytic surfaces; tapers need cones/planes at an angle | Done for full primitives, extrude with holes, tapered extrude (arcs only with tangent neighbours) and revolves by any angle (experimental) |
 | Booleans | `boolean`, `BoolOp`, `union_all`, `split_by_plane`, `split_body`, `faceted_boolean`, `half_space`, `apart` | Surface/surface intersection for every pair of analytic types and NURBS; edge/face splitting; inside/outside classification; coincident, tangent and near-tangent handling (the kernel ladder's tier 02 has 25 such cases, down to 1e-6 mm gaps); healing | The core of the project. Planar-only: months. Analytic pairs: many months more. NURBS: open-ended |
 | Fillets, chamfers | `fillet`, `fillet_variable`, `fillet_g2`, `fillet_tapered`, `chamfer`, `chamfer_sides`, setback and corner variants | Rolling-ball blend surfaces, trimming and corner patches, rebuilding topology, failure reporting. Needs booleans' intersection machinery and NURBS | Unknown. The hardest single area; plausibly a person-year or more on its own for the cases Torno's ladder tier 07 has (21) |
 | Shells and offsets | `shell`, `offset_faces`, `offset_surface`, `draft`, `draft_corners` | Offset surfaces (exact for analytic ones), self-intersection removal, local boolean-like repair | Analytic offsets: moderate. General: unknown |
