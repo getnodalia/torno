@@ -18,8 +18,12 @@ torno-theme = { workspace = true }
 nodalia-theme = { workspace = true }
 torno-ui-registry = { workspace = true }
 torno-ui-text = { workspace = true }
+torno-viewport-egui = { workspace = true }
+torno-viewport-gpu = { workspace = true }
 egui = { workspace = true }
+egui-wgpu = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 log = { workspace = true }
 web-time = { workspace = true }
 quick-xml = { workspace = true }
@@ -32,3 +36,6 @@ arboard = { version = "3.6", default-features = false }
 
 [dev-dependencies]
 image = { workspace = true }
+# The blur is drawn on a real device (lavapipe on a machine without a GPU).
+pollster = { workspace = true }
+wgpu = { workspace = true, features = ["vulkan"] }

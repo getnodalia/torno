@@ -6849,16 +6849,22 @@ version = "0.8.0"
 dependencies = [
  "arboard",
  "egui",
+ "egui-wgpu",
  "image",
  "log",
  "nodalia-theme",
+ "pollster 0.4.0",
  "quick-xml",
  "serde",
+ "serde_json",
  "tiny-skia",
  "torno-theme",
  "torno-ui-registry",
  "torno-ui-text",
+ "torno-viewport-egui",
+ "torno-viewport-gpu",
  "web-time",
+ "wgpu",
 ]
 
 [[package]]

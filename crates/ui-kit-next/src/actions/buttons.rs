@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Text buttons in their tones.
 
-use egui::{
-    Align2, Color32, FontId, Id, InnerResponse, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText, pos2, vec2,
-};
+use egui::{Color32, FontId, Id, InnerResponse, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, WidgetInfo, WidgetText, pos2, vec2};
 use torno_theme::Tokens;
 use torno_ui_registry::publish_target;
 
@@ -358,7 +356,7 @@ pub fn native_button_focus(ui: &Ui, response: &Response, rect: Rect) -> Shape {
 /// A menu button for table cells.
 pub fn action_menu<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<Option<R>> {
     let shown = torno_ui_text::tr_label(label);
-    let out = crate::container::menu_button(ui, shown, add);
+    let out = crate::menu::Menu::button(ui, shown, add);
     if ui.is_visible() {
         publish_target(&format!("dialog:menu:{label}"), out.response.rect);
     }
@@ -366,36 +364,9 @@ pub fn action_menu<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) 
 }
 
 /// One command of a menu: icon, name and shortcut.
-///
-/// Provisional until the menus package: it becomes one of its menu rows.
 pub fn command_menu_button(ui: &mut Ui, id: &str, label: &str, icon: &str, shortcut: &str, enabled: bool) -> Response {
-    let t = Tokens::get();
-    let shown = torno_ui_text::tr_label(label);
-    let font = FontId::proportional(t.font_label);
-    let keys = widget::unwrapped(ui, shortcut, FontId::proportional(t.font_small), t.form_dim);
-    let words = widget::unwrapped(ui, shown, font.clone(), t.form_ink).size().x;
-    let icon_room = style::ICON + style::ICON_GAP;
-    let wanted = t.space_8 + icon_room + words + t.space_24 + keys.size().x + t.space_8;
-    let width = widget::available(ui).max(wanted);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, t.control_height), Sense::hover());
-    let enabled = enabled && ui.is_enabled();
-    let response = ui.interact(rect, ui.scope_id().with(("command", id)), if enabled { Sense::click() } else { Sense::hover() });
-    let response = if enabled { hand(response) } else { disabled(response) };
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if enabled && (response.hovered() || response.has_focus()) {
-            painter.rect_filled(rect, style::control_radius(&t), t.hover);
-        }
-        focus_ring(painter, rect, style::control_radius(&t), &response, &t);
-        let ink = if enabled { t.form_ink } else { t.form_dim };
-        let square = Rect::from_min_size(pos2(rect.left() + t.space_8, rect.center().y - style::ICON / 2.0), vec2(style::ICON, style::ICON));
-        if !icon.is_empty() {
-            icons::paint_ink(painter, square, icon, ink);
-        }
-        painter.text(pos2(rect.left() + t.space_8 + icon_room, rect.center().y), Align2::LEFT_CENTER, shown, font, ink);
-        let at = pos2(rect.right() - t.space_8 - keys.size().x, rect.center().y - keys.size().y / 2.0);
-        painter.galley(at, keys, t.form_dim);
-    }
-    response.widget_info(|| WidgetInfo::labeled(Role::MenuItem, enabled, shown));
-    response
+    let mut row = crate::menu::MenuItem::new(id, label, icon);
+    row.shortcut = shortcut;
+    row.enabled = enabled;
+    row.show(ui)
 }

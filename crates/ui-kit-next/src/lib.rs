@@ -5,24 +5,28 @@
 //! [`style`]; every name a widget publishes in `torno_ui_registry` is part of the interface.
 
 mod actions;
+pub mod blur;
 mod catalog;
 pub mod checks;
 mod choice;
 mod compare;
-mod container;
+pub mod container;
 mod dash;
 mod disclosure;
 mod drag;
 mod fields;
 mod form;
+pub mod frame;
 mod framing;
 mod help_icon;
 pub mod icons;
 mod keyboard_focus;
+pub mod menu;
 mod metrics;
 mod name_list;
 mod note;
 mod picture;
+mod radial;
 pub mod recent_colors;
 mod reports;
 mod section;
@@ -38,7 +42,6 @@ mod suggestions;
 mod swatch;
 pub mod text;
 mod text_menu;
-mod tooltip;
 pub mod type_face;
 mod value_focus;
 mod wheel;
@@ -56,6 +59,7 @@ pub use catalog::*;
 pub use checks::*;
 pub use choice::*;
 pub use compare::*;
+pub use container::{BackingTooltipExt, Container, DockEdges, LayoutMode, Surface, input_blocked, set_input_blocked};
 pub use dash::dashed_line;
 pub use disclosure::*;
 pub use drag::*;
@@ -68,10 +72,12 @@ pub use form::{
 pub use framing::*;
 pub use help_icon::help_icon;
 pub use keyboard_focus::*;
+pub use menu::{Item, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
 pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
 pub use name_list::{NameList, NameRow, name_list};
 pub use note::*;
 pub use picture::Icon;
+pub use radial::{RADIAL_RADIUS, radial_menu};
 pub use reports::*;
 pub use section::*;
 pub use segments::{IconSegment, SegmentGlyph, Segments, segmented, segmented_icons};
@@ -89,7 +95,6 @@ pub use swatch::*;
 pub use text::ellipsize_middle;
 pub use text::paint_text;
 pub use text_menu::text_menu_open;
-pub use tooltip::BackingTooltipExt;
 pub use value_focus::*;
 
 /// Whether `need` fits in `have`, with hysteresis: once it has fitted, it keeps fitting while the

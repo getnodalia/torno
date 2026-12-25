@@ -24,6 +24,12 @@ Licence: MIT OR Apache-2.0.
   choices, form rows, segmented values, folding sections, settings page layout and marks, text
   styles, progress and check results, completion popup, report lists, name lists, shortcuts and the
   search box, and the text context menu.
+- Containers: `container` (`Container`, the one place that opens a host of its own over the
+  window: surfaces, panels, modals, popups, feature windows, tooltips and the window ledger),
+  `frame` (dialog widths and docking), `menu` (menus, rows, flyouts, the workspace menu),
+  `radial_menu`.
+- `blur`: the backing behind translucent surfaces, its wgpu compositor and what it reports. It
+  draws nothing on the web or without a host GPU.
 - `test_support` (feature `test-support`): test context, events and a CPU rasteriser.
 
 The names widgets publish in `torno_ui_registry` are part of the interface.
@@ -35,12 +41,10 @@ The names widgets publish in `torno_ui_registry` are part of the interface.
 
 ## Not here yet
 
-Containers and menus, value fields and tables, panels and windows, theming and preferences, and
-the shell surfaces.
+Value fields and tables, panels and windows, theming and preferences, and the shell surfaces.
 
 Controls and forms use stand-ins for what later packages own, to be replaced by them:
 
 - `src/fields.rs`: the fields of form rows are egui's text box and combo box with the kit's names,
   focus reports and text menu. No completion, units or dragging a row label.
-- `src/container.rs`: the completion popup's host. Tooltips are egui's.
-- `command_menu_button` and `StageAction`: minimal shapes of the menu row and stage action.
+- `StageAction`: a minimal shape of the stage action.
