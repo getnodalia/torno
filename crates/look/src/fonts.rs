@@ -1,4 +1,4 @@
-//! Torno's interface faces: IBM Plex Sans (one variable face at 400, 500, 600 and 700) and
+//! Arco Técnica and Mono come first. The fallback stack uses IBM Plex Sans (one variable face at 400, 500, 600 and 700) and
 //! Plex Mono, bound to the kit's weight families (`torno_ui_kit::type_face`) ahead of egui's
 //! own faces, with egui's Hack last for the symbols the others lack.
 //!
@@ -31,6 +31,7 @@ pub fn definitions() -> FontDefinitions {
     }
     fonts.font_data.insert("plex-mono".to_owned(), Arc::new(egui::FontData::from_static(PLEX_MONO)));
     fonts.families.entry(FontFamily::Monospace).or_default().insert(0, "plex-mono".to_owned());
+    nodalia_arco::install!(egui, fonts, TECHNICAL);
     with_symbol_fallback(fonts)
 }
 
@@ -71,18 +72,20 @@ mod tests {
     fn bundled_faces_lead_every_family_and_keep_egui_fallbacks() {
         let defaults = with_symbol_fallback(FontDefinitions::default());
         let fonts = definitions();
-        for ((name, weight), family) in WEIGHTS.into_iter().zip(sans_families()) {
+        for (index, ((name, weight), family)) in WEIGHTS.into_iter().zip(sans_families()).enumerate() {
             let list = &fonts.families[&family];
-            assert_eq!(list[0], name);
-            assert_eq!(&list[1..], defaults.families[&FontFamily::Proportional]);
+            assert_eq!(fonts.font_data[&list[0]].bytes(), nodalia_arco::TECHNICAL[index]);
+            assert_eq!(list[1], name);
+            assert_eq!(&list[2..], defaults.families[&FontFamily::Proportional]);
             let data = &fonts.font_data[name];
             assert_eq!(data.bytes(), PLEX_SANS);
             assert_eq!(data.tweak.coords.as_ref()[0].1, weight);
             assert!(data.variation_axes().iter().any(|a| a.tag == *b"wght"));
         }
         let mono = &fonts.families[&FontFamily::Monospace];
-        assert_eq!(mono[0], "plex-mono");
-        assert_eq!(&mono[1..], defaults.families[&FontFamily::Monospace]);
+        assert_eq!(fonts.font_data[&mono[0]].bytes(), nodalia_arco::MONO);
+        assert_eq!(mono[1], "plex-mono");
+        assert_eq!(&mono[2..], defaults.families[&FontFamily::Monospace]);
         assert_eq!(fonts.font_data["plex-mono"].bytes(), PLEX_MONO);
     }
 }
