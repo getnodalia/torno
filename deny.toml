@@ -19,6 +19,11 @@ ignore = [
   # reader's date handling or the crate, then drop this line.
   { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no vulnerability; only reached through the Gerber board reader" },
   { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek's AVX-512 backend is nightly-only in 4.1.x and never enabled here; only public-key signature verification" },
+  # zbus 4.4.0 (via keyring -> secret-service) and zbus 5.19.0 (via accesskit_unix -> egui-winit)
+  # have no 4.x/5.x patch for unknown D-Bus header fields (fixed only in zbus >= 6.9.0). Torno is
+  # a desktop client using the session bus for accessibility and keyring lookups, not a system-bus
+  # service; remove once keyring and accesskit_unix upgrade to zbus 6.9+.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 4.x/5.x via keyring and accesskit_unix; desktop session client only, no 4.x/5.x patch" },
 ]
 
 [bans]
