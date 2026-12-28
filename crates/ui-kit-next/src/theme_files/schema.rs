@@ -1,14 +1,15 @@
-//! What a theme file holds. The same types are what the preferences keep an imported theme as.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Public data model for parsed theme documents, options, conditions, overlays, and validation notices.
 
-use super::REQUIREMENTS_LEVEL;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// The `requires` of a file that does not say.
-const FIRST_LEVEL: u64 = 1;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-/// The built-in palette a theme starts from.
+use super::REQUIREMENTS_LEVEL;
+use super::parser::{parse_option_tables, parse_tabs_strict, validate_radii_map};
+
+/// Base polarity a theme extends (`Tokens::dark()` or `Tokens::light()`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Base {
@@ -18,77 +19,94 @@ pub enum Base {
 }
 
 impl Base {
+    /// Returns `true` for [`Base::Dark`].
     pub fn is_dark(self) -> bool {
-        matches!(self, Base::Dark)
+        matches!(self, Self::Dark)
     }
 }
 
-/// A theme.
+fn first_level() -> u64 {
+    1
+}
+
+fn is_first_level(level: &u64) -> bool {
+    *level == 1
+}
+
+fn is_false(flag: &bool) -> bool {
+    !*flag
+}
+
+/// A parsed, serializable theme document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThemeFile {
     pub id: String,
     pub name: String,
     pub base: Base,
-    /// Colours by the name of their token: `#rrggbb`, `#rrggbbaa`, or a list of them.
     pub colors: BTreeMap<String, Value>,
-    /// Corner radii, in points.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub radii: BTreeMap<String, u8>,
-    /// Borders by the part that has them. The rest are drawn as the app draws them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub borders: BTreeMap<String, Value>,
-    /// Colours of the icons.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub icon_palette: BTreeMap<String, Value>,
-    /// Grounds of the panels and of the view on a ribbon tab.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tabs: BTreeMap<String, BTreeMap<String, Value>>,
-    /// What a person can choose about the theme.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<OptionDef>,
-    /// Tables an option puts over those above. The last one wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlays: Vec<Overlay>,
-    /// The level of the format its options and overlays need. Above [`REQUIREMENTS_LEVEL`], the
-    /// theme works without them.
     #[serde(default = "first_level", skip_serializing_if = "is_first_level")]
     pub requires: u64,
-}
-
-pub(super) fn first_level() -> u64 {
-    FIRST_LEVEL
-}
-
-pub(super) fn is_first_level(level: &u64) -> bool {
-    *level == FIRST_LEVEL
-}
-
-impl ThemeFile {
-    /// Whether its options and overlays are for a newer version of the app.
-    pub fn needs_newer(&self) -> bool {
-        self.requires > REQUIREMENTS_LEVEL
-    }
 }
 
 impl Default for ThemeFile {
     fn default() -> Self {
         Self {
-            requires: FIRST_LEVEL,
-            id: String::default(),
-            name: String::default(),
-            base: Base::default(),
-            colors: BTreeMap::default(),
-            radii: BTreeMap::default(),
-            borders: BTreeMap::default(),
-            icon_palette: BTreeMap::default(),
-            tabs: BTreeMap::default(),
-            options: Vec::default(),
-            overlays: Vec::default(),
+            id: String::new(),
+            name: String::new(),
+            base: Base::Dark,
+            colors: BTreeMap::new(),
+            radii: BTreeMap::new(),
+            borders: BTreeMap::new(),
+            icon_palette: BTreeMap::new(),
+            tabs: BTreeMap::new(),
+            options: Vec::new(),
+            overlays: Vec::new(),
+            requires: 1,
         }
     }
 }
 
-/// The value of an option, as a file or the preferences write it.
+impl ThemeFile {
+    /// Returns `true` when the document targets a requirements level newer than [`REQUIREMENTS_LEVEL`].
+    pub fn needs_newer(&self) -> bool {
+        self.requires > REQUIREMENTS_LEVEL
+    }
+
+    /// Validates and replaces `self.tabs` atomically from a JSON theme object.
+    pub fn set_tabs(&mut self, source: &Value) -> Result<(), String> {
+        let parsed = parse_tabs_strict(source)?;
+        self.tabs = parsed;
+        Ok(())
+    }
+
+    /// Validates and replaces `self.requires`, `self.options`, and `self.overlays` atomically from a JSON theme object.
+    pub fn set_option_tables(&mut self, source: &Value) -> Result<(), String> {
+        let (requires, options, overlays) = parse_option_tables(source)?;
+        self.requires = requires;
+        self.options = options;
+        self.overlays = overlays;
+        Ok(())
+    }
+
+    /// Validates that every key in `self.radii` is a known radius slot with value `<= 32`.
+    pub fn validate_radii(&self) -> Result<(), String> {
+        validate_radii_map(&self.radii)
+    }
+}
+
+/// Runtime value of a declared theme option.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum OptionValue {
@@ -97,17 +115,17 @@ pub enum OptionValue {
     Num(f32),
 }
 
-/// A text of the theme in each language it has it in.
+/// Localised display text keyed by language tag.
 pub type OptionText = BTreeMap<String, String>;
 
-/// One of the values of a [`OptionKind::Choice`].
+/// One selectable entry of an [`OptionKind::Choice`] option.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ChoiceValue {
     pub id: String,
     pub label: OptionText,
 }
 
-/// What an option can be.
+/// Typed schema and defaults of a declared theme option.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum OptionKind {
@@ -128,15 +146,14 @@ pub enum OptionKind {
     },
 }
 
-/// What a range does by itself, besides choosing overlays.
+/// Built-in effect triggered directly by a custom option value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OptionEffect {
-    /// Lights or darkens the grounds.
     SurfaceBrightness,
 }
 
-/// An option of a theme.
+/// Declaration of a single standard or custom theme option.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OptionDef {
     pub id: String,
@@ -148,7 +165,6 @@ pub struct OptionDef {
     pub label: OptionText,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub help: OptionText,
-    /// The switch this option does nothing without.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -157,28 +173,25 @@ pub struct OptionDef {
     pub section: Option<String>,
 }
 
-fn is_false(value: &bool) -> bool {
-    !value
-}
-
 impl OptionDef {
-    /// Its value until somebody chooses another.
+    /// Returns this option's declared default value.
     pub fn default_value(&self) -> OptionValue {
         match &self.kind {
             OptionKind::Bool { default } => OptionValue::Bool(*default),
-            OptionKind::Choice { default, .. } => OptionValue::Choice(default.to_owned()),
+            OptionKind::Choice { default, .. } => OptionValue::Choice(default.clone()),
             OptionKind::Range { default, .. } => OptionValue::Num(*default),
         }
     }
 }
 
-/// When an overlay is on.
+/// Predicate governing when an [`Overlay`] applies.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum Condition {
-    /// The option has this value.
-    Eq { opt: String, eq: OptionValue },
-    /// The number of the option is between these.
+    Eq {
+        opt: String,
+        eq: OptionValue,
+    },
     Range {
         opt: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -188,7 +201,7 @@ pub enum Condition {
     },
 }
 
-/// The tables both a theme and an overlay have.
+/// Partial overrides carried by a conditional [`Overlay`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ThemeLayer {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -201,7 +214,7 @@ pub struct ThemeLayer {
     pub icon_palette: BTreeMap<String, Value>,
 }
 
-/// Tables that go over those of the theme while an option has some value.
+/// Conditional layer applied on top of a theme's base tables when `when` matches.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Overlay {
     pub when: Condition,
@@ -209,7 +222,7 @@ pub struct Overlay {
     pub values: ThemeLayer,
 }
 
-/// What was wrong with the saved value of an option.
+/// Reason a saved option preference was adjusted or discarded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OptionNoticeKind {
     UnknownOption,
@@ -219,7 +232,7 @@ pub enum OptionNoticeKind {
     Clamped,
 }
 
-/// A saved value that could not be used as it was.
+/// Diagnostic emitted by [`super::effective_values`] when sanitizing saved preferences.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionNotice {
     pub id: String,

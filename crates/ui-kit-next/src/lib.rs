@@ -47,6 +47,7 @@ mod swatch;
 pub mod table;
 pub mod text;
 mod text_menu;
+pub mod theme_files;
 pub mod type_face;
 mod value_focus;
 mod wheel;

@@ -14,7 +14,7 @@ pub mod ribbon_paint;
 
 mod picture;
 pub mod start_page;
-pub mod theme_files;
+pub use torno_ui_kit_next::theme_files;
 pub mod theme_options;
 pub mod view_compass;
 
