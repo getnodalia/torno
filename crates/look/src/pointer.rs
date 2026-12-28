@@ -1,19 +1,40 @@
-//! Original agent pointer and label. Animation stays with the UI controller.
-use egui::{Color32, FontId, Pos2, Shape, Stroke, vec2};
-/// The agent pointer's colour (a theme token, so a colour vision mode can reach it).
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! On-screen pointer cursor and tag drawn while an automated agent interacts with the workspace.
+
+use egui::epaint::{PathShape, RectShape, TextShape};
+use egui::{Color32, CornerRadius, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
+use torno_theme::Tokens;
+
+const TAG_LABEL: &str = "Agent";
+
+/// Accent colour assigned to the agent pointer and tag.
 pub fn agent() -> Color32 {
-    torno_theme::Tokens::get().icons.agent
+    Tokens::get().icons.agent
 }
-/// [`Glyphs::pointer`](torno_ui_kit::icons::glyphs::Glyphs::pointer): the agent pointer and its label, tip at `p`.
-pub fn paint(painter: &egui::Painter, p: Pos2) {
-    let ic = torno_theme::Tokens::get().icons;
-    // An arrow pointer, tip at `p`.
-    let pts: Vec<Pos2> =
-        [(0.0, 0.0), (0.0, 17.0), (4.5, 13.0), (7.5, 20.0), (10.5, 18.8), (7.5, 12.0), (13.0, 12.0)].iter().map(|(x, y)| p + vec2(*x, *y)).collect();
-    painter.add(Shape::convex_polygon(pts.clone(), ic.agent, Stroke::NONE));
-    painter.add(Shape::closed_line(pts, Stroke::new(1.5, ic.highlight)));
-    let label = painter.layout_no_wrap("Agent".into(), FontId::proportional(torno_theme::Tokens::get().font_small), ic.highlight);
-    let r = egui::Rect::from_min_size(p + vec2(15.0, 18.0), label.size() + vec2(10.0, 4.0));
-    painter.rect_filled(r, 4.0, ic.agent);
-    painter.galley(r.min + vec2(5.0, 2.0), label, ic.highlight);
+
+/// Paints the agent pointer arrow anchored with its tip at `p`, accompanied by an `"Agent"` pill.
+pub fn paint(painter: &Painter, p: Pos2) {
+    if !p.is_finite() {
+        return;
+    }
+    let tokens = Tokens::get();
+    let accent = tokens.icons.agent;
+    let halo = tokens.icons.marker_halo;
+
+    let arrow =
+        vec![p, p + vec2(0.0, 15.0), p + vec2(3.8, 11.4), p + vec2(6.6, 17.0), p + vec2(9.0, 15.8), p + vec2(6.2, 10.4), p + vec2(11.0, 10.2)];
+    painter.add(Shape::Path(PathShape::convex_polygon(arrow, accent, Stroke::new(1.25, halo))));
+
+    let font = FontId::proportional(tokens.font_badge);
+    let galley = painter.layout_no_wrap(TAG_LABEL.to_owned(), font, tokens.on_accent);
+    let pad_x = 6.0;
+    let pad_y = 2.0;
+    let pill_origin = p + vec2(12.0, 14.0);
+    let pill_size = vec2(galley.size().x + pad_x * 2.0, galley.size().y + pad_y * 2.0);
+    let pill_rect = Rect::from_min_size(pill_origin, pill_size);
+
+    let radius = CornerRadius::same((pill_size.y * 0.5).clamp(0.0, 127.0) as u8);
+    painter.add(Shape::Rect(RectShape::new(pill_rect, radius, accent, Stroke::new(1.0, halo), StrokeKind::Inside)));
+    let text_pos = pill_rect.center() - galley.size() * 0.5;
+    painter.add(Shape::Text(TextShape::new(text_pos, galley, tokens.on_accent)));
 }

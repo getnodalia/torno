@@ -1,11 +1,6 @@
-//! Torno's look, ready to install into the UI kit (`torno_ui_kit`): its icon masters and
-//! colour roles ([`icons`]), its code-drawn glyphs ([`glyphs`]), its IBM Plex interface faces
-//! ([`fonts`]) and its built-in themes ([`themes`]). The kit ships none of these; a host that wants
-//! Torno's look installs them from here, so there is one copy of each.
-//!
-//! [`install`] installs all of it. A host that wants only some, or Torno's icons with a few
-//! masters of its own ([`icons::DATA`] in a `torno_ui_kit::icons::IconSet::extended`),
-//! installs the parts instead. Torno's workspace tabs are the app's, not the look's.
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Torno's visual identity assets and installers: icon sets, code-drawn glyphs, compass axis tips,
+//! agent cursor painting, bundled IBM Plex fonts, and built-in themes.
 
 pub mod compass;
 pub mod fonts;
@@ -14,23 +9,23 @@ pub mod icons;
 pub mod pointer;
 pub mod themes;
 
-/// Install Torno's look: [`install_tables`] and its fonts into `ctx`. Call it before the
-/// first frame and in every test context.
-pub fn install(ctx: &egui::Context) {
-    install_tables();
-    fonts::install(ctx);
-}
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;
 
-/// Install the look's process-wide tables into the kit: its icon set, glyphs and built-in themes,
-/// once per process (later calls find them installed), before preferences are read or the first
-/// frame. A host that composes its own fonts on [`fonts::definitions`] calls this and installs
-/// those.
+/// Registers the process-wide static icon, glyph, and built-in theme tables with `torno-ui-kit`.
+///
+/// Safe to call more than once.
 pub fn install_tables() {
     icons::install();
     glyphs::install();
     themes::install();
 }
 
-#[cfg(test)]
-#[path = "lib_tests.rs"]
-mod tests;
+/// Registers all static visual tables and installs Torno's IBM Plex fonts on `ctx`.
+///
+/// Safe to call repeatedly across contexts or frames.
+pub fn install(ctx: &egui::Context) {
+    install_tables();
+    fonts::install(ctx);
+}
