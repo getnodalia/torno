@@ -70,11 +70,15 @@ pub(crate) fn paint_text_middle(ui: &Ui, rect: Rect, text: &str, font: FontId, i
     paint_job(ui, rect, job(&short, font, ink, f32::INFINITY, 0.0), ink);
 }
 
+/// Snaps `value` to the nearest physical pixel coordinate for `ui`.
+pub fn on_pixel(ui: &Ui, value: f32) -> f32 {
+    let ppp = ui.ctx().pixels_per_point().max(0.1);
+    (value * ppp).round() / ppp
+}
+
 fn paint_job(ui: &Ui, rect: Rect, job: LayoutJob, ink: Color32) {
     let painter = ui.painter();
     let galley = painter.layout_job(job);
-    let ppp = ui.ctx().pixels_per_point();
-    let snap = |v: f32| (v * ppp).round() / ppp;
-    let at = pos2(snap(rect.left()), snap(rect.center().y - galley.size().y / 2.0));
+    let at = pos2(on_pixel(ui, rect.left()), on_pixel(ui, rect.center().y - galley.size().y / 2.0));
     painter.with_clip_rect(rect.intersect(painter.clip_rect())).galley(at, galley, ink);
 }

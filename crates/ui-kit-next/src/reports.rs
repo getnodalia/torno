@@ -27,6 +27,21 @@ pub fn list_frame<R>(ui: &mut Ui, key: &str, add: impl FnOnce(&mut Ui) -> R) -> 
     inner
 }
 
+/// A list frame with an explicit fill colour and vertical inner padding.
+pub fn list_frame_filled<R>(ui: &mut Ui, key: &str, fill: egui::Color32, vertical: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = Tokens::get();
+    let pad_x = t.space_6.round().clamp(0.0, f32::from(i8::MAX)) as i8;
+    let pad_y = dimension(vertical).round().clamp(0.0, f32::from(i8::MAX)) as i8;
+    let shown = Frame::new().fill(fill).corner_radius(style::control_radius(&t)).inner_margin(egui::Margin::symmetric(pad_x, pad_y)).show(ui, |ui| {
+        ui.set_width(widget::available(ui));
+        add(ui)
+    });
+    if ui.is_visible() {
+        publish_rect(&format!("dialog:list:{key}"), shown.response.rect);
+    }
+    shown.inner
+}
+
 /// A tinted list that scrolls above `height`.
 pub fn report_list<R>(ui: &mut Ui, key: &str, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let (output, rect) =
@@ -43,9 +58,8 @@ pub fn report_list<R>(ui: &mut Ui, key: &str, height: f32, add: impl FnOnce(&mut
 pub fn report_divider(ui: &mut Ui, key: &str) {
     let t = Tokens::get();
     let (rect, _) = ui.allocate_exact_size(vec2(widget::available(ui), style::LINE), Sense::hover());
-    let across = ui.clip_rect().x_range();
     if ui.is_rect_visible(rect) {
-        t.secondary_hline(ui.painter(), across, rect.center().y, t.dialog_rule);
+        t.secondary_hline(ui.painter(), rect.x_range(), rect.center().y, t.dialog_rule);
     }
     if ui.is_visible() {
         publish_rect(&format!("dialog:divider:{key}"), rect);

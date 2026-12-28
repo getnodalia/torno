@@ -13,6 +13,8 @@ const MAX_CELLS: usize = 16;
 /// Where the columns are this frame, and what was measured while drawing.
 struct Columns {
     id: Id,
+    list_id: String,
+    headings: Vec<String>,
     name: f32,
     /// Widths of the columns after the first.
     cells: [f32; MAX_CELLS],
@@ -28,6 +30,7 @@ pub struct NameList<'a, 'b> {
 pub struct NameRow<'a, 'b> {
     ui: &'a mut Ui,
     columns: &'b mut Columns,
+    row_key: String,
     row: Rect,
     left: f32,
     cell: usize,
@@ -42,8 +45,16 @@ pub fn name_list(ui: &mut Ui, id: &str, columns: &[&str], empty: &str, add: impl
     let cells = ui.data(|d| d.get_temp::<[f32; MAX_CELLS]>(key)).unwrap_or([0.0; MAX_CELLS]);
     let used: f32 = cells.iter().filter(|w| **w > 0.0).map(|w| w + t.space_8).sum();
     let width = widget::available(ui);
-    let name = (width - used - 2.0 * t.space_6).max(t.form_label_width).min(width);
-    let mut layout = Columns { id: key, name, cells, seen: [0.0; MAX_CELLS], rows: 0 };
+    let name = (width - used - 2.0 * t.space_8).max(0.0).min(width);
+    let mut layout = Columns {
+        id: key,
+        list_id: id.to_owned(),
+        headings: columns.iter().map(|s| (*s).to_owned()).collect(),
+        name,
+        cells,
+        seen: [0.0; MAX_CELLS],
+        rows: 0,
+    };
 
     // The headings are measured with the cells, so a column is never narrower than its title.
     let headings = columns.get(1..).unwrap_or_default();
@@ -53,7 +64,7 @@ pub fn name_list(ui: &mut Ui, id: &str, columns: &[&str], empty: &str, add: impl
     }
     if let Some(first) = columns.first() {
         let (rect, _) = ui.allocate_exact_size(vec2(width, row_height()), Sense::hover());
-        let mut left = rect.left() + t.space_6;
+        let mut left = rect.left() + t.space_8;
         for (i, title) in std::iter::once(first).chain(headings.iter().take(MAX_CELLS)).enumerate() {
             let column = if i == 0 { name } else { layout.cells.get(i - 1).copied().unwrap_or(0.0) };
             let at = Rect::from_min_size(pos2(left, rect.top()), vec2(column, rect.height()));
@@ -99,7 +110,18 @@ impl NameList<'_, '_> {
             }
             widget::focus_ring(self.ui.painter(), rect, radius, &response, &t);
         }
-        add(&mut NameRow { ui: &mut *self.ui, columns: &mut *self.columns, row: rect, left: rect.left() + t.space_6, cell: 0, id });
+        if self.ui.is_visible() {
+            publish_rect(&format!("dialog:table:{}:{key}", self.columns.list_id), rect);
+        }
+        add(&mut NameRow {
+            ui: &mut *self.ui,
+            columns: &mut *self.columns,
+            row_key: key.to_owned(),
+            row: rect,
+            left: rect.left() + t.space_8,
+            cell: 0,
+            id,
+        });
         response
     }
 }
@@ -122,6 +144,9 @@ impl NameRow<'_, '_> {
         if self.ui.is_visible() {
             publish_rect(&format!("dialog:name:{name}"), rect);
             publish_count(&format!("dialog:name:{name}:cut"), f64::from(u8::from(cut)));
+            if let Some(col) = self.columns.headings.first() {
+                publish_rect(&format!("dialog:table:{}:{}:cell:{col}", self.columns.list_id, self.row_key), rect);
+            }
         }
         if cut { response.on_backed_text(name.to_owned()) } else { response }
     }
@@ -139,6 +164,11 @@ impl NameRow<'_, '_> {
         let inner = add(&mut child);
         if let Some(seen) = self.columns.seen.get_mut(self.cell) {
             *seen = seen.max(child.min_rect().width().ceil());
+        }
+        if self.ui.is_visible()
+            && let Some(col) = self.columns.headings.get(self.cell + 1)
+        {
+            publish_rect(&format!("dialog:table:{}:{}:cell:{col}", self.columns.list_id, self.row_key), rect);
         }
         self.cell += 1;
         self.left += width + t.space_8;

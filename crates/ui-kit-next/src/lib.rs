@@ -32,7 +32,7 @@ mod note;
 mod picture;
 mod radial;
 pub mod recent_colors;
-mod reports;
+pub mod reports;
 mod section;
 mod segments;
 mod settings_block;
@@ -50,7 +50,7 @@ mod text_menu;
 pub mod theme_files;
 pub mod type_face;
 mod value_focus;
-mod wheel;
+pub mod wheel;
 mod widget;
 
 #[cfg(any(test, feature = "test-support"))]
