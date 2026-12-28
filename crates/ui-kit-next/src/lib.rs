@@ -24,7 +24,7 @@ pub mod grid_tsv;
 pub use grid_tsv::*;
 mod help_icon;
 pub mod icons;
-mod keyboard_focus;
+pub mod keyboard_focus;
 pub mod menu;
 mod metrics;
 mod name_list;

@@ -35,7 +35,6 @@ mod form;
 mod grid;
 mod help_icon;
 pub mod icons;
-mod keyboard_focus;
 mod look_chain;
 pub mod menu;
 mod metrics;
@@ -68,7 +67,7 @@ mod text_menu;
 mod theme_picker;
 mod theme_sample;
 mod thumbnail;
-pub mod type_face;
+pub use torno_ui_kit_next::type_face;
 mod value_focus;
 mod viewport_status;
 mod wheel;
@@ -93,7 +92,6 @@ pub use form::label as row_label;
 pub use form::*;
 pub use grid::{CellEditor, CellKind, Edit, Gesture, Grid, GridColumn, GridOutput, GridSource, RowRef};
 pub use help_icon::*;
-pub use keyboard_focus::*;
 pub use look_chain::{LookStep, look_chain};
 pub use menu::{Item, ItemIcon, LIST_W};
 pub use menu::{Menu, MenuItem, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
@@ -137,6 +135,9 @@ pub use theme_picker::*;
 pub use theme_sample::{ThemeSample, paint_theme_sample};
 pub use thumbnail::*;
 pub use torno_ui_kit_next::grid_tsv::{read_tsv, write_tsv};
+pub use torno_ui_kit_next::keyboard_focus::{
+    CellKey, cell_key, install_keyboard_focus, keep_tab_in_cell, land_in_cell, landing, landing_in_row, select_all_text,
+};
 pub use torno_ui_kit_next::{
     AspectTile, FrameGuides, ReorderPayload, aspect_grid, aspect_grid_with_captions, comparison_badge, comparison_divider, comparison_divider_chrome,
     comparison_position, dashed_line, drop_index, frame_guides, insertion_marker, insertion_marker_with_ink,

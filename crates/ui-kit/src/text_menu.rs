@@ -212,7 +212,7 @@ pub fn menu(ui: &Ui, response: &mut Response, text: &mut dyn TextBuffer, field: 
     let (ctx, id) = (ui.ctx(), response.id);
     let chars = text.as_str().chars().count();
     if response.has_focus() {
-        crate::keyboard_focus::note_focused_text(ctx, id, chars);
+        torno_ui_kit_next::keyboard_focus::report_focused_box(ctx, id, chars);
     }
     let mut kept = Kept::of(ctx, id);
     let range = kept.selection(ui, response, chars);

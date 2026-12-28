@@ -22,9 +22,13 @@ pub fn with_weight_families(mut fonts: FontDefinitions) -> FontDefinitions {
     fonts
 }
 
-/// Applies [`with_weight_families`] to the context's current fonts (from the next frame on; call
-/// it after the first frame, when the context has fonts).
+/// Applies [`with_weight_families`] to the context's current fonts (or the default definitions
+/// when called before the first frame).
 pub fn install_weight_families(ctx: &Context) {
+    if ctx.cumulative_pass_nr() == 0 {
+        ctx.set_fonts(with_weight_families(FontDefinitions::default()));
+        return;
+    }
     let current = ctx.fonts(|fonts| fonts.definitions().clone());
     let filled = with_weight_families(current.clone());
     if filled != current {

@@ -3,9 +3,9 @@
 Torno's UI kit written anew from behaviour specifications, on Nodalia Design
 (`nodalia-theme`). It replaces `crates/ui-kit` package by package, and has its own package name
 so that both can be in the workspace while migration is in progress (`torno-ui-kit` already
-re-exports the stateless leaf modules `dash`, `grid_tsv`, `recent_colors`, `drag`, `compare`, and
-`framing` from here). When every remaining part is ready, this directory takes the old package's
-place and name.
+re-exports the stateless leaf modules `dash`, `grid_tsv`, `recent_colors`, `drag`, `compare`,
+`framing`, `type_face`, and `keyboard_focus` from here). When every remaining part is ready, this
+directory takes the old package's place and name.
 
 Licence: MIT OR Apache-2.0.
 

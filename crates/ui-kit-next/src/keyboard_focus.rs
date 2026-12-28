@@ -54,8 +54,8 @@ pub fn install_keyboard_focus(ctx: &Context) {
 }
 
 /// Text boxes of the kit report themselves every pass they hold focus.
-#[allow(dead_code, reason = "called by the fields of the controls package")]
-pub(crate) fn report_focused_box(ctx: &Context, id: Id, chars: usize) {
+#[doc(hidden)]
+pub fn report_focused_box(ctx: &Context, id: Id, chars: usize) {
     let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
     let select = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<Tabbing>(tabbing_id());
