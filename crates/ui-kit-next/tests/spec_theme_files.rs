@@ -10,7 +10,7 @@ use egui::Color32;
 use serde_json::json;
 use torno_theme::{AccentRamp, Borders, TabStyle, TabTable, Tokens};
 use torno_ui_kit_next::icons::{IconData, IconSet, Palette};
-use torno_ui_kit_next::theme_files::{self, Base, FORMAT, Follow, FollowChange, OptionNoticeKind, OptionValue, ThemeFile, fixtures};
+use torno_ui_kit_next::theme_files::{self, Base, FORMAT, Follow, FollowChange, OptionNoticeKind, OptionValue, ThemeFile};
 
 static TEST_TABS: [TabStyle; 2] = [
     TabStyle { name: "Solid", ramp: AccentRamp::Main, icon_accent: None },
@@ -158,18 +158,38 @@ fn borders_and_icon_palette_round_trip() {
 #[test]
 fn options_ordering_effective_values_overlays_tabs_and_brightness() {
     init_host();
-    let overlays = json!([
-        {
-            "when": { "opt": "style", "eq": "cool" },
-            "colors": { "accent": "#0088ff" },
-            "radii": { "radius_sm": 0 }
-        },
-        {
-            "when": { "opt": "amount", "gte": 8 },
-            "colors": { "panel": "#222222" }
-        }
-    ]);
-    let theme_val = fixtures::option_theme(fixtures::sample_options(), overlays);
+    let theme_val = json!({
+        "format": FORMAT,
+        "name": "Option Test",
+        "base": "dark",
+        "colors": {},
+        "options": [
+            { "id": "enabled", "type": "bool", "default": true, "label": { "en": "Enabled" } },
+            {
+                "id": "style",
+                "type": "choice",
+                "default": "warm",
+                "parent": "enabled",
+                "label": { "en": "Style" },
+                "values": [
+                    { "id": "warm", "label": { "en": "Warm" } },
+                    { "id": "cool", "label": { "en": "Cool" } }
+                ]
+            },
+            { "id": "amount", "type": "range", "default": 5, "min": 0, "max": 10, "step": 1, "label": { "en": "Amount" } }
+        ],
+        "overlays": [
+            {
+                "when": { "opt": "style", "eq": "cool" },
+                "colors": { "accent": "#0088ff" },
+                "radii": { "radius_sm": 0 }
+            },
+            {
+                "when": { "opt": "amount", "gte": 8 },
+                "colors": { "panel": "#222222" }
+            }
+        ]
+    });
     let theme = theme_files::from_value(&theme_val).unwrap();
     let order: Vec<&str> = theme_files::ordered_options(&theme).into_iter().map(|o| o.id.as_str()).collect();
     assert_eq!(order, vec!["enabled", "style", "amount"]);
@@ -198,8 +218,18 @@ fn options_ordering_effective_values_overlays_tabs_and_brightness() {
     assert_eq!(resolved_on.accent, Color32::from_rgb(0x00, 0x88, 0xff));
     assert_eq!(resolved_on.radius_sm, 0);
 
-    // Brightness fixture scaling.
-    let bright = theme_files::from_value(&fixtures::brightness_fixture()).unwrap();
+    // Brightness scaling.
+    let bright_val = json!({
+        "format": FORMAT,
+        "name": "Brightness Test",
+        "base": "dark",
+        "requires": 2,
+        "colors": { "viewport_top": "#646464" },
+        "options": [
+            { "id": "exposure", "type": "range", "effect": "surface_brightness", "default": 100, "min": 60, "max": 120, "step": 1, "unit": "%" }
+        ]
+    });
+    let bright = theme_files::from_value(&bright_val).unwrap();
     let mut b_saved = BTreeMap::new();
     b_saved.insert("exposure".to_owned(), OptionValue::Num(60.0));
     let b_tokens = theme_files::resolve_with(&bright, &b_saved);
@@ -220,6 +250,18 @@ fn options_ordering_effective_values_overlays_tabs_and_brightness() {
     assert!(parsed_future.options.is_empty());
     assert!(parsed_future.overlays.is_empty());
     assert_eq!(theme_files::resolve(&parsed_future).accent, Color32::from_rgb(0xff, 0, 0));
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn fixtures_helpers_produce_valid_themes() {
+    use torno_ui_kit_next::theme_files::fixtures;
+
+    let opt = theme_files::from_value(&fixtures::option_theme(fixtures::sample_options(), json!([]))).unwrap();
+    assert_eq!(opt.options.len(), 3);
+    let bright = theme_files::from_value(&fixtures::brightness_fixture()).unwrap();
+    assert_eq!(bright.requires, 2);
+    assert_eq!(fixtures::radius_values(Tokens::dark()).len(), 6);
 }
 
 #[test]
