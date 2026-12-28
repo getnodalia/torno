@@ -6836,6 +6836,7 @@ dependencies = [
  "tiny-skia",
  "torno-color",
  "torno-theme",
+ "torno-ui-kit-next",
  "torno-ui-registry",
  "torno-ui-text",
  "torno-viewport-egui",

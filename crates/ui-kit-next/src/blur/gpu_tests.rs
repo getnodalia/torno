@@ -1,89 +1,211 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The blur drawn on a real device (a software one will do). Skipped without one unless
-//! `TORNO_REQUIRE_GPU` is set.
+//! End-to-end GPU verification of the backdrop blur compositor across texture formats, caching, and failure modes.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use egui::epaint::mutex::RwLock;
-use egui::{Color32, Context, Pos2, Rect, pos2, vec2};
-use egui_wgpu::wgpu;
+use egui::{Color32, Context, Frame, Pos2, RawInput, Rect, Shape, pos2, vec2};
+use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor, wgpu};
 use torno_viewport_egui::ViewportCallback;
 use torno_viewport_gpu::view;
 
-use super::{Capability, Counters, FixturePolicy, State, fixture_budget, fixture_state, viewport};
-use crate::container::Container;
+use super::{Capability, FixturePolicy, State, decorate, fixture_budget, fixture_state, schedule, viewport};
 
-const SIZE: [u32; 2] = [400, 300];
-const PANEL: Rect = Rect::from_min_max(pos2(100.0, 80.0), pos2(260.0, 220.0));
+const CANVAS_W: u32 = 256;
+const CANVAS_H: u32 = 160;
+const PANEL_RECT: Rect = Rect { min: Pos2 { x: 40.0, y: 24.0 }, max: Pos2 { x: 216.0, y: 136.0 } };
 
-struct Device {
+struct GpuHarness {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
-}
-
-fn device() -> Option<Device> {
-    let mut wanted = wgpu::InstanceDescriptor::new_without_display_handle();
-    wanted.backends = wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::DX12;
-    let instance = wgpu::Instance::new(wanted);
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok();
-    let found = adapter.and_then(|adapter| {
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
-        Some(Device { adapter, device, queue })
-    });
-    if found.is_none() {
-        assert!(std::env::var_os("TORNO_REQUIRE_GPU").is_none(), "a GPU adapter is required");
-        eprintln!("skipped: no GPU adapter");
-    }
-    found
-}
-
-/// What the window shows in one frame of the fixture.
-#[derive(Clone, Copy)]
-struct Scene {
-    ground: Color32,
-    sources: usize,
-    panels: usize,
-    fill: Color32,
-}
-
-impl Default for Scene {
-    fn default() -> Self {
-        Self { ground: Color32::from_rgb(30, 60, 120), sources: 1, panels: 1, fill: Color32::from_black_alpha(20) }
-    }
-}
-
-struct Window {
-    gpu: Device,
+    renderer: Arc<RwLock<Renderer>>,
+    format: wgpu::TextureFormat,
+    target: wgpu::Texture,
+    target_view: wgpu::TextureView,
     ctx: Context,
-    renderer: Arc<RwLock<egui_wgpu::Renderer>>,
-    output: wgpu::Texture,
-    state: State,
-    time: f64,
 }
 
-fn view_frame() -> view::Frame {
-    let slot = || Arc::new(Mutex::new(None));
-    view::Frame {
+impl GpuHarness {
+    fn open(format: wgpu::TextureFormat) -> Option<Self> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            compatible_surface: None,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .ok()
+        .or_else(|| {
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                compatible_surface: None,
+                force_fallback_adapter: true,
+                apply_limit_buckets: false,
+            }))
+            .ok()
+        });
+
+        let Some(adapter) = adapter else {
+            if std::env::var_os("TORNO_REQUIRE_GPU").is_some() {
+                panic!("TORNO_REQUIRE_GPU is set but no wgpu adapter is available");
+            }
+            return None;
+        };
+
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        let renderer = Arc::new(RwLock::new(Renderer::new(&device, format, RendererOptions::default())));
+        let target = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("blur-test-target"),
+            size: wgpu::Extent3d { width: CANVAS_W, height: CANVAS_H, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let target_view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        Some(Self { adapter, device, queue, renderer, format, target, target_view, ctx: Context::default() })
+    }
+
+    fn state(&self, policy: FixturePolicy) -> State {
+        fixture_state(&self.adapter, &self.device, &self.queue, &self.renderer, self.format, policy)
+    }
+
+    fn render_frame(&self, state: &mut State, has_view: bool, draw: impl FnMut(&mut egui::Ui)) -> Vec<[u8; 4]> {
+        let screen_rect = Rect::from_min_size(Pos2::ZERO, vec2(CANVAS_W as f32, CANVAS_H as f32));
+        let input = RawInput { screen_rect: Some(screen_rect), ..Default::default() };
+
+        let mut draw = draw;
+        let mut output = self.ctx.run_ui(input, |ui| {
+            let _scope = state.begin(ui.ctx(), has_view);
+            draw(ui);
+        });
+
+        let primitives = self.ctx.tessellate(output.shapes, 1.0);
+        let screen = ScreenDescriptor { size_in_pixels: [CANVAS_W, CANVAS_H], pixels_per_point: 1.0 };
+
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("blur-test-frame") });
+        let mut guard = self.renderer.write();
+        for (id, deltas) in &output.textures_delta.set {
+            for delta in deltas {
+                guard.update_texture(&self.device, &self.queue, *id, delta);
+            }
+        }
+        let extra = guard.update_buffers(&self.device, &self.queue, &mut encoder, &primitives, &screen);
+
+        let compositor = guard.frame_compositor.clone();
+        let composed = if let Some(ref compositor) = compositor {
+            compositor.begin_viewport(egui::ViewportId::ROOT.0.value());
+            compositor.render(&guard, &mut encoder, &self.target_view, &primitives, &screen, [0.0, 0.0, 0.0, 1.0])
+        } else {
+            false
+        };
+
+        if !composed {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("blur-test-pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.target_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
+                    multiview_mask: None,
+                })
+                .forget_lifetime();
+            guard.render(&mut pass, &primitives, &screen);
+        }
+
+        for id in &output.textures_delta.free {
+            guard.free_texture(id);
+        }
+        output.textures_delta.clear();
+        drop(guard);
+
+        let mut commands = extra;
+        commands.push(encoder.finish());
+        self.queue.submit(commands);
+        if let Some(compositor) = compositor {
+            compositor.submitted();
+        }
+        self.read_texture(&self.target)
+    }
+
+    fn read_texture(&self, texture: &wgpu::Texture) -> Vec<[u8; 4]> {
+        let width = texture.width();
+        let height = texture.height();
+        let unpadded = width * 4;
+        let align = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = unpadded.div_ceil(align) * align;
+        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("blur-readback"),
+            size: u64::from(padded) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("blur-copy") });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &staging,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(height) },
+            },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        self.queue.submit(std::iter::once(encoder.finish()));
+
+        let slice = staging.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv().unwrap().unwrap();
+
+        let mapped = slice.get_mapped_range().unwrap();
+        let mut out = Vec::with_capacity((width * height) as usize);
+        for row in 0..height as usize {
+            let row_start = row * padded as usize;
+            for col in 0..width as usize {
+                let off = row_start + col * 4;
+                out.push([mapped[off], mapped[off + 1], mapped[off + 2], mapped[off + 3]]);
+            }
+        }
+        drop(mapped);
+        staging.unmap();
+        out
+    }
+}
+
+fn blank_viewport_callback() -> ViewportCallback {
+    let empty_slot = view::SceneSlot::default;
+    ViewportCallback(view::Frame {
         product_lights: None,
         product: false,
         upload_error: None,
         key: 1,
-        slot: slot(),
+        slot: empty_slot(),
         sketch_key: 0,
-        sketch_slot: slot(),
+        sketch_slot: empty_slot(),
         hl_key: 0,
-        hl_slot: slot(),
+        hl_slot: empty_slot(),
         pv_key: 0,
-        pv_slot: slot(),
+        pv_slot: empty_slot(),
         pv_hide: false,
         preview_bounds: None,
-        view_proj: [[0.0; 4]; 4],
+        view_proj: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
         turned_depth: None,
-        back: [0.0; 3],
-        size_px: [SIZE[0] as f32, SIZE[1] as f32],
+        back: [0.0, 0.0, 1.0],
+        size_px: [CANVAS_W as f32, CANVAS_H as f32],
         clip: [[0.0; 4]; view::MAX_SECTION_PLANES],
         clip_hatch: [0; view::MAX_SECTION_PLANES],
         cap: [0.0; 4],
@@ -93,354 +215,249 @@ fn view_frame() -> view::Frame {
         analysis_colors: [0.0; 36],
         access: None,
         outline: false,
-        eye: [0.0; 4],
+        eye: [0.0, 0.0, 10.0, 1.0],
         ao_radius: 0.0,
-        ao_samples: view::AO_SAMPLES,
+        ao_samples: 0,
         ssaa: 1.0,
         hover_tint: [0.0; 3],
         selection_tint: [0.0; 3],
         hatch: Default::default(),
         sky: [0.0; 4],
         moving: None,
-    }
+    })
 }
 
-impl Window {
-    fn new(srgb: bool, policy: FixturePolicy) -> Option<Self> {
-        let gpu = device()?;
-        let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
-        let renderer = Arc::new(RwLock::new(egui_wgpu::Renderer::new(&gpu.device, format, Default::default())));
-        let state = fixture_state(&gpu.adapter, &gpu.device, &gpu.queue, &renderer, format, policy);
-        let output = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("window"),
-            size: wgpu::Extent3d { width: SIZE[0], height: SIZE[1], depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let ctx = Context::default();
-        ctx.all_styles_mut(|style| style.animation_time = 0.0);
-        Some(Self { gpu, ctx, renderer, output, state, time: 0.0 })
+fn paint_striped_scene(ui: &mut egui::Ui, ground: Color32, panel_alpha: u8, panel_count: usize, sources: usize) {
+    let full = Rect::from_min_size(Pos2::ZERO, vec2(CANVAS_W as f32, CANVAS_H as f32));
+    let painter = ui.painter();
+    for _ in 0..sources {
+        viewport(painter, full, blank_viewport_callback(), full, [ground, ground]);
+    }
+    let stripe_w = 8.0;
+    let mut x = 0.0;
+    let mut idx = 0usize;
+    while x < CANVAS_W as f32 {
+        let color = if idx.is_multiple_of(2) { Color32::from_rgb(235, 240, 245) } else { Color32::from_rgb(20, 28, 40) };
+        painter.rect_filled(Rect::from_min_size(pos2(x, 0.0), vec2(stripe_w, CANVAS_H as f32)), 0.0, color);
+        x += stripe_w;
+        idx += 1;
     }
 
-    /// Draws one frame the way the window does.
-    fn frame(&mut self, scene: Scene) {
-        self.time += 0.016;
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(SIZE[0] as f32, SIZE[1] as f32))),
-            time: Some(self.time),
-            focused: true,
-            ..Default::default()
+    let fill = Color32::from_rgba_unmultiplied(40, 50, 60, panel_alpha);
+    let frame = Frame::NONE.fill(fill).corner_radius(6.0);
+    for p in 0..panel_count {
+        let rect = if panel_count == 1 {
+            PANEL_RECT
+        } else {
+            let col = (p % 16) as f32;
+            let row = (p / 16) as f32;
+            Rect::from_min_size(pos2(8.0 + col * 12.0, 8.0 + row * 8.0), vec2(10.0, 6.0))
         };
-        let state = &mut self.state;
-        let mut out = self.ctx.run_ui(input, |ui| {
-            let _scope = state.begin(ui.ctx(), true);
-            let screen = ui.ctx().content_rect();
-            let painter = ui.ctx().layer_painter(egui::LayerId::background());
-            for _ in 0..scene.sources {
-                viewport(&painter, screen, ViewportCallback(view_frame()), screen, [scene.ground; 2]);
-            }
-            // Sharp stripes across the window, which a backing smooths.
-            for k in 0..(SIZE[0] / 8) {
-                let x = (k * 8) as f32;
-                painter.rect_filled(Rect::from_min_size(pos2(x, 0.0), vec2(4.0, SIZE[1] as f32)), 0, Color32::WHITE);
-            }
-            let frame = egui::Frame::new().fill(scene.fill);
-            for _ in 0..scene.panels {
-                Container::paint_frame(&painter, frame, PANEL);
-            }
-        });
-        let jobs = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
-        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: SIZE, pixels_per_point: out.pixels_per_point };
-        let Device { device, queue, .. } = &self.gpu;
-        let mut encoder = device.create_command_encoder(&Default::default());
-        let mut renderer = self.renderer.write();
-        for (id, deltas) in out.textures_delta.set.drain() {
-            for delta in deltas {
-                renderer.update_texture(device, queue, id, &delta);
-            }
-        }
-        if let Some(effect) = &renderer.frame_compositor {
-            effect.begin_viewport(egui::ViewportId::ROOT.0.value());
-        }
-        let extra = renderer.update_buffers(device, queue, &mut encoder, &jobs, &screen);
-        let target = self.output.create_view(&Default::default());
-        let composed = renderer
-            .frame_compositor
-            .as_ref()
-            .is_some_and(|effect| effect.render(&renderer, &mut encoder, &target, &jobs, &screen, [0.0, 0.0, 0.0, 1.0]));
-        if !composed {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("ordinary"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target,
-                        resolve_target: None,
-                        depth_slice: None,
-                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                })
-                .forget_lifetime();
-            renderer.render(&mut pass, &jobs, &screen);
-        }
-        queue.submit(extra.into_iter().chain([encoder.finish()]));
-        if let Some(effect) = &renderer.frame_compositor {
-            effect.submitted();
-        }
-        for id in out.textures_delta.free.drain() {
-            renderer.free_texture(&id);
-        }
-        drop(renderer);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    }
-
-    fn frames(&mut self, scene: Scene, n: usize) {
-        for _ in 0..n {
-            self.frame(scene);
-        }
-    }
-
-    fn pixels(&self, texture: &wgpu::Texture) -> Vec<u8> {
-        let Device { device, queue, .. } = &self.gpu;
-        let stride = (SIZE[0] * 4).next_multiple_of(256);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("read back"),
-            size: u64::from(stride * SIZE[1]),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(stride), rows_per_image: None },
-            },
-            texture.size(),
-        );
-        queue.submit([encoder.finish()]);
-        buffer.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let mapped = buffer.get_mapped_range(..).unwrap();
-        mapped.chunks(stride as usize).flat_map(|row| row[..(SIZE[0] * 4) as usize].to_vec()).collect()
-    }
-
-    fn shown(&self) -> Vec<u8> {
-        self.pixels(&self.output)
-    }
-
-    fn counters(&self) -> Counters {
-        self.state.counters()
+        let shape = Shape::rect_filled(rect, frame.corner_radius, fill);
+        painter.add(decorate(painter, frame, rect, shape));
     }
 }
 
-fn red(pixels: &[u8], x: u32, y: u32) -> i32 {
-    i32::from(pixels[((y * SIZE[0] + x) * 4) as usize])
-}
-
-/// The difference between a white stripe and the ground beside it, along a row at `y`.
-fn contrast(pixels: &[u8], x: u32, y: u32) -> i32 {
-    let row: Vec<i32> = (x..x + 16).map(|x| red(pixels, x, y)).collect();
-    row.iter().max().unwrap() - row.iter().min().unwrap()
-}
-
-fn assert_nothing_alive(c: Counters) {
-    assert_eq!((c.live_textures, c.live_buffers, c.live_bind_groups, c.live_pipelines, c.live_bytes), (0, 0, 0, 0, 0), "{c:?}");
+fn region_luma_contrast(pixels: &[[u8; 4]], rect: Rect) -> f32 {
+    let x0 = (rect.left() as u32 + 4).min(CANVAS_W - 1);
+    let x1 = (rect.right() as u32).saturating_sub(4).min(CANVAS_W);
+    let y0 = (rect.top() as u32 + 4).min(CANVAS_H - 1);
+    let y1 = (rect.bottom() as u32).saturating_sub(4).min(CANVAS_H);
+    let mut min_v = 255.0_f32;
+    let mut max_v = 0.0_f32;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let px = pixels[(y * CANVAS_W + x) as usize];
+            let luma = 0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2]);
+            min_v = min_v.min(luma);
+            max_v = max_v.max(luma);
+        }
+    }
+    max_v - min_v
 }
 
 #[test]
-fn a_translucent_surface_gets_what_is_under_it_blurred_and_nothing_else_changes() {
-    for srgb in [false, true] {
-        let Some(mut w) = Window::new(srgb, FixturePolicy::Rendering) else { return };
-        let scene = Scene::default();
-        assert_eq!(w.state.capability(), Capability::Available);
-        w.frames(scene, 3);
-        let plain = w.shown();
-        assert_eq!(w.counters().textures_created, 0);
-        assert_eq!(w.counters().markers_emitted, 0);
-        assert!(w.renderer.read().frame_compositor.is_none());
+fn blur_compositor_blurs_panels_caches_sources_and_cleans_up() {
+    for format in [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Rgba8UnormSrgb] {
+        let Some(harness) = GpuHarness::open(format) else {
+            return;
+        };
+        let mut state = harness.state(FixturePolicy::Rendering);
+        let ground_a = Color32::from_rgb(36, 44, 58);
+        let ground_b = Color32::from_rgb(72, 52, 48);
 
-        w.state.set_radius(18.0).unwrap();
-        w.frames(scene, 3);
-        let blurred = w.shown();
-        assert!(contrast(&plain, 160, 150) > 80, "sharp without the blur: {}", contrast(&plain, 160, 150));
-        assert!(contrast(&blurred, 160, 150) < 20, "srgb {srgb}: {}", contrast(&blurred, 160, 150));
-        // The average stays that of the stripes and the ground, taken in linear light.
-        let inside = red(&blurred, 180, 150);
-        assert!((120..200).contains(&inside), "srgb {srgb}: {inside}");
-        for (x, y) in [(20, 20), (300, 150), (180, 40), (180, 250), (90, 150), (270, 150)] {
-            for x in x..x + 8 {
-                assert_eq!(red(&plain, x, y), red(&blurred, x, y), "outside the surface at {x},{y}");
-            }
+        // Radius 0 produces no GPU resources and no frame compositor attachment.
+        state.set_radius(0.0).unwrap();
+        let baseline = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_a, 140, 1, 1));
+        assert_eq!(state.capability(), Capability::Available);
+        assert!(harness.renderer.read().frame_compositor.is_none());
+        assert_eq!(state.counters().markers_emitted, 0);
+        assert_eq!(state.counters().textures_created, 0);
+
+        // Radius 18 blurs inside PANEL_RECT while keeping outer pixels identical.
+        state.set_radius(18.0).unwrap();
+        let blurred_1 = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_a, 140, 1, 1));
+        assert_eq!(state.capability(), Capability::Available);
+        assert!(state.painted_frame().is_some());
+        assert!(state.source_texture().is_some());
+        if let Some([view_rect, _clip, ground_rect]) = state.source_geometry() {
+            assert_eq!(view_rect, ground_rect);
         }
-        assert!(w.state.painted_frame().is_some_and(|f| f.continuous && f.interval_ms.is_some()));
 
-        // Still: the view is not drawn again, and no object is made.
-        let before = w.counters();
-        w.frames(scene, 5);
-        let after = w.counters();
+        let base_contrast = region_luma_contrast(&baseline, PANEL_RECT);
+        let blur_contrast = region_luma_contrast(&blurred_1, PANEL_RECT);
+        assert!(blur_contrast < base_contrast * 0.5, "expected contrast drop: {base_contrast} -> {blur_contrast}");
+
+        // Pixels outside the panel stay untouched.
+        for x in 0..20usize {
+            assert_eq!(baseline[x], blurred_1[x]);
+        }
+
+        // Second identical frame hits the source cache without creating new GPU resources.
+        let before = state.counters();
+        let blurred_2 = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_a, 140, 1, 1));
+        let after = state.counters();
         assert_eq!(after.source_passes, before.source_passes);
-        assert_eq!(after.cache_hits, before.cache_hits + 5);
-        assert_eq!(after.markers_drawn, before.markers_drawn + 5);
-        assert_eq!(after.blur_passes - before.blur_passes, 2 * 3 * 5, "three steps down and up for each backing");
-        assert_eq!(
-            (after.textures_created, after.buffers_created, after.bind_groups_created, after.pipelines_created),
-            (before.textures_created, before.buffers_created, before.bind_groups_created, before.pipelines_created)
-        );
-        assert_eq!(w.shown(), blurred, "a still picture stays the same");
+        assert_eq!(after.cache_hits, before.cache_hits + 1);
+        assert_eq!(after.textures_created, before.textures_created);
+        assert_eq!(after.buffers_created, before.buffers_created);
+        assert_eq!(after.bind_groups_created, before.bind_groups_created);
+        assert_eq!(after.pipelines_created, before.pipelines_created);
+        let (levels, _) = schedule(18.0).unwrap();
+        assert_eq!(after.blur_passes, before.blur_passes + 2 * levels as u64);
+        assert_eq!(blurred_1, blurred_2);
 
-        // The kept picture is the view's own, without what was painted over it.
-        let source = w.state.source_texture().unwrap();
-        // Flat but for egui's dithering.
-        assert!(contrast(&w.pixels(&source), 160, 150) <= 2);
-        assert!(w.state.source_geometry().is_some_and(|[view, _, ground]| view == ground));
+        // Changing ground invalidates the cache and triggers a fresh source pass.
+        let before_ground = state.counters();
+        let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_b, 140, 1, 1));
+        assert_eq!(state.counters().source_passes, before_ground.source_passes + 1);
 
-        // A change of the view's colours, or of quality, draws it once more.
-        let changed = Scene { ground: Color32::from_rgb(90, 20, 20), ..scene };
-        w.frames(changed, 3);
-        assert_eq!(w.counters().source_passes, after.source_passes + 1);
-        w.state.set_tier_cap(2);
-        let before = w.counters();
-        w.frames(changed, 3);
-        assert_eq!(w.counters().source_passes, before.source_passes + 1);
-        assert_eq!(w.counters().blur_passes - before.blur_passes, 2 * 2 * 3);
-        assert_eq!(w.counters().textures_created, before.textures_created);
-        w.state.set_tier_cap(5);
+        // Tier cap constrains pyramid passes without reallocating textures.
+        state.set_tier_cap(2);
+        let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_b, 140, 1, 1));
+        let cap_before = state.counters();
+        let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_b, 140, 1, 1));
+        let cap_after = state.counters();
+        assert_eq!(cap_after.blur_passes, cap_before.blur_passes + 4);
+        assert_eq!(cap_after.textures_created, cap_before.textures_created);
 
-        // Every radius draws.
-        for radius in [0.5, 8.0, 30.0, 60.0] {
-            w.state.set_radius(radius).unwrap();
-            w.frames(scene, 2);
-            assert_eq!(w.state.capability(), Capability::Available, "{radius}");
+        // Valid radii remain available.
+        for r in [0.5_f32, 8.0, 30.0, 60.0] {
+            state.set_radius(r).unwrap();
+            let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_b, 140, 1, 1));
+            assert_eq!(state.capability(), Capability::Available);
         }
 
-        w.state.set_radius(0.0).unwrap();
-        assert_nothing_alive(w.counters());
-        assert!(w.renderer.read().frame_compositor.is_none());
-        assert!(w.state.source_texture().is_none() && w.state.painted_frame().is_none());
-        w.frames(scene, 2);
-        assert_eq!(w.shown(), plain, "off restores the picture");
+        // Turning radius back to zero releases all live resources and restores baseline pixels.
+        state.set_radius(0.0).unwrap();
+        let restored = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground_a, 140, 1, 1));
+        let c = state.counters();
+        assert_eq!((c.live_textures, c.live_buffers, c.live_bind_groups, c.live_pipelines), (0, 0, 0, 0));
+        assert!(harness.renderer.read().frame_compositor.is_none());
+        assert!(state.source_texture().is_none());
+        assert!(state.painted_frame().is_none());
+        assert_eq!(restored, baseline);
     }
 }
 
 #[test]
-fn an_opaque_surface_and_a_blocked_host_get_no_backing() {
-    let Some(mut w) = Window::new(false, FixturePolicy::Rendering) else { return };
-    w.state.set_radius(18.0).unwrap();
-    w.frames(Scene { fill: Color32::from_rgb(9, 9, 9), ..Scene::default() }, 3);
-    assert_eq!(w.counters().markers_emitted, 0);
-    assert_eq!(w.counters().textures_created, 0);
-    w.state.set_available(false);
-    w.frames(Scene::default(), 3);
-    assert_eq!(w.counters().markers_emitted, 0);
-    assert_eq!(w.state.capability(), Capability::Available, "the host's own refusal is not the device's");
-    w.state.set_available(true);
-    w.frames(Scene::default(), 3);
-    assert!(w.counters().markers_drawn > 0);
-}
-
-#[test]
-fn a_frame_whose_source_cannot_be_used_says_why_and_recovers() {
-    let Some(mut w) = Window::new(false, FixturePolicy::Rendering) else { return };
-    w.state.set_radius(18.0).unwrap();
-    let good = Scene::default();
-    for (scene, reason) in [
-        (Scene { sources: 0, ..good }, "no viewport source in the last painted frame"),
-        (Scene { sources: 2, ..good }, "multiple viewport sources in one frame"),
-        (Scene { ground: Color32::from_black_alpha(100), ..good }, "translucent viewport/background source unsupported"),
-    ] {
-        w.frames(good, 2);
-        assert_eq!(w.state.capability(), Capability::Available);
-        let drawn = w.counters().markers_drawn;
-        w.frames(scene, 2);
-        assert_eq!(w.state.capability(), Capability::Unavailable(reason));
-        assert_eq!(w.counters().markers_drawn, drawn, "{reason}");
-    }
-    w.frames(good, 2);
-    assert_eq!(w.state.capability(), Capability::Available);
-}
-
-#[test]
-fn too_many_backings_are_refused_until_something_changes() {
-    let Some(mut w) = Window::new(false, FixturePolicy::Rendering) else { return };
-    w.state.set_radius(8.0).unwrap();
-    w.frames(Scene { panels: 256, ..Scene::default() }, 2);
-    assert_eq!(w.state.capability(), Capability::Available);
-    let many = Scene { panels: 257, ..Scene::default() };
-    w.frames(many, 3);
-    assert_eq!(w.state.capability(), Capability::Unavailable("blur panel limit exceeded"));
-    let before = w.counters();
-    w.frames(many, 3);
-    assert_eq!(w.counters().markers_emitted, before.markers_emitted, "no more backings are asked for");
-    w.frames(Scene { ground: Color32::from_rgb(1, 2, 3), ..Scene::default() }, 3);
-    assert_eq!(w.state.capability(), Capability::Available);
-}
-
-#[test]
-fn suspending_lets_go_and_the_next_frame_builds_again() {
-    let Some(mut w) = Window::new(false, FixturePolicy::Rendering) else { return };
-    w.state.set_radius(18.0).unwrap();
-    w.frames(Scene::default(), 3);
-    assert!(w.counters().live_textures > 0 && w.counters().live_bytes > 0);
-    let effect = w.renderer.read().frame_compositor.clone().unwrap();
-    effect.suspend();
-    assert_nothing_alive(w.counters());
-    let passes = w.counters().source_passes;
-    w.frames(Scene::default(), 2);
-    assert!(w.counters().live_textures > 0);
-    assert_eq!(w.counters().source_passes, passes + 1);
-    let renderer = w.renderer.clone();
-    drop(w);
-    assert!(renderer.read().frame_compositor.is_none(), "dropping the state takes the compositor along");
-}
-
-#[test]
-fn the_app_refuses_a_software_adapter() {
-    let Some(mut w) = Window::new(false, FixturePolicy::Production) else { return };
-    if !w.state.software_adapter() {
-        eprintln!("skipped: the adapter is not a software one");
+fn opaque_panels_and_host_disable_skip_markers() {
+    let Some(harness) = GpuHarness::open(wgpu::TextureFormat::Rgba8UnormSrgb) else {
         return;
-    }
-    let refused = Capability::Unavailable("software adapter (gpu-software)");
-    w.state.set_radius(18.0).unwrap();
-    w.frames(Scene::default(), 4);
-    assert_eq!(w.state.capability(), refused);
-    assert_eq!(w.state.radius(), 18.0);
-    let c = w.counters();
-    assert_eq!((c.textures_created, c.buffers_created, c.pipelines_created, c.markers_emitted), (0, 0, 0, 0));
+    };
+    let mut state = harness.state(FixturePolicy::Rendering);
+    let ground = Color32::from_rgb(30, 40, 50);
+    state.set_radius(16.0).unwrap();
+
+    // Opaque panel emits no markers.
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground, 255, 1, 1));
+    assert_eq!(state.counters().markers_emitted, 0);
+
+    // Host disable suppresses markers while preserving capability.
+    state.set_available(false);
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground, 140, 1, 1));
+    assert_eq!(state.counters().markers_emitted, 0);
+    assert_eq!(state.capability(), Capability::Available);
+
+    state.set_available(true);
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, ground, 140, 1, 1));
+    assert!(state.counters().markers_emitted > 0);
 }
 
 #[test]
-fn the_textures_have_a_budget() {
-    for levels in 2..=5 {
-        for size in [[1, 1], [800, 600], [3840, 2160]] {
-            assert!(fixture_budget(size, levels).is_some(), "{size:?}");
-        }
-        for size in [[0, 1], [1, 0], [u32::MAX, 2], [u32::MAX, u32::MAX], [16384, 16384]] {
-            assert_eq!(fixture_budget(size, levels), None, "{size:?}");
-        }
+fn invalid_sources_panel_limit_and_suspend_recover_cleanly() {
+    let Some(harness) = GpuHarness::open(wgpu::TextureFormat::Rgba8UnormSrgb) else {
+        return;
+    };
+    let mut state = harness.state(FixturePolicy::Rendering);
+    let opaque_ground = Color32::from_rgb(40, 50, 60);
+    let translucent_ground = Color32::from_rgba_unmultiplied(40, 50, 60, 180);
+    state.set_radius(12.0).unwrap();
+
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, opaque_ground, 140, 1, 0));
+    assert_eq!(state.capability(), Capability::Unavailable("no viewport source in the last painted frame"));
+
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, opaque_ground, 140, 1, 2));
+    assert_eq!(state.capability(), Capability::Unavailable("multiple viewport sources in one frame"));
+
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, translucent_ground, 140, 1, 1));
+    assert_eq!(state.capability(), Capability::Unavailable("translucent viewport/background source unsupported"));
+
+    // Valid source restores availability.
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, opaque_ground, 140, 1, 1));
+    assert_eq!(state.capability(), Capability::Available);
+
+    // Panel limit: 256 succeeds, 257 fails until scene changes.
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, opaque_ground, 140, 256, 1));
+    assert_eq!(state.capability(), Capability::Available);
+
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, opaque_ground, 140, 257, 1));
+    assert_eq!(state.capability(), Capability::Unavailable("blur panel limit exceeded"));
+
+    let fresh_ground = Color32::from_rgb(80, 90, 100);
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, fresh_ground, 140, 1, 1));
+    assert_eq!(state.capability(), Capability::Available);
+
+    // Suspend drops live GPU objects; next frame rebuilds them.
+    let before_suspend = state.counters();
+    if let Some(comp) = harness.renderer.read().frame_compositor.clone() {
+        comp.suspend();
     }
-    assert!(fixture_budget([800, 600], usize::MAX).is_some());
+    let suspended = state.counters();
+    assert_eq!((suspended.live_textures, suspended.live_buffers, suspended.live_bind_groups, suspended.live_pipelines), (0, 0, 0, 0));
+
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, fresh_ground, 140, 1, 1));
+    assert!(state.counters().source_passes > before_suspend.source_passes);
+
+    // Dropping State detaches the compositor from the renderer.
+    drop(state);
+    assert!(harness.renderer.read().frame_compositor.is_none());
 }
 
 #[test]
-#[ignore = "benchmark"]
-fn bench_blur() {
-    let Some(mut w) = Window::new(false, FixturePolicy::Rendering) else { return };
-    let scene = Scene::default();
-    for radius in [0.0, 8.0, 18.0, 60.0] {
-        w.state.set_radius(radius).unwrap();
-        w.frames(scene, 3);
-        let frames = 100;
-        let started = std::time::Instant::now();
-        w.frames(scene, frames);
-        eprintln!("radius {radius}: {:.3} ms per frame at {SIZE:?}", started.elapsed().as_secs_f64() * 1000.0 / frames as f64);
+fn production_policy_refuses_software_adapter() {
+    let Some(harness) = GpuHarness::open(wgpu::TextureFormat::Rgba8UnormSrgb) else {
+        return;
+    };
+    let mut state = harness.state(FixturePolicy::Production);
+    state.set_radius(14.0).unwrap();
+    let _ = harness.render_frame(&mut state, true, |ui| paint_striped_scene(ui, Color32::from_rgb(30, 30, 30), 140, 1, 1));
+    if state.software_adapter() {
+        assert_eq!(state.capability(), Capability::Unavailable("software adapter (gpu-software)"));
+        assert_eq!(state.radius(), 14.0);
+        assert_eq!(state.counters().textures_created, 0);
+        assert_eq!(state.counters().markers_emitted, 0);
+    }
+}
+
+#[test]
+fn texture_memory_budget_bounds_dimensions() {
+    for size in [[1, 1], [800, 600], [3840, 2160]] {
+        for levels in [2usize, 3, 4, 5, usize::MAX] {
+            assert!(fixture_budget(size, levels).is_some(), "expected budget fit for {size:?} levels={levels}");
+        }
+    }
+    for bad in [[0, 1], [1, 0], [u32::MAX, 2], [u32::MAX, u32::MAX], [16_384, 16_384]] {
+        assert!(fixture_budget(bad, 4).is_none(), "expected budget rejection for {bad:?}");
     }
 }

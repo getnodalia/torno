@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Menus: rows, the buttons that open them, flyouts, long lists and the menus built on them.
+//! Menu containers, keyboard list navigation, separators, headings, and item rows.
 
 mod build;
 mod flyout;
@@ -9,9 +9,6 @@ mod row;
 mod scroll;
 mod workspaces;
 
-use egui::{Context, Frame, InnerResponse, Key, Layout, Modifiers, Response, Sense, Stroke, Ui, vec2};
-use torno_theme::{BorderRole, Tokens};
-
 pub use flyout::SUBMENU_CLOSE_DELAY;
 pub use item::{Item, ItemIcon};
 pub use naming::rename_menu;
@@ -19,131 +16,175 @@ pub use row::MenuItem;
 pub use scroll::scroll_rows;
 pub use workspaces::{WorkspaceMenu, WorkspaceStyle, workspace_menu};
 
+use egui::{Align, Context, Frame, InnerResponse, Key, Layout, Modifiers, Response, Sense, Stroke, Ui, pos2, vec2};
+use torno_theme::{BorderRole, Tokens};
+
 use crate::container::{BackingPopup, BackingTooltipExt as _, Container, Surface};
 use crate::{dimension, style, type_face, widget};
 
-/// The width of a menu that lists commands.
+/// Default width of a list-based popup menu in points.
 pub const LIST_W: f32 = 250.0;
 
-/// Building menus.
+/// Entry points for popup menus, menu separators, headings, and keyboard navigation.
 pub struct Menu;
 
-/// What every menu does to its contents: rows touch and fill the width.
-pub(crate) fn rows<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.spacing_mut().item_spacing.y = 0.0;
-    ui.with_layout(Layout::top_down_justified(egui::Align::Min), add).inner
-}
-
 impl Menu {
+    /// Standard menu surface frame derived from [`Container::menu_frame`].
     pub fn frame() -> Frame {
         Container::menu_frame()
     }
 
-    /// The menu a right click on `response` opens.
+    /// Attaches a context menu to `response` backed by blurred surface chrome.
     pub fn context<R>(response: &Response, add: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<R>> {
-        Container::new(&response.ctx, Surface::Popup).context_menu(response).frame(Self::frame()).show(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            add(ui)
-        })
+        Container::new(&response.ctx, Surface::Popup).context_menu(response).frame(Self::frame()).show(|ui| rows(ui, add))
     }
 
-    /// A menu drawn in place, in `frame`.
+    /// Renders menu rows inside an explicit `frame` with backdrop support.
     pub fn show_frame<R>(ui: &mut Ui, frame: Frame, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-        Container::show_backing(ui, frame, |ui| rows(ui, add))
+        Container::show_backing(ui, frame, |inner| rows(inner, add))
     }
 
-    /// A menu of `width` drawn in place.
+    /// Renders a fixed-width menu block inside the standard menu frame.
     pub fn show<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-        Self::show_frame(ui, Self::frame(), |ui| {
-            ui.set_width(dimension(width));
-            add(ui)
+        Self::show_frame(ui, Self::frame(), |inner| {
+            inner.set_width(dimension(width));
+            add(inner)
         })
         .inner
     }
 
+    /// Draws a centered hairline divider between groups of menu items.
     pub fn separator(ui: &mut Ui) {
-        let t = Tokens::get();
-        let (rect, _) = ui.allocate_at_least(vec2(0.0, t.space_10 + 1.0), Sense::hover());
-        let line = t.borders.stroke(BorderRole::Secondary, Stroke::new(style::LINE, t.dialog_rule));
-        ui.painter().hline(rect.x_range(), rect.center().y, line);
+        let tokens = Tokens::get();
+        let width = widget::available(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, tokens.space_10 + 1.0), Sense::hover());
+        if ui.is_rect_visible(rect) {
+            let mid_y = rect.center().y;
+            let stroke = tokens.borders.stroke(BorderRole::Secondary, Stroke::new(style::LINE, tokens.dialog_rule));
+            ui.painter().line_segment([pos2(rect.left(), mid_y), pos2(rect.right(), mid_y)], stroke);
+        }
     }
 
+    /// Draws a compact non-interactive section heading inside a menu.
     pub fn heading(ui: &mut Ui, label: &str) {
-        let t = Tokens::get();
-        let (rect, _) = ui.allocate_at_least(vec2(0.0, t.space_24), Sense::hover());
-        let shown = torno_ui_text::tr_label(label);
-        let room = dimension(rect.width() - 2.0 * t.space_8);
-        let galley = widget::line(ui, shown, type_face::semibold(t.font_small), t.dialog_label, room);
-        let at = egui::pos2(rect.left() + t.space_8, rect.center().y - galley.size().y / 2.0);
-        ui.painter().galley(at, galley, t.dialog_label);
+        let tokens = Tokens::get();
+        let width = widget::available(ui);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, tokens.space_24), Sense::hover());
+        if ui.is_rect_visible(rect) {
+            let inset = tokens.space_8;
+            let text_rect = rect.shrink2(vec2(inset, 0.0));
+            let translated = torno_ui_text::tr_label(label);
+            let galley = widget::line(ui, translated, type_face::semibold(tokens.font_small), tokens.dialog_label, dimension(text_rect.width()));
+            widget::paint_left(ui.painter(), text_rect, galley, tokens.dialog_label);
+        }
     }
 
-    /// Arrow keys move `selected` through the rows that are `enabled`, wrapping; true when
-    /// Enter picks the selected one.
+    /// Handles Up/Down/Enter keyboard navigation across a slice of item enabled flags.
+    ///
+    /// Returns `true` when Enter activated an enabled selection.
     pub fn navigate(ctx: &Context, enabled: &[bool], selected: &mut Option<usize>) -> bool {
-        let (down, up, enter) = ctx.input_mut(|i| {
+        let (down, up, enter) = ctx.input_mut(|input| {
             (
-                i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown),
-                i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp),
-                i.consume_key(Modifiers::NONE, Key::Enter),
+                input.consume_key(Modifiers::NONE, Key::ArrowDown),
+                input.consume_key(Modifiers::NONE, Key::ArrowUp),
+                input.consume_key(Modifiers::NONE, Key::Enter),
             )
         });
-        let usable: Vec<usize> = enabled.iter().enumerate().filter_map(|(k, on)| on.then_some(k)).collect();
-        if usable.is_empty() {
+
+        let total = enabled.len();
+        if total == 0 || !enabled.iter().any(|&ok| ok) {
             *selected = None;
             return false;
         }
-        for _ in 0..down.min(usable.len()) {
-            let after = selected.and_then(|now| usable.iter().find(|k| **k > now));
-            *selected = after.or_else(|| usable.first()).copied();
+
+        if down {
+            *selected = step_enabled(enabled, *selected, true);
+        } else if up {
+            *selected = step_enabled(enabled, *selected, false);
         }
-        for _ in 0..up.min(usable.len()) {
-            let before = selected.and_then(|now| usable.iter().rev().find(|k| **k < now));
-            *selected = before.or_else(|| usable.last()).copied();
-        }
-        enter && selected.is_some_and(|k| usable.contains(&k))
+
+        enter && selected.is_some_and(|idx| enabled.get(idx).copied().unwrap_or(false))
     }
 }
 
-/// A menu in the menu frame, drawn in place.
+fn step_enabled(enabled: &[bool], current: Option<usize>, forward: bool) -> Option<usize> {
+    let len = enabled.len();
+    if len == 0 {
+        return None;
+    }
+    let start = match current {
+        Some(idx) if idx < len => {
+            if forward {
+                (idx + 1) % len
+            } else {
+                (idx + len - 1) % len
+            }
+        }
+        _ => {
+            if forward {
+                0
+            } else {
+                len - 1
+            }
+        }
+    };
+    for offset in 0..len {
+        let idx = if forward { (start + offset) % len } else { (start + len - offset) % len };
+        if enabled.get(idx).copied().unwrap_or(false) {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+/// Renders menu contents inside the standard menu frame.
 pub fn menu_frame<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     Menu::show_frame(ui, Menu::frame(), add).inner
 }
 
-/// A plain row.
+/// Draws an enabled menu row with a label and icon.
 pub fn button(ui: &mut Ui, label: &str, icon: &str) -> Response {
     button_enabled(ui, label, icon, true)
 }
 
+/// Draws a menu row with explicit enabled state.
 pub fn button_enabled(ui: &mut Ui, label: &str, icon: &str, enabled: bool) -> Response {
     let mut row = MenuItem::new(label, label, icon);
     row.enabled = enabled;
     row.show(ui)
 }
 
-/// Draws one item of a list (heading, separator or action) and returns it when picked.
+/// Draws a data-driven menu [`Item`] in its unhighlighted resting state.
 pub fn list_row(ui: &mut Ui, item: &Item) -> Option<Item> {
     list_row_lit(ui, item, false)
 }
 
-/// [`list_row`], highlighted when `lit`.
+/// Draws a data-driven menu [`Item`] with optional keyboard highlight, returning a clone when clicked.
 pub fn list_row_lit(ui: &mut Ui, item: &Item, lit: bool) -> Option<Item> {
     if item.is_sep() {
         Menu::separator(ui);
         return None;
     }
     if item.is_heading() {
-        Menu::heading(ui, item.label.strip_prefix('#').unwrap_or(&item.label));
+        let title = item.label.strip_prefix('#').unwrap_or(item.label.as_str());
+        Menu::heading(ui, title);
         return None;
     }
+
     let mut response = MenuItem::from_item(item, lit).show(ui);
-    if let Some(tip) = &item.tip {
+    if let Some(tip) = item.tip.as_deref().filter(|text| !text.is_empty()) {
         response = response.on_backed_text(torno_ui_text::tr_label(tip));
     }
-    (item.enabled && response.clicked()).then(|| item.clone())
+    if item.enabled && response.clicked() { Some(item.clone()) } else { None }
 }
 
-/// The popup of `response` as a menu.
-fn popup_of<'a>(response: &Response) -> BackingPopup<'a> {
+/// Lays out menu rows vertically with zero inter-row spacing and full-width justification.
+pub(crate) fn rows<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    ui.with_layout(Layout::top_down_justified(Align::Min), add).inner
+}
+
+/// Builds the popup backing used when opening a top-level menu from `response`.
+pub(super) fn popup_of<'a>(response: &Response) -> BackingPopup<'a> {
     Container::new(&response.ctx, Surface::Popup).menu(response).frame(Menu::frame())
 }

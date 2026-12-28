@@ -1,94 +1,109 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The host's expression language, which the fields use when there is one.
+//! Host-supplied expression language hooks, viewport scale, and single-owner drag scrubbing state.
 
 use std::sync::Arc;
 
 use egui::{Context, Id, Response, Ui};
 
-/// What a host's expression language does for the fields.
+const MIN_STEP: f64 = 1.0e-9;
+
+fn expressions_key() -> Id {
+    Id::unique("torno-kit-next/fields/expressions-hook")
+}
+
+fn half_height_key() -> Id {
+    Id::unique("torno-kit-next/fields/viewport-half-height")
+}
+
+fn scrub_owner_key() -> Id {
+    Id::unique("torno-kit-next/fields/active-scrub-owner")
+}
+
+/// Expression parsing, unit formatting, and completion callbacks provided by the host application.
 pub trait Expressions: Send + Sync {
-    /// Whether `text` is a plain number, not a formula.
+    /// Returns whether `text` is a plain numeric literal rather than a symbolic formula.
     fn is_literal(&self, text: &str) -> bool;
+
+    /// Returns whether `unit` names a unit recognized by the host language.
     fn is_unit(&self, unit: &str) -> bool;
-    /// Offers completions for the box; returns whether it used this frame's keys.
+
+    /// Displays and applies expression completions for an active field, returning true when `text` changed.
     fn complete(&self, ui: &mut Ui, response: &Response, text: &mut String) -> bool;
-    /// The units shown per millimetre in `units`, and the name of the unit.
+
+    /// Scale factor from millimeters and canonical display suffix for the requested unit system.
     fn unit_scale(&self, units: &str) -> (f64, &'static str);
+
+    /// Formats a length stored in millimeters using `unit` and `decimals`.
     fn length_number(&self, mm: f64, unit: &str, decimals: u8) -> String;
-    /// The millimetres `text` stands for.
+
+    /// Evaluates a length expression into millimeters given a fallback unit `scale`.
     fn parse_length_mm(&self, text: &str, scale: f64) -> Option<f64>;
-    /// How much one point of a drag changes a value.
+
+    /// Chooses the drag-scrub increment for a value in `unit`.
     fn scrub_step(&self, _unit: &str, _half_height_mm: Option<f64>, current_value: f64) -> f64 {
         super::scrub_step(current_value)
     }
 }
 
-#[derive(Clone)]
-struct Installed(Arc<dyn Expressions>);
-
-#[derive(Clone, Copy)]
-struct Scrubbing(Id);
-
-fn installed_id() -> Id {
-    Id::unique("torno-kit/expressions")
-}
-
-fn half_height_id() -> Id {
-    Id::unique("torno-kit/half-height")
-}
-
-fn scrubbing_id() -> Id {
-    Id::unique("torno-kit/scrubbing")
-}
-
+/// Attaches the host's expression language to `ctx`.
 pub fn install_expressions(ctx: &Context, expressions: Arc<dyn Expressions>) {
-    ctx.data_mut(|d| d.insert_temp(installed_id(), Installed(expressions)));
+    ctx.data_mut(|store| {
+        store.insert_temp(expressions_key(), expressions);
+    });
 }
 
+/// Fetches the currently installed expression language, if any.
 pub fn expressions(ctx: &Context) -> Option<Arc<dyn Expressions>> {
-    ctx.data(|d| d.get_temp::<Installed>(installed_id())).map(|installed| installed.0)
+    ctx.data(|store| store.get_temp::<Arc<dyn Expressions>>(expressions_key()))
 }
 
-/// Half the height of the view in millimetres. Anything but a finite positive number is ignored.
+/// Records the active viewport's half-height in millimeters when finite and positive.
 pub fn set_viewport_half_height(ctx: &Context, half_height: f64) {
-    if half_height.is_finite() && half_height > 0.0 {
-        ctx.data_mut(|d| d.insert_temp(half_height_id(), half_height));
+    if !half_height.is_finite() || half_height <= 0.0 {
+        return;
     }
+    ctx.data_mut(|store| {
+        store.insert_temp(half_height_key(), half_height);
+    });
 }
 
+/// Reads the recorded viewport half-height in millimeters, if one has been published.
 pub(crate) fn viewport_half_height(ctx: &Context) -> Option<f64> {
-    ctx.data(|d| d.get_temp(half_height_id()))
+    ctx.data(|store| store.get_temp::<f64>(half_height_key()))
 }
 
-/// Says that the value `id` is being dragged, or no longer is. Only the one that started a drag
-/// ends it.
+/// Claims or releases single-owner drag-scrubbing status for `id`.
+///
+/// Releasing only clears ownership when `id` is the current owner.
 pub fn set_scrubbing(ctx: &Context, id: Id, active: bool) {
-    ctx.data_mut(|d| {
+    let key = scrub_owner_key();
+    ctx.data_mut(|store| {
         if active {
-            d.insert_temp(scrubbing_id(), Scrubbing(id));
-        } else if d.get_temp::<Scrubbing>(scrubbing_id()).is_some_and(|s| s.0 == id) {
-            d.remove::<Scrubbing>(scrubbing_id());
+            store.insert_temp(key, id);
+        } else if store.get_temp::<Id>(key) == Some(id) {
+            store.remove::<Id>(key);
         }
     });
 }
 
+/// Returns whether any value field currently owns an active scrub drag.
 pub fn is_scrubbing(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp::<Scrubbing>(scrubbing_id())).is_some()
+    ctx.data(|store| store.get_temp::<Id>(scrub_owner_key()).is_some())
 }
 
-/// The nearest of 1, 2, 5 or 10 times a power of ten.
+/// Rounds a positive step size to the nearest `1`, `2`, or `5` multiple in its decimal decade.
 pub fn snap_to_125(raw: f64) -> f64 {
-    let raw = if raw.is_finite() { raw.max(1e-9) } else { 1e-9 };
-    let magnitude = 10f64.powf(raw.log10().floor());
-    let part = raw / magnitude;
-    let snapped = if part < 1.5 {
+    let clamped = if raw.is_finite() && raw > MIN_STEP { raw } else { MIN_STEP };
+    let decade = 10.0_f64.powf(clamped.log10().floor());
+    let mantissa = clamped / decade;
+    let factor = if mantissa < 1.5 {
         1.0
-    } else if part < 3.5 {
+    } else if mantissa < 3.5 {
         2.0
-    } else if part < 7.5 {
+    } else if mantissa < 7.5 {
         5.0
     } else {
         10.0
     };
-    snapped * magnitude
+    factor * decade
 }

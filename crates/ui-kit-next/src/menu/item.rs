@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The data of a menu: items with their pictures.
+//! Data model for menu entries and their icon representations.
 
 use std::fmt;
 use std::ops::Deref;
@@ -7,71 +7,70 @@ use std::sync::Arc;
 
 use egui::{Painter, Rect, TextureId};
 use serde::{Serialize, Serializer};
-use serde_json::Value;
 
 use crate::Icon;
 
-type Draw = dyn Fn(&Painter, Rect, f32) + Send + Sync;
+type CustomPaintFn = Arc<dyn Fn(&Painter, Rect, f32) + Send + Sync + 'static>;
 
 #[derive(Clone)]
-enum Picture {
-    Name(String),
+enum IconKind {
+    Named(String),
     Texture(TextureId),
-    Paint(Arc<Draw>),
+    Custom(CustomPaintFn),
 }
 
-/// The picture of an item: a kit icon name, a texture or a painting of the caller's.
+/// Owned icon payload stored inside a menu [`Item`].
 #[derive(Clone)]
-pub struct ItemIcon(Picture);
+pub struct ItemIcon(IconKind);
 
 impl ItemIcon {
+    /// Wraps a GPU texture handle as a menu icon.
     pub fn texture(texture: TextureId) -> Self {
-        Self(Picture::Texture(texture))
+        Self(IconKind::Texture(texture))
     }
 
-    /// Painted by `draw`: painter, rect, opacity.
+    /// Wraps a custom painter callback as a menu icon.
     pub fn paint(draw: impl Fn(&Painter, Rect, f32) + Send + Sync + 'static) -> Self {
-        Self(Picture::Paint(Arc::new(draw)))
-    }
-}
-
-impl<'a> From<&'a ItemIcon> for Icon<'a> {
-    fn from(icon: &'a ItemIcon) -> Self {
-        match &icon.0 {
-            Picture::Name(name) => Icon::Kit(name),
-            Picture::Texture(texture) => Icon::Texture(*texture),
-            Picture::Paint(draw) => Icon::Paint(draw.as_ref()),
-        }
+        Self(IconKind::Custom(Arc::new(draw)))
     }
 }
 
 impl Default for ItemIcon {
     fn default() -> Self {
-        Self(Picture::Name(String::new()))
+        Self(IconKind::Named(String::new()))
     }
 }
 
 impl Deref for ItemIcon {
     type Target = str;
 
-    /// The name; empty for textures and paintings.
-    fn deref(&self) -> &str {
+    fn deref(&self) -> &Self::Target {
         match &self.0 {
-            Picture::Name(name) => name,
-            Picture::Texture(_) | Picture::Paint(_) => "",
+            IconKind::Named(name) => name.as_str(),
+            IconKind::Texture(_) | IconKind::Custom(_) => "",
         }
     }
 }
 
 impl From<String> for ItemIcon {
     fn from(name: String) -> Self {
-        Self(Picture::Name(name))
+        Self(IconKind::Named(name))
     }
 }
 
 impl From<&str> for ItemIcon {
     fn from(name: &str) -> Self {
-        Self(Picture::Name(name.to_owned()))
+        Self(IconKind::Named(name.to_owned()))
+    }
+}
+
+impl<'a> From<&'a ItemIcon> for Icon<'a> {
+    fn from(icon: &'a ItemIcon) -> Self {
+        match &icon.0 {
+            IconKind::Named(name) => Self::Kit(name.as_str()),
+            IconKind::Texture(tex) => Self::Texture(*tex),
+            IconKind::Custom(draw) => Self::Paint(draw.as_ref()),
+        }
     }
 }
 
@@ -90,9 +89,9 @@ impl fmt::Display for ItemIcon {
 impl fmt::Debug for ItemIcon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
-            Picture::Name(name) => fmt::Debug::fmt(name, f),
-            Picture::Texture(texture) => write!(f, "{texture:?}"),
-            Picture::Paint(_) => f.write_str("Paint"),
+            IconKind::Named(name) => fmt::Debug::fmt(name, f),
+            IconKind::Texture(tex) => f.debug_tuple("Texture").field(tex).finish(),
+            IconKind::Custom(_) => f.write_str("Paint(..)"),
         }
     }
 }
@@ -103,68 +102,84 @@ impl Serialize for ItemIcon {
     }
 }
 
-/// One entry of a menu. A `shortcut` of `"current"` means the item is the chosen one.
+/// Serializable descriptor for a single menu command, separator, heading, or submenu.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Item {
+    /// Command identifier returned to the caller on activation.
     pub id: String,
+    /// Display label (`"-"` marks a separator; `"#..."` marks a section heading).
     pub label: String,
+    /// Optional keyboard shortcut hint (or `"current"` to display a selection check mark).
     pub shortcut: String,
+    /// Whether the entry can be triggered.
     pub enabled: bool,
+    /// Leading icon drawn in the entry's glyph column.
     pub icon: ItemIcon,
+    /// Optional structured command arguments.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub params: Option<Value>,
+    pub params: Option<serde_json::Value>,
+    /// Nested submenu entries.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Item>,
+    /// Optional colour swatch painted beside the item.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swatch: Option<[u8; 3]>,
+    /// Optional tooltip explaining the item or why it is disabled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tip: Option<String>,
 }
 
 impl Item {
-    pub fn action(id: &str, label: &str, icon: &str) -> Item {
-        Item { id: id.to_owned(), label: label.to_owned(), enabled: true, icon: icon.into(), ..Item::default() }
+    /// Constructs an enabled executable menu command.
+    pub fn action(id: &str, label: &str, icon: impl Into<ItemIcon>) -> Self {
+        Self { id: id.to_owned(), label: label.to_owned(), enabled: true, icon: icon.into(), ..Self::default() }
     }
 
-    pub fn sep() -> Item {
-        Item { label: "-".to_owned(), ..Item::default() }
+    /// Constructs a horizontal menu separator.
+    pub fn sep() -> Self {
+        Self { label: "-".to_owned(), ..Self::default() }
     }
 
-    pub fn heading(label: &str) -> Item {
-        Item { label: format!("#{label}"), ..Item::default() }
+    /// Constructs a non-interactive section heading.
+    pub fn heading(label: &str) -> Self {
+        Self { label: format!("#{label}"), ..Self::default() }
     }
 
+    /// Returns true when this entry represents a horizontal separator.
     pub fn is_sep(&self) -> bool {
         self.label == "-"
     }
 
+    /// Returns true when this entry represents a section heading.
     pub fn is_heading(&self) -> bool {
         self.label.starts_with('#')
     }
 
-    pub fn with(mut self, params: Value) -> Item {
+    /// Attaches JSON command parameters to this entry.
+    pub fn with(mut self, params: serde_json::Value) -> Self {
         self.params = Some(params);
         self
     }
 
-    /// Enables or disables. An item disabled for a reason stays disabled.
-    pub fn on(mut self, enabled: bool) -> Item {
+    /// Updates enabled state unless the entry has already been disabled with an explanatory tip.
+    pub fn on(mut self, enabled: bool) -> Self {
         if self.enabled || self.tip.is_none() {
             self.enabled = enabled;
         }
         self
     }
 
-    /// Disables the item and says why; `None` changes nothing.
-    pub fn off_because(mut self, reason: Option<String>) -> Item {
-        if let Some(reason) = reason {
+    /// Disables the entry with `reason` when `Some`; leaves it unchanged when `None`.
+    pub fn off_because(mut self, reason: Option<String>) -> Self {
+        if let Some(explanation) = reason {
             self.enabled = false;
-            self.tip = Some(reason);
+            self.tip = Some(explanation);
         }
         self
     }
 
-    pub fn key(mut self, shortcut: &str) -> Item {
+    /// Sets the shortcut text displayed at the trailing edge of the row.
+    pub fn key(mut self, shortcut: &str) -> Self {
         self.shortcut = shortcut.to_owned();
         self
     }

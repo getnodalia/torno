@@ -1,238 +1,254 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! An editable grid over data the caller owns: a cursor and a range, editing, the clipboard and
-//! filling, reported as edits for the caller to apply. Only the rows in view are built.
+//! Keyboard-navigable, virtualized spreadsheet-style data grid controller.
 
 mod ops;
 mod source;
 mod view;
 
-use egui::{Context, Id, Ui};
-
 pub use source::{CellEditor, CellKind, Edit, Gesture, GridColumn, GridOutput, GridSource, RowRef};
 
-use crate::table::{Column, Table, table_custom};
+use egui::{Context, Id, Ui};
 
-/// Cells whose refusal is kept at once.
-const MAX_NOTES: usize = 1000;
+use crate::table::{self, Column, Table};
 
-/// A cell by the key of its row, with where that row was last shown.
+const MAX_CELL_NOTES: usize = 1000;
+
+/// Temp-data key indicating whether a default cell editor should enable expression completion.
+pub(super) fn expression_cell(editor: Id) -> Id {
+    editor.with("expression")
+}
+
+/// Stable grid cell address pairing row key with current visible coordinates.
 #[derive(Clone, Debug)]
-struct Spot {
-    key: String,
-    row: usize,
-    col: usize,
+pub(super) struct Spot {
+    pub(super) key: String,
+    pub(super) row: usize,
+    pub(super) col: usize,
 }
 
+/// Active inline editor session persisted across frames while typing in a cell.
 #[derive(Clone)]
-struct Editing {
-    at: Spot,
-    text: String,
-    original: String,
-    /// Not drawn yet: takes the keyboard when it is.
-    fresh: bool,
-    select_all: bool,
-    /// Where the click that started it was, from the left of the cell.
-    click: Option<f32>,
-    /// Why the source refused it, while it stays open.
-    error: Option<String>,
-    /// Events of this frame that were used before the edit began.
-    skip: usize,
+pub(super) struct Editing {
+    pub(super) at: Spot,
+    pub(super) text: String,
+    pub(super) original: String,
+    pub(super) fresh: bool,
+    pub(super) select_all: bool,
+    pub(super) click: Option<f32>,
+    pub(super) error: Option<String>,
+    pub(super) skip: usize,
 }
 
-/// What a grid keeps between frames.
+/// Persistent interactive state for one grid instance.
 #[derive(Clone, Default)]
-struct State {
-    cursor: Option<Spot>,
-    anchor: Option<Spot>,
-    edit: Option<Editing>,
-    notes: Vec<(String, usize, String)>,
-    /// The last commit of one cell: row key, column, text, whether by key.
-    committed: Option<(String, usize, String, bool)>,
-    /// Why the owner's command failed after that commit.
-    refusal: Option<String>,
-    /// Takes the keyboard next.
-    take: bool,
-    scroll: bool,
-    drag: bool,
-    selection: Option<(usize, usize, usize, usize)>,
+pub(super) struct State {
+    pub(super) cursor: Option<Spot>,
+    pub(super) anchor: Option<Spot>,
+    pub(super) edit: Option<Editing>,
+    pub(super) notes: Vec<(String, usize, String)>,
+    pub(super) committed: Option<(String, usize, String, bool)>,
+    pub(super) refusal: Option<String>,
+    pub(super) take: bool,
+    pub(super) scroll: bool,
+    pub(super) drag: bool,
+    pub(super) selection: Option<(usize, usize, usize, usize)>,
 }
 
 impl State {
-    fn note(&mut self, key: &str, col: usize, words: String) {
+    /// Stores or replaces an inline error note on `(key, col)`, evicting oldest entries past capacity.
+    pub(super) fn note(&mut self, key: &str, col: usize, words: String) {
         self.unnote(key, col);
-        if self.notes.len() >= MAX_NOTES {
+        while self.notes.len() >= MAX_CELL_NOTES {
             self.notes.remove(0);
         }
         self.notes.push((key.to_owned(), col, words));
     }
 
-    fn unnote(&mut self, key: &str, col: usize) {
-        self.notes.retain(|(k, c, _)| !(k == key && *c == col));
+    /// Removes any stored note attached to `(key, col)`.
+    pub(super) fn unnote(&mut self, key: &str, col: usize) {
+        self.notes.retain(|(entry_key, entry_col, _)| entry_key != key || *entry_col != col);
     }
 
-    /// The range between anchor and cursor: first and last row, first and last column.
-    fn range(&self) -> Option<(usize, usize, usize, usize)> {
-        let cursor = self.cursor.as_ref()?;
-        let anchor = self.anchor.as_ref().unwrap_or(cursor);
-        Some((cursor.row.min(anchor.row), cursor.row.max(anchor.row), cursor.col.min(anchor.col), cursor.col.max(anchor.col)))
+    /// Normalized rectangular selection bounds `(row_min, row_max, col_min, col_max)` in visible coordinates.
+    pub(super) fn range(&self) -> Option<(usize, usize, usize, usize)> {
+        let head = self.cursor.as_ref()?;
+        let tail = self.anchor.as_ref().unwrap_or(head);
+        Some((head.row.min(tail.row), head.row.max(tail.row), head.col.min(tail.col), head.col.max(tail.col)))
     }
 }
 
-/// The source rows that are shown, in order.
-enum Rows {
+/// Mapping between visible row positions and underlying [`GridSource`] indices.
+pub(super) enum Rows {
     All(usize),
-    Kept(Vec<usize>),
+    Filtered(Vec<usize>),
 }
 
 impl Rows {
-    fn len(&self) -> usize {
-        match self {
-            Rows::All(len) => *len,
-            Rows::Kept(rows) => rows.len(),
+    fn from_source(total: usize, keep: Option<&dyn Fn(usize) -> bool>) -> Self {
+        match keep {
+            None => Self::All(total),
+            Some(predicate) => Self::Filtered((0..total).filter(|&idx| predicate(idx)).collect()),
         }
     }
 
-    /// The source row shown at `at`.
-    fn source(&self, at: usize) -> Option<usize> {
+    pub(super) fn len(&self) -> usize {
         match self {
-            Rows::All(len) => (at < *len).then_some(at),
-            Rows::Kept(rows) => rows.get(at).copied(),
+            Self::All(count) => *count,
+            Self::Filtered(indices) => indices.len(),
         }
     }
 
-    fn key<S: GridSource>(&self, source: &S, at: usize) -> Option<String> {
-        self.source(at).map(|row| source.row_key(row).into_owned())
+    pub(super) fn source(&self, at: usize) -> Option<usize> {
+        match self {
+            Self::All(count) => (at < *count).then_some(at),
+            Self::Filtered(indices) => indices.get(at).copied(),
+        }
     }
 
-    /// Where the row named `key` is shown, looking first where it was.
-    fn find<S: GridSource>(&self, source: &S, key: &str, was: usize) -> Option<usize> {
-        let is = |at: usize| self.source(at).is_some_and(|row| source.row_key(row) == key);
-        if is(was) { Some(was) } else { (0..self.len()).find(|at| is(*at)) }
+    pub(super) fn key<S: GridSource>(&self, source: &S, at: usize) -> Option<String> {
+        let src_row = self.source(at)?;
+        Some(source.row_key(src_row).into_owned())
+    }
+
+    pub(super) fn find<S: GridSource>(&self, source: &S, key: &str, hint: usize) -> Option<usize> {
+        if let Some(src_row) = self.source(hint)
+            && source.row_key(src_row).as_ref() == key
+        {
+            return Some(hint);
+        }
+        (0..self.len()).find(|&shown| self.source(shown).is_some_and(|src_row| source.row_key(src_row).as_ref() == key))
     }
 }
 
-/// The temporary fact that the cell edited under this id holds an expression.
-fn expression_cell(editor: Id) -> Id {
-    editor.with("expression")
-}
-
+/// Builder and frame entry point for rendering a [`GridSource`].
 pub struct Grid<'a> {
     id: &'a str,
-    state: Option<Id>,
-    empty: &'a str,
-    resizable: Option<Id>,
-    filter: Option<&'a dyn Fn(usize) -> bool>,
+    state_id: Option<Id>,
+    empty_text: &'a str,
+    resize_key: Option<Id>,
+    row_filter: Option<&'a dyn Fn(usize) -> bool>,
 }
 
 impl<'a> Grid<'a> {
+    /// Creates a new grid identified by `id`.
     pub fn new(id: &'a str) -> Self {
-        Self { id, state: None, empty: "", resizable: None, filter: None }
+        Self { id, state_id: None, empty_text: "", resize_key: None, row_filter: None }
     }
 
+    /// Overrides the egui temp-data key used to store interactive grid state.
     pub fn state(mut self, id: Id) -> Self {
-        self.state = Some(id);
+        self.state_id = Some(id);
         self
     }
 
+    /// Canonical state identifier derived from a grid string `id`.
     pub fn state_of(id: &str) -> Id {
         Id::unique(("torno_grid", id))
     }
 
+    /// Sets the message displayed when no rows are visible.
     pub fn empty(mut self, text: &'a str) -> Self {
-        self.empty = text;
+        self.empty_text = text;
         self
     }
 
+    /// Enables draggable column dividers persisted under `key`.
     pub fn resizable(mut self, key: Id) -> Self {
-        self.resizable = Some(key);
+        self.resize_key = Some(key);
         self
     }
 
-    /// Shows only the source rows `keep` accepts.
+    /// Displays only source rows for which `keep(source_row)` returns `true`.
     pub fn filter(mut self, keep: &'a dyn Fn(usize) -> bool) -> Self {
-        self.filter = Some(keep);
+        self.row_filter = Some(keep);
         self
     }
 
+    /// Renders the grid with no custom footer rows.
     pub fn show<S: GridSource>(self, ui: &mut Ui, source: &mut S) -> GridOutput {
         self.show_with(ui, source, |_, _, _| {})
     }
 
-    /// [`Grid::show`], with further rows drawn by `footer` after the last one.
+    /// Renders the grid and invokes `footer` inside the table body after all visible data rows.
     pub fn show_with<S: GridSource>(self, ui: &mut Ui, source: &mut S, footer: impl FnOnce(&mut Ui, &mut Table<'_>, &mut S)) -> GridOutput {
-        let state_id = self.state.unwrap_or_else(|| Self::state_of(self.id));
-        let grid_columns = source.columns();
-        let count = source.row_count();
-        let rows = match self.filter {
-            Some(keep) => Rows::Kept((0..count).filter(|row| keep(*row)).collect()),
-            None => Rows::All(count),
-        };
-        let mut state: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
-        let mut view = view::View::new(self.id, state_id, &grid_columns, &rows);
-        view.settle(source, &mut state);
-        view.keyboard(ui, source, &mut state);
+        let state_id = self.state_id.unwrap_or_else(|| Self::state_of(self.id));
+        let schema = source.columns();
+        let visible_rows = Rows::from_source(source.row_count(), self.row_filter);
+        let mut state = ui.data(|store| store.get_temp::<State>(state_id)).unwrap_or_default();
 
-        let mut columns: Vec<Column<'_>> = grid_columns
+        let mut frame = view::View::new(self.id, state_id, &schema, &visible_rows);
+        frame.settle(source, &mut state);
+        frame.keyboard(ui, source, &mut state);
+
+        let mut table_cols: Vec<Column<'_>> = schema
             .iter()
-            .map(|column| {
-                let mut out = Column::new(&column.label, column.weight).min_content_width(column.min_content);
-                if column.flex {
-                    out = out.flex();
+            .map(|col| {
+                let mut desc = Column::new(col.label.as_str(), col.weight).min_content_width(col.min_content);
+                if col.flex {
+                    desc = desc.flex();
                 }
-                if column.icon_only {
-                    out = out.icon_only();
+                if col.icon_only {
+                    desc = desc.icon_only();
                 }
-                out
+                desc
             })
             .collect();
-        let adds_columns = source.can_add_column();
-        if adds_columns {
-            columns.push(Column::new("", 0.0).icon_only().min_content_width(crate::row_height()));
+        if source.can_add_column() {
+            table_cols.push(Column::new("", 0.0).icon_only().min_content_width(crate::row_height()));
         }
-        table_custom(ui, self.id, &columns, self.empty, |ui, table| {
-            {
-                let header = |ui: &mut Ui, col: usize| view.heading(ui, source, col);
-                match self.resizable {
-                    Some(key) => table.headers_resizable(ui, key, header),
-                    None => table.headers(ui, header),
-                }
+
+        let resize_key = self.resize_key;
+        table::table_custom(ui, self.id, &table_cols, self.empty_text, |body_ui, tbl| {
+            let mut draw_header = |header_ui: &mut Ui, idx: usize| frame.heading(header_ui, source, idx);
+            if let Some(key) = resize_key {
+                tbl.headers_resizable(body_ui, key, &mut draw_header);
+            } else {
+                tbl.headers(body_ui, &mut draw_header);
             }
-            view.rows(ui, table, source, &mut state);
-            footer(ui, table, source);
-            if let Some(prompt) = source.add_row().map(|words| words.into_owned())
-                && table.add_prompt(ui, &prompt, "").clicked()
+            frame.rows(body_ui, tbl, source, &mut state);
+            footer(body_ui, tbl, source);
+            if let Some(prompt) = source.add_row()
+                && tbl.add_prompt(body_ui, prompt.as_ref(), "").clicked()
             {
-                view.out.add_row = true;
+                frame.out.add_row = true;
             }
         });
-        view.finish(ui, &mut state);
-        let out = view.out;
-        ui.data_mut(|d| d.insert_temp(state_id, state));
-        out
+
+        frame.finish(ui, &mut state);
+        ui.data_mut(|store| store.insert_temp(state_id, state));
+        frame.out
     }
 
-    /// The owner's command for the last edit failed: the edit opens again, or its cell says why.
+    /// Rejects the previous frame's committed edit with `message`, reopening or annotating the cell next frame.
     pub fn refuse(ctx: &Context, id: Id, message: &str) {
-        ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(id).refusal = Some(message.to_owned()));
+        ctx.data_mut(|store| {
+            let state = store.get_temp_mut_or_default::<State>(id);
+            state.refusal = Some(message.to_owned());
+        });
         ctx.request_repaint();
     }
 
+    /// Discards all stored interactive state for grid `id`.
     pub fn forget(ctx: &Context, id: Id) {
-        ctx.data_mut(|d| d.remove::<State>(id));
+        ctx.data_mut(|store| store.remove::<State>(id));
     }
 
-    /// The row key, column and text of the cell being edited.
+    /// Returns `(row_key, col, buffer)` if an inline editor is currently open.
     pub fn editing(ctx: &Context, id: Id) -> Option<(String, usize, String)> {
-        ctx.data(|d| d.get_temp::<State>(id)).and_then(|state| state.edit).map(|edit| (edit.at.key, edit.at.col, edit.text))
+        ctx.data(|store| {
+            let state = store.get_temp::<State>(id)?;
+            let edit = state.edit?;
+            Some((edit.at.key, edit.at.col, edit.text))
+        })
     }
 
-    /// Moves the cursor, drops any edit and takes the keyboard.
+    /// Moves selection and keyboard focus programmatically to `(row_key, row, col)`.
     pub fn select(ctx: &Context, id: Id, row_key: &str, row: usize, col: usize) {
-        ctx.data_mut(|d| {
-            let state = d.get_temp_mut_or_default::<State>(id);
-            let spot = Spot { key: row_key.to_owned(), row, col };
-            state.cursor = Some(spot.clone());
-            state.anchor = Some(spot);
+        let target = Spot { key: row_key.to_owned(), row, col };
+        ctx.data_mut(|store| {
+            let state = store.get_temp_mut_or_default::<State>(id);
+            state.cursor = Some(target.clone());
+            state.anchor = Some(target);
             state.edit = None;
             state.take = true;
             state.scroll = true;
@@ -240,8 +256,8 @@ impl<'a> Grid<'a> {
         ctx.request_repaint();
     }
 
-    /// First and last row, first and last column of the selection, in shown rows.
+    /// Returns the last settled normalized selection range `(r0, r1, c0, c1)` in visible row indices.
     pub fn selection(ctx: &Context, id: Id) -> Option<(usize, usize, usize, usize)> {
-        ctx.data(|d| d.get_temp::<State>(id)).and_then(|state| state.selection)
+        ctx.data(|store| store.get_temp::<State>(id).and_then(|state| state.selection))
     }
 }

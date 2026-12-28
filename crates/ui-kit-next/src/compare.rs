@@ -36,6 +36,7 @@ pub fn comparison_divider(ui: &mut Ui, canvas: Rect, position: &mut f32, label: 
     let value = f64::from(comparison_position(*position));
     response.widget_info(|| WidgetInfo::slider(true, value, label));
     publish_target("render:compare:divider", rail);
+    comparison_divider_chrome(ui, canvas, *position);
     response.on_hover_and_drag_cursor(CursorIcon::ResizeHorizontal)
 }
 

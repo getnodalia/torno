@@ -2163,7 +2163,7 @@ fn gallery_covers_every_inline_element() {
         "disclosure.rs",
         "fields.rs",
         "form.rs",
-        "framing.rs",
+        "../../ui-kit-next/src/framing.rs",
         "grid.rs",
         "look_chain.rs",
         "menu.rs",

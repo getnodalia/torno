@@ -169,7 +169,8 @@ fn every_field(ui: &mut egui::Ui, number: f64, text: &str, index: usize) {
     kit::inline_name(ui, Rect::NOTHING, id("inline"), &mut words);
     kit::selection_field(ui, text, kit::Selection { active: true, filled: true });
     kit::number_field(ui, &mut value, 0.0..=10.0, number, text);
-    kit::number_field(ui, &mut value, 10.0..=0.0, 1.0, "");
+    let reversed_unit = (10.0, 0.0);
+    kit::number_field(ui, &mut value, reversed_unit.0..=reversed_unit.1, 1.0, "");
     kit::number_field(ui, &mut value, f64::NAN..=f64::NAN, 1.0, "");
     kit::number_field_preserving(ui, &mut value, 0.0..=10.0, 1.0, "");
     kit::compact_number_field(ui, &mut value, f64::NEG_INFINITY..=f64::INFINITY, 1.0, "");
@@ -180,7 +181,8 @@ fn every_field(ui: &mut egui::Ui, number: f64, text: &str, index: usize) {
     kit::scalar_field(ui, &mut value, 0.0..=1.0);
     kit::mixed_scalar_field(ui, &mut value, 0.0..=1.0, Some("Mixed"));
     kit::length_field(ui, &mut value, text, u8::MAX);
-    kit::bounded_length_field(ui, &mut value, "mm", 3, 10.0..=-10.0, number);
+    let reversed_len = (10.0, -10.0);
+    kit::bounded_length_field(ui, &mut value, "mm", 3, reversed_len.0..=reversed_len.1, number);
     kit::angle_field(ui, &mut value);
     let crossed = (5, 1);
     kit::whole_number_field(ui, &mut (index as u64), crossed.0..=crossed.1, "");
@@ -188,7 +190,8 @@ fn every_field(ui: &mut egui::Ui, number: f64, text: &str, index: usize) {
     kit::count_field(ui, &mut words, &Count { min: i64::MIN, max: i64::MAX, eval: &eval });
     kit::slider(ui, &mut value, 0.0..=1.0, Slider::default());
     kit::slider(ui, &mut value, 5.0..=5.0, Slider { step: Some(number), off_endpoint: true, ..Slider::default() });
-    kit::mixed_slider(ui, &mut value, 1.0..=0.0, Some("Mixed"));
+    let reversed_slider = (1.0, 0.0);
+    kit::mixed_slider(ui, &mut value, reversed_slider.0..=reversed_slider.1, Some("Mixed"));
     kit::dropdown(ui, "empty", &mut selected, &[]);
     kit::dropdown(ui, "one", &mut selected, &["a"]);
     kit::dropdown_icons(ui, "icons", &mut selected, &[("nothing", text)]);

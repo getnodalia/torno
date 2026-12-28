@@ -34,6 +34,7 @@ torno-io = { path = "crates/io" }
 torno-engine = { path = "crates/engine" }
 torno-ui-egui = { path = "crates/ui-egui" }
 torno-ui-kit = { path = "crates/ui-kit" }
+torno-ui-kit-next = { path = "crates/ui-kit-next" }
 torno-look = { path = "crates/look" }
 torno-ui-registry = { path = "crates/ui-registry" }
 torno-color = { path = "crates/color" }
