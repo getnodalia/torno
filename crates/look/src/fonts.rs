@@ -76,7 +76,8 @@ mod tests {
             let list = &fonts.families[&family];
             assert_eq!(fonts.font_data[&list[0]].bytes(), nodalia_arco::TECHNICAL[index]);
             assert_eq!(list[1], name);
-            assert_eq!(&list[2..], defaults.families[&FontFamily::Proportional]);
+            assert_eq!(list.iter().filter(|s| s.as_str() == nodalia_arco::EMOJI_NAME).count(), 1);
+            assert!(list[2..].iter().filter(|s| s.as_str() != nodalia_arco::EMOJI_NAME).eq(&defaults.families[&FontFamily::Proportional]));
             let data = &fonts.font_data[name];
             assert_eq!(data.bytes(), PLEX_SANS);
             assert_eq!(data.tweak.coords.as_ref()[0].1, weight);
@@ -85,7 +86,8 @@ mod tests {
         let mono = &fonts.families[&FontFamily::Monospace];
         assert_eq!(fonts.font_data[&mono[0]].bytes(), nodalia_arco::MONO);
         assert_eq!(mono[1], "plex-mono");
-        assert_eq!(&mono[2..], defaults.families[&FontFamily::Monospace]);
+        assert_eq!(mono.iter().filter(|s| s.as_str() == nodalia_arco::EMOJI_NAME).count(), 1);
+        assert!(mono[2..].iter().filter(|s| s.as_str() != nodalia_arco::EMOJI_NAME).eq(&defaults.families[&FontFamily::Monospace]));
         assert_eq!(fonts.font_data["plex-mono"].bytes(), PLEX_MONO);
     }
 }
