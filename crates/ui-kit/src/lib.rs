@@ -34,7 +34,7 @@ mod fields;
 mod form;
 mod grid;
 mod help_icon;
-pub mod icons;
+pub use torno_ui_kit_next::icons;
 mod look_chain;
 pub mod menu;
 mod metrics;

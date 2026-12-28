@@ -219,12 +219,24 @@ impl Parser {
             b"title" => Ok(Frame::Title),
             b"defs" if attributes.is_empty() => Ok(Frame::Defs),
             b"mask" | b"clipPath" => {
-                let [(key, id)] = attributes.as_slice() else { return Err("a mask or clip path has an id and nothing else".to_owned()) };
-                if key != "id" || id.is_empty() || self.in_definition() {
-                    return Err("a mask or clip path has an id and is not nested".to_owned());
+                if self.in_definition() {
+                    return Err("a mask or clip path cannot be nested".to_owned());
                 }
-                let id = id.clone();
-                Ok(if name == b"mask" { Frame::Mask { id, nodes: Vec::new() } } else { Frame::Clip { id, paths: Vec::new() } })
+                let mut id = None;
+                let is_mask = name == b"mask";
+                for (key, value) in &attributes {
+                    match key.as_str() {
+                        "id" if id.is_none() && !value.is_empty() => id = Some(value.clone()),
+                        "maskUnits" if is_mask && value == "userSpaceOnUse" => {}
+                        "clipPathUnits" if !is_mask && value == "userSpaceOnUse" => {}
+                        "x" | "y" | "width" | "height" if is_mask => {
+                            let _ = number(value)?;
+                        }
+                        _ => return Err(format!("unknown attribute on mask or clipPath: {key}={value:?}")),
+                    }
+                }
+                let id = id.ok_or_else(|| "a mask or clip path needs an id".to_owned())?;
+                Ok(if is_mask { Frame::Mask { id, nodes: Vec::new() } } else { Frame::Clip { id, paths: Vec::new() } })
             }
             b"g" => {
                 let mut node = Node { opacity: 1.0, clip: None, mask: None, kind: Kind::Group(Vec::new()) };
