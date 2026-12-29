@@ -5,7 +5,10 @@
 //! [`style`]; every name a widget publishes in `torno_ui_registry` is part of the interface.
 
 pub mod actions;
+mod assistant;
+mod assistant_entry;
 pub mod blur;
+pub mod cards;
 mod catalog;
 pub mod checks;
 mod choice;
@@ -13,6 +16,8 @@ pub mod color;
 mod compare;
 pub mod container;
 mod dash;
+mod details;
+pub mod details_focus;
 mod disclosure;
 mod drag;
 pub mod fields;
@@ -53,6 +58,7 @@ pub mod text;
 pub mod text_menu;
 pub mod theme_files;
 pub mod theme_options;
+mod theme_picker;
 mod theme_sample;
 mod thumbnail;
 pub mod type_face;
@@ -68,6 +74,12 @@ pub use test_support::{raster as raster_ui, raster as raster_test_shapes, textur
 pub use test_support::{raster as test_raster, textures_update as test_textures_update};
 
 pub use actions::*;
+pub use assistant::*;
+pub use assistant_entry::*;
+pub use cards::{
+    Card, PictureChoice, PictureChoiceSize, PluginCardContent, PluginCardLabels, card_width, picture_card, preset_card, settings_picture_choices,
+    settings_picture_choices_sized, settings_plugin_card_with_actions, settings_row_card, toggle_tile,
+};
 pub use catalog::*;
 pub use checks::*;
 pub use choice::*;
@@ -75,6 +87,8 @@ pub use color::*;
 pub use compare::*;
 pub use container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, SHELL_GAP, Surface, input_blocked, set_input_blocked};
 pub use dash::dashed_line;
+pub use details::*;
+pub use details_focus::{details_control_owns_focus, details_field_owned_escape, details_field_owns_focus, dismiss_details_popups};
 pub use disclosure::*;
 pub use drag::*;
 pub use fields::*;
@@ -107,7 +121,7 @@ pub use settings_marks::{
     settings_state_badge,
 };
 pub use shortcuts::*;
-pub use stages::StageAction;
+pub use stages::{Cards, StageAction, StageBar, StageResponse};
 pub use status::*;
 pub use suggestions::{PopupOption, popup_list};
 pub use swatch::*;
@@ -116,6 +130,7 @@ pub use table::*;
 pub use text::ellipsize_middle;
 pub use text::paint_text;
 pub use text_menu::text_menu_open;
+pub use theme_picker::*;
 pub use theme_sample::{ThemeSample, paint_theme_sample};
 pub use thumbnail::*;
 pub use value_focus::*;
@@ -136,6 +151,12 @@ pub fn fits_steadily(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug,
 #[doc(hidden)]
 pub mod _delegated {
     pub use super::actions::*;
+    pub use super::assistant::*;
+    pub use super::assistant_entry::*;
+    pub use super::cards::{
+        Card, PictureChoice, PictureChoiceSize, PluginCardContent, PluginCardLabels, card_width, picture_card, preset_card, settings_picture_choices,
+        settings_picture_choices_sized, settings_plugin_card_with_actions, settings_row_card, toggle_tile,
+    };
     pub use super::catalog::*;
     pub use super::checks::*;
     pub use super::choice::*;
@@ -143,6 +164,8 @@ pub mod _delegated {
     pub use super::compare::*;
     pub use super::container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, SHELL_GAP, Surface, input_blocked, set_input_blocked};
     pub use super::dash::dashed_line;
+    pub use super::details::*;
+    pub use super::details_focus::{details_control_owns_focus, details_field_owned_escape, details_field_owns_focus, dismiss_details_popups};
     pub use super::disclosure::*;
     pub use super::drag::*;
     pub use super::fields::*;
@@ -177,6 +200,7 @@ pub mod _delegated {
         settings_state_badge,
     };
     pub use super::shortcuts::*;
+    pub use super::stages::{Cards, StageAction, StageBar, StageResponse};
     pub use super::status::*;
     pub use super::suggestions::{PopupOption, popup_list};
     pub use super::swatch::*;
@@ -185,6 +209,7 @@ pub mod _delegated {
     pub use super::text::ellipsize_middle;
     pub use super::text::paint_text;
     pub use super::text_menu::text_menu_open;
+    pub use super::theme_picker::*;
     pub use super::theme_sample::{ThemeSample, paint_theme_sample};
     pub use super::thumbnail::*;
     pub use super::value_focus::*;

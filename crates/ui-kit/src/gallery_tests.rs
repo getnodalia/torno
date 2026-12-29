@@ -2169,7 +2169,7 @@ fn gallery_covers_every_inline_element() {
         "../../ui-kit-next/src/menu.rs",
         "../../ui-kit-next/src/metrics.rs",
         "../../ui-kit-next/src/note.rs",
-        "cards.rs",
+        "../../ui-kit-next/src/cards.rs",
         "../../ui-kit-next/src/radial.rs",
         "../../ui-kit-next/src/reports.rs",
         "../../ui-kit-next/src/segments.rs",
@@ -2178,7 +2178,7 @@ fn gallery_covers_every_inline_element() {
         "../../ui-kit-next/src/suggestions.rs",
         "../../ui-kit-next/src/swatch.rs",
         "../../ui-kit-next/src/table.rs",
-        "theme_picker.rs",
+        "../../ui-kit-next/src/theme_picker.rs",
         "../../ui-kit-next/src/thumbnail.rs",
     ] {
         let source = std::fs::read_to_string(root.join(file)).unwrap();

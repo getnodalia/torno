@@ -7,13 +7,11 @@
 //! Geometry, typography and colours come from `torno_theme::Tokens`. See `docs/ui-kit.md`.
 
 // Modules already rewritten clean-room in `torno-ui-kit-next`.
-#[cfg(not(target_arch = "wasm32"))]
-use torno_ui_kit_next::text_menu;
 pub use torno_ui_kit_next::{
-    _delegated::*, blur, checks, container, frame, grid_tsv, icons, menu, preferences, recent_colors, settings_search, text, theme_files,
+    _delegated::*, blur, cards, checks, container, frame, grid_tsv, icons, menu, preferences, recent_colors, settings_search, text, theme_files,
     theme_options, type_face,
 };
-use torno_ui_kit_next::{actions, fields, form, metrics, reports, wheel};
+use torno_ui_kit_next::{actions, fields, metrics, reports};
 
 // Remaining components not yet migrated to `torno-ui-kit-next`.
 pub mod panel;
@@ -22,23 +20,13 @@ pub mod ribbon_paint;
 pub mod start_page;
 pub mod view_compass;
 
-mod assistant;
-mod assistant_entry;
-mod cards;
 mod command_search;
-mod details;
 mod look_chain;
 mod panel_host;
 mod sphere;
-mod stages;
-mod theme_picker;
 mod viewport_status;
 
-pub use assistant::*;
-pub use assistant_entry::*;
-pub use cards::*;
 pub use command_search::{CommandSearch, SEARCH_TEXT_ID, SearchField};
-pub use details::*;
 pub use look_chain::{LookStep, look_chain};
 pub use panel::{ComputeStatus, FeatureOptions, Panel, Part, WindowPage, panel_header_hover, within};
 pub use panel::{DialogButtons, Window};
@@ -49,8 +37,6 @@ pub use panel_host::*;
 pub use sphere::sphere_preview;
 pub use sphere::{FinishKind, Sphere, sphere_thumbnail};
 pub use sphere::{SphereTile, sphere_cursor, sphere_grid, sphere_grid_drag, sphere_preview_with_source};
-pub use stages::{Cards, StageAction, StageBar};
-pub use theme_picker::*;
 pub use viewport_status::*;
 
 #[cfg(any(test, feature = "test-support"))]
