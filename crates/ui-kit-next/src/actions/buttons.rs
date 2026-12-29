@@ -354,12 +354,11 @@ pub fn button_row_in_card<const N: usize>(ui: &mut Ui, key: &str, buttons: [Pair
 pub fn persistent_button_shape(_ui: &Ui, response: &Response, rect: Rect) -> Shape {
     let t = Tokens::get();
     let radius = style::control_radius(&t);
+    let y = rect.bottom() - t.space_4;
+    let inset = t.space_6.min(rect.width() * 0.25);
     let mut shapes = vec![
         Shape::rect_filled(rect, radius, t.selected_bg),
-        Shape::line_segment(
-            [pos2(rect.left(), rect.bottom() - style::RING), pos2(rect.right(), rect.bottom() - style::RING)],
-            Stroke::new(style::RING, t.accent),
-        ),
+        Shape::line_segment([pos2(rect.left() + inset, y), pos2(rect.right() - inset, y)], Stroke::new(style::RING, t.accent)),
     ];
     if response.has_focus() {
         shapes.push(Shape::rect_stroke(rect, radius, style::focus_ring(&t), StrokeKind::Inside));

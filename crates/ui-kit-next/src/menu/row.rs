@@ -109,9 +109,6 @@ impl<'a> MenuItem<'a> {
             info.selected = self.checked;
             info
         });
-        if ui.is_visible() {
-            publish_target(&format!("menu:{}", self.id), rect);
-        }
         let response = if enabled { widget::hand(response) } else { response };
         self.paint(ui, rect, &response, 0.0);
         response
@@ -119,6 +116,9 @@ impl<'a> MenuItem<'a> {
 
     /// Draws the row in `rect`, leaving `trailing` points free at its end.
     pub fn paint(&self, ui: &Ui, rect: Rect, response: &Response, trailing: f32) {
+        if ui.is_visible() {
+            publish_target(&format!("menu:{}", self.id), rect);
+        }
         if !ui.is_rect_visible(rect) {
             return;
         }
