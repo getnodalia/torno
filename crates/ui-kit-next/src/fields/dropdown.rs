@@ -20,15 +20,28 @@ pub(crate) fn publish_both(name: &str, rect: Rect) {
 
 /// The closed box of a list: its current words and the arrow.
 pub(super) fn combo(ui: &mut Ui, id: Id, width: f32, current: &str) -> Response {
+    combo_with_icon(ui, id, width, current, None)
+}
+
+fn combo_with_icon(ui: &mut Ui, id: Id, width: f32, current: &str, icon: Option<&str>) -> Response {
     let t = Tokens::get();
     let (rect, _) = ui.allocate_exact_size(vec2(crate::dimension(width), t.control_height), Sense::hover());
     let response = widget::hand(ui.interact(rect, id, Sense::click()));
     if ui.is_rect_visible(rect) {
         let ink = paint_button(ui, rect, &response, Tone::Normal);
         let arrow = Rect::from_center_size(pos2(rect.right() - t.form_inset - style::ICON / 2.0, rect.center().y), vec2(style::ICON, style::ICON));
-        let room = crate::dimension(arrow.left() - rect.left() - t.form_inset - t.space_4);
+        let mut left = rect.left() + t.form_inset;
+        if let Some(icon) = icon {
+            let square = Rect::from_min_size(pos2(left, rect.center().y - style::ICON / 2.0), vec2(style::ICON, style::ICON));
+            icons::paint_ink(ui.painter(), square, icon, ink);
+            if ui.is_visible() {
+                publish_rect(&format!("dialog:dropdown_icon:{icon}"), square);
+            }
+            left = square.right() + style::ICON_GAP;
+        }
+        let room = crate::dimension(arrow.left() - left - t.space_4);
         let galley = widget::line(ui, current, egui::FontId::proportional(t.font_label), ink, room);
-        widget::paint_left(ui.painter(), rect.with_min_x(rect.left() + t.form_inset), galley, ink);
+        widget::paint_left(ui.painter(), rect.with_min_x(left), galley, ink);
         disclosure::dropdown_indicator(ui.painter(), arrow, ink);
     }
     let name = row_name(ui).unwrap_or_else(|| current.to_owned());
@@ -62,7 +75,7 @@ pub(crate) fn entry(ui: &mut Ui, label: &str, icon: Option<&str>, selected: bool
         if let Some(icon) = icon {
             let square = Rect::from_min_size(pos2(left, rect.center().y - style::ICON / 2.0), vec2(style::ICON, style::ICON));
             icons::paint_ink(ui.painter(), square, icon, ink);
-            if ui.is_visible() {
+            if ui.is_visible() && !selected {
                 publish_rect(&format!("dialog:dropdown_icon:{icon}"), square);
             }
             left = square.right() + style::ICON_GAP;
@@ -100,8 +113,9 @@ fn choose(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str], extras:
     }
     let width = widget::available(ui);
     let current = shown.get(*selected).copied().unwrap_or("");
+    let current_icon = extras.icons.and_then(|icons| icons.get(*selected)).map(|option| option.1);
     let box_id = ui.make_persistent_id(("kit-dropdown", id));
-    let mut response = combo(ui, box_id, width, current);
+    let mut response = combo_with_icon(ui, box_id, width, current, current_icon);
     widget::publish_value(ui, &response);
     let row = widget::row_label(ui).to_owned();
     let menu = Menu { behaviour: PopupCloseBehavior::CloseOnClickOutside, width: Some(response.rect.width()), ..Menu::list(box_id.with("list")) };

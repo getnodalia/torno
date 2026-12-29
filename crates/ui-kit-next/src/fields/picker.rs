@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! The searched and grouped picker for long lists, such as the models of an assistant.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use egui::{Context, Id, InnerResponse, Key, PopupCloseBehavior, Response, ScrollArea, Sense, Ui, vec2};
 use torno_theme::Tokens;
@@ -56,8 +56,8 @@ pub enum Picked {
 #[derive(Clone, Default)]
 struct State {
     filter: String,
-    /// The groups open by hand, once one has been folded.
-    by_hand: Option<BTreeSet<String>>,
+    /// Per-group open/folded overrides toggled by hand.
+    overrides: BTreeMap<String, bool>,
     focused: bool,
     size: Option<egui::Vec2>,
 }
@@ -105,16 +105,9 @@ fn lines<'a>(p: &SearchPicker<'a>, state: &State) -> Vec<Line<'a>> {
         }
     }
     let named = groups.iter().filter(|(group, _)| group.is_some()).count();
-    let open: Option<HashSet<&str>> = match &state.by_hand {
-        Some(by_hand) => Some(by_hand.iter().map(String::as_str).collect()),
-        None if !needle.is_empty() => None,
-        None => {
-            let current = p.choices.iter().find(|choice| choice.value == p.current_value).and_then(group_of);
-            let wanted: HashSet<&str> = p.open_group.into_iter().chain(current).collect();
-            let present = groups.iter().any(|(group, _)| group.is_some_and(|group| wanted.contains(group)));
-            present.then_some(wanted)
-        }
-    };
+    let current = p.choices.iter().find(|choice| choice.value == p.current_value).and_then(group_of);
+    let wanted: HashSet<&str> = p.open_group.into_iter().chain(current).collect();
+    let has_wanted = groups.iter().any(|(group, _)| group.is_some_and(|group| wanted.contains(group)));
     let mut lines = Vec::new();
     if offers_custom(p, state.filter.trim()) {
         lines.push(Line::Heading(torno_ui_text::tr("ui.agent_chat_custom_heading")));
@@ -126,7 +119,13 @@ fn lines<'a>(p: &SearchPicker<'a>, state: &State) -> Vec<Line<'a>> {
         }
         match group {
             Some(name) if named > 1 => {
-                let shown = open.as_ref().is_none_or(|open| open.contains(name));
+                let shown = if !needle.is_empty() {
+                    state.overrides.get(*name).copied().unwrap_or(true)
+                } else if let Some(&manual) = state.overrides.get(*name) {
+                    manual
+                } else {
+                    !has_wanted || wanted.contains(name)
+                };
                 lines.push(Line::Fold { name, count: list.len(), open: shown });
                 if !shown {
                     continue;
@@ -168,13 +167,13 @@ fn list_size(ui: &Ui, ctx: &Context, p: &SearchPicker<'_>, rows: usize, box_widt
     let words = widget::unwrapped(ui, longest, font, t.form_ink).size().x + 2.0 * t.space_16;
     let least = box_width.max(t.form_card_width);
     let width = words.ceil().max(least).min(WIDEST_STEPS * t.space_24).min(window.width() - 2.0 * t.space_24);
-    let rows = if rows == 0 { EMPTY_ROWS } else { rows };
+    let rows = rows.max(EMPTY_ROWS);
     let natural = rows as f32 * t.control_height;
     let height = natural.min(TALLEST_STEPS * t.space_24).min(window.height() - 4.0 * t.space_24);
     vec2(crate::dimension(width), crate::dimension(height))
 }
 
-fn line_row(ui: &mut Ui, p: &SearchPicker<'_>, state: &mut State, line: &Line<'_>, open: &[&str]) -> Option<Picked> {
+fn line_row(ui: &mut Ui, p: &SearchPicker<'_>, state: &mut State, line: &Line<'_>, search: Id) -> Option<Picked> {
     let t = Tokens::get();
     let handles = p.handles;
     match line {
@@ -207,11 +206,8 @@ fn line_row(ui: &mut Ui, p: &SearchPicker<'_>, state: &mut State, line: &Line<'_
                 publish_both(&format!("{handles}:group:{name}"), rect);
             }
             if response.clicked() {
-                let mut now: BTreeSet<String> = open.iter().map(|name| (*name).to_owned()).collect();
-                if !now.remove(*name) {
-                    now.insert((*name).to_owned());
-                }
-                state.by_hand = Some(now);
+                state.overrides.insert((*name).to_owned(), !*shown);
+                ui.memory_mut(|m| m.request_focus(search));
             }
             response.on_backed_text(torno_ui_text::format("ui.agent_chat_provider_models", &[("count", &count.to_string())]));
             None
@@ -249,7 +245,6 @@ fn contents(ui: &mut Ui, p: &SearchPicker<'_>, trigger: &Response, state_id: Id,
     let size = state.size.unwrap_or_default();
     ui.set_width(size.x);
     let search = state_id.with("search");
-    let before = state.filter.clone();
     let found = searching(ui, search, &mut state.filter, p.hint, size.x, Ground::Input, Some(SEARCH_LIMIT));
     if !state.focused {
         found.request_focus();
@@ -258,17 +253,7 @@ fn contents(ui: &mut Ui, p: &SearchPicker<'_>, trigger: &Response, state_id: Id,
     if ui.is_visible() {
         publish_both(&format!("{}:search", p.handles), found.rect);
     }
-    if state.filter != before {
-        state.by_hand = None;
-    }
     let lines = lines(p, state);
-    let open: Vec<&str> = lines
-        .iter()
-        .filter_map(|line| match line {
-            Line::Fold { name, open: true, .. } => Some(*name),
-            _ => None,
-        })
-        .collect();
     let mut picked = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().max_height(size.y).min_scrolled_height(size.y).auto_shrink([false, false]).show_rows(
@@ -277,7 +262,7 @@ fn contents(ui: &mut Ui, p: &SearchPicker<'_>, trigger: &Response, state_id: Id,
         lines.len(),
         |ui, shown| {
             for line in lines.get(shown).unwrap_or_default() {
-                picked = line_row(ui, p, state, line, &open).or(picked.take());
+                picked = line_row(ui, p, state, line, search).or(picked.take());
             }
         },
     );

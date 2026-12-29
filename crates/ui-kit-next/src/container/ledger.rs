@@ -24,6 +24,12 @@ struct Raises {
     overflow: bool,
 }
 
+#[derive(Clone)]
+struct ReservedEscape {
+    pass: u64,
+    event: Event,
+}
+
 fn key(ctx: &Context, what: &str) -> Id {
     Id::unique("torno-kit/ledger").with((ctx.viewport_id(), what))
 }
@@ -33,12 +39,12 @@ pub(super) fn modal_opened(ctx: &Context) {
     // The keys are made before the locks: making one asks the context for the viewport.
     let (pass, modal, escape) = (ctx.cumulative_pass_nr(), key(ctx, "modal"), key(ctx, "escape"));
     ctx.data_mut(|d| d.insert_temp(modal, pass));
-    let reserved: Option<u64> = ctx.data(|d| d.get_temp(escape));
-    if reserved == Some(pass) {
-        ctx.data_mut(|d| d.remove::<u64>(escape));
-        ctx.input_mut(|i| {
-            i.events.push(Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
-        });
+    let reserved: Option<ReservedEscape> = ctx.data(|d| d.get_temp(escape));
+    if let Some(reserved) = reserved
+        && reserved.pass == pass
+    {
+        ctx.data_mut(|d| d.remove::<ReservedEscape>(escape));
+        ctx.input_mut(|i| i.events.push(reserved.event));
     }
 }
 
@@ -134,16 +140,23 @@ impl Container {
     }
 
     /// Takes a plain Escape for the host and says whether it did. Not while a modal is up; a
-    /// modal that opens later in the same pass gets it back.
+    /// modal that opens later in the same pass gets it back verbatim.
     pub fn reserve_host_escape(ctx: &Context) -> bool {
         if Self::modal_input_blocked(ctx) {
             return false;
         }
-        let taken = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
-        if taken {
+        let taken = ctx.input_mut(|i| {
+            let pos = i.events.iter().position(
+                |event| matches!(event, Event::Key { key: Key::Escape, pressed: true, modifiers, .. } if modifiers.matches_exact(Modifiers::NONE)),
+            );
+            pos.map(|idx| i.events.remove(idx))
+        });
+        if let Some(event) = taken {
             let (at, pass) = (key(ctx, "escape"), ctx.cumulative_pass_nr());
-            ctx.data_mut(|d| d.insert_temp(at, pass));
+            ctx.data_mut(|d| d.insert_temp(at, ReservedEscape { pass, event }));
+            true
+        } else {
+            false
         }
-        taken
     }
 }

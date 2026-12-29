@@ -93,12 +93,14 @@ pub fn settings_plugin_card_with_actions<R>(
     let container = Container::new(ui.ctx(), Surface::Navigation);
     let frame = container.frame(ui.ctx(), t.control_fill, Side::Left).stroke(Stroke::NONE).corner_radius(t.radius_lg).inner_margin(t.space_12);
     container.show_frame(ui, frame, ui.max_rect(), |ui| {
-        ui.set_min_width(dimension(ui.available_width()));
-        if !*enabled {
-            ui.multiply_opacity(FADED);
-        }
-        let controls = paint_face(ui, &content, enabled, labels);
-        let extra = host_actions(ui);
-        (controls, extra)
+        crate::widget::in_owned_card(ui, |ui| {
+            ui.set_min_width(dimension(ui.available_width()));
+            if !*enabled {
+                ui.multiply_opacity(FADED);
+            }
+            let controls = paint_face(ui, &content, enabled, labels);
+            let extra = host_actions(ui);
+            (controls, extra)
+        })
     })
 }

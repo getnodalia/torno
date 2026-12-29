@@ -10,7 +10,7 @@ use torno_theme::Tokens;
 use torno_ui_registry::publish_target;
 
 use crate::menu::Item;
-use crate::{Icon, style, widget};
+use crate::{style, widget};
 
 /// The outer radius of the ring.
 pub const RADIAL_RADIUS: f32 = 150.0;
@@ -168,9 +168,11 @@ pub fn radial_menu(ui: &mut Ui, center: Pos2, items: &[Item], hot: Option<usize>
         }
         paint_sector(&painter, sector, fill, outline);
         let at = center + polar(middle(k)) * CONTENT;
-        let icon = Rect::from_center_size(at - vec2(0.0, style::ICON_GAP + 4.0), Vec2::splat(nodalia_theme::size::ICON_LARGE));
+        let icon = Rect::from_center_size(at - vec2(0.0, style::ICON_GAP + 4.0), Vec2::splat(t.space_24));
         let shown = torno_ui_text::tr_label(&item.label);
-        Icon::from(&item.icon).paint(&painter, icon, 1.0);
+        if !item.icon.is_empty() {
+            crate::icons::paint_accented(&painter, icon, &item.icon, torno_theme::TabAccent::current_icon_accent(ui.ctx()), 1.0);
+        }
         let words = widget::line(ui, shown, font.clone(), ink, LABEL_WIDTH);
         painter.galley(pos2(at.x - words.size().x / 2.0, at.y + 4.0), words, ink);
         let target = Rect::from_center_size(at, vec2(LABEL_WIDTH, 40.0));

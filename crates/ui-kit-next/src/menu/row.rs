@@ -149,7 +149,14 @@ impl<'a> MenuItem<'a> {
         } else if tick_in_column {
             icons::paint_ink(painter, square, "ndl:check", ink);
         } else if !self.icon.is_blank() {
-            self.icon.paint(painter, square, if enabled { 1.0 } else { DISABLED_PICTURE });
+            let opacity = if enabled { 1.0 } else { DISABLED_PICTURE };
+            if self.danger
+                && let crate::Icon::Kit(name) = self.icon
+            {
+                icons::paint_danger(painter, square, name, opacity);
+            } else {
+                self.icon.paint(painter, square, opacity);
+            }
         }
         let mut end = rect.right() - t.space_8 - dimension(trailing);
         let small = nodalia_theme::size::ICON_SMALL;

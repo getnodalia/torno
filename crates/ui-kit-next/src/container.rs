@@ -18,8 +18,8 @@ use egui::containers::menu::SubMenu;
 use egui::epaint::{Shadow, Shape};
 use egui::layers::ShapeIdx;
 use egui::{
-    Align2, CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Margin, Order, Painter, Panel, Pos2, Rect, Stroke, StrokeKind,
-    Ui, WidgetText, vec2,
+    Align2, CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Order, Painter, Panel, Pos2, Rect, Stroke, StrokeKind, Ui,
+    WidgetText, vec2,
 };
 use torno_theme::{BorderRole, Tokens};
 
@@ -182,14 +182,10 @@ impl Container {
         dressed
     }
 
-    /// The frame of a panel along a window edge; floating, it keeps a gap round itself.
+    /// The zero-margin flat frame of an edge or viewport strip filled with `fill`.
     pub fn edge_frame(self, fill: Color32) -> Frame {
-        let t = Tokens::get();
-        let mut frame = self.dress(Frame::new().fill(fill).inner_margin(t.space_8), Side::Left);
-        if self.floating() {
-            frame.outer_margin = Margin::same(whole(self.gap()));
-        }
-        frame
+        let _ = self;
+        Frame::new().fill(fill)
     }
 
     /// egui's popup frame, outlined in the theme's primary border colour.

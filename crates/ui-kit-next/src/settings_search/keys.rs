@@ -124,19 +124,23 @@ pub fn set_reveal(ctx: &Context, reveal: Option<Reveal>) {
 /// Scrolls to and marks the opened result, if this is it.
 pub fn follow(ui: &Ui, label: &str, rect: Rect) {
     let marked = state(ui.ctx(), |s| {
-        let frame = s.frame.as_ref()?;
         let reveal = s.reveal.as_ref()?;
         if reveal.expired() {
             s.reveal = None;
             return None;
         }
+        if let Some(frame) = &s.frame
+            && (reveal.page != frame.page || reveal.prefix != frame.prefix)
+        {
+            return None;
+        }
         let same = words::fold(&reveal.label) == words::fold(label) || words::fold(&reveal.label) == words::fold(&shown_label(label));
-        if reveal.page != frame.page || reveal.prefix != frame.prefix || !same {
+        if !same {
             return None;
         }
         let scroll = s.reveal_scrolls > 0;
         s.reveal_scrolls = s.reveal_scrolls.saturating_sub(1);
-        Some((frame.prefix.clone(), scroll, reveal.until - now()))
+        Some((reveal.prefix.clone(), scroll, reveal.until - now()))
     });
     if let Some((prefix, scroll, left)) = marked {
         if scroll {

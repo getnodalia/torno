@@ -468,8 +468,9 @@ pub fn theme_option_notice(ui: &mut Ui, id: &str, message: &str, dismiss_label: 
 
         if width >= theirs + words.min(t.form_label_width) {
             ui.horizontal_top(|ui| {
-                let left = dimension(ui.available_width() - theirs);
-                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.x = t.space_8;
+                let left = dimension(width - theirs);
+                ui.allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down_justified(Align::Min), |ui| {
                     ui.set_width(left);
                     text(ui, message, Text::Hint(id));
                 });
@@ -481,7 +482,11 @@ pub fn theme_option_notice(ui: &mut Ui, id: &str, message: &str, dismiss_label: 
                 ui.set_width(width);
                 ui.style_mut().wrap_mode = Some(TextWrapMode::Wrap);
                 text(ui, message, Text::Hint(id));
-                ui.horizontal_wrapped(draw_actions).inner
+                ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_max_width(width);
+                    ui.horizontal_wrapped(draw_actions).inner
+                })
+                .inner
             })
             .inner
         }

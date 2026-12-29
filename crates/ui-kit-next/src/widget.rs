@@ -73,6 +73,13 @@ pub(crate) fn remember(ui: &mut Ui, label: &str, rect: Rect) {
     }
 }
 
+/// Scopes `add` under an anonymous form-row tag so child controls inside a composite
+/// card do not register separate settings-search stops when the card owns the stop.
+pub(crate) fn in_owned_card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let info = egui::UiStackInfo::new(egui::UiKind::GenericArea).with_tag_value(ROW_TAG, RowTag { label: Arc::from(""), kind: RowKind::Form });
+    ui.scope_builder(egui::UiBuilder::new().ui_stack_info(info), add).inner
+}
+
 /// The names every value control of a form row is published under.
 pub(crate) fn publish_value(ui: &Ui, response: &Response) {
     let label = row_label(ui);

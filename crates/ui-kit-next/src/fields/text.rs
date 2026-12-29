@@ -126,7 +126,8 @@ pub(crate) fn text_box(ui: &mut Ui, value: &mut String, mut look: Look<'_>) -> T
     } else {
         TextEdit::singleline(value).align(Align2::LEFT_CENTER).clip_text(true)
     };
-    let desired = if multiline { crate::dimension(look.width) } else { (crate::dimension(look.width) - 2.0 * f32::from(inset)).max(0.0) };
+    let width = if ui.is_sizing_pass() { crate::dimension(look.width).min(t.form_label_width) } else { crate::dimension(look.width) };
+    let desired = if multiline { width } else { (width - 2.0 * f32::from(inset)).max(0.0) };
     edit = edit
         .id(id)
         .font(look.font.clone())
