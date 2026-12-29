@@ -1,5 +1,6 @@
-use super::*;
+use crate::prefs_window::*;
 use crate::test_support::{key, pointer};
+use crate::{Icon, settings_search};
 use torno_ui_registry as registry;
 
 #[derive(Clone, Debug, Default, PartialEq)]

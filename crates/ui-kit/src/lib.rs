@@ -6,29 +6,19 @@
 //! `Panel` owns card composition; rows own aligned label/control columns and retain egui focus.
 //! Geometry, typography and colours come from `torno_theme::Tokens`. See `docs/ui-kit.md`.
 
-// Modules already rewritten clean-room in `torno-ui-kit-next`.
+// All production modules are implemented clean-room in `torno-ui-kit-next` and re-exported here.
 pub use torno_ui_kit_next::{
-    _delegated::*, blur, cards, checks, container, frame, grid_tsv, icons, menu, preferences, recent_colors, ribbon_paint, settings_search, sphere,
-    text, theme_files, theme_options, type_face, view_compass,
+    _delegated::*, blur, cards, checks, container, frame, grid_tsv, icons, menu, panel, panel_host, preferences, prefs_window, recent_colors,
+    ribbon_paint, settings_search, sphere, start_page, text, theme_files, theme_options, type_face, view_compass,
 };
-use torno_ui_kit_next::{actions, metrics};
-
-// Remaining components not yet migrated to `torno-ui-kit-next`.
-pub mod panel;
-pub mod prefs_window;
-pub mod start_page;
-
-mod panel_host;
-
-pub use panel::{ComputeStatus, FeatureOptions, Panel, Part, WindowPage, panel_header_hover, within};
-pub use panel::{DialogButtons, Window};
-#[cfg(any(test, feature = "test-support"))]
-pub use panel::{collapsible_header, header};
-pub use panel_host::*;
 
 #[cfg(any(test, feature = "test-support"))]
 #[path = "gallery_tests.rs"]
 pub mod gallery;
+#[cfg(test)]
+mod panel_tests;
+#[cfg(test)]
+mod prefs_window_tests;
 #[cfg(test)]
 mod slider_tests;
 #[cfg(any(test, feature = "test-support"))]

@@ -36,11 +36,14 @@ pub mod menu;
 pub mod metrics;
 mod name_list;
 mod note;
+pub mod panel;
+pub mod panel_host;
 mod picture;
 pub mod preferences;
 mod preferences_assistant;
 mod preferences_layout;
 mod preferences_navigation;
+pub mod prefs_window;
 mod radial;
 pub mod recent_colors;
 pub mod reports;
@@ -53,6 +56,7 @@ pub mod settings_search;
 mod shortcuts;
 pub mod sphere;
 mod stages;
+pub mod start_page;
 mod status;
 pub mod style;
 mod suggestions;
@@ -115,6 +119,10 @@ pub use menu::{
 pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
 pub use name_list::{NameList, NameRow, name_list};
 pub use note::*;
+pub use panel::{ComputeStatus, DialogButtons, FeatureOptions, Panel, Part, Window, WindowPage, panel_header_hover, within};
+#[cfg(any(test, feature = "test-support"))]
+pub use panel::{collapsible_header, header};
+pub use panel_host::*;
 pub use picture::Icon;
 pub use preferences::*;
 pub use preferences_assistant::*;
@@ -200,6 +208,10 @@ pub mod _delegated {
     pub use super::metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
     pub use super::name_list::{NameList, NameRow, name_list};
     pub use super::note::*;
+    pub use super::panel::{ComputeStatus, DialogButtons, FeatureOptions, Panel, Part, Window, WindowPage, panel_header_hover, within};
+    #[cfg(any(test, feature = "test-support"))]
+    pub use super::panel::{collapsible_header, header};
+    pub use super::panel_host::*;
     pub use super::picture::Icon;
     pub use super::preferences::*;
     pub use super::preferences_assistant::*;
