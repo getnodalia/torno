@@ -1,22 +1,83 @@
-#!/usr/bin/env python3
-"""Contact sheet of svg/ in both themes at 16/20/26/64 px, resolving roles through palette.toml.
-usage: preview.py <design dir> <out.html>   (serve the design dir and open the html)"""
-import sys, glob, os, tomllib
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Standalone HTML contact sheet generator for icon masters in light and dark themes."""
+
+from __future__ import annotations
+
+import html
+import sys
+import tomllib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import icon_palette
-d, out = sys.argv[1], sys.argv[2]
-palette = tomllib.load(open(d + '/palette.toml', 'rb'))
-aliases = tomllib.load(open(d + '/aliases.toml', 'rb')).get('alias', {})
-def themed(svg, theme, icon, family, size):
-    _, accent = icon_palette.resolve(palette, aliases, icon)
-    return icon_palette.themed(svg, palette, theme, accent, namespace='preview-' + family + '-' + icon + '-' + theme + '-' + str(size))
-h = '<meta charset=utf-8><style>body{margin:0;font:10px sans-serif}.p{padding:8px}.light{background:#f6f7f9;color:#262a32}.dark{background:#272b34;color:#dee2e8}.c{display:inline-block;width:92px;text-align:center;margin:3px 2px;vertical-align:top}.s{display:flex;gap:6px;justify-content:center;align-items:center;margin-top:2px}h3{margin:4px}</style>'
-for theme in ('light', 'dark'):
-    for fam in sorted(os.listdir(d + '/svg')):
-        h += '<div class="p %s"><h3>%s - %s</h3>' % (theme, fam, theme)
-        for f in sorted(glob.glob('%s/svg/%s/*.svg' % (d, fam))):
-            svg, icon = open(f, encoding='utf-8').read(), os.path.basename(f)[:-4]
-            h += '<div class=c>'
-            h += '<div style="width:64px;height:64px;margin:auto">%s</div>' % themed(svg, theme, icon, fam, 64).replace('<svg ', '<svg width=64 height=64 ', 1)
-            h += '<div class=s>' + ''.join('<span style="width:%dpx;height:%dpx;display:inline-block">%s</span>' % (s, s, themed(svg, theme, icon, fam, s).replace('<svg ', '<svg width=%d height=%d ' % (s, s), 1)) for s in (16, 20, 26)) + '</div>' + icon + '</div>'
-        h += '</div>'
-open(out, 'w', encoding='utf-8').write(h)
+
+_THUMB_SIZES: tuple[int, ...] = (16, 20, 26)
+
+
+def _sized_svg(svg: str, px: int) -> str:
+    return svg.replace("<svg ", f'<svg width="{px}" height="{px}" ', 1)
+
+
+def render_contact_sheet(design_dir: Path) -> str:
+    palette = tomllib.loads((design_dir / "palette.toml").read_text(encoding="utf-8"))
+    aliases_path = design_dir / "aliases.toml"
+    aliases = tomllib.loads(aliases_path.read_text(encoding="utf-8")).get("alias", {}) if aliases_path.is_file() else {}
+
+    svg_root = design_dir / "svg"
+    families = sorted(p for p in svg_root.iterdir() if p.is_dir()) if svg_root.is_dir() else []
+
+    bands: list[str] = []
+    for theme, bg, fg in (("light", "#f6f7f9", "#262a32"), ("dark", "#272b34", "#dee2e8")):
+        sections: list[str] = []
+        for fam_dir in families:
+            fam = fam_dir.name
+            cards: list[str] = []
+            for svg_file in sorted(fam_dir.glob("*.svg")):
+                icon = svg_file.stem
+                raw = svg_file.read_text(encoding="utf-8")
+                _, accent = icon_palette.resolve(palette, aliases, icon)
+                hero = _sized_svg(
+                    icon_palette.themed(raw, palette, theme, accent, namespace=f"preview-{fam}-{icon}-{theme}-64"),
+                    64,
+                )
+                thumbs = "".join(
+                    _sized_svg(
+                        icon_palette.themed(raw, palette, theme, accent, namespace=f"preview-{fam}-{icon}-{theme}-{sz}"),
+                        sz,
+                    )
+                    for sz in _THUMB_SIZES
+                )
+                cards.append(
+                    f'<div class="tile"><div class="hero">{hero}</div>'
+                    f'<div class="thumbs">{thumbs}</div>'
+                    f'<div class="name">{html.escape(icon)}</div></div>'
+                )
+            sections.append(f"<h3>{html.escape(fam)} - {theme}</h3><div class=\"grid\">{''.join(cards)}</div>")
+        bands.append(f'<section style="background:{bg};color:{fg};padding:16px">{"".join(sections)}</section>')
+
+    return (
+        "<!doctype html><meta charset=\"utf-8\"><title>Icon Preview</title>"
+        "<style>"
+        "body{margin:0;font:12px/1.4 system-ui,sans-serif}"
+        ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:12px;margin-bottom:20px}"
+        ".tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:8px;border-radius:6px}"
+        ".thumbs{display:flex;align-items:center;gap:6px}"
+        ".name{font-size:11px;word-break:break-all;text-align:center}"
+        "</style>"
+        + "".join(bands)
+    )
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 3:
+        sys.stderr.write("usage: preview.py <design_dir> <out.html>\n")
+        return 2
+    design_dir = Path(argv[1]).resolve()
+    out_path = Path(argv[2]).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(render_contact_sheet(design_dir), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

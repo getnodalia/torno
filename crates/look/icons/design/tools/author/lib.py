@@ -1,193 +1,606 @@
-import math, os, re, tomllib
-OUT=os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),'svg','model')
-PALETTE=tomllib.load(open(os.path.join(os.path.dirname(os.path.dirname(OUT)),'palette.toml'),'rb'))
-def source(role): return PALETTE['roles'][role].get('source', PALETTE['roles'][role]['light'])
-INK=source('ink'); GAP=source('gap'); GUIDE=source('guide')
-P1,P2,P3=(source('passive-'+str(i)) for i in (1,2,3))
-A1,A2,A3=(source('active-'+str(i)) for i in (1,2,3))
-OW=PALETTE['strokes']['geometry']; AW=PALETTE['strokes']['action']; NW=PALETTE['strokes']['navigation']
-R3=math.sqrt(3)
-def f(v):
-    s=('%.2f'%v).rstrip('0').rstrip('.')
-    return '0' if s in('-0','') else s
-def pts(ps): return ''.join(('M' if i==0 else 'L')+f(x)+' '+f(y) for i,(x,y) in enumerate(ps))
-def poly(ps, close=True): return pts(ps)+('Z' if close else '')
-def ell(cx,cy,rx,ry=None):
-    ry=rx if ry is None else ry
-    return 'M%s %sA%s %s 0 1 0 %s %sA%s %s 0 1 0 %s %sZ'%(f(cx-rx),f(cy),f(rx),f(ry),f(cx+rx),f(cy),f(rx),f(ry),f(cx-rx),f(cy))
-def arcpts(cx,cy,rx,ry,t0,t1):
-    """arc along ellipse from angle t0 to t1 (degrees, screen coords: 0=right, 90=down). returns path 'M..A..' """
-    a0,a1=math.radians(t0),math.radians(t1)
-    p0=(cx+rx*math.cos(a0),cy+ry*math.sin(a0)); p1=(cx+rx*math.cos(a1),cy+ry*math.sin(a1))
-    large=1 if abs(t1-t0)>180 else 0; sweep=1 if t1>t0 else 0
-    return 'M%s %sA%s %s 0 %d %d %s %s'%(f(p0[0]),f(p0[1]),f(rx),f(ry),large,sweep,f(p1[0]),f(p1[1]))
-def arcto(rx,ry,x,y,large=0,sweep=1): return 'A%s %s 0 %d %d %s %s'%(f(rx),f(ry),large,sweep,f(x),f(y))
-def ellarc(cx,cy,rx,ry,t0,t1): return arcpts(cx,cy,rx,ry,t0,t1)
-def rrect(x0,y0,x1,y1,r):
-    return ('M%s %sL%s %sA%s %s 0 0 1 %s %sL%s %sA%s %s 0 0 1 %s %sL%s %sA%s %s 0 0 1 %s %sL%s %sA%s %s 0 0 1 %s %sZ'%
-     (f(x0+r),f(y0),f(x1-r),f(y0),f(r),f(r),f(x1),f(y0+r),f(x1),f(y1-r),f(r),f(r),f(x1-r),f(y1),f(x0+r),f(y1),f(r),f(r),f(x0),f(y1-r),f(x0),f(y0+r),f(r),f(r),f(x0+r),f(y0)))
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""SVG authoring primitives, 30-degree isometric projection, and bounding-box helpers for 64x64 icons."""
 
-def arc_samples(d,n=24):
-    """points along every elliptical arc (rotation 0) of a path, so a bounding box sees the curve and not only its ends"""
-    pts=[]; cur=(0.0,0.0)
-    for c,a in re.findall(r'([MLCQAZ])([^MLCQAZ]*)',d):
-        v=[float(x) for x in a.split()]
-        if c=='Z' or not v: continue
-        if c in 'ML':
-            cur=(v[-2],v[-1])
-        elif c in 'CQ':
-            cur=(v[-2],v[-1])
-        elif c=='A':
-            for i in range(0,len(v),7):
-                rx,ry,_,large,sweep,x2,y2=v[i:i+7]; x1,y1=cur
-                dx,dy=(x1-x2)/2,(y1-y2)/2
-                lam=dx*dx/(rx*rx)+dy*dy/(ry*ry)
-                if lam>1: rx*=math.sqrt(lam); ry*=math.sqrt(lam)
-                num=rx*rx*ry*ry-rx*rx*dy*dy-ry*ry*dx*dx; den=rx*rx*dy*dy+ry*ry*dx*dx
-                co=math.sqrt(max(num/den,0)) if den else 0
-                if large==sweep: co=-co
-                cxp,cyp=co*rx*dy/ry,-co*ry*dx/rx
-                cx,cy=cxp+(x1+x2)/2,cyp+(y1+y2)/2
-                t1=math.atan2((dy-cyp)/ry,(dx-cxp)/rx); t2=math.atan2((-dy-cyp)/ry,(-dx-cxp)/rx)
-                dt=t2-t1
-                if sweep and dt<0: dt+=2*math.pi
-                if not sweep and dt>0: dt-=2*math.pi
-                for k in range(n+1):
-                    t=t1+dt*k/n; pts.append((cx+rx*math.cos(t),cy+ry*math.sin(t)))
-                cur=(x2,y2)
-    return pts
+from __future__ import annotations
+
+import math
+import re
+import tomllib
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+_DESIGN = Path(__file__).resolve().parent.parent.parent
+OUT = str(_DESIGN / "svg" / "model")
+PALETTE: dict = tomllib.loads((_DESIGN / "palette.toml").read_text(encoding="utf-8"))
+
+
+def source(role: str) -> str:
+    """Return the master SVG source hex colour for a semantic role."""
+    spec = PALETTE["roles"][role]
+    return spec.get("source", spec["light"])
+
+
+INK: str = source("ink")
+GAP: str = source("gap")
+GUIDE: str = source("guide")
+P1: str = source("passive-1")
+P2: str = source("passive-2")
+P3: str = source("passive-3")
+A1: str = source("active-1")
+A2: str = source("active-2")
+A3: str = source("active-3")
+
+OW: float = float(PALETTE["strokes"]["geometry"])
+AW: float = float(PALETTE["strokes"]["action"])
+NW: float = float(PALETTE["strokes"]["navigation"])
+R3: float = math.sqrt(3.0)
+
+_ACTIVE_SOURCES: tuple[str, ...] = (GAP, A1, A2, A3)
+_TOKEN_RE = re.compile(r"[MLCQAZ]|-?(?:\d+\.\d+|\d+|\.\d+)")
+_PATH_D_ATTR_RE = re.compile(r'\bd="([^"]+)"')
+_CIRCLE_RE = re.compile(r'<circle\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"[^>]*\br="([^"]+)"')
+_STROKE_W_RE = re.compile(r'\bstroke-width="([^"]+)"')
+
+
+def f(v: float) -> str:
+    """Format a coordinate to at most 2 decimal places without trailing zeros or '-0'."""
+    s = f"{float(v):.2f}".rstrip("0").rstrip(".")
+    return "0" if s in ("", "-0") else s
+
+
+def pts(ps: Iterable[tuple[float, float]]) -> str:
+    """Build an open `M x y L x y ...` SVG path string from 2D points."""
+    parts: list[str] = []
+    for idx, (x, y) in enumerate(ps):
+        cmd = "M" if idx == 0 else "L"
+        parts.append(f"{cmd}{f(x)} {f(y)}")
+    return "".join(parts)
+
+
+def poly(ps: Iterable[tuple[float, float]], close: bool = True) -> str:
+    """Build a polygon path string, optionally closed with `Z`."""
+    d = pts(ps)
+    return f"{d}Z" if close and d else d
+
+
+def ell(cx: float, cy: float, rx: float, ry: float | None = None) -> str:
+    """Build a closed ellipse path centered at `(cx, cy)` using two 180-degree arcs."""
+    ry_val = rx if ry is None else ry
+    return (
+        f"M{f(cx - rx)} {f(cy)}"
+        f"A{f(rx)} {f(ry_val)} 0 1 0 {f(cx + rx)} {f(cy)}"
+        f"A{f(rx)} {f(ry_val)} 0 1 0 {f(cx - rx)} {f(cy)}Z"
+    )
+
+
+def arcpts(cx: float, cy: float, rx: float, ry: float, t0: float, t1: float) -> str:
+    """Build an open elliptical arc path from angle `t0` to `t1` degrees (0=right, 90=down)."""
+    a0 = math.radians(t0)
+    a1 = math.radians(t1)
+    x0 = cx + rx * math.cos(a0)
+    y0 = cy + ry * math.sin(a0)
+    x1 = cx + rx * math.cos(a1)
+    y1 = cy + ry * math.sin(a1)
+    large = 1 if abs(t1 - t0) > 180.0 else 0
+    sweep = 1 if t1 > t0 else 0
+    return f"M{f(x0)} {f(y0)}A{f(rx)} {f(ry)} 0 {large} {sweep} {f(x1)} {f(y1)}"
+
+
+ellarc = arcpts
+
+
+def arcto(rx: float, ry: float, x: float, y: float, large: int = 0, sweep: int = 1) -> str:
+    """Return a zero-rotation SVG `A` command segment."""
+    return f"A{f(rx)} {f(ry)} 0 {int(large)} {int(sweep)} {f(x)} {f(y)}"
+
+
+def rrect(x0: float, y0: float, x1: float, y1: float, r: float) -> str:
+    """Build a closed rounded-rectangle path."""
+    rr = max(0.0, min(float(r), abs(x1 - x0) * 0.5, abs(y1 - y0) * 0.5))
+    return (
+        f"M{f(x0 + rr)} {f(y0)}"
+        f"L{f(x1 - rr)} {f(y0)}"
+        f"{arcto(rr, rr, x1, y0 + rr, 0, 1)}"
+        f"L{f(x1)} {f(y1 - rr)}"
+        f"{arcto(rr, rr, x1 - rr, y1, 0, 1)}"
+        f"L{f(x0 + rr)} {f(y1)}"
+        f"{arcto(rr, rr, x0, y1 - rr, 0, 1)}"
+        f"L{f(x0)} {f(y0 + rr)}"
+        f"{arcto(rr, rr, x0 + rr, y0, 0, 1)}Z"
+    )
+
+
+def _sample_svg_arc(
+    x0: float, y0: float, rx: float, ry: float, large: int, sweep: int, x1: float, y1: float, n: int
+) -> list[tuple[float, float]]:
+    if rx == 0.0 or ry == 0.0 or (x0 == x1 and y0 == y1):
+        return [(x0, y0), (x1, y1)]
+    rx = abs(rx)
+    ry = abs(ry)
+    dx2 = (x0 - x1) * 0.5
+    dy2 = (y0 - y1) * 0.5
+    lam = (dx2 * dx2) / (rx * rx) + (dy2 * dy2) / (ry * ry)
+    if lam > 1.0:
+        s = math.sqrt(lam)
+        rx *= s
+        ry *= s
+    num = max(0.0, rx * rx * ry * ry - rx * rx * dy2 * dy2 - ry * ry * dx2 * dx2)
+    den = rx * rx * dy2 * dy2 + ry * ry * dx2 * dx2
+    coef = math.sqrt(num / den) if den > 1e-12 else 0.0
+    if large == sweep:
+        coef = -coef
+    cxp = coef * (rx * dy2 / ry)
+    cyp = coef * (-ry * dx2 / rx)
+    cx = cxp + (x0 + x1) * 0.5
+    cy = cyp + (y0 + y1) * 0.5
+
+    def vec_angle(ux: float, uy: float, vx: float, vy: float) -> float:
+        dot = ux * vx + uy * vy
+        mag = math.hypot(ux, uy) * math.hypot(vx, vy)
+        if mag <= 1e-12:
+            return 0.0
+        ang = math.acos(max(-1.0, min(1.0, dot / mag)))
+        return -ang if (ux * vy - uy * vx) < 0.0 else ang
+
+    ux = (dx2 - cxp) / rx
+    uy = (dy2 - cyp) / ry
+    vx = (-dx2 - cxp) / rx
+    vy = (-dy2 - cyp) / ry
+    theta1 = vec_angle(1.0, 0.0, ux, uy)
+    dtheta = vec_angle(ux, uy, vx, vy)
+    if sweep == 0 and dtheta > 0.0:
+        dtheta -= 2.0 * math.pi
+    elif sweep == 1 and dtheta < 0.0:
+        dtheta += 2.0 * math.pi
+
+    out: list[tuple[float, float]] = []
+    steps = max(1, int(n))
+    for i in range(steps + 1):
+        t = theta1 + dtheta * (i / steps)
+        out.append((cx + rx * math.cos(t), cy + ry * math.sin(t)))
+    return out
+
+
+def arc_samples(d: str, n: int = 24) -> list[tuple[float, float]]:
+    """Sample `n + 1` points along every zero-rotation elliptical `A` segment in path `d`."""
+    tokens = _TOKEN_RE.findall(d)
+    samples: list[tuple[float, float]] = []
+    cx = cy = sx = sy = 0.0
+    i = 0
+    cmd = ""
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in "MLCQAZ":
+            cmd = tok
+            i += 1
+            if cmd == "Z":
+                cx, cy = sx, sy
+            continue
+        if cmd == "M":
+            cx, cy = float(tokens[i]), float(tokens[i + 1])
+            sx, sy = cx, cy
+            cmd = "L"
+            i += 2
+        elif cmd == "L":
+            cx, cy = float(tokens[i]), float(tokens[i + 1])
+            i += 2
+        elif cmd == "Q":
+            cx, cy = float(tokens[i + 2]), float(tokens[i + 3])
+            i += 4
+        elif cmd == "C":
+            cx, cy = float(tokens[i + 4]), float(tokens[i + 5])
+            i += 6
+        elif cmd == "A":
+            rx = float(tokens[i])
+            ry = float(tokens[i + 1])
+            large = int(float(tokens[i + 3]))
+            sweep = int(float(tokens[i + 4]))
+            nx = float(tokens[i + 5])
+            ny = float(tokens[i + 6])
+            samples.extend(_sample_svg_arc(cx, cy, rx, ry, large, sweep, nx, ny, n))
+            cx, cy = nx, ny
+            i += 7
+        else:
+            i += 1
+    return samples
+
+
+def _path_points(d: str) -> list[tuple[float, float]]:
+    tokens = _TOKEN_RE.findall(d)
+    out: list[tuple[float, float]] = []
+    i = 0
+    cmd = ""
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in "MLCQAZ":
+            cmd = tok
+            i += 1
+            continue
+        if cmd in ("M", "L"):
+            out.append((float(tokens[i]), float(tokens[i + 1])))
+            if cmd == "M":
+                cmd = "L"
+            i += 2
+        elif cmd == "Q":
+            out.append((float(tokens[i]), float(tokens[i + 1])))
+            out.append((float(tokens[i + 2]), float(tokens[i + 3])))
+            i += 4
+        elif cmd == "C":
+            out.append((float(tokens[i]), float(tokens[i + 1])))
+            out.append((float(tokens[i + 2]), float(tokens[i + 3])))
+            out.append((float(tokens[i + 4]), float(tokens[i + 5])))
+            i += 6
+        elif cmd == "A":
+            out.append((float(tokens[i + 5]), float(tokens[i + 6])))
+            i += 7
+        else:
+            i += 1
+    out.extend(arc_samples(d))
+    return out
+
+
+def _translate_path(d: str, dx: float, dy: float) -> str:
+    tokens = _TOKEN_RE.findall(d)
+    out: list[str] = []
+    i = 0
+    cmd = ""
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok in "MLCQAZ":
+            cmd = tok
+            if cmd == "Z":
+                out.append("Z")
+            i += 1
+            continue
+        if cmd == "M":
+            out.append(f"M{f(float(tokens[i]) + dx)} {f(float(tokens[i + 1]) + dy)}")
+            cmd = "L"
+            i += 2
+        elif cmd == "L":
+            out.append(f"L{f(float(tokens[i]) + dx)} {f(float(tokens[i + 1]) + dy)}")
+            i += 2
+        elif cmd == "Q":
+            out.append(
+                f"Q{f(float(tokens[i]) + dx)} {f(float(tokens[i + 1]) + dy)} "
+                f"{f(float(tokens[i + 2]) + dx)} {f(float(tokens[i + 3]) + dy)}"
+            )
+            i += 4
+        elif cmd == "C":
+            out.append(
+                f"C{f(float(tokens[i]) + dx)} {f(float(tokens[i + 1]) + dy)} "
+                f"{f(float(tokens[i + 2]) + dx)} {f(float(tokens[i + 3]) + dy)} "
+                f"{f(float(tokens[i + 4]) + dx)} {f(float(tokens[i + 5]) + dy)}"
+            )
+            i += 6
+        elif cmd == "A":
+            out.append(
+                f"A{f(float(tokens[i]))} {f(float(tokens[i + 1]))} {f(float(tokens[i + 2]))} "
+                f"{int(float(tokens[i + 3]))} {int(float(tokens[i + 4]))} "
+                f"{f(float(tokens[i + 5]) + dx)} {f(float(tokens[i + 6]) + dy)}"
+            )
+            i += 7
+        else:
+            i += 1
+    return "".join(out)
+
 
 class Icon:
-    def __init__(s,name,title=None):
-        s.name=name; s.title=title or name.replace('_',' ').title(); s.els=[]; s.fam='model'
-    def fill(s,d,c,rule=None):
-        s.els.append('<path d="%s" fill="%s"%s/>'%(d,c,' fill-rule="evenodd"' if rule else '')); return s
-    def stroke(s,d,c=INK,w=OW,fill=None,rule=None,dash=None):
-        if dash and c not in (GAP,A1,A2,A3): c=GUIDE
-        s.els.append('<path d="%s" fill="%s" stroke="%s" stroke-width="%s" stroke-linejoin="round" stroke-linecap="round"%s%s/>'%(d,fill or 'none',c,f(w),' stroke-dasharray="%s"'%dash if dash else '',' fill-rule="evenodd"' if rule else '')); return s
-    def dot(s,x,y,r,c):
-        s.els.append('<circle cx="%s" cy="%s" r="%s" fill="%s"/>'%(f(x),f(y),f(r),c)); return s
-    def ring(s,x,y,r,c=INK,w=OW,fill=None):
-        s.els.append('<circle cx="%s" cy="%s" r="%s" fill="%s" stroke="%s" stroke-width="%s" stroke-linejoin="round" stroke-linecap="round"/>'%(f(x),f(y),f(r),fill or 'none',c,f(w))); return s
-    def clip_begin(s,cid,d):
-        s.els.append('<defs><clipPath id="%s"><path d="%s" fill="none"/></clipPath></defs>'%(cid,d)); s.els.append('<g clip-path="url(#%s)">'%cid); return s
-    def clip_end(s):
-        s.els.append('</g>'); return s
-    def recenter(s):
-        """move the finished drawing so the box around all its path points (and strokes) is centred on (32, 32); exact for polygons and lines"""
-        def walk(d,fn):
-            out=[]
-            for c,a in re.findall(r'([MLCQAZ])([^MLCQAZ]*)',d):
-                v=a.split(); 
-                if c=='Z' or not v: out.append(c); continue
-                if c=='A':
-                    for i in range(0,len(v),7): v[i+5],v[i+6]=fn(float(v[i+5]),float(v[i+6]))
-                else:
-                    for i in range(0,len(v),2): v[i],v[i+1]=fn(float(v[i]),float(v[i+1]))
-                out.append(c+' '.join(f(float(x)) if not isinstance(x,str) else x for x in v))
-            return ''.join(out)
-        xs=[];ys=[]
-        for e in s.els:
-            hw=0
-            m=re.search(r'stroke-width="([\d.]+)"',e)
-            if m and 'stroke="none"' not in e and ' stroke="' in e: hw=float(m.group(1))/2
-            d=re.search(r' d="([^"]+)"',e)
-            if d:
-                def grab(x,y): xs.extend((x-hw,x+hw)); ys.extend((y-hw,y+hw)); return x,y
-                walk(d.group(1),grab)
-                for px,py in arc_samples(d.group(1)): xs.extend((px-hw,px+hw)); ys.extend((py-hw,py+hw))
-            c=re.search(r'cx="([-\d.]+)" cy="([-\d.]+)" r="([\d.]+)"',e)
-            if c: x,y,r=map(float,c.groups()); xs.extend((x-r-hw,x+r+hw)); ys.extend((y-r-hw,y+r+hw))
-        dx=32-(min(xs)+max(xs))/2; dy=32-(min(ys)+max(ys))/2
-        mv=lambda x,y:(x+dx,y+dy)
-        new=[]
-        for e in s.els:
-            e=re.sub(r' d="([^"]+)"',lambda m:' d="%s"'%walk(m.group(1),mv),e)
-            e=re.sub(r'cx="([-\d.]+)" cy="([-\d.]+)"',lambda m:'cx="%s" cy="%s"'%(f(float(m.group(1))+dx),f(float(m.group(2))+dy)),e)
-            new.append(e)
-        s.els=new; return s
-    def write(s,fam='model'):
-        d=os.path.join(os.path.dirname(OUT),fam); os.makedirs(d,exist_ok=True)
-        body='\n'.join('  '+e for e in s.els)
-        open(os.path.join(d,s.name+'.svg'),'w').write('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n  <title>%s</title>\n%s\n</svg>\n'%(s.title,body))
+    """Fluent builder for a 64x64 master SVG icon."""
 
-# ---- isometric helpers ----
+    def __init__(self, name: str, title: str | None = None) -> None:
+        self.name = name
+        self.title = name.replace("_", " ").title() if title is None else title
+        self.els: list[str] = []
+        self.fam = "model"
+
+    def fill(self, d: str, c: str, rule: str | bool | None = None) -> Icon:
+        extra = ' fill-rule="evenodd"' if rule else ""
+        self.els.append(f'<path d="{d}" fill="{c}"{extra}/>')
+        return self
+
+    def stroke(
+        self,
+        d: str,
+        c: str = INK,
+        w: float = OW,
+        fill: str | None = None,
+        rule: str | bool | None = None,
+        dash: str | None = None,
+    ) -> Icon:
+        colour = GUIDE if (dash and c not in _ACTIVE_SOURCES) else c
+        fill_attr = fill if fill is not None else "none"
+        attrs = [
+            f'd="{d}"',
+            f'fill="{fill_attr}"',
+            f'stroke="{colour}"',
+            f'stroke-width="{f(w)}"',
+            'stroke-linejoin="round"',
+            'stroke-linecap="round"',
+        ]
+        if dash:
+            attrs.append(f'stroke-dasharray="{dash}"')
+        if rule:
+            attrs.append('fill-rule="evenodd"')
+        self.els.append(f"<path {' '.join(attrs)}/>")
+        return self
+
+    def dot(self, x: float, y: float, r: float, c: str) -> Icon:
+        self.els.append(f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(r)}" fill="{c}"/>')
+        return self
+
+    def ring(self, x: float, y: float, r: float, c: str = INK, w: float = OW, fill: str | None = None) -> Icon:
+        fill_attr = fill if fill is not None else "none"
+        self.els.append(
+            f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(r)}" fill="{fill_attr}" stroke="{c}" '
+            f'stroke-width="{f(w)}" stroke-linejoin="round" stroke-linecap="round"/>'
+        )
+        return self
+
+    def clip_begin(self, cid: str, d: str) -> Icon:
+        self.els.append(f'<defs><clipPath id="{cid}"><path d="{d}" fill="none"/></clipPath></defs>')
+        self.els.append(f'<g clip-path="url(#{cid})">')
+        return self
+
+    def clip_end(self) -> Icon:
+        self.els.append("</g>")
+        return self
+
+    def recenter(self) -> Icon:
+        xs: list[float] = []
+        ys: list[float] = []
+        for el in self.els:
+            pad = 0.0
+            sw_match = _STROKE_W_RE.search(el)
+            if sw_match:
+                pad = float(sw_match.group(1)) * 0.5
+            d_match = _PATH_D_ATTR_RE.search(el)
+            if d_match:
+                for x, y in _path_points(d_match.group(1)):
+                    xs.extend((x - pad, x + pad))
+                    ys.extend((y - pad, y + pad))
+            c_match = _CIRCLE_RE.search(el)
+            if c_match:
+                cx, cy, r = float(c_match.group(1)), float(c_match.group(2)), float(c_match.group(3))
+                span = r + pad
+                xs.extend((cx - span, cx + span))
+                ys.extend((cy - span, cy + span))
+
+        if not xs or not ys:
+            return self
+
+        dx = 32.0 - (min(xs) + max(xs)) * 0.5
+        dy = 32.0 - (min(ys) + max(ys)) * 0.5
+        shifted: list[str] = []
+        for el in self.els:
+            el = _PATH_D_ATTR_RE.sub(lambda m: f'd="{_translate_path(m.group(1), dx, dy)}"', el)
+            el = re.sub(
+                r'(<circle\b[^>]*\bcx=")([^"]+)("[^>]*\bcy=")([^"]+)(")',
+                lambda m: f'{m.group(1)}{f(float(m.group(2)) + dx)}{m.group(3)}{f(float(m.group(4)) + dy)}{m.group(5)}',
+                el,
+            )
+            shifted.append(el)
+        self.els = shifted
+        return self
+
+    def write(self, fam: str = "model") -> None:
+        self.fam = fam
+        dest = _DESIGN / "svg" / fam / f"{self.name}.svg"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        lines = [
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">',
+            f"  <title>{self.title}</title>",
+            *(f"  {el}" for el in self.els),
+            "</svg>",
+            "",
+        ]
+        dest.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+
+def cylinder(
+    ic: Icon,
+    X: float,
+    Y: float,
+    rx: float,
+    h: float,
+    cols: tuple[str, str, str] = (P1, P2, P3),
+    w: float = OW,
+    top: bool = True,
+    ry: float | None = None,
+    sh: float = 0.35,
+) -> None:
+    """Draw a vertical isometric cylinder with shaded side and optional top cap."""
+    ry_val = rx / R3 if ry is None else ry
+    body = (
+        f"M{f(X - rx)} {f(Y)}"
+        f"L{f(X - rx)} {f(Y + h)}"
+        f"{arcto(rx, ry_val, X + rx, Y + h, 0, 0)}"
+        f"L{f(X + rx)} {f(Y)}"
+        f"{arcto(rx, ry_val, X - rx, Y, 0, 1)}Z"
+    )
+    ic.fill(body, cols[1])
+
+    sx = X + sh * rx
+    s_ang = math.acos(max(-1.0, min(1.0, sh)))
+    sy_off = ry_val * math.sin(s_ang)
+    shade = (
+        f"M{f(sx)} {f(Y + sy_off)}"
+        f"L{f(sx)} {f(Y + h + sy_off)}"
+        f"{arcto(rx, ry_val, X + rx, Y + h, 0, 0)}"
+        f"L{f(X + rx)} {f(Y)}"
+        f"{arcto(rx, ry_val, sx, Y + sy_off, 0, 1)}Z"
+    )
+    ic.fill(shade, cols[2])
+    ic.stroke(body, INK, w)
+    if top:
+        ic.stroke(ell(X, Y, rx, ry_val), INK, w, fill=cols[0])
+
+
+def clip_poly(
+    subject: Sequence[tuple[float, float]], clip: Sequence[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Clip polygon `subject` against convex polygon `clip` using Sutherland-Hodgman."""
+    if len(subject) < 3 or len(clip) < 3:
+        return []
+    area2 = 0.0
+    m = len(clip)
+    for idx in range(m):
+        x1, y1 = clip[idx]
+        x2, y2 = clip[(idx + 1) % m]
+        area2 += x1 * y2 - x2 * y1
+    orient = 1.0 if area2 >= 0.0 else -1.0
+
+    def inside(pt: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> bool:
+        return orient * ((b[0] - a[0]) * (pt[1] - a[1]) - (b[1] - a[1]) * (pt[0] - a[0])) >= -1e-9
+
+    def intersect(
+        p1: tuple[float, float], p2: tuple[float, float], a: tuple[float, float], b: tuple[float, float]
+    ) -> tuple[float, float]:
+        dx1, dy1 = p2[0] - p1[0], p2[1] - p1[1]
+        dx2, dy2 = b[0] - a[0], b[1] - a[1]
+        den = dx1 * dy2 - dy1 * dx2
+        if abs(den) < 1e-12:
+            return p2
+        t = ((a[0] - p1[0]) * dy2 - (a[1] - p1[1]) * dx2) / den
+        return (p1[0] + t * dx1, p1[1] + t * dy1)
+
+    output = list(subject)
+    for idx in range(m):
+        edge_a = clip[idx]
+        edge_b = clip[(idx + 1) % m]
+        inp = output
+        output = []
+        if not inp:
+            break
+        prev = inp[-1]
+        for curr in inp:
+            if inside(curr, edge_a, edge_b):
+                if not inside(prev, edge_a, edge_b):
+                    output.append(intersect(prev, curr, edge_a, edge_b))
+                output.append(curr)
+            elif inside(prev, edge_a, edge_b):
+                output.append(intersect(prev, curr, edge_a, edge_b))
+            prev = curr
+    return output
+
+
 class Iso:
-    """x -> right-down, y -> left-down, z up. k = screen units per unit."""
-    def __init__(s,k=1.0,ox=32,oy=32): s.k=k; s.ox=ox; s.oy=oy
-    def p(s,x,y,z=0): return (s.ox+(x-y)*R3/2*s.k, s.oy+(x+y)*0.5*s.k-z*s.k)
-    def fit(s,pts3d,maxw=56,maxh=56):
-        s.k=1.0; s.ox=0; s.oy=0
-        P=[s.p(*q) for q in pts3d]; w=max(p[0] for p in P)-min(p[0] for p in P); h=max(p[1] for p in P)-min(p[1] for p in P)
-        s.k=min(maxw/w,maxh/h); P=[s.p(*q) for q in pts3d]
-        s.ox=32-(max(p[0] for p in P)+min(p[0] for p in P))/2; s.oy=32-(max(p[1] for p in P)+min(p[1] for p in P))/2
-        return s
-    def extrude(s,ic,rings,z0,z1,cols=(P1,P2,P3),w=OW):
-        """prism of the plan polygons `rings` (even-odd: holes allowed), z0..z1. Only the edges where the surface changes angle are drawn."""
-        def inside(x,y):
-            n=0
-            for r in rings:
-                for i in range(len(r)):
-                    (ax,ay),(bx,by)=r[i],r[(i+1)%len(r)]
-                    if (ay>y)!=(by>y) and x<ax+(y-ay)*(bx-ax)/(by-ay): n+=1
-            return n%2==1
-        walls=[]
-        for r in rings:
-            for i in range(len(r)):
-                a,b=r[i],r[(i+1)%len(r)]; dx,dy=b[0]-a[0],b[1]-a[1]; L=math.hypot(dx,dy)
-                nx,ny=dy/L,-dx/L; mx,my=(a[0]+b[0])/2,(a[1]+b[1])/2
-                if inside(mx+nx*0.01,my+ny*0.01): nx,ny=-nx,-ny
-                if nx>0.5 or ny>0.5: walls.append((mx+my,a,b,(nx,ny)))
-        for _,a,b,nrm in sorted(walls):
-            d=s.poly((a[0],a[1],z1),(b[0],b[1],z1),(b[0],b[1],z0),(a[0],a[1],z0))
-            ic.fill(d,cols[2] if nrm[0]>0.5 else cols[1]); ic.stroke(d,INK,w)
-        top=''.join(poly([s.p(x,y,z1) for x,y in r]) for r in rings)
-        ic.fill(top,cols[0],rule=True); ic.stroke(top,INK,w,rule=True)
-    def poly(s,*ps): return poly([s.p(*q) for q in ps])
-    def ellipse_r(s,r): return (R3/2*s.k*r*math.sqrt(2), 0.5*s.k*r*math.sqrt(2))
-    def box(s,ic,x0,y0,z0,x1,y1,z1,cols=(P1,P2,P3),w=OW,detail=True,ink=INK):
-        """draw filled box with outline; faces: top, left(+y), right(+x)"""
-        top=s.poly((x0,y0,z1),(x1,y0,z1),(x1,y1,z1),(x0,y1,z1))
-        left=s.poly((x0,y1,z1),(x1,y1,z1),(x1,y1,z0),(x0,y1,z0))
-        right=s.poly((x1,y0,z1),(x1,y1,z1),(x1,y1,z0),(x1,y0,z0))
-        ic.fill(left,cols[1]).fill(right,cols[2]).fill(top,cols[0])
-        sil=s.poly((x0,y0,z1),(x1,y0,z1),(x1,y0,z0),(x1,y1,z0),(x0,y1,z0),(x0,y1,z1))
-        ic.stroke(sil,ink,w)
+    """30-degree isometric projection (x right-down, y left-down, z straight up)."""
+
+    def __init__(self, k: float = 1.0, ox: float = 32.0, oy: float = 32.0) -> None:
+        self.k = float(k)
+        self.ox = float(ox)
+        self.oy = float(oy)
+
+    def p(self, x: float, y: float, z: float = 0.0) -> tuple[float, float]:
+        px = self.ox + (x - y) * (R3 * 0.5) * self.k
+        py = self.oy + (x + y) * 0.5 * self.k - z * self.k
+        return (px, py)
+
+    def fit(self, pts3d: Sequence[tuple[float, float, float]], maxw: float = 56.0, maxh: float = 56.0) -> Iso:
+        unit = Iso(1.0, 0.0, 0.0)
+        projected = [unit.p(x, y, z) for x, y, z in pts3d]
+        xs = [pt[0] for pt in projected]
+        ys = [pt[1] for pt in projected]
+        span_x = max(xs) - min(xs)
+        span_y = max(ys) - min(ys)
+        scale_x = maxw / span_x if span_x > 1e-9 else float("inf")
+        scale_y = maxh / span_y if span_y > 1e-9 else float("inf")
+        k = min(scale_x, scale_y)
+        if not math.isfinite(k):
+            k = 1.0
+        cx = (min(xs) + max(xs)) * 0.5 * k
+        cy = (min(ys) + max(ys)) * 0.5 * k
+        return Iso(k, 32.0 - cx, 32.0 - cy)
+
+    def poly(self, *ps: tuple[float, float, float]) -> str:
+        return poly([self.p(x, y, z) for x, y, z in ps], close=True)
+
+    def ellipse_r(self, r: float) -> tuple[float, float]:
+        s = self.k * r * math.sqrt(2.0)
+        return (R3 * 0.5 * s, 0.5 * s)
+
+    def box(
+        self,
+        ic: Icon,
+        x0: float,
+        y0: float,
+        z0: float,
+        x1: float,
+        y1: float,
+        z1: float,
+        cols: tuple[str, str, str] = (P1, P2, P3),
+        w: float = OW,
+        detail: bool = True,
+        ink: str = INK,
+    ) -> None:
+        left_face = self.poly((x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1))
+        right_face = self.poly((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1))
+        top_face = self.poly((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1))
+        ic.fill(left_face, cols[1])
+        ic.fill(right_face, cols[2])
+        ic.fill(top_face, cols[0])
+
+        silhouette = self.poly(
+            (x0, y0, z1),
+            (x1, y0, z1),
+            (x1, y0, z0),
+            (x1, y1, z0),
+            (x0, y1, z0),
+            (x0, y1, z1),
+        )
+        ic.stroke(silhouette, ink, w)
         if detail:
-            ic.stroke(poly([s.p(x0,y1,z1),s.p(x1,y1,z1),s.p(x1,y0,z1)],False),ink,w)
-            ic.stroke(poly([s.p(x1,y1,z1),s.p(x1,y1,z0)],False),ink,w)
+            corner = self.p(x1, y1, z1)
+            ic.stroke(pts([self.p(x0, y1, z1), corner, self.p(x1, y0, z1)]), ink, w)
+            ic.stroke(pts([corner, self.p(x1, y1, z0)]), ink, w)
 
-def cylinder(ic,X,Y,rx,h,cols=(P1,P2,P3),w=OW,top=True,ry=None,sh=0.35):
-    """vertical cylinder; (X,Y) = centre of the top ellipse; side shading strip on the right"""
-    ry=rx/R3 if ry is None else ry
-    body='M%s %sL%s %s%sL%s %sZ'%(f(X-rx),f(Y),f(X-rx),f(Y+h),arcto(rx,ry,X+rx,Y+h,0,0),f(X+rx),f(Y))
-    ic.fill(body,cols[1])
-    xs=X+sh*rx; yb=ry*math.sqrt(1-sh*sh)
-    strip='M%s %sL%s %s%sL%s %sZ'%(f(xs),f(Y),f(xs),f(Y+h+yb),arcto(rx,ry,X+rx,Y+h,0,0),f(X+rx),f(Y))
-    ic.fill(strip,cols[2])
-    ic.stroke(body,INK,w)
-    if top: ic.stroke(ell(X,Y,rx,ry),INK,w,fill=cols[0])
+    def extrude(
+        self,
+        ic: Icon,
+        rings: Sequence[Sequence[tuple[float, float]]],
+        z0: float,
+        z1: float,
+        cols: tuple[str, str, str] = (P1, P2, P3),
+        w: float = OW,
+    ) -> None:
+        def signed_area(ring: Sequence[tuple[float, float]]) -> float:
+            total = 0.0
+            n = len(ring)
+            for idx in range(n):
+                x1, y1 = ring[idx]
+                x2, y2 = ring[(idx + 1) % n]
+                total += x1 * y2 - x2 * y1
+            return 0.5 * total
 
-def clip_poly(subject,clip):
-    """Sutherland-Hodgman: the part of polygon `subject` inside the convex polygon `clip` (lists of (x, y))."""
-    area=sum(clip[i][0]*clip[(i+1)%len(clip)][1]-clip[(i+1)%len(clip)][0]*clip[i][1] for i in range(len(clip)))
-    sgn=1 if area>0 else -1
-    def inside(p,a,b): return sgn*((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]))>=-1e-9
-    def cross(p,q,a,b):
-        x1,y1,x2,y2,x3,y3,x4,y4=p[0],p[1],q[0],q[1],a[0],a[1],b[0],b[1]
-        den=(x1-x2)*(y3-y4)-(y1-y2)*(x3-x4)
-        if abs(den)<1e-12: return q
-        t=((x1-x3)*(y3-y4)-(y1-y3)*(x3-x4))/den
-        return (x1+t*(x2-x1),y1+t*(y2-y1))
-    out=list(subject)
-    for i in range(len(clip)):
-        a,b=clip[i],clip[(i+1)%len(clip)]; inp=out; out=[]
-        if not inp: break
-        s=inp[-1]
-        for e in inp:
-            if inside(e,a,b):
-                if not inside(s,a,b): out.append(cross(s,e,a,b))
-                out.append(e)
-            elif inside(s,a,b): out.append(cross(s,e,a,b))
-            s=e
-    return out
+        walls: list[tuple[float, str, str]] = []
+        for r_idx, ring in enumerate(rings):
+            n = len(ring)
+            if n < 3:
+                continue
+            ccw = signed_area(ring) > 0.0
+            is_hole = r_idx > 0
+            flip = -1.0 if is_hole else 1.0
+            for idx in range(n):
+                ax, ay = ring[idx]
+                bx, by = ring[(idx + 1) % n]
+                dx, dy = bx - ax, by - ay
+                length = math.hypot(dx, dy)
+                if length < 1e-9:
+                    continue
+                # Outward normal for CCW outer ring is (dy, -dx); invert for CW or holes
+                nx, ny = (dy / length, -dx / length) if ccw else (-dy / length, dx / length)
+                nx *= flip
+                ny *= flip
+                if nx > 0.5 or ny > 0.5:
+                    depth = (ax + bx) * 0.5 + (ay + by) * 0.5
+                    wall_col = cols[2] if nx >= ny else cols[1]
+                    wall_d = self.poly((ax, ay, z0), (bx, by, z0), (bx, by, z1), (ax, ay, z1))
+                    walls.append((depth, wall_d, wall_col))
+
+        walls.sort(key=lambda item: item[0])
+        for _, wall_d, wall_col in walls:
+            ic.stroke(wall_d, INK, w, fill=wall_col)
+
+        top_parts = [self.poly(*((x, y, z1) for x, y in ring)) for ring in rings if len(ring) >= 3]
+        if top_parts:
+            ic.stroke("".join(top_parts), INK, w, fill=cols[0], rule=True)
