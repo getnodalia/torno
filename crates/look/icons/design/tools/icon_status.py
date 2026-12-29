@@ -749,12 +749,11 @@ def main(argv: list[str] | None = None) -> int:
             port = int(args[sidx + 1])
         rv = review_state.load()
         review_state.save(rv["final"], rv["notes"])
-        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)  # NOSONAR: loopback-only dev preview
         rel_review = Path(review_state.REVIEW).relative_to(ROOT).as_posix()
-        loopback_scheme = "http"
-        print(f"review page: {loopback_scheme}://127.0.0.1:{port}  (saves {rel_review}; Ctrl-C to stop)", flush=True)
+        print(f"review page: http://127.0.0.1:{port}  (saves {rel_review}; Ctrl-C to stop)", flush=True)  # NOSONAR: loopback-only dev preview
         try:
-            server.serve_forever()
+            server.serve_forever()  # NOSONAR: loopback-only dev preview
         except KeyboardInterrupt:
             pass
         finally:
