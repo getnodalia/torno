@@ -145,7 +145,7 @@ impl<'a> MenuItem<'a> {
         let ticked = self.checked == Some(true);
         let tick_in_column = ticked && self.icon.is_blank() && self.swatch.is_none();
         if let Some(swatch) = self.swatch.filter(|_| self.icon.is_blank()) {
-            painter.rect_filled(square.shrink(2.0), style::control_radius(&t), swatch);
+            painter.rect_filled(square.shrink(t.space_2), style::control_radius(&t), swatch);
         } else if tick_in_column {
             icons::paint_ink(painter, square, "ndl:check", ink);
         } else if !self.icon.is_blank() {

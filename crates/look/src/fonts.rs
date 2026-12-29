@@ -59,7 +59,7 @@ pub fn with_symbol_fallback(mut fonts: FontDefinitions) -> FontDefinitions {
 /// preserving each theme's heading size.
 pub fn apply(ctx: &Context, fonts: FontDefinitions) {
     ctx.set_fonts(fonts);
-    let heading_family = semibold(1.0).family;
+    let heading_family = semibold(torno_theme::Tokens::get().font_heading).family;
     ctx.all_styles_mut(|style| {
         if let Some(heading) = style.text_styles.get_mut(&TextStyle::Heading) {
             *heading = FontId::new(heading.size, heading_family.clone());

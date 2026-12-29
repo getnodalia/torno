@@ -141,8 +141,8 @@ fn gradient(ui: &Ui, rect: Rect, radius: f32, color: impl Fn(f32, f32) -> Color3
 /// The ring that marks the current point.
 fn ring(ui: &Ui, at: Pos2) {
     let t = Tokens::get();
-    ui.painter().circle_stroke(at, t.space_6, Stroke::new(style::RING, Color32::WHITE));
-    ui.painter().circle_stroke(at, t.space_6 + style::RING, Stroke::new(style::LINE, Color32::BLACK));
+    ui.painter().circle_stroke(at, t.space_6, Stroke::new(style::RING, t.figure_white));
+    ui.painter().circle_stroke(at, t.space_6 + style::RING, Stroke::new(style::LINE, t.figure_black));
 }
 
 /// Where the pointer is in a surface it holds or clicked, each 0 to 1.

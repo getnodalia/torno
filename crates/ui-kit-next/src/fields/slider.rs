@@ -84,7 +84,8 @@ pub fn slider<T: Numeric>(ui: &mut Ui, value: &mut T, range: RangeInclusive<T>, 
     let response = ui
         .scope(|ui| {
             ui.visuals_mut().selection.stroke.color = accent;
-            ui.spacing_mut().interact_size.x = box_width.max(0.0);
+            let min_width = box_width.max(0.0);
+            ui.spacing_mut().interact_size.x = min_width;
             let mut slider = nodalia_theme::slider::Slider::new(&mut shown, start..=end)
                 .width(width)
                 .height(height)

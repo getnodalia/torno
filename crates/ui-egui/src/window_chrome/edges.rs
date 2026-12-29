@@ -1,66 +1,42 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The window's resize border, for a window without the system's frame. The same geometry answers
-//! egui's zones ([`resize_zones`]) and the hit test Windows asks for ([`resize_hit`]).
+//! Borderless window resize border metrics, hit-testing, client-side resize grips, and DPI sizing.
 
 use egui::{CursorIcon, Id, LayerId, Order, PointerButton, Pos2, Rect, ResizeDirection, Sense, Ui, UiBuilder, ViewportCommand, pos2};
 
-/// What Windows gives the border at 96 DPI: 4 px of frame and 4 px of padding.
-const BORDER_AT_96_DPI: f32 = 8.0;
+const BASE_BORDER_PX: f32 = 8.0;
 
-/// The border's width in physical pixels at `scale` (1 is 96 DPI). Always at least a pixel, and
-/// the width of an unscaled window when the scale makes no sense.
+/// Physical resize border thickness in pixels for display `scale` (96 DPI = `1.0`).
 pub fn resize_border_px(scale: f32) -> f32 {
-    let usable = scale.is_finite() && scale > 0.0;
-    (BORDER_AT_96_DPI * if usable { scale } else { 1.0 }).round().max(1.0)
+    let effective = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    (BASE_BORDER_PX * effective).round().max(1.0)
 }
 
-/// How far a corner reaches along each edge: further than the border is wide, or it would be a
-/// hard target.
-fn corner_reach(border: f32) -> f32 {
-    border * 2.0
-}
-
-/// Which end of an axis a coordinate is near: -1 the start, 1 the end, 0 neither.
-fn end(at: f32, from: f32, to: f32, within: f32) -> i8 {
-    match at {
-        _ if at < from + within => -1,
-        _ if at >= to - within => 1,
-        _ => 0,
+fn axis_side(coord: f32, start: f32, end: f32, margin: f32) -> i8 {
+    if coord < start + margin {
+        -1
+    } else if coord >= end - margin {
+        1
+    } else {
+        0
     }
 }
 
-fn direction(x: i8, y: i8) -> Option<ResizeDirection> {
-    Some(match (x, y) {
-        (-1, -1) => ResizeDirection::NorthWest,
-        (0, -1) => ResizeDirection::North,
-        (1, -1) => ResizeDirection::NorthEast,
-        (-1, 0) => ResizeDirection::West,
-        (1, 0) => ResizeDirection::East,
-        (-1, 1) => ResizeDirection::SouthWest,
-        (0, 1) => ResizeDirection::South,
-        (1, 1) => ResizeDirection::SouthEast,
-        _ => return None,
-    })
+fn direction_for(x: i8, y: i8) -> Option<ResizeDirection> {
+    match (x, y) {
+        (-1, -1) => Some(ResizeDirection::NorthWest),
+        (0, -1) => Some(ResizeDirection::North),
+        (1, -1) => Some(ResizeDirection::NorthEast),
+        (-1, 0) => Some(ResizeDirection::West),
+        (1, 0) => Some(ResizeDirection::East),
+        (-1, 1) => Some(ResizeDirection::SouthWest),
+        (0, 1) => Some(ResizeDirection::South),
+        (1, 1) => Some(ResizeDirection::SouthEast),
+        _ => None,
+    }
 }
 
-/// The way a press at `p` resizes the window `w`, whose border is `border` wide; `None` inside it
-/// and outside the window. The last pixel of a side is at its maximum less one.
-pub fn resize_hit(w: Rect, p: Pos2, border: f32) -> Option<ResizeDirection> {
-    let inside = (w.left()..w.right()).contains(&p.x) && (w.top()..w.bottom()).contains(&p.y);
-    if !inside || border.is_nan() || border <= 0.0 {
-        return None;
-    }
-    let near = |within| (end(p.x, w.left(), w.right(), within), end(p.y, w.top(), w.bottom(), within));
-    let corner = near(corner_reach(border));
-    if corner.0 != 0 && corner.1 != 0 {
-        return direction(corner.0, corner.1);
-    }
-    let (x, y) = near(border);
-    direction(x, y)
-}
-
-fn cursor(way: ResizeDirection) -> CursorIcon {
-    match way {
+fn cursor_for(dir: ResizeDirection) -> CursorIcon {
+    match dir {
         ResizeDirection::North | ResizeDirection::South => CursorIcon::ResizeVertical,
         ResizeDirection::East | ResizeDirection::West => CursorIcon::ResizeHorizontal,
         ResizeDirection::NorthWest | ResizeDirection::SouthEast => CursorIcon::ResizeNwSe,
@@ -68,143 +44,180 @@ fn cursor(way: ResizeDirection) -> CursorIcon {
     }
 }
 
-/// The part of the frame `w` that resizes towards `(x, y)`. The sides stop where the corners start.
-fn zone(w: Rect, x: i8, y: i8, border: f32) -> Rect {
-    let reach = corner_reach(border);
-    let deep = if x != 0 && y != 0 { reach } else { border };
-    let span = |towards: i8, from: f32, to: f32| match towards {
-        -1 => (from, from + deep),
-        1 => (to - deep, to),
-        _ => (from + reach, (to - reach).max(from + reach)),
+fn zone_rect(window: Rect, x: i8, y: i8, border: f32) -> Rect {
+    let corner_reach = 2.0 * border;
+    let is_corner = x != 0 && y != 0;
+    let depth = if is_corner { corner_reach } else { border };
+
+    let span = |side: i8, min: f32, max: f32| match side {
+        -1 => (min, (min + depth).min(max)),
+        1 => ((max - depth).max(min), max),
+        _ => {
+            let start = (min + corner_reach).min(max);
+            let stop = (max - corner_reach).max(start);
+            (start, stop)
+        }
     };
-    let ((left, right), (top, bottom)) = (span(x, w.left(), w.right()), span(y, w.top(), w.bottom()));
-    Rect::from_min_max(pos2(left, top), pos2(right, bottom))
+
+    let (x0, x1) = span(x, window.left(), window.right());
+    let (y0, y1) = span(y, window.top(), window.bottom());
+    Rect::from_min_max(pos2(x0, y0), pos2(x1, y1))
 }
 
-/// Lets the window be resized by its border, over everything it shows. A maximized or full-screen
-/// window has no border.
+/// Classifies `p` within half-open window rectangle `w` into a resize edge or corner.
+pub fn resize_hit(w: Rect, p: Pos2, border: f32) -> Option<ResizeDirection> {
+    if border.is_nan() || border <= 0.0 {
+        return None;
+    }
+    if !(w.left() <= p.x && p.x < w.right() && w.top() <= p.y && p.y < w.bottom()) {
+        return None;
+    }
+    let corner_x = axis_side(p.x, w.left(), w.right(), 2.0 * border);
+    let corner_y = axis_side(p.y, w.top(), w.bottom(), 2.0 * border);
+    if corner_x != 0 && corner_y != 0 {
+        return direction_for(corner_x, corner_y);
+    }
+    let edge_x = axis_side(p.x, w.left(), w.right(), border);
+    let edge_y = axis_side(p.y, w.top(), w.bottom(), border);
+    direction_for(edge_x, edge_y)
+}
+
+/// Registers invisible foreground drag grips along all eight window edges and corners.
 pub fn resize_zones(ui: &mut Ui) {
     let ctx = ui.ctx().clone();
-    let (fixed, native) = ctx.input(|i| {
-        let view = i.viewport();
-        (view.maximized == Some(true) || view.fullscreen == Some(true), view.native_pixels_per_point)
+    let (inactive, native_ppp) = ctx.input(|input| {
+        let vp = input.viewport();
+        (vp.maximized == Some(true) || vp.fullscreen == Some(true), vp.native_pixels_per_point)
     });
-    if fixed {
+    if inactive {
         return;
     }
-    // The border keeps its size on the screen when the interface is zoomed.
+
     let points = ctx.pixels_per_point();
-    let border = resize_border_px(native.unwrap_or(points)) / points;
+    let native = native_ppp.unwrap_or(points);
+    let border = resize_border_px(native) / points;
     let window = ctx.content_rect();
-    let above = LayerId::new(Order::Foreground, Id::unique("window-border"));
-    let frame = ui.new_child(UiBuilder::new().layer_id(above).max_rect(window));
-    for (x, y) in (-1..=1).flat_map(|x| (-1..=1).map(move |y| (x, y))) {
-        let Some(way) = direction(x, y) else { continue };
-        let grip = frame.interact(zone(window, x, y, border), Id::unique(("window-border", x, y)), Sense::drag());
-        if grip.on_hover_cursor(cursor(way)).drag_started_by(PointerButton::Primary) {
-            super::input::hand_press_to_os(&ctx, ViewportCommand::BeginResize(way));
+    let layer = LayerId::new(Order::Foreground, Id::unique("window-border"));
+    let child = ui.new_child(UiBuilder::new().layer_id(layer).max_rect(window));
+
+    for y in -1i8..=1 {
+        for x in -1i8..=1 {
+            let Some(dir) = direction_for(x, y) else {
+                continue;
+            };
+            let rect = zone_rect(window, x, y, border);
+            let grip = child.interact(rect, Id::unique(("window-border", x, y)), Sense::drag());
+            if grip.hovered() || grip.dragged() {
+                ctx.set_cursor_icon(cursor_for(dir));
+            }
+            if grip.drag_started_by(PointerButton::Primary) {
+                super::input::hand_press_to_os(&ctx, ViewportCommand::BeginResize(dir));
+            }
         }
     }
 }
 
-/// The physical size that keeps a window's logical size when its DPI changes, for Windows'
-/// `WM_GETDPISCALEDSIZE`. Rounded to the nearest pixel, as winit rounds the size it sets afterwards;
-/// `None` for a DPI or a size that is not positive.
+/// Scales a physical window size from `old_dpi` to `new_dpi`, preserving logical dimensions.
 pub fn dpi_scaled_size((width, height): (i32, i32), old_dpi: u32, new_dpi: u32) -> Option<(i32, i32)> {
-    let positive = width > 0 && height > 0 && old_dpi > 0 && new_dpi > 0;
-    let ratio = f64::from(new_dpi) / f64::from(old_dpi.max(1));
-    let side = |px: i32| (f64::from(px) * ratio).round().clamp(1.0, f64::from(i32::MAX)) as i32;
-    positive.then(|| (side(width), side(height)))
+    if width <= 0 || height <= 0 || old_dpi == 0 || new_dpi == 0 {
+        return None;
+    }
+    let ratio = f64::from(new_dpi) / f64::from(old_dpi);
+    let scale = |px: i32| (f64::from(px) * ratio).round().clamp(1.0, f64::from(i32::MAX)) as i32;
+    Some((scale(width), scale(height)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ResizeDirection::*;
     use egui::vec2;
 
     #[test]
     fn the_border_grows_with_the_scale() {
-        for (percent, px) in [(100.0, 8.0), (125.0, 10.0), (150.0, 12.0), (175.0, 14.0), (200.0, 16.0), (300.0, 24.0)] {
-            assert_eq!(resize_border_px(percent / 100.0), px, "{percent} %");
+        for (scale, expected) in [(1.0, 8.0), (1.25, 10.0), (1.5, 12.0), (1.75, 14.0), (2.0, 16.0), (3.0, 24.0)] {
+            assert_eq!(resize_border_px(scale), expected, "scale={scale}");
         }
-        assert_eq!(resize_border_px(0.01), 1.0, "never nothing to grab");
-        for nonsense in [0.0, -2.0, f32::NAN, f32::INFINITY] {
-            assert_eq!(resize_border_px(nonsense), 8.0, "{nonsense}");
+        assert_eq!(resize_border_px(0.01), 1.0);
+        for hostile in [0.0, -2.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(resize_border_px(hostile), 8.0, "hostile={hostile}");
         }
     }
 
-    /// Walks the pixels of each side: the corner, then the side, then the corner at its other end.
     #[test]
     fn a_side_is_a_corner_a_run_and_a_corner() {
-        let window = Rect::from_min_size(pos2(100.0, 50.0), vec2(1000.0, 700.0));
-        let (first_x, last_x, first_y, last_y) = (100.0, 1099.0, 50.0, 749.0);
-        let hit = |x, y| resize_hit(window, pos2(x, y), 12.0);
-        for (y, west, side, east) in [(first_y, NorthWest, North, NorthEast), (last_y, SouthWest, South, SouthEast)] {
-            for (x, way) in
-                [(first_x, west), (first_x + 23.0, west), (first_x + 24.0, side), (last_x - 24.0, side), (last_x - 23.0, east), (last_x, east)]
-            {
-                assert_eq!(hit(x, y), Some(way), "({x}, {y})");
-            }
+        let w = Rect::from_min_size(pos2(100.0, 50.0), vec2(1000.0, 700.0));
+        let border = 12.0;
+        for (x, top, bottom) in [
+            (100.0, ResizeDirection::NorthWest, ResizeDirection::SouthWest),
+            (123.0, ResizeDirection::NorthWest, ResizeDirection::SouthWest),
+            (124.0, ResizeDirection::North, ResizeDirection::South),
+            (1075.0, ResizeDirection::North, ResizeDirection::South),
+            (1076.0, ResizeDirection::NorthEast, ResizeDirection::SouthEast),
+            (1099.0, ResizeDirection::NorthEast, ResizeDirection::SouthEast),
+        ] {
+            assert_eq!(resize_hit(w, pos2(x, 50.0), border), Some(top));
+            assert_eq!(resize_hit(w, pos2(x, 749.0), border), Some(bottom));
         }
-        for (x, north, side, south) in [(first_x, NorthWest, West, SouthWest), (last_x, NorthEast, East, SouthEast)] {
-            for (y, way) in
-                [(first_y, north), (first_y + 23.0, north), (first_y + 24.0, side), (last_y - 24.0, side), (last_y - 23.0, south), (last_y, south)]
-            {
-                assert_eq!(hit(x, y), Some(way), "({x}, {y})");
-            }
+        for (y, left, right) in [
+            (50.0, ResizeDirection::NorthWest, ResizeDirection::NorthEast),
+            (73.0, ResizeDirection::NorthWest, ResizeDirection::NorthEast),
+            (74.0, ResizeDirection::West, ResizeDirection::East),
+            (725.0, ResizeDirection::West, ResizeDirection::East),
+            (726.0, ResizeDirection::SouthWest, ResizeDirection::SouthEast),
+            (749.0, ResizeDirection::SouthWest, ResizeDirection::SouthEast),
+        ] {
+            assert_eq!(resize_hit(w, pos2(100.0, y), border), Some(left));
+            assert_eq!(resize_hit(w, pos2(1099.0, y), border), Some(right));
         }
     }
 
     #[test]
     fn only_the_border_resizes() {
-        let window = Rect::from_min_size(pos2(100.0, 50.0), vec2(1000.0, 700.0));
-        for (x, y, way) in [
-            (111.0, 400.0, Some(West)),
-            (112.0, 400.0, None),
-            (1088.0, 400.0, Some(East)),
-            (1087.0, 400.0, None),
-            (600.0, 61.0, Some(North)),
-            (600.0, 62.0, None),
-            (600.0, 738.0, Some(South)),
-            (600.0, 737.0, None),
-            (600.0, 400.0, None),
-            (99.0, 400.0, None),
-            (1100.0, 400.0, None),
-            (600.0, 49.0, None),
-            (600.0, 750.0, None),
-        ] {
-            assert_eq!(resize_hit(window, pos2(x, y), 12.0), way, "({x}, {y})");
+        let w = Rect::from_min_size(pos2(100.0, 50.0), vec2(1000.0, 700.0));
+        let border = 12.0;
+        assert_eq!(resize_hit(w, pos2(111.0, 400.0), border), Some(ResizeDirection::West));
+        assert_eq!(resize_hit(w, pos2(112.0, 400.0), border), None);
+        assert_eq!(resize_hit(w, pos2(1088.0, 400.0), border), Some(ResizeDirection::East));
+        assert_eq!(resize_hit(w, pos2(1087.0, 400.0), border), None);
+        assert_eq!(resize_hit(w, pos2(600.0, 61.0), border), Some(ResizeDirection::North));
+        assert_eq!(resize_hit(w, pos2(600.0, 62.0), border), None);
+        assert_eq!(resize_hit(w, pos2(600.0, 738.0), border), Some(ResizeDirection::South));
+        assert_eq!(resize_hit(w, pos2(600.0, 737.0), border), None);
+        assert_eq!(resize_hit(w, pos2(600.0, 400.0), border), None);
+
+        for outside in [pos2(99.0, 400.0), pos2(1100.0, 400.0), pos2(600.0, 49.0), pos2(600.0, 750.0)] {
+            assert_eq!(resize_hit(w, outside, border), None);
         }
-        for border in [0.0, -4.0, f32::NAN] {
-            assert_eq!(resize_hit(window, pos2(100.0, 400.0), border), None, "a border of {border}");
+        for bad in [0.0, -4.0, f32::NAN] {
+            assert_eq!(resize_hit(w, pos2(100.0, 50.0), bad), None);
         }
-        assert_eq!(resize_hit(Rect::NOTHING, pos2(100.0, 400.0), 12.0), None);
+        assert_eq!(resize_hit(Rect::NOTHING, pos2(0.0, 0.0), border), None);
     }
 
-    /// The zones egui senses are the hit test Windows gets: every point of the frame agrees.
     #[test]
     fn the_zones_agree_with_the_hit_test() {
-        let window = Rect::from_min_size(pos2(0.0, 0.0), vec2(200.0, 120.0));
-        for (x, y) in (0..200).flat_map(|x| (0..120).map(move |y| (x as f32 + 0.5, y as f32 + 0.5))) {
-            let zones = (-1..=1).flat_map(|i| (-1..=1).map(move |j| (i, j)));
-            let over: Vec<_> = zones.filter(|(i, j)| zone(window, *i, *j, 8.0).contains(pos2(x, y))).filter_map(|(i, j)| direction(i, j)).collect();
-            assert_eq!(over, Vec::from_iter(resize_hit(window, pos2(x, y), 8.0)), "({x}, {y})");
+        let w = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 120.0));
+        let border = 8.0;
+        let zones: Vec<_> =
+            (-1i8..=1).flat_map(|y| (-1i8..=1).filter_map(move |x| direction_for(x, y).map(|dir| (dir, zone_rect(w, x, y, border))))).collect();
+        for py in 0..120 {
+            for px in 0..200 {
+                let p = pos2(px as f32 + 0.5, py as f32 + 0.5);
+                let hits: Vec<_> = zones.iter().filter(|(_, r)| r.contains(p)).map(|(d, _)| *d).collect();
+                let expected: Vec<_> = resize_hit(w, p, border).into_iter().collect();
+                assert_eq!(hits, expected, "mismatch at {p:?}");
+            }
         }
     }
 
     #[test]
     fn another_dpi_keeps_the_logical_size() {
-        for (size, dpi, scaled) in [
-            ((1600, 1000), (96, 144), Some((2400, 1500))),
-            ((2400, 1500), (144, 96), Some((1600, 1000))),
-            ((1001, 777), (120, 192), Some((1602, 1243))),
-            ((1001, 777), (96, 96), Some((1001, 777))),
-            ((1001, 777), (0, 96), None),
-            ((1001, 777), (96, 0), None),
-            ((0, 777), (96, 144), None),
-        ] {
-            assert_eq!(dpi_scaled_size(size, dpi.0, dpi.1), scaled, "{size:?} from {dpi:?}");
-        }
+        assert_eq!(dpi_scaled_size((1600, 1000), 96, 144), Some((2400, 1500)));
+        assert_eq!(dpi_scaled_size((2400, 1500), 144, 96), Some((1600, 1000)));
+        assert_eq!(dpi_scaled_size((1001, 777), 120, 192), Some((1602, 1243)));
+        assert_eq!(dpi_scaled_size((1001, 777), 96, 96), Some((1001, 777)));
+        assert_eq!(dpi_scaled_size((1001, 777), 0, 96), None);
+        assert_eq!(dpi_scaled_size((1001, 777), 96, 0), None);
+        assert_eq!(dpi_scaled_size((0, 777), 96, 144), None);
     }
 }

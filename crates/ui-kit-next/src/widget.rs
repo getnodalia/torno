@@ -111,9 +111,7 @@ pub(crate) fn focus_ring(painter: &Painter, rect: Rect, radius: CornerRadius, re
 }
 
 pub(crate) fn mix(a: Color32, b: Color32, share: f32) -> Color32 {
-    let share = share.clamp(0.0, 1.0);
-    let channel = |a: u8, b: u8| (f32::from(a) * (1.0 - share) + f32::from(b) * share).round() as u8;
-    Color32::from_rgba_premultiplied(channel(a.r(), b.r()), channel(a.g(), b.g()), channel(a.b(), b.b()), channel(a.a(), b.a()))
+    a.lerp_to_gamma(b, share.clamp(0.0, 1.0))
 }
 
 /// `preferred` if it reads on `fill`, else another ink of the theme that reads better.
@@ -121,10 +119,10 @@ pub(crate) fn readable(t: &Tokens, fill: Color32, preferred: Color32) -> Color32
     let ink = crate::form::ink_on(t, fill, preferred, 4.5);
     if contrast_ratio(ink, fill) >= 4.5 {
         ink
-    } else if contrast_ratio(Color32::WHITE, fill) >= contrast_ratio(Color32::BLACK, fill) {
-        Color32::WHITE
+    } else if contrast_ratio(t.figure_white, fill) >= contrast_ratio(t.figure_black, fill) {
+        t.figure_white
     } else {
-        Color32::BLACK
+        t.figure_black
     }
 }
 

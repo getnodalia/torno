@@ -12,14 +12,14 @@ const MAX_COLUMNS: usize = 64;
 /// The fill of a sample: translucent colours sit on a chequer.
 fn sample(painter: &Painter, rect: Rect, color: Color32, t: &Tokens) {
     if !color.is_opaque() {
-        painter.rect_filled(rect, 0.0, Color32::WHITE);
+        painter.rect_filled(rect, 0.0, t.figure_white);
         let cell = style::CHEQUER;
         // Samples are small; the bound keeps a hostile rect from making endless cells.
         let count = |side: f32| (dimension(side) / cell).ceil().min(64.0) as u32;
         for row in 0..count(rect.height()) {
             for column in (row % 2..count(rect.width())).step_by(2) {
                 let min = rect.min + vec2(column as f32 * cell, row as f32 * cell);
-                painter.rect_filled(Rect::from_min_size(min, Vec2::splat(cell)).intersect(rect), 0.0, Color32::LIGHT_GRAY);
+                painter.rect_filled(Rect::from_min_size(min, Vec2::splat(cell)).intersect(rect), 0.0, t.control_border);
             }
         }
     }

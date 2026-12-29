@@ -59,8 +59,7 @@ fn paint_design(p: &Painter, r: Rect, name: &str, ink: Color32, mirror: Mirror) 
 
 fn design_ink(dark: bool) -> Color32 {
     let palette = if dark { &nodalia_theme::DARK } else { &nodalia_theme::LIGHT };
-    let c = palette.text_primary;
-    Color32::from_rgba_unmultiplied(c.r, c.g, c.b, c.a)
+    torno_theme::ndl::c(palette.text_primary)
 }
 
 /// How a drawing is coloured.
@@ -184,7 +183,7 @@ pub fn paint_on(p: &Painter, r: Rect, name: &str, dark: Option<bool>, opacity: f
     let set = installed();
     let found = set.resolve(name);
     let look = Look::themed(dark, found.accent, torno_theme::vision());
-    let tint = Color32::WHITE.gamma_multiply(opacity);
+    let tint = Tokens::get().file_image_tint.gamma_multiply(opacity);
     paint_picture(p, r, set, Draw { master: found.master, look, finish: Finish::Plain, tint, mirror: Mirror::default() });
 }
 
@@ -198,7 +197,7 @@ pub fn paint_app_bar(p: &Painter, r: Rect, name: &str, opacity: f32) {
     let set = installed();
     let found = set.resolve(name);
     let look = Look::themed(true, found.accent, torno_theme::vision());
-    let tint = Color32::WHITE.gamma_multiply(opacity);
+    let tint = Tokens::get().file_image_tint.gamma_multiply(opacity);
     let finish = Finish::Line([ink.r(), ink.g(), ink.b()]);
     paint_picture(p, r, set, Draw { master: found.master, look, finish, tint, mirror: Mirror::default() });
 }
@@ -237,7 +236,7 @@ pub fn paint_accented(p: &Painter, r: Rect, name: &str, accent: Option<&str>, op
     let found = set.resolve(name);
     let accent = accent.and_then(|a| set.accent_index(a).or(found.accent));
     let look = Look::themed(dark, accent, torno_theme::vision());
-    let tint = Color32::WHITE.gamma_multiply(opacity);
+    let tint = Tokens::get().file_image_tint.gamma_multiply(opacity);
     paint_picture(p, r, set, Draw { master: found.master, look, finish: Finish::Plain, tint, mirror: Mirror::default() });
 }
 
@@ -251,6 +250,6 @@ pub fn paint_danger(p: &Painter, r: Rect, name: &str, opacity: f32) {
     let set = installed();
     let found = set.resolve(name);
     let look = Look::themed(dark, set.accent_index(set.data().danger_accent), torno_theme::vision());
-    let tint = Color32::WHITE.gamma_multiply(opacity);
+    let tint = Tokens::get().file_image_tint.gamma_multiply(opacity);
     paint_picture(p, r, set, Draw { master: found.master, look, finish: Finish::Tinted, tint, mirror: Mirror::default() });
 }

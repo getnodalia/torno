@@ -21,6 +21,7 @@ const GAP: f32 = 4.0;
 const HUB: f32 = 50.0;
 const CONTENT: f32 = 104.0;
 const LABEL_WIDTH: f32 = 74.0;
+const TARGET_HEIGHT: f32 = 40.0;
 const MAX_CORNER: f32 = 12.0;
 const DISABLED_OPACITY: f32 = 0.4;
 /// Straight pieces an arc and a rounded corner are drawn with.
@@ -175,7 +176,7 @@ pub fn radial_menu(ui: &mut Ui, center: Pos2, items: &[Item], hot: Option<usize>
         }
         let words = widget::line(ui, shown, font.clone(), ink, LABEL_WIDTH);
         painter.galley(pos2(at.x - words.size().x / 2.0, at.y + 4.0), words, ink);
-        let target = Rect::from_center_size(at, vec2(LABEL_WIDTH, 40.0));
+        let target = Rect::from_center_size(at, vec2(LABEL_WIDTH, TARGET_HEIGHT));
         if ui.is_visible() {
             publish_target(&format!("radial:{}", item.id), target);
         }
