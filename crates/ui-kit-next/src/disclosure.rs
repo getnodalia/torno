@@ -50,10 +50,16 @@ pub fn disclosure_button_at(ui: &mut Ui, rect: Rect, open: bool, label: &str) ->
 /// A square chevron beside a side strip; flipped when the strip is collapsed, with its name then.
 pub fn strip_toggle(ui: &mut Ui, expanded: bool, label: &str) -> Response {
     let t = Tokens::get();
-    let (rect, response) = ui.allocate_exact_size(vec2(t.control_height, t.control_height), Sense::click());
+    let galley = (!expanded).then(|| ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(t.font_label), t.form_dim));
+    let height = match &galley {
+        Some(g) => t.control_height + t.space_6 + g.size().x + t.space_4,
+        None => t.control_height,
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(t.control_height, height), Sense::click());
     let enabled = response.enabled();
     response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, expanded, label));
     if ui.is_rect_visible(rect) {
+        let top = egui::Rect::from_min_size(rect.min, vec2(t.control_height, t.control_height));
         if response.hovered() {
             ui.painter().rect_filled(rect, style::control_radius(&t), t.hover);
         }
@@ -61,16 +67,14 @@ pub fn strip_toggle(ui: &mut Ui, expanded: bool, label: &str) -> Response {
             ui.painter().rect_stroke(rect, style::control_radius(&t), style::focus_ring(&t), StrokeKind::Inside);
         }
         let ink = if response.hovered() || response.has_focus() { t.form_ink } else { t.form_dim };
-        if expanded {
-            disclosure(ui.painter(), rect.center(), true, ink);
-        } else {
-            disclosure_up(ui.painter(), rect.center(), ink);
-            // Read along the collapsed strip, under the button.
-            let galley = ui.painter().layout_no_wrap(label.to_owned(), egui::FontId::proportional(t.font_label), t.form_dim);
-            let at = egui::pos2(rect.center().x + galley.size().y / 2.0, rect.bottom() + t.space_6);
+        if let Some(galley) = galley {
+            disclosure_up(ui.painter(), top.center(), ink);
+            let at = egui::pos2(top.center().x + galley.size().y / 2.0, top.bottom() + t.space_6);
             let mut shape = egui::epaint::TextShape::new(at, galley, t.form_dim);
             shape.angle = std::f32::consts::FRAC_PI_2;
             ui.painter().add(shape);
+        } else {
+            disclosure(ui.painter(), top.center(), true, ink);
         }
     }
     response.on_hover_cursor(CursorIcon::PointingHand).on_backed_text(label)
