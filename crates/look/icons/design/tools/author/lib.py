@@ -36,9 +36,11 @@ NW: float = float(PALETTE["strokes"]["navigation"])
 R3: float = math.sqrt(3.0)
 
 _ACTIVE_SOURCES: tuple[str, ...] = (GAP, A1, A2, A3)
-_TOKEN_RE = re.compile(r"[MLCQAZ]|-?(?:\d+\.\d+|\d+|\.\d+)")
+_TOKEN_RE = re.compile(r"[MLCQAZ]|-?(?:\d+(?:\.\d+)?|\.\d+)")
 _PATH_D_ATTR_RE = re.compile(r'\bd="([^"]+)"')
-_CIRCLE_RE = re.compile(r'<circle\b[^>]*\bcx="([^"]+)"[^>]*\bcy="([^"]+)"[^>]*\br="([^"]+)"')
+_CX_RE = re.compile(r'\bcx="([^"]+)"')
+_CY_RE = re.compile(r'\bcy="([^"]+)"')
+_R_RE = re.compile(r'\br="([^"]+)"')
 _STROKE_W_RE = re.compile(r'\bstroke-width="([^"]+)"')
 
 
@@ -113,7 +115,7 @@ def rrect(x0: float, y0: float, x1: float, y1: float, r: float) -> str:
 def _sample_svg_arc(
     x0: float, y0: float, rx: float, ry: float, large: int, sweep: int, x1: float, y1: float, n: int
 ) -> list[tuple[float, float]]:
-    if rx == 0.0 or ry == 0.0 or (x0 == x1 and y0 == y1):
+    if abs(rx) < 1e-9 or abs(ry) < 1e-9 or (math.isclose(x0, x1) and math.isclose(y0, y1)):
         return [(x0, y0), (x1, y1)]
     rx = abs(rx)
     ry = abs(ry)
@@ -358,12 +360,13 @@ class Icon:
                 for x, y in _path_points(d_match.group(1)):
                     xs.extend((x - pad, x + pad))
                     ys.extend((y - pad, y + pad))
-            c_match = _CIRCLE_RE.search(el)
-            if c_match:
-                cx, cy, r = float(c_match.group(1)), float(c_match.group(2)), float(c_match.group(3))
-                span = r + pad
-                xs.extend((cx - span, cx + span))
-                ys.extend((cy - span, cy + span))
+            if "<circle" in el:
+                cx_m, cy_m, r_m = _CX_RE.search(el), _CY_RE.search(el), _R_RE.search(el)
+                if cx_m and cy_m and r_m:
+                    cx, cy, r = float(cx_m.group(1)), float(cy_m.group(1)), float(r_m.group(1))
+                    span = r + pad
+                    xs.extend((cx - span, cx + span))
+                    ys.extend((cy - span, cy + span))
 
         if not xs or not ys:
             return self

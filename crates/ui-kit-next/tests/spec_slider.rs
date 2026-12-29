@@ -20,7 +20,8 @@ fn slider_renders_across_themes_and_respects_disabled_and_reversed_ranges() {
                 ui.set_width(240.0);
                 let resp = slider(ui, &mut val, 0.0..=100.0, Slider { step: Some(5.0), ..Default::default() });
                 out_rect = resp.rect;
-                let _ = slider(ui, &mut rev, 10.0..=0.0, Slider::default());
+                let reversed = std::ops::RangeInclusive::new(10.0, 0.0);
+                let _ = slider(ui, &mut rev, reversed, Slider::default());
                 ui.add_enabled_ui(false, |ui| {
                     let mut locked = 50.0_f32;
                     let _ = slider(ui, &mut locked, 0.0..=100.0, Slider::default());
