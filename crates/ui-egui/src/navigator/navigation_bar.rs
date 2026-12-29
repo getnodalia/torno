@@ -1,82 +1,76 @@
-//! Stored navigation slots, checked against the host's slot catalogue. Their layout is
-//! [`super::nav_bar_layout`] and the bar component [`super::nav_bar`]; Torno's catalogue is
-//! `navigation_slots`.
-use super::{NavigationEdge, NavigationIdle, NavigationKind, NavigationSize};
-use serde::{Deserialize, Serialize};
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Navigation bar slot catalogue, persisted preferences, lenient migration, and strict validation.
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-pub const MAX_SLOTS: usize = 16;
-pub const MAX_SEPARATORS: usize = 4;
+use super::{NavigationEdge, NavigationIdle, NavigationKind, NavigationSize};
 
-/// One slot the bar can hold, as the host's catalogue describes it.
+/// Maximum number of slots stored in a navigation bar.
+pub const MAX_SLOTS: usize = 16;
+/// Maximum number of separator slots allowed in a navigation bar.
+pub const MAX_SEPARATORS: usize = 4;
+/// Current persisted layout schema version.
+pub const LAYOUT: u8 = 2;
+
+const MAX_OPTION_KEY_LEN: usize = 128;
+
+/// Static metadata for a single registered navigation bar slot.
 #[derive(Debug, PartialEq)]
 pub struct Slot {
     pub id: &'static str,
     pub kind: NavigationKind,
     pub icon: &'static str,
-    /// Message ids of the slot's name and of what it does.
     pub label: &'static str,
     pub description: &'static str,
-    /// The command the slot runs, if any.
     pub command: Option<&'static str>,
-    /// The slot works only on a canvas whose camera may orbit.
     pub needs_orbit: bool,
-    /// The slot works only where what is under the pointer can be picked.
     pub needs_pick: bool,
-    /// The icons a menu slot shows by its current value (`value_icons[value]`); `icon` for a
-    /// value past the end and for a slot without any.
     pub value_icons: &'static [&'static str],
 }
 
-/// The host's navigation bar: the slots a bar may hold and how a new bar looks.
-#[derive(Debug, PartialEq)]
-pub struct Catalogue {
-    /// The slots, in the order the customiser lists them.
-    pub slots: &'static [Slot],
-    /// The slot ids a new bar holds, in order.
-    pub default_bar: &'static [&'static str],
-    /// Menu slots that show their value beside the icon until the user chooses otherwise.
-    pub value_menus: &'static [&'static str],
-    /// Menu slots that show only their icon, whatever the stored options say.
-    pub icon_menus: &'static [&'static str],
-}
-
-/// The host's catalogue, installed once per process ([`install_catalogue`]).
-static CATALOGUE: std::sync::OnceLock<&'static Catalogue> = std::sync::OnceLock::new();
-
-/// Installs the host's catalogue. The first call installs it; a later call with the same table
-/// does nothing and one with another table is ignored. Returns whether `catalogue` is the
-/// installed one.
-pub fn install_catalogue(catalogue: &'static Catalogue) -> bool {
-    *CATALOGUE.get_or_init(|| catalogue) == catalogue
-}
-
-fn installed() -> Option<&'static Catalogue> {
-    CATALOGUE.get().copied()
-}
-
-/// The installed slots, or none before [`install_catalogue`].
-pub fn catalogue() -> &'static [Slot] {
-    installed().map_or(&[], |catalogue| catalogue.slots)
-}
-
-pub fn find(id: &str) -> Option<&'static Slot> {
-    catalogue().iter().find(|slot| slot.id == id)
-}
-
 impl Slot {
-    /// The icon the slot shows while its menu's current value is `value`.
+    /// Returns the icon corresponding to `value`, falling back to the slot's default icon.
     pub fn current_icon(&self, value: u8) -> &'static str {
         self.value_icons.get(usize::from(value)).copied().unwrap_or(self.icon)
     }
 
-    /// Whether the slot works on the current canvas: `orbit` when its camera may orbit, `pick`
-    /// when what is under the pointer can be picked.
+    /// Returns true when the current viewport capabilities satisfy this slot's requirements.
     pub fn available(&self, orbit: bool, pick: bool) -> bool {
         (orbit || !self.needs_orbit) && (pick || !self.needs_pick)
     }
 }
 
+/// Host-installed catalogue describing all supported navigation bar slots and defaults.
+#[derive(Debug, PartialEq)]
+pub struct Catalogue {
+    pub slots: &'static [Slot],
+    pub default_bar: &'static [&'static str],
+    pub value_menus: &'static [&'static str],
+    pub icon_menus: &'static [&'static str],
+}
+
+static CATALOGUE: OnceLock<&'static Catalogue> = OnceLock::new();
+
+/// Installs the process-wide navigation slot catalogue. Returns true if the installed catalogue matches.
+pub fn install_catalogue(catalogue: &'static Catalogue) -> bool {
+    *CATALOGUE.get_or_init(|| catalogue) == catalogue
+}
+
+/// Returns the installed navigation slot definitions, or an empty slice if uninstalled.
+pub fn catalogue() -> &'static [Slot] {
+    CATALOGUE.get().map_or(&[], |cat| cat.slots)
+}
+
+/// Finds a registered slot by identifier.
+pub fn find(id: &str) -> Option<&'static Slot> {
+    catalogue().iter().find(|slot| slot.id == id)
+}
+
+/// Horizontal alignment of a top or bottom navigation bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Position {
@@ -89,6 +83,7 @@ pub enum Position {
     Right,
 }
 
+/// Whether non-menu buttons display text labels beside icons when space permits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Labels {
@@ -97,6 +92,7 @@ pub enum Labels {
     Labels,
 }
 
+/// Presentation mode of a menu slot's trigger button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MenuDisplay {
@@ -105,34 +101,18 @@ pub enum MenuDisplay {
     IconOnly,
 }
 
+/// Per-slot display configuration stored alongside the bar.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SlotOptions {
     pub shows: MenuDisplay,
 }
 
-/// The arrangement a stored bar was made for. Bars stored before the controls became a column on
-/// the right (2) carry no number.
-pub const LAYOUT: u8 = 2;
-
-/// `saved`, a stored bar, for the arrangement in use now. Every bar used to be stored with its
-/// edge, chosen or not, so one from before the column that lies along the bottom, in the middle or
-/// on the right as it did by default, takes the new default. Any other place was chosen and stays.
-pub fn update_stored(saved: &mut Value) {
-    let Some(bar) = saved.as_object_mut() else { return };
-    let was_default = !bar.contains_key("layout")
-        && bar.get("edge").and_then(Value::as_str) == Some("bottom")
-        && !matches!(bar.get("position").and_then(Value::as_str), Some("left" | "bottom_left"));
-    if was_default {
-        bar.remove("edge");
-    }
-}
-
+/// User-customizable navigation bar configuration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct NavigationBar {
-    /// [`LAYOUT`], written with every bar so that a place chosen now is kept.
     pub layout: u8,
     pub slots: Vec<String>,
-    pub slot_options: std::collections::BTreeMap<String, SlotOptions>,
+    pub slot_options: BTreeMap<String, SlotOptions>,
     pub position: Position,
     pub edge: NavigationEdge,
     pub size: NavigationSize,
@@ -142,10 +122,11 @@ pub struct NavigationBar {
 
 impl Default for NavigationBar {
     fn default() -> Self {
+        let slots = CATALOGUE.get().map_or_else(Vec::new, |cat| cat.default_bar.iter().map(|id| (*id).to_owned()).collect());
         Self {
             layout: LAYOUT,
-            slots: installed().map_or(&[][..], |catalogue| catalogue.default_bar).iter().map(|id| (*id).to_owned()).collect(),
-            slot_options: Default::default(),
+            slots,
+            slot_options: BTreeMap::new(),
             position: Position::default(),
             edge: NavigationEdge::default(),
             size: NavigationSize::default(),
@@ -155,79 +136,107 @@ impl Default for NavigationBar {
     }
 }
 
-impl<'de> Deserialize<'de> for NavigationBar {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
-        let mut bar = Self::default();
-        if let Some(ids) = value.get("slots").and_then(Value::as_array) {
-            let mut seen = std::collections::BTreeSet::new();
-            let mut separators = 0;
-            bar.slots = ids
-                .iter()
-                .filter_map(Value::as_str)
-                .filter(|id| {
-                    if *id == "separator" {
-                        if separators == MAX_SEPARATORS {
-                            return false;
-                        }
-                        separators += 1;
-                        true
-                    } else {
-                        seen.insert(*id)
-                    }
-                })
-                .take(MAX_SLOTS)
-                .map(str::to_owned)
-                .collect();
-        }
-        if let Some(options) = value.get("slot_options").and_then(Value::as_object) {
-            for (id, option) in options.iter().take(MAX_SLOTS) {
-                if id.len() <= 128 && find(id).is_some_and(|slot| slot.kind == NavigationKind::Menu) {
-                    let shows = option.get("shows").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
-                    bar.slot_options.insert(id.clone(), SlotOptions { shows });
-                }
-            }
-        }
-        if let Some(v) = value.get("position") {
-            bar.position = serde_json::from_value(v.clone()).unwrap_or_default();
-        }
-        if let Some(v) = value.get("edge") {
-            bar.edge = serde_json::from_value(v.clone()).unwrap_or_default();
-        }
-        if let Some(v) = value.get("size") {
-            bar.size = serde_json::from_value(v.clone()).unwrap_or_default();
-        }
-        if let Some(v) = value.get("labels") {
-            bar.labels = serde_json::from_value(v.clone()).unwrap_or_default();
-        }
-        if let Some(v) = value.get("idle") {
-            bar.idle = serde_json::from_value(v.clone()).unwrap_or_default();
-        }
-        Ok(bar)
+/// Migrates pre-versioned persisted navigation bar JSON objects to the current edge default.
+pub fn update_stored(saved: &mut Value) {
+    let Some(map) = saved.as_object_mut() else {
+        return;
+    };
+    if map.contains_key("layout") {
+        return;
+    }
+    let bottom_edge = map.get("edge").and_then(Value::as_str) == Some("bottom");
+    let left_pos = matches!(map.get("position").and_then(Value::as_str), Some("left" | "bottom_left"));
+    if bottom_edge && !left_pos {
+        map.remove("edge");
     }
 }
 
-/// Interactive callers get errors for malformed values; saved files recover field by field.
+fn deserialize_field<T: for<'de> Deserialize<'de> + Default>(map: &serde_json::Map<String, Value>, key: &str) -> T {
+    map.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+}
+
+impl<'de> Deserialize<'de> for NavigationBar {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = Value::deserialize(deserializer)?;
+        let mut out = Self::default();
+        let Some(map) = raw.as_object() else {
+            return Ok(out);
+        };
+
+        if let Some(items) = map.get("slots").and_then(Value::as_array) {
+            let mut kept = Vec::new();
+            let mut seen = HashSet::new();
+            let mut separators = 0usize;
+            for item in items {
+                if kept.len() >= MAX_SLOTS {
+                    break;
+                }
+                let Some(id) = item.as_str() else {
+                    continue;
+                };
+                if id == "separator" {
+                    if separators >= MAX_SEPARATORS {
+                        continue;
+                    }
+                    separators += 1;
+                    kept.push(id.to_owned());
+                } else if seen.insert(id) {
+                    kept.push(id.to_owned());
+                }
+            }
+            out.slots = kept;
+        }
+
+        if let Some(options) = map.get("slot_options").and_then(Value::as_object) {
+            for (id, entry) in options.iter().take(MAX_SLOTS) {
+                if id.len() > MAX_OPTION_KEY_LEN {
+                    continue;
+                }
+                let is_menu = find(id).is_some_and(|slot| slot.kind == NavigationKind::Menu);
+                if !is_menu {
+                    continue;
+                }
+                let shows = entry
+                    .as_object()
+                    .and_then(|obj| obj.get("shows"))
+                    .and_then(|v| serde_json::from_value::<MenuDisplay>(v.clone()).ok())
+                    .unwrap_or_default();
+                out.slot_options.insert(id.clone(), SlotOptions { shows });
+            }
+        }
+
+        out.position = deserialize_field(map, "position");
+        out.edge = deserialize_field(map, "edge");
+        out.size = deserialize_field(map, "size");
+        out.labels = deserialize_field(map, "labels");
+        out.idle = deserialize_field(map, "idle");
+        Ok(out)
+    }
+}
+
+/// Strictly validates a JSON value representing a [`NavigationBar`] configuration.
 pub fn validate(value: &Value) -> Result<(), String> {
-    let object = value.as_object().ok_or("`navigation_bar` must be an object")?;
-    for (key, value) in object {
+    let Some(map) = value.as_object() else {
+        return Err("`navigation_bar` must be an object".to_owned());
+    };
+    for (key, entry) in map {
         let valid = match key.as_str() {
-            "slots" => value.as_array().is_some_and(|ids| ids.iter().all(Value::is_string)),
-            "slot_options" => value.as_object().is_some_and(|options| {
+            "slots" => entry.as_array().is_some_and(|items| items.iter().all(Value::is_string)),
+            "slot_options" => entry.as_object().is_some_and(|options| {
                 options.len() <= MAX_SLOTS
-                    && options.iter().all(|(id, option)| {
-                        id.len() <= 128
-                            && option.as_object().is_some_and(|fields| {
-                                fields.iter().all(|(key, v)| key == "shows" && serde_json::from_value::<MenuDisplay>(v.clone()).is_ok())
+                    && options.iter().all(|(id, cfg)| {
+                        id.len() <= MAX_OPTION_KEY_LEN
+                            && cfg.as_object().is_some_and(|fields| {
+                                fields.iter().all(|(field, val)| field == "shows" && serde_json::from_value::<MenuDisplay>(val.clone()).is_ok())
                             })
                     })
             }),
-            "position" => serde_json::from_value::<Position>(value.clone()).is_ok(),
-            "layout" => value.is_u64(),
-            "edge" => serde_json::from_value::<NavigationEdge>(value.clone()).is_ok(),
-            "size" => serde_json::from_value::<NavigationSize>(value.clone()).is_ok(),
-            "labels" => serde_json::from_value::<Labels>(value.clone()).is_ok(),
-            "idle" => serde_json::from_value::<NavigationIdle>(value.clone()).is_ok(),
+            "layout" => entry.is_u64(),
+            "position" => serde_json::from_value::<Position>(entry.clone()).is_ok(),
+            "edge" => serde_json::from_value::<NavigationEdge>(entry.clone()).is_ok(),
+            "size" => serde_json::from_value::<NavigationSize>(entry.clone()).is_ok(),
+            "labels" => serde_json::from_value::<Labels>(entry.clone()).is_ok(),
+            "idle" => serde_json::from_value::<NavigationIdle>(entry.clone()).is_ok(),
             _ => return Err(format!("unknown navigation_bar field `{key}`")),
         };
         if !valid {
@@ -238,31 +247,25 @@ pub fn validate(value: &Value) -> Result<(), String> {
 }
 
 impl NavigationBar {
-    /// What the menu slot `id` shows: the stored choice, else the host's default for it.
+    /// Resolves the effective [`MenuDisplay`] for menu slot `id`.
     pub fn menu_display(&self, id: &str) -> MenuDisplay {
-        let listed = |menus: fn(&Catalogue) -> &'static [&'static str]| installed().is_some_and(|catalogue| menus(catalogue).contains(&id));
-        if listed(|catalogue| catalogue.icon_menus) {
+        if let Some(cat) = CATALOGUE.get()
+            && cat.icon_menus.contains(&id)
+        {
             return MenuDisplay::IconOnly;
         }
-        self.slot_options
-            .get(id)
-            .map(|option| option.shows)
-            .unwrap_or_else(|| if listed(|catalogue| catalogue.value_menus) { MenuDisplay::IconAndValue } else { MenuDisplay::IconOnly })
+        if let Some(opt) = self.slot_options.get(id) {
+            return opt.shows;
+        }
+        if let Some(cat) = CATALOGUE.get()
+            && cat.value_menus.contains(&id)
+        {
+            return MenuDisplay::IconAndValue;
+        }
+        MenuDisplay::IconOnly
     }
 
-    /// Apply a drag only to the list it began on, including repeated separator occurrences.
-    pub fn drop_slot(&mut self, original: &[String], from: Option<usize>, id: &str, gap: Option<usize>) -> Result<Option<usize>, &'static str> {
-        if original != self.slots.as_slice() || from.is_some_and(|index| self.slots.get(index).is_none_or(|slot| slot != id)) {
-            return Err("navbar.custom.stale");
-        }
-        match (from, gap) {
-            (Some(from), Some(gap)) => self.move_to(from, gap).map(Some),
-            (Some(from), None) => self.remove(from).map(|()| None),
-            (None, Some(gap)) => self.insert(gap, id).map(|()| Some(gap)),
-            (None, None) => Ok(None),
-        }
-    }
-
+    /// Checks whether slot `id` can be inserted into this bar.
     pub fn can_insert(&self, id: &str) -> Result<(), &'static str> {
         if find(id).is_none() {
             return Err("navbar.custom.unknown");
@@ -271,7 +274,8 @@ impl NavigationBar {
             return Err("navbar.custom.full");
         }
         if id == "separator" {
-            if self.slots.iter().filter(|s| s.as_str() == id).count() >= MAX_SEPARATORS {
+            let sep_count = self.slots.iter().filter(|s| s.as_str() == "separator").count();
+            if sep_count >= MAX_SEPARATORS {
                 return Err("navbar.custom.separators_full");
             }
         } else if self.slots.iter().any(|s| s == id) {
@@ -280,6 +284,7 @@ impl NavigationBar {
         Ok(())
     }
 
+    /// Inserts slot `id` at `index`.
     pub fn insert(&mut self, index: usize, id: &str) -> Result<(), &'static str> {
         self.can_insert(id)?;
         if index > self.slots.len() {
@@ -289,22 +294,41 @@ impl NavigationBar {
         Ok(())
     }
 
+    /// Removes the slot at `index`.
     pub fn remove(&mut self, index: usize) -> Result<(), &'static str> {
-        if self.slots.get(index).is_none() {
+        if index >= self.slots.len() {
             return Err("navbar.custom.stale");
         }
         self.slots.remove(index);
         Ok(())
     }
 
-    /// Destination is a gap in the original list, including the gap after its last slot.
+    /// Moves the slot at `from` into gap `gap`, returning its final index.
     pub fn move_to(&mut self, from: usize, gap: usize) -> Result<usize, &'static str> {
-        if self.slots.get(from).is_none() || gap > self.slots.len() {
+        if from >= self.slots.len() || gap > self.slots.len() {
             return Err("navbar.custom.stale");
         }
-        let to = if gap > from { gap - 1 } else { gap };
-        let id = self.slots.remove(from);
-        self.slots.insert(to, id);
-        Ok(to)
+        let target = if gap > from { gap - 1 } else { gap };
+        let item = self.slots.remove(from);
+        self.slots.insert(target, item);
+        Ok(target)
+    }
+
+    /// Applies an atomic drag-and-drop edit verified against the drag-start `original` slot list.
+    pub fn drop_slot(&mut self, original: &[String], from: Option<usize>, id: &str, gap: Option<usize>) -> Result<Option<usize>, &'static str> {
+        if original != self.slots.as_slice() {
+            return Err("navbar.custom.stale");
+        }
+        if let Some(index) = from
+            && self.slots.get(index).map(String::as_str) != Some(id)
+        {
+            return Err("navbar.custom.stale");
+        }
+        match (from, gap) {
+            (Some(src), Some(dst)) => self.move_to(src, dst).map(Some),
+            (Some(src), None) => self.remove(src).map(|()| None),
+            (None, Some(dst)) => self.insert(dst, id).map(|()| Some(dst)),
+            (None, None) => Ok(None),
+        }
     }
 }

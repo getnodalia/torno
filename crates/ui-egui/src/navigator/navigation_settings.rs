@@ -1,134 +1,141 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The pieces of the 3D controls' page in Preferences: the stage the bar is arranged on, the
-//! picker of its place, and the tiles of the slots it can take.
-use super::navigation::*;
-use crate::ink::Ink;
-use egui::{FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
-use nodalia_theme::engineering::layout::{ISLAND_RADIUS, ROW_RADIUS};
-use torno_ui_kit::{BackingTooltipExt as _, Container, Surface, icons};
+//! Preferences customisation widgets for the navigation bar: preview stage, 8-position anchor
+//! picker, draggable slot/separator tiles, and floating drag ghost.
 
-/// The stage, and how far inside it the bar sits.
+use egui::{Align, FontId, Layout, Order, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
+use nodalia_theme::engineering::layout;
+use torno_ui_kit::{BackingTooltipExt as _, Container, Surface};
+
+use super::{NAV_BORDER, NAV_FOCUS_WIDTH, NAV_TEXT, NavigationButton, NavigationMetrics, NavigationSize, navigation_button_editable};
+use crate::ink::Ink;
+
 pub const NAV_STAGE_HEIGHT: f32 = 96.0;
 pub const NAV_STAGE_INSET: f32 = 12.0;
-const STAGE_GRID: f32 = 16.0;
-/// The bars of the anchor picker, inside its miniature view.
 pub const NAV_ANCHOR_INSET: f32 = 9.0;
-/// A tile: icon, name and add button.
 pub const NAV_TILE_HEIGHT: f32 = 32.0;
 pub const NAV_TILE_ADD: f32 = 22.0;
+pub const NAV_MARKER_HEIGHT: f32 = 24.0;
+pub const NAV_GHOST_OPACITY: f32 = 0.7;
+pub const NAV_TILE_DRAG_OPACITY: f32 = 0.55;
+pub const NAV_ANCHORS: usize = 8;
+
+const STAGE_GRID: f32 = 16.0;
 const TILE_ICON: f32 = 16.0;
 const TILE_PAD: f32 = 10.0;
 const TILE_GAP: f32 = 8.0;
 const TILE_END: f32 = 5.0;
-const PLUS: f32 = 14.0;
-/// Where a dragged slot would land, and how faint it and its tile are meanwhile.
-pub const NAV_MARKER_HEIGHT: f32 = 24.0;
-pub const NAV_GHOST_OPACITY: f32 = 0.7;
-pub const NAV_TILE_DRAG_OPACITY: f32 = 0.55;
+const PLUS_SIDE: f32 = 14.0;
+const ANCHOR_LONG: f32 = 28.0;
+const ANCHOR_THIN: f32 = 8.0;
 
-/// A strip of the 3D view, with its background and ground grid, `width` wide.
+/// Allocates and paints the gridded viewport preview stage for navigation bar customisation.
 pub fn navigation_stage(ui: &mut Ui, width: f32) -> Rect {
-    let t = Ink::get();
+    let ink = Ink::get();
     let (rect, _) = ui.allocate_exact_size(vec2(width.max(0.0), NAV_STAGE_HEIGHT), Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, ISLAND_RADIUS, t.viewport);
-    // Lines out from the middle, every fourth one strong; none so near a side that it would cross
-    // the round corners.
-    let line = |step: i32| {
-        let strong = step % 4 == 0;
-        Stroke::new(if strong { 1.0 } else { 0.7 }, if strong { t.grid_major } else { t.grid })
-    };
-    let steps = |half: f32| {
-        let most = ((half - ISLAND_RADIUS) / STAGE_GRID).max(0.0) as i32;
-        -most..=most
-    };
-    let middle = rect.center();
-    for step in steps(rect.width() / 2.0) {
-        painter.vline(middle.x + step as f32 * STAGE_GRID, rect.y_range(), line(step));
+    painter.rect_filled(rect, layout::ISLAND_RADIUS, ink.viewport);
+
+    let center = rect.center();
+    let max_x = ((rect.width() / 2.0 - layout::ISLAND_RADIUS) / STAGE_GRID).max(0.0) as i32;
+    for step in -max_x..=max_x {
+        let x = center.x + step as f32 * STAGE_GRID;
+        let stroke = if step % 4 == 0 { Stroke::new(1.0, ink.grid_major) } else { Stroke::new(0.7, ink.grid) };
+        painter.vline(x, rect.y_range(), stroke);
     }
-    for step in steps(rect.height() / 2.0) {
-        painter.hline(rect.x_range(), middle.y + step as f32 * STAGE_GRID, line(step));
+
+    let max_y = ((rect.height() / 2.0 - layout::ISLAND_RADIUS) / STAGE_GRID).max(0.0) as i32;
+    for step in -max_y..=max_y {
+        let y = center.y + step as f32 * STAGE_GRID;
+        let stroke = if step % 4 == 0 { Stroke::new(1.0, ink.grid_major) } else { Stroke::new(0.7, ink.grid) };
+        painter.hline(rect.x_range(), y, stroke);
     }
-    painter.rect_stroke(rect, ISLAND_RADIUS, Stroke::new(NAV_BORDER, t.border), StrokeKind::Inside);
+
+    painter.rect_stroke(rect, layout::ISLAND_RADIUS, Stroke::new(NAV_BORDER, ink.border), StrokeKind::Inside);
     rect
 }
 
-/// The anchor field's miniature, measured from the shared spacing tokens.
-pub fn navigation_anchor_size() -> egui::Vec2 {
-    let t = Ink::get();
-    vec2(t.space_24 * 5.0 + t.space_4, t.space_24 * 3.0)
+/// Returns the fixed logical size of [`navigation_anchor_picker`].
+pub fn navigation_anchor_size() -> Vec2 {
+    let ink = Ink::get();
+    vec2(ink.space_24 * 5.0 + ink.space_4, ink.space_24 * 3.0)
 }
 
-/// Where the bar can go on the anchor picker, in the order it numbers them: along the top, along
-/// the bottom (left, centre, right), and down the left and right sides.
-pub const NAV_ANCHORS: usize = 8;
-
-/// The miniature of the bar at anchor `index` of the picker's `view`, and the part of the view that
-/// chooses it: the sides take the middle band, so every anchor has room to click.
-fn anchor_places(view: Rect, index: usize) -> (Rect, Rect) {
-    const LONG: f32 = 28.0;
-    const THIN: f32 = 8.0;
+fn anchor_rects(view: Rect, index: usize) -> (Rect, Rect) {
     let inside = view.shrink(NAV_ANCHOR_INSET);
     let band = view.height() / 3.0;
-    if index >= 6 {
-        let left = index == 6;
-        let x = if left { inside.left() + THIN / 2.0 } else { inside.right() - THIN / 2.0 };
-        let half = if left { view.left()..=view.center().x } else { view.center().x..=view.right() };
-        let middle = view.top() + band..=view.bottom() - band;
-        return (Rect::from_center_size(pos2(x, view.center().y), vec2(THIN, LONG)), Rect::from_x_y_ranges(half, middle));
-    }
-    let (top, column) = (index < 3, index % 3);
-    let x = match column {
-        0 => inside.left() + LONG / 2.0,
-        1 => inside.center().x,
-        _ => inside.right() - LONG / 2.0,
-    };
-    let y = if top { inside.top() + THIN / 2.0 } else { inside.bottom() - THIN / 2.0 };
     let third = view.width() / 3.0;
-    let from = view.left() + third * column as f32;
-    let rows = if top { view.top()..=view.top() + band } else { view.bottom() - band..=view.bottom() };
-    (Rect::from_center_size(pos2(x, y), vec2(LONG, THIN)), Rect::from_x_y_ranges(from..=from + third, rows))
+
+    match index {
+        6 => {
+            let bar = Rect::from_center_size(pos2(inside.left() + ANCHOR_THIN / 2.0, view.center().y), vec2(ANCHOR_THIN, ANCHOR_LONG));
+            let target = Rect::from_min_max(pos2(view.left(), view.top() + band), pos2(view.center().x, view.bottom() - band));
+            (bar, target)
+        }
+        7 => {
+            let bar = Rect::from_center_size(pos2(inside.right() - ANCHOR_THIN / 2.0, view.center().y), vec2(ANCHOR_THIN, ANCHOR_LONG));
+            let target = Rect::from_min_max(pos2(view.center().x, view.top() + band), pos2(view.right(), view.bottom() - band));
+            (bar, target)
+        }
+        _ => {
+            let col = index % 3;
+            let top = index < 3;
+            let bx = match col {
+                0 => inside.left() + ANCHOR_LONG / 2.0,
+                1 => inside.center().x,
+                _ => inside.right() - ANCHOR_LONG / 2.0,
+            };
+            let by = if top { inside.top() + ANCHOR_THIN / 2.0 } else { inside.bottom() - ANCHOR_THIN / 2.0 };
+            let bar = Rect::from_center_size(pos2(bx, by), vec2(ANCHOR_LONG, ANCHOR_THIN));
+            let tx0 = view.left() + col as f32 * third;
+            let (ty0, ty1) = if top { (view.top(), view.top() + band) } else { (view.bottom() - band, view.bottom()) };
+            let target = Rect::from_min_max(pos2(tx0, ty0), pos2(tx0 + third, ty1));
+            (bar, target)
+        }
+    }
 }
 
-/// The places the bar can take, on a miniature of the view. Returns the one clicked.
+/// Interactive 8-position viewport anchor picker returning the clicked anchor index (`0..8`).
 pub fn navigation_anchor_picker(ui: &mut Ui, id: &str, selected: usize, labels: &[&str; NAV_ANCHORS]) -> Option<usize> {
-    let t = Ink::get();
+    let ink = Ink::get();
     let (view, _) = ui.allocate_exact_size(navigation_anchor_size(), Sense::hover());
-    ui.painter().rect(view, t.radius_lg, t.viewport, egui::Stroke::new(NAV_BORDER, t.border), egui::StrokeKind::Inside);
-    let mut clicked = None;
+    ui.painter().rect(view, ink.radius_lg, ink.viewport, Stroke::new(NAV_BORDER, ink.border), StrokeKind::Inside);
+
+    let mut chosen = None;
     for (index, label) in labels.iter().enumerate() {
-        let (bar, target) = anchor_places(view, index);
+        let (bar, target) = anchor_rects(view, index);
         let response = ui.interact(target, ui.scope_id().with((id, "anchor", index)), Sense::click());
         let on = index == selected;
-        // Only the chosen place is filled with the accent; the others are quiet until pointed at.
-        let ink = if on {
-            t.form_primary
+        let fill = if on {
+            ink.form_primary
         } else if response.hovered() {
-            t.form_dim
+            ink.form_dim
         } else {
-            t.control_border
+            ink.control_border
         };
-        ui.painter().rect_filled(bar, 4, ink);
+        ui.painter().rect_filled(bar, 4, fill);
         if response.has_focus() {
-            let ring = egui::Stroke::new(NAV_FOCUS_WIDTH, t.form_primary);
-            ui.painter().rect_stroke(bar.expand(NAV_FOCUS_WIDTH + 1.0), 6, ring, egui::StrokeKind::Outside);
+            ui.painter().rect_stroke(bar.expand(NAV_FOCUS_WIDTH + 1.0), 6, Stroke::new(NAV_FOCUS_WIDTH, ink.form_primary), StrokeKind::Outside);
         }
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, ui.is_enabled(), on, *label));
+        let enabled = ui.is_enabled();
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, on, *label));
         torno_ui_registry::publish_target(&format!("prefs:navbar:anchor:{index}"), target);
-        if response.backing_on_hover_text(*label).clicked() {
-            clicked = Some(index);
+        if response.clicked() {
+            chosen = Some(index);
         }
+        response.backing_on_hover_text(*label);
     }
-    clicked
+
+    chosen
 }
 
-/// The picker with its name over it.
+/// Settings form row wrapping [`navigation_anchor_picker`] with its inline caption.
 pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &[&str; NAV_ANCHORS]) -> Option<usize> {
-    let t = Ink::get();
+    let ink = Ink::get();
+    let height = navigation_anchor_size().y + ink.space_16 + ink.space_4;
     torno_ui_kit::settings_form(ui, 0.0, |ui| {
-        torno_ui_kit::sized_row(ui, label, navigation_anchor_size().y + t.space_16 + t.space_4, |ui| {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = t.space_4;
+        torno_ui_kit::sized_row(ui, label, height, |ui| {
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                ui.spacing_mut().item_spacing.y = ink.space_4;
                 torno_ui_kit::settings_inline_note(ui, label);
                 navigation_anchor_picker(ui, "anchor", selected, names)
             })
@@ -137,83 +144,88 @@ pub fn settings_anchor_field(ui: &mut Ui, label: &str, selected: usize, names: &
     })
 }
 
-/// What a tile shows before its name.
-enum Mark<'a> {
-    Icon(&'a str),
-    /// The bar's own divider between two buttons.
-    Divider,
-}
+fn palette_tile(ui: &mut Ui, id: &str, label: &str, icon: Option<&str>, dragging: bool) -> (Response, Response) {
+    let ink = Ink::get();
+    let is_icon = icon.is_some();
+    let text_color = if is_icon { ink.form_ink } else { ink.form_dim };
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(NAV_TEXT), text_color);
 
-/// The tile of a slot: drag it to the bar, or press its plus. Returns the tile and the plus.
-pub fn navigation_tile(ui: &mut Ui, id: &str, label: &str, icon: &str, dragging: bool) -> (Response, Response) {
-    tile(ui, id, label, Mark::Icon(icon), dragging)
-}
+    let desired_w = (TILE_PAD + TILE_ICON + TILE_GAP + galley.size().x + TILE_GAP + NAV_TILE_ADD + TILE_END).min(ui.max_rect().width().max(0.0));
+    let (rect, _) = ui.allocate_exact_size(vec2(desired_w, NAV_TILE_HEIGHT), Sense::hover());
 
-/// The tile that separators come from. It is a layout piece and not a control: it has no fill of
-/// its own until pointed at.
-pub fn navigation_separator_source(ui: &mut Ui, id: &str, label: &str, dragging: bool) -> (Response, Response) {
-    tile(ui, id, label, Mark::Divider, dragging)
-}
-
-fn tile(ui: &mut Ui, id: &str, label: &str, mark: Mark<'_>, dragging: bool) -> (Response, Response) {
-    let t = Ink::get();
-    let ink = if matches!(mark, Mark::Divider) { t.form_dim } else { t.form_ink };
-    let name = ui.painter().layout_no_wrap(label.to_owned(), FontId::proportional(NAV_TEXT), ink);
-    let wanted = TILE_PAD + TILE_ICON + TILE_GAP + name.size().x + TILE_GAP + NAV_TILE_ADD + TILE_END;
-    let (rect, _) = ui.allocate_exact_size(vec2(wanted.min(ui.max_rect().width().max(0.0)), NAV_TILE_HEIGHT), Sense::hover());
     let middle = rect.center().y;
     let add_rect = Rect::from_center_size(pos2(rect.right() - TILE_END - NAV_TILE_ADD / 2.0, middle), Vec2::splat(NAV_TILE_ADD));
+
     let response = ui.interact(rect, ui.scope_id().with((id, "tile")), Sense::click_and_drag());
-    // After the tile, so that the plus takes its own clicks.
     let add = ui.interact(add_rect, ui.scope_id().with((id, "add")), Sense::click());
 
     let mut painter = ui.painter().clone();
     if dragging {
         painter.multiply_opacity(NAV_TILE_DRAG_OPACITY);
     }
-    let fill = match mark {
-        _ if response.hovered() || add.hovered() => Some(t.nav_hover),
-        Mark::Icon(_) => Some(t.timeline_item),
-        Mark::Divider => None,
-    };
-    if let Some(fill) = fill {
-        painter.rect_filled(rect, ROW_RADIUS, fill);
-    }
-    let place = Rect::from_center_size(pos2(rect.left() + TILE_PAD + TILE_ICON / 2.0, middle), Vec2::splat(TILE_ICON));
-    match mark {
-        Mark::Icon(icon) => icons::paint_ink(&painter, place, icon, t.form_dim),
-        Mark::Divider => {
-            painter.vline(place.center().x, place.shrink(1.0).y_range(), Stroke::new(1.5, t.form_dim));
-            for side in [-5.5, 5.5] {
-                painter.circle_filled(place.center() + vec2(side, 0.0), 1.75, t.form_dim);
-            }
-        }
-    }
-    let left = place.right() + TILE_GAP;
-    let room = Rect::from_x_y_ranges(left..=(add_rect.left() - TILE_GAP / 2.0).max(left), rect.y_range());
-    painter.with_clip_rect(room.intersect(ui.clip_rect())).galley(pos2(left, middle - name.size().y / 2.0), name, ink);
-    if add.hovered() {
-        painter.circle_filled(add_rect.center(), NAV_TILE_ADD / 2.0, t.nav_press);
-    }
-    icons::paint_ink(&painter, Rect::from_center_size(add_rect.center(), Vec2::splat(PLUS)), "plus", t.form_primary);
 
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
-    let adds = || torno_ui_text::format("navbar.custom.add_slot", &[("slot", label)]);
-    add.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), adds()));
+    let bg = if response.hovered() || add.hovered() {
+        Some(ink.nav_hover)
+    } else if is_icon {
+        Some(ink.timeline_item)
+    } else {
+        None
+    };
+    if let Some(fill) = bg {
+        painter.rect_filled(rect, layout::ROW_RADIUS, fill);
+    }
+
+    let mark_rect = Rect::from_center_size(pos2(rect.left() + TILE_PAD + TILE_ICON / 2.0, middle), Vec2::splat(TILE_ICON));
+    if let Some(icon_name) = icon {
+        torno_ui_kit::icons::paint_ink(&painter, mark_rect, icon_name, ink.form_dim);
+    } else {
+        painter.vline(mark_rect.center().x, mark_rect.shrink(1.0).y_range(), Stroke::new(1.5, ink.form_dim));
+        painter.circle_filled(mark_rect.center() - vec2(5.5, 0.0), 1.75, ink.form_dim);
+        painter.circle_filled(mark_rect.center() + vec2(5.5, 0.0), 1.75, ink.form_dim);
+    }
+
+    let text_left = mark_rect.right() + TILE_GAP;
+    let text_right = (add_rect.left() - 4.0).max(text_left);
+    let text_clip = Rect::from_x_y_ranges(text_left..=text_right, rect.y_range()).intersect(ui.clip_rect());
+    painter.with_clip_rect(text_clip).galley(pos2(text_left, middle - galley.size().y / 2.0), galley, text_color);
+
+    if add.hovered() {
+        painter.circle_filled(add_rect.center(), NAV_TILE_ADD / 2.0, ink.nav_press);
+    }
+    let plus_rect = Rect::from_center_size(add_rect.center(), Vec2::splat(PLUS_SIDE));
+    torno_ui_kit::icons::paint_ink(&painter, plus_rect, "plus", ink.form_primary);
+
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    let add_label = torno_ui_text::format("navbar.custom.add_slot", &[("slot", label)]);
+    add.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, &add_label));
+
     (response, add)
 }
 
-/// The slot being dragged, faint, beside the pointer `at`.
-pub fn navigation_drag_ghost(ui: &Ui, at: egui::Pos2, button: NavigationButton<'_>, size: NavigationSize) {
+/// Draggable palette tile for adding a regular navigation slot to the bar.
+pub fn navigation_tile(ui: &mut Ui, id: &str, label: &str, icon: &str, dragging: bool) -> (Response, Response) {
+    palette_tile(ui, id, label, Some(icon), dragging)
+}
+
+/// Draggable palette tile for adding a visual separator to the bar.
+pub fn navigation_separator_source(ui: &mut Ui, id: &str, label: &str, dragging: bool) -> (Response, Response) {
+    palette_tile(ui, id, label, None, dragging)
+}
+
+/// Floating non-interactive drag preview rendered while dragging a navigation bar slot.
+pub fn navigation_drag_ghost(ui: &Ui, at: Pos2, button: NavigationButton<'_>, size: NavigationSize) {
     let metrics = NavigationMetrics::for_size(size);
-    let wide = if button.menu { metrics.menu_width() } else { metrics.button };
-    let area = Container::new(ui.ctx(), Surface::Navigation).area(ui.scope_id().with("navigation_drag_ghost"));
-    // Off the pointer, so that it doesn't hide where the slot would land.
-    let area = area.order(egui::Order::Tooltip).interactable(false).fixed_pos(at + Vec2::splat(TILE_ICON));
-    area.show(ui.ctx(), |ui| {
-        ui.set_opacity(NAV_GHOST_OPACITY);
-        let (rect, _) = ui.allocate_exact_size(vec2(wide, metrics.button), Sense::hover());
-        ui.painter().rect_filled(rect, metrics.button_radius(), Ink::get().nav_hover);
-        super::navigation_button_editable(ui, rect, button, true);
-    });
+    let width = if button.menu { metrics.menu_width() } else { metrics.button };
+    Container::new(ui.ctx(), Surface::Navigation)
+        .area(ui.scope_id().with("navigation_drag_ghost"))
+        .order(Order::Tooltip)
+        .interactable(false)
+        .fixed_pos(at + Vec2::splat(16.0))
+        .show(ui.ctx(), |ui| {
+            ui.set_opacity(NAV_GHOST_OPACITY);
+            let (rect, _) = ui.allocate_exact_size(vec2(width, metrics.button), Sense::hover());
+            ui.painter().rect_filled(rect, metrics.button_radius(), Ink::get().nav_hover);
+            navigation_button_editable(ui, rect, button, true);
+        });
 }
