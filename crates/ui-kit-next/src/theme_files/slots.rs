@@ -20,7 +20,7 @@ pub(super) const NAVIGATOR_ALIASES: [(&str, &str); 4] =
 pub(super) const AXIS_TARGETS: [&str; 3] = ["axis_x", "axis_y", "axis_z"];
 
 /// Legacy colour keys silently ignored on import and never written on export.
-pub(super) const RETIRED_KEYS: [&str; 35] = [
+pub(super) const RETIRED_KEYS: &[&str] = &[
     "app_bar_icon",
     "file_border",
     "file_dim",
@@ -59,7 +59,7 @@ pub(super) const RETIRED_KEYS: [&str; 35] = [
 ];
 
 /// Exact 160 active themeable colour keys in canonical order.
-const ACTIVE_KEYS: [&str; 160] = [
+const ACTIVE_KEYS: &[&str] = &[
     // App bar (8)
     "app_bar",
     "app_bar_separator",
