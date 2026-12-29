@@ -13,6 +13,7 @@ mod catalog;
 pub mod checks;
 mod choice;
 pub mod color;
+mod command_search;
 mod compare;
 pub mod container;
 mod dash;
@@ -30,6 +31,7 @@ pub use grid_tsv::*;
 mod help_icon;
 pub mod icons;
 pub mod keyboard_focus;
+mod look_chain;
 pub mod menu;
 pub mod metrics;
 mod name_list;
@@ -42,12 +44,14 @@ mod preferences_navigation;
 mod radial;
 pub mod recent_colors;
 pub mod reports;
+pub mod ribbon_paint;
 mod section;
 mod segments;
 mod settings_block;
 mod settings_marks;
 pub mod settings_search;
 mod shortcuts;
+pub mod sphere;
 mod stages;
 mod status;
 pub mod style;
@@ -63,6 +67,8 @@ mod theme_sample;
 mod thumbnail;
 pub mod type_face;
 mod value_focus;
+pub mod view_compass;
+mod viewport_status;
 pub mod wheel;
 mod widget;
 
@@ -84,6 +90,7 @@ pub use catalog::*;
 pub use checks::*;
 pub use choice::*;
 pub use color::*;
+pub use command_search::{CommandSearch, SEARCH_TEXT_ID, SearchField};
 pub use compare::*;
 pub use container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, SHELL_GAP, Surface, input_blocked, set_input_blocked};
 pub use dash::dashed_line;
@@ -101,6 +108,7 @@ pub use framing::*;
 pub use grid::*;
 pub use help_icon::help_icon;
 pub use keyboard_focus::*;
+pub use look_chain::{LookStep, look_chain};
 pub use menu::{
     Item, ItemIcon, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, SearchBadge, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu,
 };
@@ -121,6 +129,9 @@ pub use settings_marks::{
     settings_state_badge,
 };
 pub use shortcuts::*;
+#[cfg(any(test, feature = "test-support"))]
+pub use sphere::sphere_preview;
+pub use sphere::{FinishKind, Sphere, SphereTile, sphere_cursor, sphere_grid, sphere_grid_drag, sphere_preview_with_source, sphere_thumbnail};
 pub use stages::{Cards, StageAction, StageBar, StageResponse};
 pub use status::*;
 pub use suggestions::{PopupOption, popup_list};
@@ -134,6 +145,7 @@ pub use theme_picker::*;
 pub use theme_sample::{ThemeSample, paint_theme_sample};
 pub use thumbnail::*;
 pub use value_focus::*;
+pub use viewport_status::*;
 
 /// Whether `need` fits in `have`, with hysteresis: once it has fitted, it keeps fitting while the
 /// lack is smaller than a scroll bar, so a layout that toggles one cannot flicker.
@@ -161,6 +173,7 @@ pub mod _delegated {
     pub use super::checks::*;
     pub use super::choice::*;
     pub use super::color::*;
+    pub use super::command_search::{CommandSearch, SEARCH_TEXT_ID, SearchField};
     pub use super::compare::*;
     pub use super::container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, SHELL_GAP, Surface, input_blocked, set_input_blocked};
     pub use super::dash::dashed_line;
@@ -180,6 +193,7 @@ pub mod _delegated {
     pub use super::grid_tsv::*;
     pub use super::help_icon::help_icon;
     pub use super::keyboard_focus::*;
+    pub use super::look_chain::{LookStep, look_chain};
     pub use super::menu::{
         Item, ItemIcon, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, SearchBadge, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu,
     };
@@ -200,6 +214,11 @@ pub mod _delegated {
         settings_state_badge,
     };
     pub use super::shortcuts::*;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use super::sphere::sphere_preview;
+    pub use super::sphere::{
+        FinishKind, Sphere, SphereTile, sphere_cursor, sphere_grid, sphere_grid_drag, sphere_preview_with_source, sphere_thumbnail,
+    };
     pub use super::stages::{Cards, StageAction, StageBar, StageResponse};
     pub use super::status::*;
     pub use super::suggestions::{PopupOption, popup_list};
@@ -213,4 +232,5 @@ pub mod _delegated {
     pub use super::theme_sample::{ThemeSample, paint_theme_sample};
     pub use super::thumbnail::*;
     pub use super::value_focus::*;
+    pub use super::viewport_status::*;
 }

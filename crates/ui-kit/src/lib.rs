@@ -8,36 +8,23 @@
 
 // Modules already rewritten clean-room in `torno-ui-kit-next`.
 pub use torno_ui_kit_next::{
-    _delegated::*, blur, cards, checks, container, frame, grid_tsv, icons, menu, preferences, recent_colors, settings_search, text, theme_files,
-    theme_options, type_face,
+    _delegated::*, blur, cards, checks, container, frame, grid_tsv, icons, menu, preferences, recent_colors, ribbon_paint, settings_search, sphere,
+    text, theme_files, theme_options, type_face, view_compass,
 };
-use torno_ui_kit_next::{actions, fields, metrics, reports};
+use torno_ui_kit_next::{actions, metrics};
 
 // Remaining components not yet migrated to `torno-ui-kit-next`.
 pub mod panel;
 pub mod prefs_window;
-pub mod ribbon_paint;
 pub mod start_page;
-pub mod view_compass;
 
-mod command_search;
-mod look_chain;
 mod panel_host;
-mod sphere;
-mod viewport_status;
 
-pub use command_search::{CommandSearch, SEARCH_TEXT_ID, SearchField};
-pub use look_chain::{LookStep, look_chain};
 pub use panel::{ComputeStatus, FeatureOptions, Panel, Part, WindowPage, panel_header_hover, within};
 pub use panel::{DialogButtons, Window};
 #[cfg(any(test, feature = "test-support"))]
 pub use panel::{collapsible_header, header};
 pub use panel_host::*;
-#[cfg(any(test, feature = "test-support"))]
-pub use sphere::sphere_preview;
-pub use sphere::{FinishKind, Sphere, sphere_thumbnail};
-pub use sphere::{SphereTile, sphere_cursor, sphere_grid, sphere_grid_drag, sphere_preview_with_source};
-pub use viewport_status::*;
 
 #[cfg(any(test, feature = "test-support"))]
 #[path = "gallery_tests.rs"]
