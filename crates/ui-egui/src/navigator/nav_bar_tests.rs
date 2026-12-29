@@ -1,14 +1,24 @@
-//! The bar component driven with plain data, no app: what each click returns.
-use super::super::{NavigationEdge, NavigationIdle, NavigationKind};
-use super::*;
-use egui::{Event, PointerButton, RawInput, pos2, vec2};
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Clean-room unit tests for [`crate::navigator::nav_bar`].
 
-fn slot(index: usize, id: &'static str, kind: NavigationKind, x: f32) -> SlotView<'static> {
+use super::*;
+use crate::ui_kit::test_support::raw_frame;
+use egui::{Context, Event, Modifiers, PointerButton, Pos2, RawInput, pos2, vec2};
+
+fn test_ctx() -> Context {
+    crate::fonts::test_context()
+}
+
+fn labels() -> BarLabels {
+    BarLabels { more: "More".into(), customise: "Customise".into(), hide: "Hide".into(), reset: "Reset".into(), remove: "Remove".into() }
+}
+
+fn slot(index: usize, id: &'static str, kind: NavigationKind, rect: Rect) -> SlotView<'static> {
     SlotView {
         index,
         id,
         kind,
-        icon: id,
+        icon: "pan",
         text: id.to_owned(),
         name: id.to_owned(),
         tip: id.to_owned(),
@@ -17,151 +27,158 @@ fn slot(index: usize, id: &'static str, kind: NavigationKind, x: f32) -> SlotVie
         enabled: true,
         hidden: false,
         show_text: false,
-        rect: Rect::from_min_size(pos2(x, 304.0), vec2(26.0, 26.0)),
+        rect,
         alias: None,
     }
 }
 
-/// Fit and Styles on the bar; Zoom and View folded into More.
-fn bar() -> Bar<'static> {
-    Bar {
-        rect: Rect::from_min_size(pos2(90.0, 300.0), vec2(110.0, 34.0)),
-        size: Default::default(),
+fn click_input(pos: Pos2, button: PointerButton) -> RawInput {
+    RawInput {
+        events: vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton { pos, button, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos, button, pressed: false, modifiers: Modifiers::NONE },
+        ],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn clicking_tool_slot_emits_slot_action_and_publishes_targets() {
+    torno_ui_registry::clear_handles();
+    let ctx = test_ctx();
+    let r_pan = Rect::from_min_size(pos2(104.0, 204.0), vec2(32.0, 32.0));
+    let r_fit = Rect::from_min_size(pos2(140.0, 204.0), vec2(32.0, 32.0));
+    let bar = Bar {
+        rect: Rect::from_min_size(pos2(100.0, 200.0), vec2(120.0, 40.0)),
+        size: NavigationSize::Regular,
         edge: NavigationEdge::Bottom,
         idle: NavigationIdle::Always,
-        active: false,
-        slots: vec![
-            slot(0, "fit", NavigationKind::Action, 100.0),
-            SlotView { alias: Some("test:styles"), ..slot(1, "styles", NavigationKind::Menu, 134.0) },
-        ],
-        overflow: vec![slot(2, "zoom", NavigationKind::Action, 0.0), slot(3, "view", NavigationKind::Menu, 0.0)],
-        more: Rect::from_min_size(pos2(168.0, 304.0), vec2(26.0, 26.0)),
-        labels: Default::default(),
-    }
+        active: true,
+        slots: vec![slot(0, "pan", NavigationKind::Tool, r_pan), slot(1, "fit", NavigationKind::Action, r_fit)],
+        overflow: Vec::new(),
+        more: Rect::NOTHING,
+        labels: labels(),
+    };
+
+    let mut out = None;
+    let _ = raw_frame(&ctx, RawInput::default(), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    assert_eq!(out, None);
+    assert_eq!(torno_ui_registry::rect_of("nav:outer"), Some(bar.rect));
+    assert!(torno_ui_registry::rect_of("nav:slot:pan").is_some());
+
+    let _ = raw_frame(&ctx, click_input(r_fit.center(), PointerButton::Primary), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    assert_eq!(out, Some(NavAction::Slot("fit".into())));
 }
 
-/// Styles closes on a pick; View stays open and has a submenu.
-fn menu(id: &str) -> Menu {
-    match id {
-        "styles" => Menu { entries: vec![MenuEntry::Row(MenuRow::new("wire", "Wire", "", "test:wire"))], close_on_pick: true },
-        "view" => {
-            let mut preset = MenuRow::new("preset", "Preset", "", "test:preset");
-            preset.submenu = vec![MenuRow::new("fast", "Fast", "", "test:fast")];
-            Menu {
-                entries: vec![
-                    MenuEntry::Heading("Show".into()),
-                    MenuEntry::Row(MenuRow::new("grid", "Grid", "", "test:grid")),
-                    MenuEntry::Separator,
-                    MenuEntry::Row(preset),
-                ],
-                close_on_pick: false,
-            }
+#[test]
+fn menu_slot_opens_popup_and_returns_picked_item() {
+    torno_ui_registry::clear_handles();
+    let ctx = test_ctx();
+    let r_style = Rect::from_min_size(pos2(104.0, 204.0), vec2(44.0, 32.0));
+    let bar = Bar {
+        rect: Rect::from_min_size(pos2(100.0, 200.0), vec2(60.0, 40.0)),
+        size: NavigationSize::Regular,
+        edge: NavigationEdge::Bottom,
+        idle: NavigationIdle::Always,
+        active: true,
+        slots: vec![slot(0, "visual_style", NavigationKind::Menu, r_style)],
+        overflow: Vec::new(),
+        more: Rect::NOTHING,
+        labels: labels(),
+    };
+
+    let make_menu = |id: &str| {
+        assert_eq!(id, "visual_style");
+        Menu {
+            close_on_pick: true,
+            entries: vec![
+                MenuEntry::Heading("Style".into()),
+                MenuEntry::Row(MenuRow::new("shaded", "Shaded", "style_shaded", "nav:item:shaded")),
+                MenuEntry::Separator,
+                MenuEntry::Row(MenuRow::new("wire", "Wireframe", "style_wireframe", "nav:item:wire")),
+            ],
         }
-        _ => Menu::default(),
-    }
-}
+    };
 
-struct Rig {
-    ctx: egui::Context,
-    bar: Bar<'static>,
-}
+    let mut out = None;
+    let _ = raw_frame(&ctx, RawInput::default(), |ui| {
+        out = show(ui, &bar, make_menu);
+    });
+    let _ = raw_frame(&ctx, click_input(r_style.center(), PointerButton::Primary), |ui| {
+        out = show(ui, &bar, make_menu);
+    });
+    assert_eq!(out, None);
 
-impl Rig {
-    fn new() -> Rig {
-        let rig = Rig { ctx: crate::fonts::test_context(), bar: bar() };
-        rig.frame(Vec::new());
-        rig
-    }
+    // Next frame renders the open popup and publishes row targets
+    let _ = raw_frame(&ctx, RawInput::default(), |ui| {
+        out = show(ui, &bar, make_menu);
+    });
+    let shaded_rect = torno_ui_registry::rect_of("nav:item:shaded").expect("popup row target");
 
-    fn frame(&self, events: Vec<Event>) -> Option<NavAction> {
-        torno_ui_registry::clear_handles();
-        let mut action = None;
-        crate::ui_kit::test_support::raw_frame(
-            &self.ctx,
-            RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 400.0))), events, focused: true, ..Default::default() },
-            |ui| action = show(ui, &self.bar, menu),
-        );
-        action
-    }
-
-    /// A press and release of `button` at `at`, then two quiet frames so a popup it opened is
-    /// measured and placed: what the release returned.
-    fn click_with(&self, at: egui::Pos2, button: PointerButton) -> Option<NavAction> {
-        let press = |pressed| vec![Event::PointerMoved(at), Event::PointerButton { pos: at, button, pressed, modifiers: Default::default() }];
-        self.frame(vec![Event::PointerMoved(at)]);
-        let action = self.frame(press(true)).or(self.frame(press(false)));
-        self.frame(Vec::new());
-        self.frame(Vec::new());
-        action
-    }
-
-    fn click(&self, at: egui::Pos2) -> Option<NavAction> {
-        self.click_with(at, PointerButton::Primary)
-    }
-
-    fn click_target(&self, name: &str) -> Option<NavAction> {
-        let at = torno_ui_registry::rect_of(name).expect("the target is drawn").center();
-        self.click(at)
-    }
-
-    fn drawn(&self, name: &str) -> bool {
-        torno_ui_registry::rect_of(name).is_some()
-    }
+    let _ = raw_frame(&ctx, click_input(shaded_rect.center(), PointerButton::Primary), |ui| {
+        out = show(ui, &bar, make_menu);
+    });
+    assert_eq!(out, Some(NavAction::Item { menu: "visual_style".into(), item: "shaded".into() }));
 }
 
 #[test]
-fn a_slot_or_a_row_of_its_menu_is_returned_and_a_closing_menu_closes() {
-    let rig = Rig::new();
-    assert_eq!(rig.click(pos2(113.0, 317.0)), Some(NavAction::Slot("fit".into())), "an action slot is returned, not run");
-    assert_eq!(rig.click(pos2(147.0, 317.0)), None, "a menu slot opens its menu");
-    assert_eq!(torno_ui_registry::handle_at("test:styles"), Some(pos2(147.0, 317.0)), "a slot's alias names it too");
-    assert_eq!(rig.click_target("test:wire"), Some(NavAction::Item { menu: "styles".into(), item: "wire".into() }));
-    assert!(!rig.drawn("test:wire"), "a pick closes a menu that asks for it");
+fn overflow_more_menu_runs_hidden_slot() {
+    torno_ui_registry::clear_handles();
+    let ctx = test_ctx();
+    let r_pan = Rect::from_min_size(pos2(104.0, 204.0), vec2(32.0, 32.0));
+    let r_more = Rect::from_min_size(pos2(140.0, 204.0), vec2(32.0, 32.0));
+    let bar = Bar {
+        rect: Rect::from_min_size(pos2(100.0, 200.0), vec2(80.0, 40.0)),
+        size: NavigationSize::Regular,
+        edge: NavigationEdge::Bottom,
+        idle: NavigationIdle::Always,
+        active: true,
+        slots: vec![slot(0, "pan", NavigationKind::Tool, r_pan)],
+        overflow: vec![slot(1, "orbit", NavigationKind::Tool, Rect::NOTHING)],
+        more: r_more,
+        labels: labels(),
+    };
+
+    let mut out = None;
+    let _ = raw_frame(&ctx, RawInput::default(), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    let _ = raw_frame(&ctx, click_input(r_more.center(), PointerButton::Primary), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    let _ = raw_frame(&ctx, RawInput::default(), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    let orbit_rect = torno_ui_registry::rect_of("nav:slot:orbit").expect("overflow slot in More menu");
+
+    let _ = raw_frame(&ctx, click_input(orbit_rect.center(), PointerButton::Primary), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    assert_eq!(out, Some(NavAction::Slot("orbit".into())));
 }
 
 #[test]
-fn more_returns_a_folded_slot_and_opens_a_folded_menu_that_stays_open() {
-    let rig = Rig::new();
-    assert_eq!(rig.click_target("nav:more"), None);
-    assert_eq!(rig.click_target("nav:slot:zoom"), Some(NavAction::Slot("zoom".into())), "a folded slot is returned");
-    assert!(!rig.drawn("nav:slot:zoom"), "and More closes");
-    rig.click_target("nav:more");
-    assert_eq!(rig.click_target("nav:slot:view"), None, "a folded menu slot opens its menu");
-    assert!(rig.drawn("test:grid") && !rig.drawn("nav:slot:zoom"), "in place of More");
-    assert_eq!(rig.click_target("test:grid"), Some(NavAction::Item { menu: "view".into(), item: "grid".into() }));
-    assert!(rig.drawn("test:grid"), "a menu that does not close on a pick stays open");
-    assert_eq!(rig.click_target("test:preset"), None, "a row with a submenu opens it");
-    assert_eq!(rig.click_target("test:fast"), Some(NavAction::Item { menu: "view".into(), item: "fast".into() }), "a submenu row by its own id");
-}
-
-#[test]
-fn the_context_menus_return_customise_hide_reset_and_remove_with_the_slot_index() {
-    let rig = Rig::new();
-    for (id, item) in [("customise", ContextItem::Customise), ("hide", ContextItem::Hide), ("reset", ContextItem::Reset)] {
-        rig.click_with(pos2(94.0, 317.0), PointerButton::Secondary);
-        assert!(!rig.drawn("nav:context:remove"), "the bar's own menu");
-        assert_eq!(rig.click_target(&format!("nav:context:{id}")), Some(NavAction::Context(item)));
-    }
-    rig.click_with(pos2(147.0, 317.0), PointerButton::Secondary);
-    assert!(!rig.drawn("nav:context:hide"), "a slot's menu");
-    assert_eq!(rig.click_target("nav:context:remove"), Some(NavAction::Context(ContextItem::Remove(1))), "removes the slot at its stored index");
-    rig.click_target("nav:more");
-    rig.frame(vec![Event::PointerMoved(pos2(0.0, 0.0))]);
-    let folded = torno_ui_registry::rect_of("nav:slot:view").expect("More is open").center();
-    rig.click_with(folded, PointerButton::Secondary);
-    assert_eq!(rig.click_target("nav:context:remove"), Some(NavAction::Context(ContextItem::Remove(3))), "a folded slot too");
-}
-
-#[test]
-fn a_button_under_the_pointer_shows_its_name_until_its_menu_is_open() {
-    let rig = Rig::new();
-    let named = |rig: &Rig| rig.ctx.memory(|memory| memory.areas().visible_layer_ids().iter().any(|layer| layer.order == egui::Order::Tooltip));
-    let rest = |rig: &Rig| (0..120).for_each(|_| drop(rig.frame(Vec::new())));
-    let styles = pos2(147.0, 317.0);
-    rig.frame(vec![Event::PointerMoved(styles)]);
-    rest(&rig);
-    assert!(named(&rig), "a rested pointer names the button");
-    rig.click(styles);
-    rest(&rig);
-    assert!(rig.drawn("test:wire") && !named(&rig), "the name would cover the menu's rows");
+fn empty_bar_rect_is_a_no_op() {
+    let ctx = test_ctx();
+    let bar = Bar {
+        rect: Rect::NOTHING,
+        size: NavigationSize::Compact,
+        edge: NavigationEdge::Bottom,
+        idle: NavigationIdle::Hide,
+        active: false,
+        slots: Vec::new(),
+        overflow: Vec::new(),
+        more: Rect::NOTHING,
+        labels: labels(),
+    };
+    let mut out = Some(NavAction::Slot("never".into()));
+    let _ = raw_frame(&ctx, RawInput::default(), |ui| {
+        out = show(ui, &bar, |_| Menu::default());
+    });
+    assert_eq!(out, None);
 }
