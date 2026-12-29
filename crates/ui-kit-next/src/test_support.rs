@@ -2,13 +2,14 @@
 //! Fixtures for tests of hosts and of the kit: a context, events, shapes and a CPU rasteriser.
 
 use std::collections::HashMap;
-use std::sync::Once;
+use std::sync::{Arc, Once};
 
 use egui::epaint::{ClippedShape, Primitive, TextShape, Vertex};
 use egui::{
-    Color32, ColorImage, Context, CursorIcon, Event, FullOutput, Key, Modifiers, Pos2, RawInput, Rect, Shape, TextureId, TexturesDelta, Ui, pos2,
-    vec2,
+    Color32, ColorImage, Context, CornerRadius, CursorIcon, Event, Frame, FullOutput, Key, Modifiers, PaintCallback, Painter, Pos2, RawInput, Rect,
+    Shape, TextureId, TexturesDelta, Ui, pos2, vec2,
 };
+use torno_theme::Tokens;
 
 /// The most pixels [`raster`] makes.
 const MAX_PIXELS: usize = 1 << 24;
@@ -36,14 +37,14 @@ pub fn install_catalog() {
 pub fn context() -> Context {
     install_catalog();
     let ctx = Context::default();
-    frame(&ctx, |_| {});
+    let _ = raw_frame(&ctx, screen(Vec::new()), |_| {});
     crate::type_face::install_weight_families(&ctx);
-    frame(&ctx, |_| {});
+    let _ = raw_frame(&ctx, screen(Vec::new()), |_| {});
     ctx
 }
 
-fn screen() -> RawInput {
-    RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(320.0, 400.0))), focused: true, ..RawInput::default() }
+fn screen(events: Vec<Event>) -> RawInput {
+    RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))), focused: true, events, ..RawInput::default() }
 }
 
 pub fn raw_frame(ctx: &Context, input: RawInput, draw: impl FnMut(&mut Ui)) -> FullOutput {
@@ -52,19 +53,78 @@ pub fn raw_frame(ctx: &Context, input: RawInput, draw: impl FnMut(&mut Ui)) -> F
     out
 }
 
-/// A frame on a 320 x 400 screen with 280 to draw in.
-pub fn frame(ctx: &Context, mut draw: impl FnMut(&mut Ui)) -> FullOutput {
-    raw_frame(ctx, screen(), |ui| {
-        ui.set_width(280.0);
-        draw(ui);
-    })
+/// Runs a headless frame inside [`crate::form::scope`], clearing registry handles first.
+pub fn frame(ctx: &Context, events: Vec<Event>, mut draw: impl FnMut(&mut Ui)) {
+    torno_ui_registry::clear_handles();
+    let _ = raw_frame(ctx, screen(events), |ui| {
+        ui.set_width(320.0);
+        crate::form::scope(ui, |ui| draw(ui));
+    });
 }
 
-/// [`frame`] and the cursor it asked for.
-pub fn frame_cursor(ctx: &Context, draw: impl FnMut(&mut Ui)) -> (FullOutput, CursorIcon) {
-    let out = frame(ctx, draw);
-    let cursor = out.platform_output.cursor_icon;
-    (out, cursor)
+/// Runs a frame with the pointer at `pos` and returns the requested cursor icon.
+pub fn frame_cursor(ctx: &Context, pos: Pos2, draw: impl FnMut(&mut Ui)) -> CursorIcon {
+    torno_ui_registry::clear_handles();
+    let out = raw_frame(ctx, screen(vec![Event::PointerMoved(pos)]), draw);
+    out.platform_output.cursor_icon
+}
+
+/// Marker payload recorded by [`host_marker`] inside an egui [`PaintCallback`] shape.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostMarker {
+    pub rect: Rect,
+    pub radius: CornerRadius,
+}
+
+/// Test background hook that records the outer frame rectangle and corner radius in a callback shape.
+pub fn host_marker(_painter: &Painter, frame: Frame, content: Rect, _shape: Shape) -> Shape {
+    let rect = content + frame.inner_margin;
+    Shape::Callback(PaintCallback { rect, callback: Arc::new(HostMarker { rect, radius: frame.corner_radius }) })
+}
+
+/// Extracts every painted checkbox square and its accompanying tick/bar shapes from a frame's output.
+pub fn checkbox_shapes(output: &FullOutput) -> Vec<(Rect, Vec<ClippedShape>)> {
+    let side = Tokens::get().space_14;
+    let mut flat: Vec<ClippedShape> = Vec::new();
+    for clipped in &output.shapes {
+        each_shape(&clipped.shape, &mut |shape| {
+            flat.push(ClippedShape {
+                clip_rect: clipped.clip_rect,
+                shape: shape.clone(),
+                transform_after_tessellation: clipped.transform_after_tessellation,
+            });
+        });
+    }
+
+    let mut groups: Vec<(Rect, Vec<ClippedShape>)> = Vec::new();
+    let mut i = 0usize;
+    while i < flat.len() {
+        if let Some(entry) = flat.get(i)
+            && let Shape::Rect(rect_shape) = &entry.shape
+            && (rect_shape.rect.width() - side).abs() <= 0.5
+            && (rect_shape.rect.height() - side).abs() <= 0.5
+            && rect_shape.fill.a() > 0
+        {
+            let square = rect_shape.rect;
+            let mut shapes = vec![entry.clone()];
+            let mut j = i + 1;
+            while let Some(next) = flat.get(j) {
+                let is_mark = matches!(&next.shape, Shape::Path(_) | Shape::LineSegment { .. })
+                    && square.expand(1.5).contains_rect(next.shape.visual_bounding_rect());
+                if is_mark {
+                    shapes.push(next.clone());
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            groups.push((square, shapes));
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    groups
 }
 
 /// The pointer moved to `pos` with the primary button pressed or released.

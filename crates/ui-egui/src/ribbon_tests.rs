@@ -264,7 +264,7 @@ fn show_renders_buttons_section_click_and_overflow_menu_cleanly() {
             let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(width, GROUP_HEIGHT));
             out = show(ui, &row, rect, &mut |_, _| false);
         });
-        let texts = text_shapes(&output).into_iter().map(|t| t.galley.text().to_owned()).collect();
+        let texts = text_shapes(&output).map(|t| t.galley.text().to_owned()).collect();
         (out, texts)
     };
 

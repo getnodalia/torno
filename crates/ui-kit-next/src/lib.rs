@@ -77,11 +77,14 @@ pub mod wheel;
 mod widget;
 
 #[cfg(any(test, feature = "test-support"))]
+pub mod gallery;
+#[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(any(test, feature = "test-support"))]
-pub use test_support::{raster as raster_ui, raster as raster_test_shapes, textures_update as update_test_textures, textures_update};
-#[cfg(any(test, feature = "test-support"))]
-pub use test_support::{raster as test_raster, textures_update as test_textures_update};
+pub use test_support::{
+    checkbox_shapes as test_checkbox_shapes, raster as raster_test_shapes, raster as raster_ui, raster as test_raster,
+    textures_update as test_textures_update, textures_update as update_test_textures, textures_update,
+};
 
 pub use actions::*;
 pub use assistant::*;
