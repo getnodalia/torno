@@ -212,17 +212,36 @@ pub fn text_button(ui: &mut Ui, label: &str, enabled: bool) -> Response {
         return settings_search::hidden_response(ui);
     }
     let t = Tokens::get();
-    let face = Face {
-        text: label,
-        font: type_face::medium(t.font_button),
-        tone: Tone::Bare,
-        padding: vec2(t.space_6, 0.0),
-        min: vec2(0.0, t.control_height),
+    let font = type_face::medium(t.font_button);
+    let padding = vec2(t.space_6, t.space_4);
+    let wrap = ui.style().wrap_mode == Some(egui::TextWrapMode::Wrap);
+    let face = Face { text: label, font: font.clone(), tone: Tone::Bare, padding: vec2(t.space_6, 0.0), min: vec2(0.0, t.control_height) };
+    let (size, wrapped) = if wrap {
+        let room = (widget::available(ui) - 2.0 * padding.x).max(1.0);
+        let unwrapped = widget::unwrapped(ui, label, font.clone(), Color32::PLACEHOLDER).size();
+        if unwrapped.x > room {
+            let galley = widget::wrapped(ui, label, font.clone(), Color32::PLACEHOLDER, room);
+            let width = (galley.size().x + 2.0 * padding.x).min(widget::available(ui)).ceil();
+            let height = (galley.size().y + 2.0 * padding.y).max(t.control_height).ceil();
+            (vec2(width, height), true)
+        } else {
+            (face.size(ui), false)
+        }
+    } else {
+        (face.size(ui), false)
     };
-    let size = face.size(ui);
     let (rect, response) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let response = if enabled { hand(response) } else { disabled(response) };
-    face.paint(ui, rect, &response);
+    if wrapped {
+        if ui.is_rect_visible(rect) {
+            let ink = paint_button(ui, rect, &response, Tone::Bare);
+            let room = (rect.width() - 2.0 * padding.x).max(1.0);
+            let galley = widget::wrapped(ui, label, font, ink, room);
+            widget::paint_centred(ui.painter(), rect, galley, ink);
+        }
+    } else {
+        face.paint(ui, rect, &response);
+    }
     face.info(&response, false);
     if ui.is_visible() {
         publish_target(&format!("dialog:action:{label}"), rect);

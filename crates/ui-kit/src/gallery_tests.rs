@@ -2179,7 +2179,7 @@ fn gallery_covers_every_inline_element() {
         "../../ui-kit-next/src/swatch.rs",
         "../../ui-kit-next/src/table.rs",
         "theme_picker.rs",
-        "thumbnail.rs",
+        "../../ui-kit-next/src/thumbnail.rs",
     ] {
         let source = std::fs::read_to_string(root.join(file)).unwrap();
         let ast = syn::parse_file(&source).unwrap();

@@ -30,6 +30,10 @@ pub mod metrics;
 mod name_list;
 mod note;
 mod picture;
+pub mod preferences;
+mod preferences_assistant;
+mod preferences_layout;
+mod preferences_navigation;
 mod radial;
 pub mod recent_colors;
 pub mod reports;
@@ -48,6 +52,9 @@ pub mod table;
 pub mod text;
 pub mod text_menu;
 pub mod theme_files;
+pub mod theme_options;
+mod theme_sample;
+mod thumbnail;
 pub mod type_face;
 mod value_focus;
 pub mod wheel;
@@ -87,6 +94,9 @@ pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_
 pub use name_list::{NameList, NameRow, name_list};
 pub use note::*;
 pub use picture::Icon;
+pub use preferences::*;
+pub use preferences_assistant::*;
+pub use preferences_navigation::*;
 pub use radial::{RADIAL_RADIUS, radial_menu};
 pub use reports::*;
 pub use section::*;
@@ -106,6 +116,8 @@ pub use table::*;
 pub use text::ellipsize_middle;
 pub use text::paint_text;
 pub use text_menu::text_menu_open;
+pub use theme_sample::{ThemeSample, paint_theme_sample};
+pub use thumbnail::*;
 pub use value_focus::*;
 
 /// Whether `need` fits in `have`, with hysteresis: once it has fitted, it keeps fitting while the
@@ -152,6 +164,9 @@ pub mod _delegated {
     pub use super::name_list::{NameList, NameRow, name_list};
     pub use super::note::*;
     pub use super::picture::Icon;
+    pub use super::preferences::*;
+    pub use super::preferences_assistant::*;
+    pub use super::preferences_navigation::*;
     pub use super::radial::{RADIAL_RADIUS, radial_menu};
     pub use super::reports::*;
     pub use super::section::*;
@@ -170,5 +185,7 @@ pub mod _delegated {
     pub use super::text::ellipsize_middle;
     pub use super::text::paint_text;
     pub use super::text_menu::text_menu_open;
+    pub use super::theme_sample::{ThemeSample, paint_theme_sample};
+    pub use super::thumbnail::*;
     pub use super::value_focus::*;
 }
