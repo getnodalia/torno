@@ -65,9 +65,8 @@ pub fn slider<T: Numeric>(ui: &mut Ui, value: &mut T, range: RangeInclusive<T>, 
 
     let font = TextStyle::Button.resolve(ui.style());
     let box_width = if options.show_value {
-        let widest =
-            [start, end, shown].into_iter().map(|v| widget::unwrapped(ui, &format(v), font.clone(), t.form_ink).size().x).fold(0.0_f32, f32::max);
-        (widest + 2.0 * t.space_6).ceil()
+        let widest = [start, end].into_iter().map(|v| widget::unwrapped(ui, &format(v), font.clone(), t.form_ink).size().x).fold(0.0_f32, f32::max);
+        (widest + 2.0 * ui.spacing().button_padding.x.max(t.space_8)).ceil()
     } else {
         0.0
     };
@@ -112,12 +111,12 @@ pub fn slider<T: Numeric>(ui: &mut Ui, value: &mut T, range: RangeInclusive<T>, 
     name_widget(ui, response.id, None);
     widget::publish_value(ui, &response);
     let row = widget::row_label(ui);
+    let rail = width.min(response.rect.width());
+    let track = Rect::from_min_size(pos2(response.rect.left(), response.rect.center().y - height / 2.0), vec2(rail, height));
+    publish_rect(&format!("dialog:slider_track:{row}"), track);
     if ui.is_visible() {
-        let rail = width.max(2.0 * height).min(response.rect.width());
-        let track = Rect::from_min_size(pos2(response.rect.left(), response.rect.center().y - height / 2.0), vec2(rail, height));
-        publish_rect(&format!("dialog:slider_track:{row}"), track);
         publish_handle(&format!("dialog:slider:{row}"), track.center());
-        publish_rect(&format!("dialog:slider:{row}"), track);
+        publish_rect(&format!("dialog:slider:{row}"), response.rect);
     }
     response
 }
@@ -132,7 +131,7 @@ pub fn mixed_slider(ui: &mut Ui, value: &mut f64, range: RangeInclusive<f64>, mi
         let words = mixed.map_or_else(|| two_decimals(*range.end()), str::to_owned);
         let least = if mixed.is_some() { 2.0 * t.space_24 } else { t.space_24 };
         let field = (widget::unwrapped(ui, &words, font, t.form_ink).size().x + 2.0 * t.space_6).ceil().max(least).min(room / 2.0);
-        let options = Slider { show_value: false, ..Slider::default() };
+        let options = Slider { show_value: false, ..Default::default() };
         let slid = ui
             .scope(|ui| {
                 ui.set_max_width(crate::dimension(room - field - gap));

@@ -15,6 +15,14 @@ use crate::metrics::translated_label;
 use crate::widget::{self, ROW_TAG, RowKind, RowTag};
 use crate::{BackingTooltipExt as _, Count, dimension, fields, help_icon, row_height, settings_search, style};
 
+/// Legacy stack tag carrying a row label string for custom preference widgets.
+pub const LABEL: &str = "torno_form_label";
+
+/// Publishes the widget rect and visible center handle for the enclosing form row.
+pub fn publish_geometry(ui: &Ui, response: &Response) {
+    widget::publish_value(ui, response);
+}
+
 const FORM_TAG: &str = "torno-kit/form";
 /// Labels wider than this are cut even in a card that grows.
 const GROWN_SHARE: f32 = 0.7;
@@ -46,7 +54,9 @@ fn columns(ui: &Ui, row_width: f32, label: f32) -> (f32, f32) {
     let (form, tag) = form_of(ui);
     let wide = row_width >= t.form_card_width + 2.0 * t.space_24;
     if let Some(fixed) = tag.fixed {
-        return (dimension(fixed).min(0.6 * row_width), t.space_14);
+        let col = dimension(fixed).min(0.6 * row_width);
+        let gap = if col > 0.0 { t.space_14 } else { 0.0 };
+        return (col, gap);
     }
     let pass = ui.ctx().cumulative_pass_nr();
     let longest = ui.data_mut(|d| {
@@ -98,6 +108,7 @@ fn restyle(ui: &mut Ui) {
         w.corner_radius = radius;
         w.expansion = 0.0;
     }
+    widgets.noninteractive.bg_stroke = t.borders.stroke(torno_theme::BorderRole::Secondary, Stroke::new(style::LINE, t.dialog_rule));
     widgets.inactive.bg_fill = t.control_fill;
     widgets.inactive.weak_bg_fill = t.control_fill;
     widgets.inactive.bg_stroke = border;
@@ -212,25 +223,35 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
     let clip = child.clip_rect();
     child.set_clip_rect(Rect::from_x_y_ranges((sideways.min - style::RING)..=(sideways.max + style::RING), clip.y_range()).intersect(clip));
     child.spacing_mut().text_edit_width = control_rect.width();
+    if querying {
+        settings_search::push_force(&child);
+    }
     let inner = control(&mut child);
+    if querying {
+        settings_search::pop_force(&child);
+    }
     let used = (child.min_rect().bottom() - top.y).max(height);
     let row = Rect::from_min_size(top, vec2(width, used));
-    ui.allocate_rect(row, Sense::hover());
+    ui.advance_cursor_after_rect(row);
 
     let mut label_rect = Rect::from_min_size(top, vec2(column, height));
-    if !text.is_empty() && ui.is_rect_visible(row) {
-        let galley = widget::line(ui, &words, font, t.dialog_label, (column - help_room).max(0.0));
-        let size = galley.size();
-        widget::paint_left(ui.painter(), label_rect, galley, t.dialog_label);
+    if !text.is_empty() && column > 0.0 {
         let id = child.scope_id().with("label");
-        ui.interact(label_rect, id, Sense::hover()).on_backed_text(words.trim_start().to_owned());
-        if let Some(help) = extras.help {
-            let at = pos2(label_rect.left() + size.x + t.space_4, label_rect.center().y - nodalia_theme::size::ICON_MEDIUM / 2.0);
-            let square = Rect::from_min_size(at, vec2(nodalia_theme::size::ICON_MEDIUM, nodalia_theme::size::ICON_MEDIUM));
-            let mut icon = ui.new_child(UiBuilder::new().id_salt(("row-help", text)).max_rect(square));
-            help_icon(&mut icon, help);
-            if ui.is_visible() {
-                publish_rect(&format!("dialog:row_help:{text}"), square);
+        let label_response = ui.interact(label_rect, id, Sense::hover());
+        label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), words.trim_start()));
+        label_response.on_backed_text(words.trim_start().to_owned());
+        if ui.is_rect_visible(row) {
+            let galley = widget::line(ui, &words, font, t.dialog_label, (column - help_room).max(0.0));
+            let size = galley.size();
+            widget::paint_left(ui.painter(), label_rect, galley, t.dialog_label);
+            if let Some(help) = extras.help {
+                let at = pos2(label_rect.left() + size.x + t.space_4, label_rect.center().y - nodalia_theme::size::ICON_MEDIUM / 2.0);
+                let square = Rect::from_min_size(at, vec2(nodalia_theme::size::ICON_MEDIUM, nodalia_theme::size::ICON_MEDIUM));
+                let mut icon = ui.new_child(UiBuilder::new().id_salt(("row-help", text)).max_rect(square));
+                help_icon(&mut icon, help);
+                if ui.is_visible() {
+                    publish_rect(&format!("dialog:row_help:{text}"), square);
+                }
             }
         }
     }
@@ -431,7 +452,8 @@ pub fn divider(ui: &mut Ui, key: &str) {
     }
     let t = Tokens::get();
     let (rect, _) = ui.allocate_exact_size(vec2(widget::available(ui), style::LINE), Sense::hover());
-    t.secondary_hline(ui.painter(), rect.x_range(), rect.center().y, t.dialog_rule);
+    let stroke = t.borders.stroke(torno_theme::BorderRole::Tertiary, Stroke::new(style::LINE, t.dialog_rule));
+    ui.painter().hline(rect.x_range(), rect.center().y, stroke);
     if ui.is_visible() {
         publish_rect(&format!("dialog:divider:{key}"), rect);
     }

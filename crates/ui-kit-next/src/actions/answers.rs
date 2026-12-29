@@ -69,14 +69,7 @@ fn words_width(ui: &Ui, label: &str) -> f32 {
 }
 
 /// The footer of a card, with room at its left for what a panel adds there.
-pub(crate) fn footer_with(
-    ui: &mut Ui,
-    ok_label: &str,
-    cancel_label: &str,
-    ok_enabled: bool,
-    options: Footer<'_>,
-    leading: impl FnOnce(&mut Ui),
-) -> Action {
+pub fn footer_with(ui: &mut Ui, ok_label: &str, cancel_label: &str, ok_enabled: bool, options: Footer<'_>, leading: impl FnOnce(&mut Ui)) -> Action {
     let t = Tokens::get();
     let width = widget::available(ui);
     let height = t.form_footer_height;
@@ -139,6 +132,10 @@ pub(crate) fn footer_with(
         let mut child = ui.new_child(builder);
         child.set_clip_rect(free.intersect(ui.clip_rect()));
         leading(&mut child);
+        let leading_rect = child.min_rect();
+        if leading_rect.is_positive() {
+            note(leading_rect);
+        }
         let rest = child.available_rect_before_wrap().intersect(free);
         if let Some(status) = options.status.filter(|s| !s.is_empty())
             && rest.width() > t.space_8
@@ -152,9 +149,9 @@ pub(crate) fn footer_with(
         if let Some(used) = used {
             publish_rect("dialog:footer:actions", used);
         }
-        publish_count("dialog:ok:enabled", f64::from(u8::from(ok_live)));
-        publish_count("dialog:apply:enabled", f64::from(u8::from(apply_live)));
     }
+    publish_count("dialog:ok:enabled", f64::from(u8::from(ok_live)));
+    publish_count("dialog:apply:enabled", f64::from(u8::from(apply_live)));
     if action == Action::None && ui.is_enabled() {
         action = keyboard(ui.ctx(), ok_live);
     }
@@ -215,10 +212,16 @@ impl<'a> HeaderActions<'a> {
             }
             all = Some(all.map_or(*rect, |a| a.union(*rect)));
         }
-        if let Some(all) = all
-            && ui.is_visible()
-        {
-            publish_rect("dialog:header:actions", all);
+        if ui.is_visible() {
+            if let Some(all) = all {
+                publish_rect("dialog:header:actions", all);
+            }
+            if self.items.iter().any(|(a, _, _)| *a == Action::Ok) {
+                publish_count("dialog:ok:enabled", f64::from(u8::from(ok_enabled)));
+            }
+            if self.items.iter().any(|(a, _, _)| *a == Action::Apply) {
+                publish_count("dialog:apply:enabled", f64::from(u8::from(ok_enabled)));
+            }
         }
         if picked == Action::None && ui.is_enabled() {
             picked = keyboard(ui.ctx(), ok_enabled);

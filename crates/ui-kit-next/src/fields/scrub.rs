@@ -30,11 +30,12 @@ pub fn literal(expressions: &dyn Expressions, text: &str) -> Option<Literal> {
     };
     let unsigned = unsigned.trim_start();
     let end = unsigned.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ',')).unwrap_or(unsigned.len());
-    let (digits, unit) = unsigned.split_at_checked(end)?;
-    let unit = unit.trim();
-    if !unit.is_empty() && !expressions.is_unit(unit) {
+    let (digits, rest) = unsigned.split_at_checked(end)?;
+    let trimmed = rest.trim();
+    if !trimmed.is_empty() && !expressions.is_unit(trimmed) {
         return None;
     }
+    let unit = rest.trim_end();
     let comma = digits.contains(',');
     let number: f64 = digits.replace(',', ".").parse().ok()?;
     let number = if negative { -number } else { number };
@@ -71,10 +72,6 @@ pub fn scrub_text(number: f64, step: f64, literal: &Literal) -> String {
         text = text.replace('.', ",");
     }
     if !literal.unit.is_empty() {
-        // Words stand apart from the number; marks such as the degree sign do not.
-        if literal.unit.starts_with(char::is_alphabetic) {
-            text.push(' ');
-        }
         text.push_str(&literal.unit);
     }
     text
@@ -134,8 +131,8 @@ pub(crate) fn drag_label(ui: &mut Ui, id: Id, rect: Rect, value: &mut String, po
         let Some(now) = found else { return false };
         drag = Drag { anchor: now, from: pointer.x, speed };
     }
-    let step = language.scrub_step(&drag.anchor.unit, viewport_half_height(ui.ctx()), drag.anchor.number);
-    let next = scrubbed(drag.anchor.number, (pointer.x - drag.from) * drag.speed, step, positive);
+    let step = language.scrub_step(&drag.anchor.unit, viewport_half_height(ui.ctx()), drag.anchor.number) * f64::from(drag.speed);
+    let next = scrubbed(drag.anchor.number, pointer.x - drag.from, step, positive);
     let text = scrub_text(next, step, &drag.anchor);
     ui.data_mut(|d| d.insert_temp(id, drag));
     set_scrubbing(ui.ctx(), id, true);

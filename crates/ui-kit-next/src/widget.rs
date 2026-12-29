@@ -37,7 +37,10 @@ pub(crate) fn row_tag(ui: &Ui) -> Option<&RowTag> {
 
 /// The untranslated label of the row `ui` is in, or "".
 pub(crate) fn row_label(ui: &Ui) -> &str {
-    row_tag(ui).map_or("", |tag| &tag.label)
+    if let Some(tag) = row_tag(ui) {
+        return &tag.label;
+    }
+    ui.stack().iter().find_map(|frame| frame.tags().get_downcast::<String>(crate::form::LABEL).map(String::as_str)).unwrap_or("")
 }
 
 /// The accessible name of a control: its own words, else those of its row.
@@ -62,8 +65,11 @@ pub(crate) fn left_out(ui: &mut Ui, texts: &[&str]) -> bool {
 
 /// Makes a control that stands on its own an arrow-key stop of the search results.
 pub(crate) fn remember(ui: &mut Ui, label: &str, rect: Rect) {
-    if settings_search::querying(ui) && row_tag(ui).is_none_or(|tag| tag.kind == RowKind::Block) {
-        settings_search::remember(ui, label, rect);
+    if row_tag(ui).is_none_or(|tag| tag.kind == RowKind::Block) {
+        if settings_search::querying(ui) {
+            settings_search::remember(ui, label, rect);
+        }
+        settings_search::follow(ui, label, rect);
     }
 }
 

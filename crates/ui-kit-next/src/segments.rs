@@ -122,7 +122,7 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
         let need = if config.intrinsic { total } else { widest * count };
         if !fits_steadily(ui, ("segments", row.as_str()), need, room) {
             let id = format!("segments:{row}");
-            return fields::dropdown(ui, &id, selected, options).changed();
+            return fields::dropdown_targeted(ui, &id, selected, options, config.targets).changed();
         }
     }
 
@@ -142,7 +142,7 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
     }
 
     let (track, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let visible = ui.is_rect_visible(track);
+    let visible = ui.is_visible();
     if visible {
         ui.painter().rect_filled(track, style::control_radius(&t), style::surface(&t));
     }
@@ -229,7 +229,7 @@ pub fn segmented_icons(ui: &mut Ui, selected: &mut usize, options: &[IconSegment
     let share = width / options.len() as f32;
     let ids: Vec<Id> = (0..options.len()).map(|i| segment_id(ui, i)).collect();
     let (track, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let visible = ui.is_rect_visible(track);
+    let visible = ui.is_visible();
     if visible && !small {
         ui.painter().rect_filled(track, style::control_radius(&t), style::surface(&t));
     }
@@ -265,6 +265,10 @@ pub fn segmented_icons(ui: &mut Ui, selected: &mut usize, options: &[IconSegment
             publish_handle(&format!("dialog:{row}:{}", option.key), rect.center());
             publish_target(option.key, rect);
         }
+    }
+    if ui.is_visible() && !row.is_empty() {
+        publish_target(&format!("dialog:{row}"), track);
+        publish_rect(&format!("dialog:segments:{row}"), track);
     }
     widget::remember(ui, &row, track);
     clicked

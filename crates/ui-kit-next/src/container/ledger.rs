@@ -11,6 +11,8 @@ const MAX_WINDOWS: usize = 256;
 
 #[derive(Clone, Default)]
 struct Windows {
+    pass: u64,
+    active: bool,
     regions: Vec<(Id, Option<Rect>)>,
     overflow: bool,
 }
@@ -43,28 +45,52 @@ pub(super) fn modal_opened(ctx: &Context) {
 impl Container {
     /// Starts the window ledger of a pass.
     pub fn begin_host_windows(ctx: &Context) {
-        let at = key(ctx, "windows");
-        ctx.data_mut(|d| d.insert_temp(at, Windows::default()));
+        let (at, pass) = (key(ctx, "windows"), ctx.cumulative_pass_nr());
+        ctx.data_mut(|d| d.insert_temp(at, Windows { pass, active: true, ..Windows::default() }));
     }
 
     /// Records a window's region; `None` for one whose region is unknown.
     pub fn record_host_window(ctx: &Context, id: Id, bounds: Option<Rect>) {
-        let at = key(ctx, "windows");
+        let (at, pass) = (key(ctx, "windows"), ctx.cumulative_pass_nr());
         ctx.data_mut(|d| {
-            let windows = d.get_temp_mut_or_default::<Windows>(at);
-            if windows.regions.len() >= MAX_WINDOWS {
+            let Some(mut windows) = d.get_temp::<Windows>(at) else {
+                return;
+            };
+            if !windows.active || windows.pass != pass {
+                return;
+            }
+            if let Some(rect) = bounds
+                && (!rect.is_finite() || !rect.is_positive())
+            {
+                windows.overflow = true;
+            }
+            if let Some(idx) = windows.regions.iter().position(|(existing_id, _)| *existing_id == id) {
+                if bounds.is_some() {
+                    if let Some(entry) = windows.regions.get_mut(idx) {
+                        entry.1 = bounds;
+                    }
+                } else {
+                    windows.regions.remove(idx);
+                }
+            } else if windows.regions.len() >= MAX_WINDOWS {
                 windows.overflow = true;
             } else {
                 windows.regions.push((id, bounds));
             }
+            d.insert_temp(at, windows);
         });
     }
 
     /// The regions recorded this pass, or `None` when any of them is unknown or unusable: the
     /// host must then assume the whole window.
     pub fn host_window_regions(ctx: &Context) -> Option<Vec<Rect>> {
-        let at = key(ctx, "windows");
-        let windows: Windows = ctx.data(|d| d.get_temp(at)).unwrap_or_default();
+        let (at, pass) = (key(ctx, "windows"), ctx.cumulative_pass_nr());
+        let Some(windows) = ctx.data(|d| d.get_temp::<Windows>(at)) else {
+            return Some(Vec::new());
+        };
+        if !windows.active || windows.pass != pass {
+            return Some(Vec::new());
+        }
         if windows.overflow {
             return None;
         }

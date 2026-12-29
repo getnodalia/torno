@@ -2155,29 +2155,29 @@ fn gallery_covers_every_inline_element() {
     let names: std::collections::BTreeSet<_> = ELEMENTS.iter().map(|e| e.name).collect();
     assert_eq!(names.len(), ELEMENTS.len(), "duplicate gallery entries");
     for file in [
-        "actions.rs",
-        "catalog.rs",
-        "checks.rs",
-        "choice.rs",
-        "color.rs",
+        "../../ui-kit-next/src/actions.rs",
+        "../../ui-kit-next/src/catalog.rs",
+        "../../ui-kit-next/src/checks.rs",
+        "../../ui-kit-next/src/choice.rs",
+        "../../ui-kit-next/src/color.rs",
         "../../ui-kit-next/src/disclosure.rs",
-        "fields.rs",
-        "form.rs",
+        "../../ui-kit-next/src/fields.rs",
+        "../../ui-kit-next/src/form.rs",
         "../../ui-kit-next/src/framing.rs",
-        "grid.rs",
+        "../../ui-kit-next/src/grid.rs",
         "look_chain.rs",
-        "menu.rs",
-        "metrics.rs",
-        "note.rs",
+        "../../ui-kit-next/src/menu.rs",
+        "../../ui-kit-next/src/metrics.rs",
+        "../../ui-kit-next/src/note.rs",
         "cards.rs",
-        "radial.rs",
+        "../../ui-kit-next/src/radial.rs",
         "../../ui-kit-next/src/reports.rs",
-        "segments.rs",
+        "../../ui-kit-next/src/segments.rs",
         "sphere.rs",
-        "status.rs",
-        "suggestions.rs",
-        "swatch.rs",
-        "table.rs",
+        "../../ui-kit-next/src/status.rs",
+        "../../ui-kit-next/src/suggestions.rs",
+        "../../ui-kit-next/src/swatch.rs",
+        "../../ui-kit-next/src/table.rs",
         "theme_picker.rs",
         "thumbnail.rs",
     ] {
@@ -2191,19 +2191,28 @@ fn gallery_covers_every_inline_element() {
                 // Inherited labels, state keys and accessors, parsers and size measurements do not render elements.
                 if !matches!(
                     name.as_str(),
-                    "dimension"
+                    "column_menu"
+                        | "dimension"
                         | "eye_drag_id"
                         | "expressions"
                         | "icon_label_width"
+                        | "in_catalog"
+                        | "in_cell"
                         | "label"
                         | "literal"
+                        | "name_widget"
                         | "parse_number"
                         | "placement_field_content_size"
+                        | "row_name"
+                        | "row_with"
+                        | "rows"
+                        | "sample_edge"
                         | "scrub_step"
                         | "scrub_text"
-                        | "sample_edge"
                         | "scrubbed"
                         | "selection_ink"
+                        | "translated_label"
+                        | "words"
                 ) {
                     assert!(names.contains(name.as_str()), "{file}: {name} needs a gallery entry");
                 }

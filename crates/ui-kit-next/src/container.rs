@@ -18,11 +18,12 @@ use egui::containers::menu::SubMenu;
 use egui::epaint::{Shadow, Shape};
 use egui::layers::ShapeIdx;
 use egui::{
-    Align2, Area, CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Margin, Order, Painter, Panel, Pos2, Rect, Stroke,
-    StrokeKind, Ui, UiBuilder, WidgetText, vec2,
+    Align2, CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Margin, Order, Painter, Panel, Pos2, Rect, Stroke, StrokeKind,
+    Ui, WidgetText, vec2,
 };
 use torno_theme::{BorderRole, Tokens};
 
+pub use egui::Area;
 pub use feature::FeatureWindow;
 pub use ground::Background;
 pub use layout::{DockEdges, Edge, LayoutMode, SHELL_GAP, input_blocked, is_canvas, set_input_blocked};
@@ -115,23 +116,23 @@ impl Container {
         let t = Tokens::get();
         let floating = self.floating();
         let shadow = t.shell_shadow();
-        let container = |fallback| t.borders.stroke(BorderRole::Container, fallback);
+        let primary = |fallback| t.borders.stroke(BorderRole::Primary, fallback);
         // A docked form hangs from one side: only the corners away from it are rounded.
         let hanging = |radius: u8| match side {
             Side::Right => CornerRadius { nw: radius, sw: radius, ne: 0, se: 0 },
             Side::Left => CornerRadius { ne: radius, se: radius, nw: 0, sw: 0 },
         };
         let mut frame = match self.surface {
-            Surface::Panel | Surface::Chrome if floating => frame.corner_radius(t.radius_lg).shadow(shadow).stroke(container(Stroke::NONE)),
-            Surface::Panel | Surface::Chrome => frame.corner_radius(0).shadow(Shadow::NONE).stroke(container(Stroke::new(style::LINE, t.border))),
-            Surface::Palette if floating => frame.corner_radius(t.radius_xl).shadow(shadow).stroke(container(Stroke::NONE)),
-            Surface::Palette => frame.corner_radius(hanging(t.radius_lg)).shadow(Shadow::NONE).stroke(container(outline(&t))),
-            Surface::Feature if floating => frame.corner_radius(t.radius_xl).shadow(shadow).stroke(outline(&t)),
-            Surface::Feature => frame.corner_radius(hanging(t.radius_lg)).shadow(Shadow::NONE).stroke(outline(&t)),
-            Surface::Window => frame.corner_radius(t.radius_xl).shadow(shadow).stroke(outline(&t)),
-            Surface::Popup => frame.corner_radius(t.radius_md),
-            Surface::Toast => frame.corner_radius(t.radius_md).shadow(shadow),
-            Surface::Navigation => frame.corner_radius(t.radius_md).shadow(shadow).stroke(outline(&t)),
+            Surface::Panel | Surface::Chrome if floating => frame.corner_radius(t.radius_lg).shadow(shadow).stroke(primary(outline(&t))),
+            Surface::Panel | Surface::Chrome => frame.corner_radius(0).shadow(Shadow::NONE).stroke(primary(Stroke::new(style::LINE, t.border))),
+            Surface::Palette if floating => frame.corner_radius(t.radius_xl).shadow(shadow).stroke(primary(outline(&t))),
+            Surface::Palette => frame.corner_radius(hanging(t.radius_lg)).shadow(Shadow::NONE).stroke(primary(outline(&t))),
+            Surface::Feature if floating => frame.corner_radius(t.radius_xl).shadow(shadow).stroke(primary(outline(&t))),
+            Surface::Feature => frame.corner_radius(hanging(t.radius_lg)).shadow(Shadow::NONE).stroke(primary(outline(&t))),
+            Surface::Window => frame.corner_radius(t.radius_xl).shadow(shadow).stroke(primary(outline(&t))),
+            Surface::Popup => frame.corner_radius(t.radius_md).stroke(primary(Stroke::new(style::LINE, t.border))),
+            Surface::Toast => frame.corner_radius(t.radius_md).shadow(shadow).stroke(primary(outline(&t))),
+            Surface::Navigation => frame.corner_radius(t.radius_md).shadow(Shadow::NONE).stroke(primary(outline(&t))),
             Surface::ViewportStatus => {
                 let pill = crate::dimension(t.control_height / 2.0 + t.space_4).min(255.0) as u8;
                 frame.corner_radius(pill)
@@ -164,14 +165,21 @@ impl Container {
         let t = Tokens::get();
         match self.surface {
             Surface::Popup => Self::popup_frame(&ctx.global_style()).fill(fill).corner_radius(t.radius_md),
-            Surface::Canvas | Surface::Viewport | Surface::InputShield => self.dress(Frame::new().fill(fill), side),
-            _ => self.dress(Frame::new().fill(fill).inner_margin(t.space_8), side),
+            _ => self.dress(Frame::new().fill(fill), side),
         }
     }
 
     /// The frame of a tool palette docked at the right or left.
     pub fn tool_frame(self, frame: Frame, right_docked: bool) -> Frame {
-        self.dress(frame, if right_docked { Side::Right } else { Side::Left })
+        let t = Tokens::get();
+        if self.floating() {
+            return self.dress(frame, Side::Left);
+        }
+        let mut dressed = self.dress(frame, if right_docked { Side::Right } else { Side::Left });
+        if !right_docked {
+            dressed.corner_radius = CornerRadius::same(t.radius_lg);
+        }
+        dressed
     }
 
     /// The frame of a panel along a window edge; floating, it keeps a gap round itself.
@@ -193,16 +201,55 @@ impl Container {
     /// The frame of menus.
     pub fn menu_frame() -> Frame {
         let t = Tokens::get();
-        Frame::new().fill(t.dialog_body).stroke(outline(&t)).corner_radius(t.radius_xl).inner_margin(t.space_6).shadow(t.shell_shadow())
+        let stroke = t.borders.stroke(BorderRole::Primary, outline(&t));
+        Frame::new().fill(t.dialog_body).stroke(stroke).corner_radius(t.radius_xl).inner_margin(t.space_6).shadow(t.shell_shadow())
     }
 
     /// Paints `frame` behind content of unknown size, inside `bounds`.
     pub fn show_frame<R>(self, ui: &mut Ui, frame: Frame, bounds: Rect, body: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-        let bounds = if bounds.is_finite() { bounds } else { ui.max_rect() };
-        let mut child = ui.new_child(UiBuilder::new().max_rect(bounds));
-        let shown = Self::show_backing(&mut child, frame, body);
-        ui.advance_cursor_after_rect(shown.response.rect);
-        shown
+        self.show_frame_background(ui, frame, bounds, None, body)
+    }
+
+    /// As [`Self::show_frame`]; `background` replaces the shape of the frame.
+    pub fn show_frame_background<R>(
+        self,
+        ui: &mut Ui,
+        mut frame: Frame,
+        bounds: Rect,
+        background: Option<Background>,
+        body: impl FnOnce(&mut Ui) -> R,
+    ) -> InnerResponse<R> {
+        let slot = (background.is_some() || crate::blur::enabled()).then(|| ui.painter().add(Shape::Noop));
+        let mut prepared = frame.begin(ui);
+        let inner = body(&mut prepared.content_ui);
+        let response = prepared.allocate_space(ui);
+        let widget = response.rect - frame.outer_margin;
+        if !self.floating()
+            && let Some(mut edges) = self.edges
+            && bounds.is_finite()
+            && widget.is_finite()
+        {
+            edges.left |= (widget.left() - bounds.left()).abs() <= 1.0;
+            edges.top |= (widget.top() - bounds.top()).abs() <= 1.0;
+            edges.right |= (widget.right() - bounds.right()).abs() <= 1.0;
+            edges.bottom |= (widget.bottom() - bounds.bottom()).abs() <= 1.0;
+            let r = Tokens::get().radius_lg;
+            let free = |a: bool, b: bool| if a || b { 0 } else { r };
+            frame.corner_radius = CornerRadius {
+                nw: free(edges.left, edges.top),
+                ne: free(edges.right, edges.top),
+                sw: free(edges.left, edges.bottom),
+                se: free(edges.right, edges.bottom),
+            };
+            prepared.frame.corner_radius = frame.corner_radius;
+        }
+        let content = prepared.content_ui.min_rect();
+        prepared.paint(ui);
+        if let Some(slot) = slot {
+            ground::marker_slot(ui.painter(), slot, frame, content, background);
+        }
+        Self::paint_inset(ui.painter(), widget, frame);
+        InnerResponse::new(inner, response)
     }
 
     /// Paints `frame` behind content of unknown size.
@@ -230,7 +277,7 @@ impl Container {
     pub fn paint_background(self, painter: &Painter, frame: Frame, content: Rect) {
         Self::paint_frame(painter, frame, content);
         if content.is_finite() {
-            inset_line(painter, frame.widget_rect(content), frame.corner_radius);
+            inset_line(painter, frame.widget_rect(content), frame.corner_radius, frame.stroke.width);
         }
     }
 
@@ -251,13 +298,10 @@ impl Container {
             return;
         }
         let t = Tokens::get();
-        match t.borders.bevel {
-            Some(bevel) => bevel.paint(painter, widget, frame.corner_radius, true, true),
-            None => {
-                painter.rect_stroke(widget, frame.corner_radius, frame.stroke, StrokeKind::Inside);
-            }
+        if let Some(bevel) = t.borders.bevel {
+            bevel.paint(painter, widget, frame.corner_radius, true, true);
         }
-        inset_line(painter, widget, frame.corner_radius);
+        inset_line(painter, widget, frame.corner_radius, frame.stroke.width);
     }
 
     /// [`Self::paint_inset`], clipped to `outer_clip` instead of the painter's clip.
@@ -299,7 +343,21 @@ impl Container {
         background: Option<Background>,
         body: impl FnOnce(&mut Ui) -> R,
     ) -> InnerResponse<R> {
-        ground::backed(ui, frame, background, |ui, frame| panel.frame(frame).show(ui, body))
+        if background.is_none() && !crate::blur::enabled() {
+            return panel.frame(frame).show(ui, body);
+        }
+        let slot = ui.painter().add(Shape::Noop);
+        let mut outer_clip = ui.clip_rect();
+        let mut content = Rect::NOTHING;
+        let shown = panel.frame(frame).show(ui, |ui| {
+            outer_clip = ui.clip_rect();
+            let inner = body(ui);
+            content = ui.min_rect();
+            inner
+        });
+        let painter = ui.painter().with_clip_rect(outer_clip);
+        ground::marker_slot(&painter, slot, frame, content, background);
+        shown
     }
 
     pub fn window<'a>(self, title: impl Into<WidgetText>) -> egui::Window<'a> {
@@ -366,9 +424,10 @@ fn finite(at: Pos2) -> Pos2 {
 }
 
 /// The second line inside an outline that some themes draw.
-fn inset_line(painter: &Painter, rect: Rect, radius: CornerRadius) {
+pub(crate) fn inset_line(painter: &Painter, rect: Rect, radius: CornerRadius, outer_stroke: f32) {
     if let Some(inset) = Tokens::get().borders.primary_inset {
-        let inner = rect.shrink2(vec2(inset.gap, inset.gap));
+        let offset = outer_stroke.max(0.0) + inset.gap.max(0.0);
+        let inner = rect.shrink2(vec2(offset, offset));
         if inner.is_finite() && inner.is_positive() {
             painter.add(Shape::rect_stroke(inner, radius, inset.stroke, StrokeKind::Inside));
         }

@@ -6,95 +6,46 @@
 //! `Panel` owns card composition; rows own aligned label/control columns and retain egui focus.
 //! Geometry, typography and colours come from `torno_theme::Tokens`. See `docs/ui-kit.md`.
 
-// Components: each takes plain data and returns the action chosen.
-pub use torno_ui_kit_next::blur;
-pub use torno_ui_kit_next::frame;
+// Modules already rewritten clean-room in `torno-ui-kit-next`.
+#[cfg(not(target_arch = "wasm32"))]
+use torno_ui_kit_next::text_menu;
+pub use torno_ui_kit_next::{
+    _delegated::*, blur, checks, container, frame, grid_tsv, icons, menu, recent_colors, settings_search, text, theme_files, type_face,
+};
+use torno_ui_kit_next::{actions, fields, form, metrics, reports, wheel};
+
+// Remaining components not yet migrated to `torno-ui-kit-next`.
+pub mod panel;
+pub mod preferences;
 pub mod prefs_window;
 pub mod ribbon_paint;
-
 pub mod start_page;
-pub use torno_ui_kit_next::theme_files;
 pub mod theme_options;
 pub mod view_compass;
 
-mod actions;
 mod assistant;
 mod assistant_entry;
 mod cards;
-mod catalog;
-pub mod checks;
-mod choice;
-mod color;
 mod command_search;
-pub mod container;
 mod details;
-mod fields;
-mod form;
-mod grid;
-mod help_icon;
-pub use torno_ui_kit_next::icons;
 mod look_chain;
-pub mod menu;
-mod metrics;
-mod note;
-pub mod panel;
 mod panel_host;
-pub mod preferences;
 mod preferences_assistant;
 mod preferences_layout;
 mod preferences_navigation;
-mod radial;
-pub use torno_ui_kit_next::grid_tsv;
-pub use torno_ui_kit_next::recent_colors;
-use torno_ui_kit_next::reports;
-mod section;
-mod segments;
-mod settings_block;
-mod settings_marks;
-pub use torno_ui_kit_next::settings_search;
-mod shortcuts;
 mod sphere;
 mod stages;
-mod status;
-mod suggestions;
-mod swatch;
-mod table;
-pub mod text {
-    pub use torno_ui_kit_next::text::*;
-}
-mod text_menu;
 mod theme_picker;
 mod theme_sample;
 mod thumbnail;
-pub use torno_ui_kit_next::type_face;
-mod value_focus;
 mod viewport_status;
-use torno_ui_kit_next::wheel;
 
-pub use actions::*;
-pub use actions::{Button, button};
 pub use assistant::*;
 pub use assistant_entry::*;
 pub use cards::*;
-pub use catalog::*;
-pub use checks::*;
-pub use choice::*;
-pub use color::*;
-pub use command_search::{CommandSearch, SEARCH_TEXT_ID, SearchBadge, SearchField};
-pub use container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, Surface};
-pub use container::{SHELL_GAP, input_blocked, set_input_blocked};
+pub use command_search::{CommandSearch, SEARCH_TEXT_ID, SearchField};
 pub use details::*;
-pub use fields::*;
-pub use fields::{Expressions, cell_editor, install_expressions, wide_cell_editor};
-pub use form::label as row_label;
-pub use form::*;
-pub use grid::{CellEditor, CellKind, Edit, Gesture, Grid, GridColumn, GridOutput, GridSource, RowRef};
-pub use help_icon::*;
 pub use look_chain::{LookStep, look_chain};
-pub use menu::{Item, ItemIcon, LIST_W};
-pub use menu::{Menu, MenuItem, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
-pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
-pub use note::*;
 pub use panel::{ComputeStatus, FeatureOptions, Panel, Part, WindowPage, panel_header_hover, within};
 pub use panel::{DialogButtons, Window};
 #[cfg(any(test, feature = "test-support"))]
@@ -103,44 +54,14 @@ pub use panel_host::*;
 pub use preferences::*;
 pub use preferences_assistant::*;
 pub use preferences_navigation::*;
-pub use radial::{RADIAL_RADIUS, radial_menu};
-pub use section::*;
-pub use segments::*;
-pub use settings_block::*;
-pub use settings_marks::*;
-pub use shortcuts::*;
 #[cfg(any(test, feature = "test-support"))]
 pub use sphere::sphere_preview;
 pub use sphere::{FinishKind, Sphere, sphere_thumbnail};
 pub use sphere::{SphereTile, sphere_cursor, sphere_grid, sphere_grid_drag, sphere_preview_with_source};
 pub use stages::{Cards, StageAction, StageBar};
-pub use status::*;
-pub use suggestions::*;
-pub use swatch::*;
-pub use table::*;
-#[cfg(any(test, feature = "test-support"))]
-pub use test_support::{checkbox_shapes as test_checkbox_shapes, raster as test_raster, textures_update as test_textures_update};
-#[cfg(any(test, feature = "test-support"))]
-pub use test_support::{raster as raster_ui, textures_update as update_test_textures};
-#[cfg(any(test, feature = "test-support"))]
-pub use text::ellipsize_middle;
-pub use text::paint_text;
-pub use text_menu::menu_open as text_menu_open;
 pub use theme_picker::*;
 pub use theme_sample::{ThemeSample, paint_theme_sample};
 pub use thumbnail::*;
-pub use torno_ui_kit_next::grid_tsv::{read_tsv, write_tsv};
-pub use torno_ui_kit_next::keyboard_focus::{
-    CellKey, cell_key, install_keyboard_focus, keep_tab_in_cell, land_in_cell, landing, landing_in_row, select_all_text,
-};
-pub use torno_ui_kit_next::{
-    AspectTile, FrameGuides, ReorderPayload, aspect_grid, aspect_grid_with_captions, comparison_badge, comparison_divider, comparison_divider_chrome,
-    comparison_position, dashed_line, drop_index, frame_guides, insertion_marker, insertion_marker_with_ink,
-};
-pub use torno_ui_kit_next::{Icon, NameList, NameRow, fits_steadily, name_list};
-pub use torno_ui_kit_next::{disclosure, disclosure_button_at, disclosure_up, dropdown_indicator, strip_toggle};
-pub use torno_ui_kit_next::{empty_box, list_frame, path_chip, report_divider, report_header, report_list};
-pub use value_focus::*;
 pub use viewport_status::*;
 
 #[cfg(any(test, feature = "test-support"))]
@@ -151,6 +72,11 @@ mod slider_tests;
 #[cfg(any(test, feature = "test-support"))]
 #[path = "test_support_tests.rs"]
 pub mod test_support;
+
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::{checkbox_shapes as test_checkbox_shapes, raster as test_raster, textures_update as test_textures_update};
+#[cfg(any(test, feature = "test-support"))]
+pub use test_support::{raster as raster_ui, textures_update as update_test_textures};
 
 // Share the existing CPU rasteriser with page-level artwork regressions.
 #[cfg(any(test, feature = "test-support"))]

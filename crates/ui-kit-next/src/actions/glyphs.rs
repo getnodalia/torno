@@ -144,6 +144,7 @@ pub fn compact_button(ui: &mut Ui, glyph: &str, tooltip: &str, enabled: bool, se
 struct Labelled<'a> {
     label: &'a str,
     icon: Option<&'a str>,
+    icon_size: f32,
     enabled: bool,
     tone: Tone,
     font: FontId,
@@ -157,7 +158,7 @@ const WORD_GAP: f32 = style::ICON_GAP;
 impl Labelled<'_> {
     fn icon_room(&self) -> f32 {
         let gap = if self.label.is_empty() { 0.0 } else { WORD_GAP };
-        self.icon.map_or(0.0, |_| style::ICON + gap)
+        self.icon.map_or(0.0, |_| self.icon_size + gap)
     }
 
     fn width(&self, ui: &Ui) -> f32 {
@@ -178,7 +179,7 @@ impl Labelled<'_> {
             let total = self.icon_room() + galley.as_ref().map_or(0.0, |g| g.size().x);
             let mut x = rect.center().x - total / 2.0;
             if let Some(icon) = self.icon {
-                let square = Rect::from_min_size(pos2(x, rect.center().y - style::ICON / 2.0), vec2(style::ICON, style::ICON));
+                let square = Rect::from_min_size(pos2(x, rect.center().y - self.icon_size / 2.0), vec2(self.icon_size, self.icon_size));
                 icons::paint_ink(&painter, square, icon, ink);
                 x += self.icon_room();
             }
@@ -205,9 +206,10 @@ fn icon_words(ui: &mut Ui, label: &str, shown: &str, icon: &str, enabled: bool, 
     let button = Labelled {
         label: shown,
         icon: (!icon.is_empty()).then_some(icon),
+        icon_size: t.space_14,
         enabled,
         tone,
-        font: type_face::medium(t.font_button),
+        font: FontId::proportional(t.font_label),
         padding: t.space_10,
         height: (t.control_height - lower).max(style::TARGET),
     };
@@ -237,6 +239,7 @@ pub fn icon_action(ui: &mut Ui, label: &str, icon: &str, enabled: bool, danger: 
     let button = Labelled {
         label: "",
         icon: Some(icon),
+        icon_size: style::ICON,
         enabled,
         tone: if danger { Tone::QuietDanger } else { Tone::Normal },
         font: type_face::medium(t.font_button),
@@ -260,6 +263,7 @@ fn action<'a>(t: &Tokens, label: &'a str, icon: Option<&'a str>, enabled: bool, 
     Labelled {
         label,
         icon,
+        icon_size: style::ICON,
         enabled,
         tone: if primary { Tone::Primary } else { Tone::Normal },
         font: if primary { type_face::semibold(t.font_button) } else { type_face::medium(t.font_button) },

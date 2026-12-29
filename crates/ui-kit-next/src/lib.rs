@@ -4,7 +4,7 @@
 //! Written from behaviour specifications. Visual values come from the theme tokens and from
 //! [`style`]; every name a widget publishes in `torno_ui_registry` is part of the interface.
 
-mod actions;
+pub mod actions;
 pub mod blur;
 mod catalog;
 pub mod checks;
@@ -16,7 +16,7 @@ mod dash;
 mod disclosure;
 mod drag;
 pub mod fields;
-mod form;
+pub mod form;
 pub mod frame;
 mod framing;
 pub mod grid;
@@ -26,7 +26,7 @@ mod help_icon;
 pub mod icons;
 pub mod keyboard_focus;
 pub mod menu;
-mod metrics;
+pub mod metrics;
 mod name_list;
 mod note;
 mod picture;
@@ -46,7 +46,7 @@ mod suggestions;
 mod swatch;
 pub mod table;
 pub mod text;
-mod text_menu;
+pub mod text_menu;
 pub mod theme_files;
 pub mod type_face;
 mod value_focus;
@@ -66,7 +66,7 @@ pub use checks::*;
 pub use choice::*;
 pub use color::*;
 pub use compare::*;
-pub use container::{BackingTooltipExt, Container, DockEdges, LayoutMode, Surface, input_blocked, set_input_blocked};
+pub use container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, SHELL_GAP, Surface, input_blocked, set_input_blocked};
 pub use dash::dashed_line;
 pub use disclosure::*;
 pub use drag::*;
@@ -80,7 +80,9 @@ pub use framing::*;
 pub use grid::*;
 pub use help_icon::help_icon;
 pub use keyboard_focus::*;
-pub use menu::{Item, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu};
+pub use menu::{
+    Item, ItemIcon, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, SearchBadge, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu,
+};
 pub use metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
 pub use name_list::{NameList, NameRow, name_list};
 pub use note::*;
@@ -115,4 +117,58 @@ pub fn fits_steadily(ui: &egui::Ui, key: impl std::hash::Hash + std::fmt::Debug,
     let fits = need <= have + slack;
     ui.data_mut(|d| d.insert_temp(id, fits));
     fits
+}
+
+/// Re-exports every migrated module and symbol (everything except the provisional `stages` and
+/// `test_support` shims) so `torno-ui-kit` can delegate cleanly while migration is in progress.
+#[doc(hidden)]
+pub mod _delegated {
+    pub use super::actions::*;
+    pub use super::catalog::*;
+    pub use super::checks::*;
+    pub use super::choice::*;
+    pub use super::color::*;
+    pub use super::compare::*;
+    pub use super::container::{BackingTooltipExt, Container, DockEdges, Edge, LayoutMode, SHELL_GAP, Surface, input_blocked, set_input_blocked};
+    pub use super::dash::dashed_line;
+    pub use super::disclosure::*;
+    pub use super::drag::*;
+    pub use super::fields::*;
+    pub use super::fits_steadily;
+    pub use super::form::{
+        FigureSlot, StatusTone, action_row, below_row_control, caption, checked_row, choice_row, count_row, divider, expr_row, expr_row_positive,
+        figure_rows, hint_row, hint_row_positive, ink_on, label, label as row_label, named_control, row, scope, scope_grow, selection_ink,
+        settings_form, sized_row, status_line, text_row, value_row, warning_caption,
+    };
+    pub use super::framing::*;
+    pub use super::grid::*;
+    pub use super::grid_tsv::*;
+    pub use super::help_icon::help_icon;
+    pub use super::keyboard_focus::*;
+    pub use super::menu::{
+        Item, ItemIcon, LIST_W, Menu, MenuItem, SUBMENU_CLOSE_DELAY, SearchBadge, WorkspaceMenu, WorkspaceStyle, rename_menu, workspace_menu,
+    };
+    pub use super::metrics::{ContentWidth, dimension, header_height, row_height, table_row_height};
+    pub use super::name_list::{NameList, NameRow, name_list};
+    pub use super::note::*;
+    pub use super::picture::Icon;
+    pub use super::radial::{RADIAL_RADIUS, radial_menu};
+    pub use super::reports::*;
+    pub use super::section::*;
+    pub use super::segments::{IconSegment, SegmentGlyph, Segments, segmented, segmented_icons};
+    pub use super::settings_block::*;
+    pub use super::settings_marks::{
+        SettingsBadgeTone, SettingsChip, settings_bindings, settings_change_dot, settings_chip, settings_precision_sample, settings_profile_button,
+        settings_state_badge,
+    };
+    pub use super::shortcuts::*;
+    pub use super::status::*;
+    pub use super::suggestions::{PopupOption, popup_list};
+    pub use super::swatch::*;
+    pub use super::table::*;
+    #[cfg(any(test, feature = "test-support"))]
+    pub use super::text::ellipsize_middle;
+    pub use super::text::paint_text;
+    pub use super::text_menu::text_menu_open;
+    pub use super::value_focus::*;
 }

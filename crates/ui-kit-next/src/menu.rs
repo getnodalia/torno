@@ -12,7 +12,7 @@ mod workspaces;
 pub use flyout::SUBMENU_CLOSE_DELAY;
 pub use item::{Item, ItemIcon};
 pub use naming::rename_menu;
-pub use row::MenuItem;
+pub use row::{MenuItem, SearchBadge, find_query_match};
 pub use scroll::scroll_rows;
 pub use workspaces::{WorkspaceMenu, WorkspaceStyle, workspace_menu};
 
@@ -41,7 +41,9 @@ impl Menu {
 
     /// Renders menu rows inside an explicit `frame` with backdrop support.
     pub fn show_frame<R>(ui: &mut Ui, frame: Frame, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-        Container::show_backing(ui, frame, |inner| rows(inner, add))
+        let shown = Container::show_backing(ui, frame, |inner| rows(inner, add));
+        crate::container::inset_line(ui.painter(), shown.response.rect, frame.corner_radius, frame.stroke.width);
+        shown
     }
 
     /// Renders a fixed-width menu block inside the standard menu frame.

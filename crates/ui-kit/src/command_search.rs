@@ -1,14 +1,9 @@
 //! The search of commands: a field that grows out of the bar and a sheet of results that unfolds
 //! under it. What is found and what it does are the owner's.
-use crate::text::paint_text;
-use crate::type_face::{bold, semibold};
-use crate::{BackingTooltipExt as _, Container, Menu, MenuItem, Text, icons};
-use egui::text::LayoutJob;
+use crate::{BackingTooltipExt as _, Container, Menu, Text, icons};
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Frame, Margin, Painter, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, TextEdit, TextFormat, Ui,
-    UiBuilder, WidgetInfo, lerp, pos2, vec2,
+    Align2, CursorIcon, FontId, Frame, Margin, Painter, Rect, Response, Sense, Shape, Stroke, StrokeKind, TextEdit, Ui, UiBuilder, lerp, pos2, vec2,
 };
-use std::ops::Range;
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_rect, publish_target};
 use torno_ui_text::{tr, tr_label};
@@ -136,38 +131,6 @@ pub(crate) fn paint_key(painter: &Painter, right: egui::Pos2, key: &str, padding
     cap.left()
 }
 
-/// What a result says at its end in place of a key.
-#[derive(Clone, Copy)]
-pub enum SearchBadge {
-    /// What it is.
-    Kind,
-    /// Whether the command that was written can run.
-    Valid,
-    Invalid,
-}
-
-impl SearchBadge {
-    fn colors(self) -> (Color32, Color32) {
-        let t = Tokens::get();
-        match self {
-            Self::Kind => (t.dialog_footer, t.form_dim),
-            Self::Valid => (t.form_success_fill, t.form_success),
-            Self::Invalid => (t.form_error_fill, t.form_error),
-        }
-    }
-
-    /// Draws it, to end at `right`. Returns where it starts.
-    fn paint(self, painter: &Painter, right: egui::Pos2, text: &str) -> f32 {
-        let t = Tokens::get();
-        let (fill, ink) = self.colors();
-        let text = painter.layout_no_wrap(text.to_owned(), semibold(t.font_small), ink);
-        let rect = Align2::RIGHT_CENTER.anchor_size(right, text.size() + vec2(t.space_16, t.space_4));
-        painter.rect_filled(rect, t.radius_sm, fill);
-        painter.galley(rect.center() - text.size() / 2.0, text, ink);
-        rect.left()
-    }
-}
-
 pub struct CommandSearch;
 
 impl CommandSearch {
@@ -244,87 +207,8 @@ impl CommandSearch {
     }
 }
 
-/// Where `label` says `query`, in bytes, whatever the case of either.
-fn found(label: &str, query: &str) -> Option<Range<usize>> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return None;
-    }
-    label.char_indices().find_map(|(start, _)| {
-        let mut left = query.as_str();
-        // Letter by letter: one can take more or fewer bytes in the other case.
-        for (at, letter) in label.get(start..)?.char_indices() {
-            for lower in letter.to_lowercase() {
-                left = left.strip_prefix(lower)?;
-            }
-            if left.is_empty() {
-                return Some(start..start + at + letter.len_utf8());
-            }
-        }
-        None
-    })
-}
-
-/// `label` in one line, with what was looked for in bold.
-fn marked(label: &str, query: &str, ink: Color32, width: f32) -> LayoutJob {
-    let t = Tokens::get();
-    let plain = TextFormat::simple(FontId::proportional(t.font_label), ink);
-    let mark = TextFormat::simple(bold(t.font_label), t.selected_ink);
-    let hit = found(label, query).unwrap_or(0..0);
-    let mut job = LayoutJob::default();
-    for (part, format) in [(0..hit.start, plain.clone()), (hit.clone(), mark), (hit.end..label.len(), plain)] {
-        job.append(label.get(part).unwrap_or_default(), 0.0, format);
-    }
-    (job.wrap.max_width, job.wrap.max_rows) = (width.max(0.0), 1);
-    job
-}
-
-impl MenuItem<'_> {
-    /// The item as a result: its icon, its name over where it is and, at the end, its keys or a
-    /// badge with them.
-    pub fn search_row(&self, ui: &mut Ui, query: &str, path: &str, badge: Option<SearchBadge>) -> Response {
-        let t = Tokens::get();
-        let sense = if self.enabled { Sense::click() } else { Sense::hover() };
-        let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), t.control_height + t.space_10), sense);
-        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
-        if self.enabled && (self.highlighted || response.hovered()) {
-            painter.rect_filled(rect, t.control_radius, if self.highlighted { t.selected_bg } else { t.hover });
-        }
-        let icon = Rect::from_center_size(pos2(rect.left() + t.space_10 + t.space_8, rect.center().y), vec2(t.space_16, t.space_16));
-        self.icon.paint_plain(&painter, icon, if self.enabled { 1.0 } else { 0.4 });
-        let mut end = pos2(rect.right() - t.space_8, rect.center().y);
-        if !self.shortcut.is_empty() {
-            end.x = match badge {
-                Some(badge) => badge.paint(&painter, end, self.shortcut),
-                None => paint_key(&painter, end, self.shortcut, t.space_10),
-            } - t.space_10;
-        }
-        let words = rect.shrink2(vec2(0.0, t.space_3)).with_min_x(icon.right() + t.space_10);
-        let words = words.with_max_x(end.x.max(words.left()));
-        let ink = if self.enabled { t.form_ink } else { t.form_dim };
-        painter.galley(words.min, painter.layout_job(marked(self.label, query, ink, words.width())), ink);
-        paint_path(ui, words.with_min_y(rect.center().y + 1.0), path);
-        response.widget_info(|| WidgetInfo::labeled(Role::Button, self.enabled, self.label));
-        publish_target(&format!("menu:{}", self.id), rect);
-        response
-    }
-}
-
-/// Where a command is: its tab and, after a mark, its group.
-fn paint_path(ui: &Ui, mut rect: Rect, path: &str) {
-    let t = Tokens::get();
-    let font = FontId::proportional(t.font_small);
-    let mut group = path;
-    if let Some((tab, rest)) = path.split_once('›') {
-        let tab = tab.trim();
-        paint_text(ui, rect, tab, font.clone(), t.form_dim, false);
-        let mark = rect.left() + ui.painter().layout_no_wrap(tab.to_owned(), font.clone(), t.form_dim).size().x + t.space_6;
-        icons::glyphs::breadcrumb(&ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())), pos2(mark, rect.center().y), t.form_dim);
-        rect.min.x = (mark + t.space_6).min(rect.right());
-        group = rest.trim();
-    }
-    paint_text(ui, rect, group, font, t.form_dim, false);
-}
+#[cfg(test)]
+use torno_ui_kit_next::menu::find_query_match as found;
 
 #[cfg(test)]
 mod tests {

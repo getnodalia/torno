@@ -323,6 +323,9 @@ fn build_tokens(is_dark: bool, colors: &BTreeMap<String, Value>, radii: &BTreeMa
     }
 
     // Derived colour defaults when the derived token was not explicitly authored.
+    if set_keys.contains("form_primary") && !set_keys.contains("form_primary_fill") {
+        tokens.form_primary_fill = tokens.form_primary;
+    }
     if set_keys.contains("panel") && !set_keys.contains("file_background") {
         tokens.file_background = tokens.panel;
     }

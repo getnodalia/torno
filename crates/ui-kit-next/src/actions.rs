@@ -5,7 +5,7 @@ mod answers;
 mod buttons;
 mod glyphs;
 
-pub use answers::{Action, Footer, HeaderActions, footer, keyboard};
+pub use answers::{Action, Footer, HeaderActions, footer, footer_with as footer_with_left, keyboard};
 pub use buttons::{
     Button, PairButton, action_menu, button, button_at, button_pair, button_row_in_card, command_menu_button, native_button_focus,
     persistent_button_shape, primary_button, text_button, wide_form_button, wide_primary_button,

@@ -84,6 +84,7 @@ struct Extras<'a> {
     keyboard_close: bool,
     preview: Option<&'a dyn Fn(&mut Ui, usize)>,
     icons: Option<&'a [(&'a str, &'a str)]>,
+    targets: &'a [&'a str],
 }
 
 /// The box and its list; whether something was picked, even what was already there.
@@ -115,6 +116,9 @@ fn choose(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str], extras:
                 let name = format!("dialog:{row}:{key}");
                 if ui.is_visible() {
                     publish_both(&name, option.rect);
+                    if let Some(target) = extras.targets.get(i).copied().filter(|target| !target.is_empty()) {
+                        publish_both(target, option.rect);
+                    }
                 }
                 if option.clicked() {
                     chosen = Some(i);
@@ -145,6 +149,10 @@ fn choose(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str], extras:
 /// One of `options`, from a list. The words are translated for display.
 pub fn dropdown(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str]) -> Response {
     choose(ui, id, selected, options, &Extras::default()).0
+}
+
+pub(crate) fn dropdown_targeted(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str], targets: &[&str]) -> Response {
+    choose(ui, id, selected, options, &Extras { targets, ..Extras::default() }).0
 }
 
 /// A [`dropdown`] where an Enter that picks goes no further.

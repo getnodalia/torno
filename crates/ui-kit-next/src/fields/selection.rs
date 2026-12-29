@@ -21,11 +21,13 @@ pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response 
     let shown = torno_ui_text::tr_label(text);
     if ui.is_rect_visible(rect) {
         let radius = style::control_radius(&t);
-        let shaded = !options.active && options.filled && t.form_primary == t.accent;
+        let two_colour = t.form_dim == t.form_ink && t.control_fill == t.panel;
         let (fill, edge, ink) = if options.active {
             (t.selected_bg, Stroke::new(style::LINE, t.form_primary), crate::selection_ink(&t))
-        } else if shaded {
-            (widget::mix(t.control_fill, t.form_ink, 0.06), Stroke::new(style::LINE, t.control_border), t.form_ink)
+        } else if options.filled && !two_colour {
+            let fill = if t.control_fill != t.input_fill() { t.control_fill } else { widget::mix(t.input_fill(), t.form_ink, 0.06) };
+            let border = if t.form_dim != t.control_border { t.form_dim } else { widget::mix(t.control_border, t.form_ink, 0.25) };
+            (fill, Stroke::new(style::LINE, border), t.form_ink)
         } else {
             let ink = if options.filled { t.form_ink } else { t.form_dim };
             (t.input_fill(), t.control_border_stroke(t.control_border), ink)

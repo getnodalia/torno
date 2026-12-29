@@ -19,7 +19,7 @@ fn grid_cell(ui: &mut Ui, rect: Rect, id: Id, key: &str, shown: &str, value: &mu
     if ui.is_rect_visible(rect) {
         let side = t.space_14;
         let square = Rect::from_min_size(pos2(rect.left(), (rect.center().y - side / 2.0).round()), vec2(side, side));
-        checks::paint_box(ui, square, *value, false, &response);
+        checks::paint_box(ui, square, &response, *value, false);
         focus_ring(ui.painter(), rect, style::control_radius(&t), &response, &t);
         let words = Rect::from_min_max(pos2(square.right() + t.space_8, rect.top()), rect.max);
         let ink = if response.enabled() { t.form_ink } else { t.form_dim };
@@ -88,7 +88,7 @@ pub fn checkbox_row(ui: &mut Ui, key: &str, label: &str, on: bool) -> bool {
         focus_ring(ui.painter(), rect, style::control_radius(&t), &response, &t);
         let side = t.space_14;
         let square = Rect::from_min_size(pos2(rect.right() - t.space_8 - side, (rect.center().y - side / 2.0).round()), vec2(side, side));
-        checks::paint_box(ui, square, on, false, &response);
+        checks::paint_box(ui, square, &response, on, false);
         let words = Rect::from_min_max(pos2(rect.left() + t.space_8, rect.top()), pos2(square.left() - t.space_8, rect.bottom()));
         let ink = if response.enabled() { t.form_ink } else { t.form_dim };
         let galley = widget::line(ui, shown, FontId::proportional(t.font_label), ink, words.width());
@@ -336,14 +336,23 @@ pub fn choice_chip(ui: &mut Ui, key: &str, text: &str, selected: bool) -> Respon
 }
 
 /// The switch of one toolbar tab in the preferences: a row holding a one-part segmented value.
+/// A toggleable toolbar tab chip inside preferences.
 pub fn settings_tab_chip(ui: &mut Ui, key: &str, text: &str, icon: &str, on: bool) -> bool {
+    let t = Tokens::get();
+    let own = crate::ContentWidth::name(ui, text) + t.space_16 + t.space_14 + t.space_6 + t.space_4;
+    let width = own.min(crate::dimension(ui.available_width()));
     let target = format!("prefs:toolbar_tab:{key}");
-    form::row(ui, text, |ui| {
-        let mut picked = 0;
-        let targets = [target.as_str()];
-        let icons = [icon];
-        let states = [on];
-        let config = Segments { targets: &targets, icons: &icons, states: &states, intrinsic: true, compact: true, ..Default::default() };
-        segments::segmented(ui, &mut picked, &[text], config)
+    ui.allocate_ui_with_layout(vec2(width, t.control_height), egui::Layout::top_down(egui::Align::Min), |ui| {
+        form::settings_form(ui, 0.0, |ui| {
+            form::row(ui, text, |ui| {
+                let mut picked = 0;
+                let targets = [target.as_str()];
+                let icons = [icon];
+                let states = [on];
+                let config = Segments { targets: &targets, icons: &icons, states: &states, intrinsic: true, compact: true, ..Default::default() };
+                segments::segmented(ui, &mut picked, &[text], config)
+            })
+        })
     })
+    .inner
 }

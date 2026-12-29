@@ -15,11 +15,12 @@ pub struct FeatureWindow<'a> {
     window: Window<'a>,
     id: Id,
     frame: Frame,
+    closed: bool,
 }
 
 impl<'a> FeatureWindow<'a> {
     pub fn new(window: Window<'a>, id: Id, frame: Frame) -> Self {
-        Self { window: window.id(id).frame(frame), id, frame }
+        Self { window: window.id(id).frame(frame), id, frame, closed: false }
     }
 
     pub fn fixed_size(mut self, size: Vec2) -> Self {
@@ -32,9 +33,10 @@ impl<'a> FeatureWindow<'a> {
     where
         'a: 'open,
     {
-        let Self { window, id, frame } = self;
+        let Self { window, id, frame, .. } = self;
+        let closed = !*open;
         let window: Window<'open> = window;
-        FeatureWindow { window: window.open(open), id, frame }
+        FeatureWindow { window: window.open(open), id, frame, closed }
     }
 
     pub fn show<R>(self, ctx: &Context, body: impl FnOnce(&mut Ui) -> R) -> Option<InnerResponse<Option<R>>> {
@@ -48,12 +50,15 @@ impl<'a> FeatureWindow<'a> {
         background: Option<Background>,
         body: impl FnOnce(&mut Ui) -> R,
     ) -> Option<InnerResponse<Option<R>>> {
-        let Self { window, id, frame } = self;
+        let Self { window, id, frame, closed } = self;
         let painter = ctx.layer_painter(LayerId::new(Order::Middle, id));
+        let needs_slot = background.is_some() || crate::blur::enabled();
         // Reserved before the window so it lies under everything the window paints.
-        let slot = painter.add(Shape::Noop);
+        let slot = needs_slot.then(|| painter.add(Shape::Noop));
+        if closed {
+            return None;
+        }
         let measured = AreaState::load(ctx, id).is_some_and(|state| state.size.is_some());
-        let window = if background.is_some() { window.frame(ground::hollow(frame)) } else { window };
         let visible = Cell::new(true);
         let shown = window.show(ctx, |ui| {
             visible.set(ui.is_visible() && !ui.is_sizing_pass());
@@ -62,10 +67,8 @@ impl<'a> FeatureWindow<'a> {
         if measured && visible.get() {
             let rect = shown.response.rect;
             let content = rect - frame.total_margin();
-            if background.is_some() {
-                ground::fill_slot(&painter, slot, frame, content, background);
-            } else if content.is_finite() {
-                painter.set(slot, crate::blur::decorate(&painter, frame, content, Shape::Noop));
+            if let Some(slot) = slot {
+                ground::marker_slot(&painter, slot, frame, content, background);
             }
             Container::record_host_window(ctx, id, Some(rect));
         }

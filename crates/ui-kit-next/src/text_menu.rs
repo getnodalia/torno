@@ -7,7 +7,7 @@ use egui::{Button, Context, Id, Key, Modifiers, Ui};
 
 /// What the box lets be done with its text.
 #[derive(Clone, Copy)]
-pub(crate) struct Field {
+pub struct Field {
     /// Its text never reaches the clipboard.
     pub secret: bool,
     pub multiline: bool,
@@ -16,7 +16,8 @@ pub(crate) struct Field {
 }
 
 impl Field {
-    pub(crate) const LINE: Self = Self { secret: false, multiline: false, limit: None };
+    pub const LINE: Self = Self { secret: false, multiline: false, limit: None };
+    pub const LINES: Self = Self { secret: false, multiline: true, limit: None };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +183,70 @@ pub(crate) fn attach(ui: &mut Ui, output: &TextEditOutput, text: &mut String, fi
     select(ui.ctx(), id, outcome.selection);
     response.request_focus();
     outcome.changed
+}
+
+/// Gives a text box drawn directly via `egui::TextEdit` its context menu.
+pub fn menu(ui: &Ui, response: &mut egui::Response, text: &mut dyn egui::TextBuffer, field: Field) {
+    let id = response.id;
+    let selection_key = id.with("selection");
+    let paste_key = id.with("paste");
+    let menu = menu_id(id);
+    let was_open = egui::Popup::is_id_open(ui.ctx(), menu);
+
+    if response.has_focus() {
+        crate::keyboard_focus::report_focused_box(ui.ctx(), id, text.as_str().chars().count());
+    }
+
+    if response.secondary_clicked() {
+        let current = TextEditState::load(ui.ctx(), id).and_then(|s| s.cursor.char_range()).map(|r| (r.secondary.index.0, r.primary.index.0));
+        let kept = current.or_else(|| ui.data(|d| d.get_temp(selection_key))).unwrap_or_default();
+        ui.data_mut(|d| d.insert_temp(selection_key, kept));
+        ui.data_mut(|d| d.insert_temp(paste_key, clipboard_text().unwrap_or_default()));
+        select(ui.ctx(), id, kept);
+    } else if !was_open
+        && response.has_focus()
+        && let Some(r) = TextEditState::load(ui.ctx(), id).and_then(|s| s.cursor.char_range())
+    {
+        ui.data_mut(|d| d.insert_temp(selection_key, (r.secondary.index.0, r.primary.index.0)));
+    }
+    if was_open && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape)) {
+        egui::Popup::close_id(ui.ctx(), menu);
+        response.request_focus();
+        return;
+    }
+
+    let range: Option<(usize, usize)> = ui.data(|d| d.get_temp(selection_key));
+    let paste: String = ui.data(|d| d.get_temp(paste_key)).unwrap_or_default();
+    let editable = response.enabled();
+    let selected = range.is_some_and(|(a, b)| a != b);
+    let chosen = crate::container::context_menu(response, menu, |ui| {
+        let mut chosen = None;
+        for (entry, message, handle) in ENTRIES {
+            let enabled = live(entry, editable, selected, field.secret, !paste.is_empty(), !text.as_str().is_empty());
+            let button = ui.add_enabled(enabled, Button::new(torno_ui_text::tr(message)));
+            torno_ui_registry::publish_handle(handle, button.rect.center());
+            if button.clicked() {
+                chosen = Some(entry);
+                ui.close();
+            }
+        }
+        chosen
+    })
+    .flatten();
+
+    let Some(entry) = chosen else { return };
+    let mut buf = text.as_str().to_owned();
+    let outcome = apply(entry, &mut buf, range, &paste, field, editable);
+    if let Some(copied) = outcome.clipboard {
+        ui.ctx().copy_text(copied);
+    }
+    if outcome.changed {
+        text.replace_with(&buf);
+        response.mark_changed();
+    }
+    ui.data_mut(|d| d.insert_temp(selection_key, outcome.selection));
+    select(ui.ctx(), id, outcome.selection);
+    response.request_focus();
 }
 
 /// Puts the selection of the box `id`, from the anchor to the caret.

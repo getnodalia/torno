@@ -7,7 +7,7 @@ use egui::{
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_handle, publish_rect};
 
-use super::text::{Flag, Ground, Look, Typed, text_box};
+use super::text::{Flag, Ground, Look, text_box};
 use super::words;
 use crate::container::value_hosts::{self, Menu};
 use crate::{BackingTooltipExt as _, catalog, disclosure, icons, style, text_menu, value_focus, widget};
@@ -117,29 +117,54 @@ pub fn wide_cell_editor(ui: &mut Ui, id: Id, value: &mut String, hint: &str, inv
 pub(super) fn searching(ui: &mut Ui, id: Id, value: &mut String, hint: &str, width: f32, ground: Ground, limit: Option<usize>) -> Response {
     let t = Tokens::get();
     let width = crate::dimension(width);
-    let (rect, _) = ui.allocate_exact_size(vec2(width, t.control_height), Sense::hover());
+    let height = if catalog::in_catalog(ui) { t.space_16 + t.space_2 } else { t.control_height };
     let slot = ui.painter().add(Shape::Noop);
-    let icon = Rect::from_center_size(pos2(rect.left() + t.form_inset + style::ICON / 2.0, rect.center().y), vec2(style::ICON, style::ICON));
-    if ui.is_rect_visible(rect) {
-        icons::paint_ink(ui.painter(), icon, "ndl:search", t.form_dim);
+    let left_pad = t.space_24 as i8;
+    let right_pad = t.space_8 as i8;
+    let mut edit = TextEdit::singleline(value)
+        .id(id)
+        .font(FontId::proportional(t.font_small))
+        .align(egui::Align2::LEFT_CENTER)
+        .clip_text(true)
+        .frame(Frame::NONE)
+        .margin(egui::Margin { left: left_pad, right: right_pad, top: 0, bottom: 0 })
+        .desired_width((width - f32::from(left_pad) - f32::from(right_pad)).max(0.0))
+        .min_size(vec2(width, height));
+    if let Some(limit) = limit {
+        edit = edit.char_limit(limit);
     }
-    let inner = Rect::from_min_max(pos2((icon.right() + style::ICON_GAP - t.form_inset).min(rect.right()), rect.top()), rect.max);
-    let mut child = ui.new_child(UiBuilder::new().id_salt(("search", id)).max_rect(inner));
-    let look = Look { ground: Ground::Bare, limit, name: Some(hint), ..Look::plain(&child, inner.width()).id(id).hint(hint) };
-    let typed: Typed = text_box(&mut child, value, look);
-    let response = typed.response;
-    if ui.is_rect_visible(rect) && ground != Ground::Bare {
-        let visuals = ui.visuals();
-        let (fill, edge) = if ground == Ground::Window {
-            (visuals.window_fill, visuals.window_stroke)
-        } else {
-            (t.input_fill(), t.control_border_stroke(t.control_border))
-        };
-        let radius = style::control_radius(&t);
-        ui.painter().set(slot, egui::epaint::RectShape::new(rect, radius, fill, edge, StrokeKind::Inside));
-        if response.has_focus() {
-            ui.painter().rect_stroke(rect, radius, style::focus_ring(&t), StrokeKind::Inside);
+    if !hint.is_empty() {
+        edit = edit.hint_text(hint.to_owned());
+    }
+    let output = edit.show(ui);
+    let menu_field = text_menu::Field { limit, ..text_menu::Field::LINE };
+    let edited = text_menu::attach(ui, &output, value, menu_field);
+    let mut response = output.response.response;
+    if edited {
+        response.mark_changed();
+    }
+    let rect = response.rect;
+    if response.has_focus() {
+        value_focus::report_editor(ui.ctx(), response.id);
+        crate::settings_search::note_key_sink(ui.ctx());
+    }
+    super::name_widget(ui, response.id, Some(hint));
+    if ui.is_rect_visible(rect) {
+        if ground != Ground::Bare {
+            let visuals = ui.visuals();
+            let (fill, edge) = if ground == Ground::Window {
+                (visuals.window_fill, visuals.window_stroke)
+            } else {
+                (t.input_fill(), t.control_border_stroke(t.control_border))
+            };
+            let radius = style::control_radius(&t);
+            ui.painter().set(slot, egui::epaint::RectShape::new(rect, radius, fill, edge, StrokeKind::Inside));
+            if response.has_focus() {
+                ui.painter().rect_stroke(rect, radius, style::focus_ring(&t), StrokeKind::Inside);
+            }
         }
+        let icon = Rect::from_center_size(pos2(rect.left() + t.space_12, rect.center().y), vec2(t.space_12, t.space_12));
+        icons::paint_ink(ui.painter(), icon, "ndl:search", t.form_dim);
     }
     response
 }
@@ -147,7 +172,7 @@ pub(super) fn searching(ui: &mut Ui, id: Id, value: &mut String, hint: &str, wid
 fn search_width(ui: &Ui) -> (f32, Option<usize>) {
     let t = Tokens::get();
     let room = widget::available(ui);
-    if catalog::in_catalog(ui) { (room.min(t.form_card_width), Some(CATALOG_SEARCH_LIMIT)) } else { (room.min(2.0 * t.form_label_width), None) }
+    if catalog::in_catalog(ui) { (room.min(t.form_card_width), Some(CATALOG_SEARCH_LIMIT)) } else { (room, None) }
 }
 
 pub fn search_field(ui: &mut Ui, id: Id, value: &mut String, hint: &str) -> Response {

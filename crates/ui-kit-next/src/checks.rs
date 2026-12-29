@@ -7,16 +7,14 @@ use torno_theme::Tokens;
 use crate::widget::{self, focus_ring, hand};
 use crate::{BackingTooltipExt as _, icons, settings_search, style};
 
-/// Side of the optional icon between a box and its words.
-const ROW_ICON: f32 = nodalia_theme::size::ICON_LARGE;
-
 /// The tick of a checked box, or the bar of a mixed one, inside `square`.
 pub fn paint_check_glyph(painter: &Painter, square: Rect, mixed: bool, ink: Color32) {
     if !square.is_finite() || !square.is_positive() {
         return;
     }
-    let at = |x: f32, y: f32| pos2(square.left() + square.width() * x, square.top() + square.height() * y);
-    let stroke = Stroke::new((square.width() / 8.0).max(style::LINE), ink);
+    let snap_offset = |v: f32| (v * 2.0).round() / 2.0;
+    let at = |x: f32, y: f32| pos2(square.left() + snap_offset(square.width() * x), square.top() + snap_offset(square.height() * y));
+    let stroke = Stroke::new(Tokens::get().space_2, ink);
     if mixed {
         painter.line_segment([at(0.22, 0.5), at(0.78, 0.5)], stroke);
     } else {
@@ -31,8 +29,14 @@ fn snapped(ui: &Ui, min: Pos2, side: f32) -> Rect {
     Rect::from_min_size(pos2(snap(min.x), snap(min.y)), vec2(snap(side), snap(side)))
 }
 
+/// The pixel-snapped checkbox square centred at `center`.
+pub fn box_at(ui: &Ui, center: Pos2) -> Rect {
+    let side = Tokens::get().space_14;
+    snapped(ui, pos2(center.x - side / 2.0, center.y - side / 2.0), side)
+}
+
 /// The box itself.
-pub(crate) fn paint_box(ui: &Ui, square: Rect, checked: bool, mixed: bool, response: &Response) {
+pub fn paint_box(ui: &Ui, square: Rect, response: &Response, checked: bool, mixed: bool) {
     let t = Tokens::get();
     let painter = ui.painter();
     let radius = egui::CornerRadius::same(t.radius_sm);
@@ -43,12 +47,15 @@ pub(crate) fn paint_box(ui: &Ui, square: Rect, checked: bool, mixed: bool, respo
         (true, false) => t.form_dim,
         (false, _) => t.input_fill(),
     };
-    painter.rect_filled(square, radius, fill);
+    let stroke = if t.borders.bevel.is_none() && !marked {
+        let edge = if enabled && response.hovered() { t.form_ink } else { t.form_dim };
+        Stroke::new(style::LINE, edge)
+    } else {
+        Stroke::NONE
+    };
+    painter.rect(square, radius, fill, stroke, StrokeKind::Inside);
     if let Some(bevel) = t.borders.bevel {
         bevel.paint(painter, square, t.radius_sm, true, enabled);
-    } else if !marked {
-        let edge = if enabled && response.hovered() { t.form_ink } else { t.form_dim };
-        painter.rect_stroke(square, radius, Stroke::new(style::LINE, edge), StrokeKind::Inside);
     }
     if marked {
         paint_check_glyph(painter, square, mixed, widget::readable(&t, fill, t.on_accent));
@@ -62,15 +69,16 @@ fn check(ui: &mut Ui, label: &str, icon: Option<&str>, value: &mut bool, mixed: 
     }
     let t = Tokens::get();
     let side = t.space_14;
-    let gap = t.space_8;
-    let least = ui.spacing().interact_size.y;
-    let icon_room = icon.map_or(0.0, |_| ROW_ICON + gap);
+    let gap = t.space_6;
+    let icon_side = t.space_16;
+    let least = t.form_checkbox_height;
+    let icon_room = icon.map_or(0.0, |_| icon_side + gap);
     let words_room = (widget::available(ui) - side - gap - icon_room).max(0.0);
     let font = FontId::proportional(t.font_label);
     let enabled = ui.is_enabled();
     let ink = if enabled { t.form_ink } else { t.form_dim };
     let words = (!label.is_empty()).then(|| {
-        if ui.wrap_mode() == TextWrapMode::Wrap {
+        if ui.style().wrap_mode == Some(TextWrapMode::Wrap) {
             widget::wrapped(ui, label, font.clone(), ink, words_room)
         } else {
             widget::line(ui, label, font.clone(), ink, words_room)
@@ -78,7 +86,7 @@ fn check(ui: &mut Ui, label: &str, icon: Option<&str>, value: &mut bool, mixed: 
     });
     let words_size = words.as_ref().map_or(egui::Vec2::ZERO, |g| g.size());
     let gap_before_words = if words.is_some() { gap } else { 0.0 };
-    let width = (side + icon_room + gap_before_words + words_size.x).max(least);
+    let width = (side + icon_room + gap_before_words + words_size.x).max(least).min(widget::available(ui));
     let height = words_size.y.max(side).max(least);
     let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let mut response = hand(response);
@@ -86,15 +94,15 @@ fn check(ui: &mut Ui, label: &str, icon: Option<&str>, value: &mut bool, mixed: 
         *value = mixed || !*value;
         response.mark_changed();
     }
-    if ui.is_rect_visible(rect) {
+    if ui.is_visible() {
         let square = snapped(ui, pos2(rect.left(), rect.center().y - side / 2.0), side);
-        paint_box(ui, square, *value, mixed, &response);
+        paint_box(ui, square, &response, *value, mixed);
         focus_ring(ui.painter(), square.expand(style::RING), style::control_radius(&t), &response, &t);
         let mut x = square.right() + gap;
         if let Some(icon) = icon {
-            let at = Rect::from_min_size(pos2(x, rect.center().y - ROW_ICON / 2.0), vec2(ROW_ICON, ROW_ICON));
-            icons::paint_ink(ui.painter(), at, icon, ink);
-            x += ROW_ICON + gap;
+            let at = Rect::from_min_size(pos2(x, rect.center().y - icon_side / 2.0), vec2(icon_side, icon_side));
+            icons::paint_icon(ui.painter(), at, icon, if enabled { 1.0 } else { 0.4 });
+            x += icon_side + gap;
         }
         if let Some(galley) = words {
             ui.painter().galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, ink);
@@ -138,7 +146,7 @@ pub fn checkbox_at(ui: &mut Ui, rect: Rect, label: &str, value: &mut bool) -> Re
     if ui.is_rect_visible(rect) {
         let side = t.space_14.min(rect.width()).min(rect.height()).max(0.0);
         let square = snapped(ui, rect.center() - vec2(side, side) / 2.0, side);
-        paint_box(ui, square, *value, false, &response);
+        paint_box(ui, square, &response, *value, false);
         focus_ring(ui.painter(), rect, style::control_radius(&t), &response, &t);
     }
     let (enabled, on) = (response.enabled(), *value);

@@ -15,6 +15,10 @@ pub(crate) fn kit_src() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-kit/src")
 }
 
+pub(crate) fn kit_next_src() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui-kit-next/src")
+}
+
 /// The kit's components and their tests, as paths in [`kit_src`]. The source guards hold them to
 /// the rules of Torno's own UI code (they are drawn from the kit's controls), not to the
 /// kit's.
@@ -45,9 +49,10 @@ pub(crate) const KIT_COMPONENTS: &[&str] = &[
     "window_chrome.rs",
 ];
 
-/// Whether `path` (under [`kit_src`]) is kit code proper rather than one of its components.
+/// Whether `path` (under [`kit_src`] or [`kit_next_src`]) is kit code proper rather than one of its components.
 pub(crate) fn in_kit(path: &std::path::Path) -> bool {
-    path.strip_prefix(kit_src()).is_ok_and(|relative| !KIT_COMPONENTS.iter().any(|component| relative.starts_with(component)))
+    let relative = path.strip_prefix(kit_src()).or_else(|_| path.strip_prefix(kit_next_src()));
+    relative.is_ok_and(|relative| !relative.starts_with("test_support.rs") && !KIT_COMPONENTS.iter().any(|component| relative.starts_with(component)))
 }
 
 /// Every file of the kit crate's sources with the name the source guards give it: `ui_kit/<path>`
@@ -59,28 +64,31 @@ pub(crate) fn kit_files() -> Vec<(std::path::PathBuf, String)> {
             if path.is_dir() { walk(&path, out) } else { out.push(path) }
         }
     }
-    let root = kit_src();
-    let mut files = Vec::new();
-    walk(&root, &mut files);
-    files.sort();
-    files
-        .into_iter()
-        .map(|path| {
+    let mut entries = Vec::new();
+    for root in [kit_src(), kit_next_src()] {
+        let mut files = Vec::new();
+        walk(&root, &mut files);
+        files.sort();
+        for path in files {
             let relative = path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
             let relative = if relative == "lib.rs" { "mod.rs".to_string() } else { relative };
             let name = if in_kit(&path) { format!("ui_kit/{relative}") } else { relative };
-            (path, name)
-        })
-        .collect()
+            entries.push((path, name));
+        }
+    }
+    entries
 }
 
 /// The file a source guard names (`ui_kit/<path>`, a component, or a Torno file).
 pub(crate) fn guard_file(name: &str) -> std::path::PathBuf {
     if let Some(kit) = name.strip_prefix("ui_kit/") {
-        return kit_src().join(if kit == "mod.rs" { "lib.rs" } else { kit });
+        let relative = if kit == "mod.rs" { "lib.rs" } else { kit };
+        let legacy = kit_src().join(relative);
+        return if legacy.exists() { legacy } else { kit_next_src().join(relative) };
     }
     if KIT_COMPONENTS.iter().any(|component| name.starts_with(component)) {
-        return kit_src().join(name);
+        let legacy = kit_src().join(name);
+        return if legacy.exists() { legacy } else { kit_next_src().join(name) };
     }
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join(name)
 }

@@ -30,8 +30,14 @@ fn search_heading(ui: &mut Ui, title: &str, shown: &str) -> (bool, bool) {
 pub fn section_heading(ui: &mut Ui, title: &str) {
     let t = Tokens::get();
     let shown = torno_ui_text::tr_label(title);
-    if !search_heading(ui, title, shown).0 {
-        return;
+    if settings_search::querying(ui) {
+        let matched = settings_search::texts_hit(ui, &[title, shown]);
+        settings_search::set_heading_open(ui, matched);
+        if matched {
+            settings_search::announce_heading(ui);
+        } else if !settings_search::shows_all(ui) {
+            return;
+        }
     }
     let width = widget::available(ui);
     let galley = widget::line(ui, shown, type_face::semibold(t.font_caption), t.form_dim, width);
@@ -81,9 +87,9 @@ fn heading(ui: &mut Ui, key: Id, title: &str, badge: Option<&str>, open: bool, h
             ui.painter().rect_filled(rect, radius, style::surface(&t));
         }
         widget::focus_ring(ui.painter(), rect, radius, &response, &t);
-        let chevron = pos2(rect.left() + t.space_4 + style::ICON / 2.0, rect.center().y);
+        let chevron = pos2(rect.left() + t.form_section_icon_size / 2.0, rect.center().y);
         disclosure(ui.painter(), chevron, open, t.form_dim);
-        let start = chevron.x + style::ICON / 2.0 + style::ICON_GAP;
+        let start = rect.left() + t.form_section_icon_size + style::ICON_GAP;
         let font = type_face::semibold(if height == Height::Dense { t.font_body } else { t.font_label });
         let badge_galley = badge.map(|text| widget::line(ui, text, type_face::medium(t.font_badge), t.form_dim, rect.width() / 2.0));
         let badge_width = badge_galley.as_ref().map_or(0.0, |g| g.size().x + 2.0 * t.space_4);
@@ -126,6 +132,7 @@ fn group<R>(ui: &mut Ui, id: impl AsIdSalt, group: &Group<'_>, add: impl FnOnce(
     let (draw, whole) = search_heading(ui, group.title, shown);
     let mut open = ui.data_mut(|d| d.get_persisted::<bool>(key)).unwrap_or(group.default_open);
     if draw {
+        ui.add_space(t.space_2);
         let (rect, toggled) = heading(ui, key, group.title, group.badge, open || querying, group.height);
         if toggled && !querying {
             open = !open;
@@ -230,9 +237,9 @@ pub fn search_fold<R>(ui: &mut Ui, title: &str, count: usize, add: impl FnOnce(&
             ui.painter().rect_filled(rect, radius, style::surface(&t));
         }
         widget::focus_ring(ui.painter(), rect, radius, &response, &t);
-        let chevron = pos2(rect.left() + t.space_4 + style::ICON / 2.0, rect.center().y);
+        let chevron = pos2(rect.left() + t.form_section_icon_size / 2.0, rect.center().y);
         disclosure(ui.painter(), chevron, open, t.form_dim);
-        let start = chevron.x + style::ICON / 2.0 + style::ICON_GAP;
+        let start = rect.left() + t.form_section_icon_size + style::ICON_GAP;
         let words = format!("{shown} ({count})");
         let font = type_face::semibold(t.font_label);
         let need = text::width(ui, &words, font.clone());

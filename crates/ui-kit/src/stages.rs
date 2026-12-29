@@ -40,14 +40,7 @@ impl Cards {
 }
 
 /// A button at the end of the stages.
-pub struct StageAction<'a> {
-    pub icon: Option<&'a str>,
-    pub label: &'a str,
-    pub enabled: bool,
-    pub primary: bool,
-    /// Why it cannot be pressed now.
-    pub reason: Option<&'a str>,
-}
+pub use torno_ui_kit_next::StageAction;
 
 /// What was clicked, and where each thing is as far as it can be seen.
 #[derive(Default)]

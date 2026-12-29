@@ -139,7 +139,7 @@ pub fn text(ui: &mut Ui, text: &str, style: Text<'_>) -> Response {
             let line = if catalog::in_catalog(ui) {
                 Line { font: type_face::semibold(t.font_small), ink: t.form_dim, fill: false, clickable: true }
             } else {
-                Line { font: FontId::proportional(t.font_body), ink: t.form_ink, fill: false, clickable: true }
+                Line { font: FontId::proportional(t.font_label), ink: t.form_ink, fill: false, clickable: true }
             };
             let response = line_of(ui, text, line, None);
             publish(ui, &format!("dialog:inline:{text}"), response.rect);
@@ -208,7 +208,6 @@ pub fn copy_cell(ui: &mut Ui, value: &str, name: &str, mono: bool, hint: &str) -
 }
 
 /// The height a note of `text` takes in `ui`.
-#[cfg(any(test, feature = "test-support"))]
 pub fn note_height(ui: &Ui, text: &str) -> f32 {
     let t = Tokens::get();
     let width = widget::available(ui);

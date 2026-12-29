@@ -63,6 +63,7 @@ pub fn status_header(ui: &mut Ui, key: &str, name: &str, status: StatusHeader<'_
     let (rect, response) = ui.allocate_exact_size(vec2(width, row_height() + t.space_8), Sense::hover());
     let fraction = share(status.fraction);
     percent_info(&response, ui.is_enabled(), fraction, name);
+    let meter = Rect::from_min_max(pos2(rect.left(), rect.bottom() - t.space_4), rect.max);
     if ui.is_rect_visible(rect) {
         let line = Rect::from_min_size(rect.min, vec2(width, row_height()));
         let icon = Rect::from_min_size(pos2(line.left(), line.center().y - style::ICON / 2.0), vec2(style::ICON, style::ICON));
@@ -74,9 +75,10 @@ pub fn status_header(ui: &mut Ui, key: &str, name: &str, status: StatusHeader<'_
         let title = widget::line(ui, name, type_face::semibold(t.font_label), t.form_ink, words.width());
         widget::paint_left(ui.painter(), words, title, t.form_ink);
         widget::paint_left(ui.painter(), Rect::from_min_max(pos2(state_left, line.top()), line.max), state, ink);
-        bar(ui, Rect::from_min_max(pos2(rect.left(), rect.bottom() - t.space_4), rect.max), fraction);
+        bar(ui, meter, fraction);
     }
     rect_named(ui, key, rect);
+    rect_named(ui, &format!("{key}:meter"), meter);
     response
 }
 

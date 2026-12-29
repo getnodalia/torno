@@ -28,7 +28,7 @@ pub use slider::*;
 pub use text::*;
 
 pub(crate) use cells::grid_editor;
-pub(crate) use dropdown::{entry as list_entry, publish_both};
+pub(crate) use dropdown::{dropdown_targeted, entry as list_entry, publish_both};
 pub(crate) use numbers::show as drag_box;
 pub(crate) use scrub::drag_label;
 pub(crate) use text::{expression, line_edit};

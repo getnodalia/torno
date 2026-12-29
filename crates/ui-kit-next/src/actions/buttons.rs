@@ -33,9 +33,13 @@ pub(crate) enum Tone {
 fn colours(t: &Tokens, tone: Tone) -> (Color32, Color32, Color32, Color32) {
     let toward = |fill: Color32, share: f32| mix(fill, t.form_ink, share);
     match tone {
-        Tone::Primary => (t.accent, toward(t.accent, 0.12), toward(t.accent, 0.24), t.on_accent),
+        Tone::Primary => (t.form_primary_fill, toward(t.form_primary_fill, 0.12), toward(t.form_primary_fill, 0.24), t.on_accent),
         Tone::Danger => (t.error, toward(t.error, 0.12), toward(t.error, 0.24), t.on_accent),
-        Tone::Selected => (t.selected_bg, toward(t.selected_bg, 0.08), toward(t.selected_bg, 0.16), t.selected_ink),
+        Tone::Selected => {
+            let rest = if t.borders.bevel.is_some() { t.control_fill } else { t.selected_bg };
+            let ink = if t.borders.bevel.is_some() { t.form_ink } else { t.selected_ink };
+            (rest, toward(rest, 0.08), toward(rest, 0.16), ink)
+        }
         Tone::Normal | Tone::QuietDanger | Tone::Bare => {
             let rest = if tone == Tone::Bare { Color32::TRANSPARENT } else { style::surface(t) };
             // A theme may hover in the colour of the control: then step toward the ink instead.
@@ -122,7 +126,7 @@ fn face<'a>(ui: &Ui, shown: &'a str, options: Button) -> (Face<'a>, bool) {
         Button::SmallSelected => Tone::Selected,
         Button::Normal | Button::Small | Button::Enabled(_) => Tone::Normal,
     };
-    let font = type_face::medium(t.font_button);
+    let font = if matches!(options, Button::SmallSelected) { FontId::proportional(t.font_button) } else { type_face::medium(t.font_button) };
     let padding = vec2(if small { t.space_6 } else { t.space_12 }, if small { 0.0 } else { t.space_4 });
     let height = match options {
         Button::DangerOutlined => t.control_height,

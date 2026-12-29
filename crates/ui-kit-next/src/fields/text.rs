@@ -8,6 +8,12 @@ use super::{expressions, name_widget, words};
 use crate::metrics::translated_label;
 use crate::{BackingTooltipExt as _, settings_search, style, text_menu, value_focus, widget};
 
+/// Applies standard single-line input alignment, horizontal inset, and control height to `edit`.
+pub fn text_input(edit: TextEdit<'_>) -> TextEdit<'_> {
+    let t = Tokens::get();
+    edit.align(Align2::LEFT_CENTER).margin(Margin::symmetric(t.form_inset.round() as i8, 0)).min_size(vec2(0.0, t.control_height))
+}
+
 /// What the box sits on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ground {
@@ -115,12 +121,16 @@ pub(crate) fn text_box(ui: &mut Ui, value: &mut String, mut look: Look<'_>) -> T
     let ground = ui.painter().add(Shape::Noop);
     let inset = t.form_inset.round() as i8;
     let padding = if multiline { nodalia_theme::space::XS as i8 } else { 0 };
-    let mut edit =
-        if multiline { TextEdit::multiline(value).desired_rows(look.rows) } else { TextEdit::singleline(value).align(Align2::LEFT_CENTER) };
+    let mut edit = if multiline {
+        TextEdit::multiline(value).desired_rows(look.rows)
+    } else {
+        TextEdit::singleline(value).align(Align2::LEFT_CENTER).clip_text(true)
+    };
+    let desired = if multiline { crate::dimension(look.width) } else { (crate::dimension(look.width) - 2.0 * f32::from(inset)).max(0.0) };
     edit = edit
         .id(id)
         .font(look.font.clone())
-        .desired_width(crate::dimension(look.width))
+        .desired_width(desired)
         .frame(Frame::NONE)
         .margin(Margin::symmetric(inset, padding))
         .min_size(vec2(0.0, look.height))
@@ -159,7 +169,7 @@ pub(crate) fn text_box(ui: &mut Ui, value: &mut String, mut look: Look<'_>) -> T
     } else if focused {
         value_focus::report_editor(ui.ctx(), response.id);
     }
-    if focused && settings_search::querying(ui) {
+    if focused {
         settings_search::note_key_sink(ui.ctx());
     }
     name_widget(ui, response.id, look.name);
@@ -277,7 +287,15 @@ pub fn focused_text_field(ui: &mut Ui, value: &mut String, hint: &str) -> bool {
 pub fn multiline_text_field(ui: &mut Ui, label: &str, id: Id, value: &mut String) -> Response {
     let name = translated_label(label);
     let look = Look { rows: 3, multiline: true, name: Some(name.trim_start()), ..Look::mono(ui, full(ui)).id(id) };
-    text_box(ui, value, look).response
+    let response = text_box(ui, value, look).response;
+    if ui.is_visible() && widget::row_label(ui).is_empty() && !label.is_empty() {
+        torno_ui_registry::publish_rect(&format!("dialog:widget:{label}"), response.rect);
+        let seen = response.rect.intersect(ui.clip_rect());
+        if seen.is_positive() {
+            torno_ui_registry::publish_handle(&format!("dialog:{label}"), seen.center());
+        }
+    }
+    response
 }
 
 /// A box of `rows` lines (1 to 16) that takes at most `limit` characters.
@@ -337,8 +355,16 @@ pub fn value_pair(ui: &mut Ui, label: &str, values: [&mut String; 2], axes: [&st
             let (place, _) = ui.allocate_exact_size(vec2(caption_width, t.control_height), Sense::hover());
             widget::paint_left(ui.painter(), place, caption, t.form_dim);
             let width = crate::dimension(half - caption_width - gap);
-            let look = Look { name: Some(words(name)), ..Look::expression(ui, width) };
-            enter |= text_box(ui, value, look).enter;
+            let look = Look { name: Some(words(name)), publish: false, ..Look::expression(ui, width) };
+            let typed = text_box(ui, value, look);
+            if ui.is_visible() {
+                torno_ui_registry::publish_rect(&format!("dialog:widget:{name}"), typed.response.rect);
+                let seen = typed.response.rect.intersect(ui.clip_rect());
+                if seen.is_positive() {
+                    torno_ui_registry::publish_handle(&format!("dialog:{name}"), seen.center());
+                }
+            }
+            enter |= typed.enter;
         }
         enter
     })

@@ -59,6 +59,8 @@ struct Frame {
     redo: bool,
     /// Inside [`run_hidden`].
     hidden: u32,
+    /// Results matched inside [`run_hidden`] while probing a block.
+    hidden_hits: u32,
     /// The setting last asked about was not shown.
     left_out: bool,
     /// The name given to the next control.
@@ -165,12 +167,12 @@ pub fn nav_len(ui: &Ui) -> usize {
 }
 
 pub fn shows_all(ui: &Ui) -> bool {
-    open(ui.ctx(), |f| f.shows_all())
+    open(ui.ctx(), |f| f.shows_everything())
 }
 
 /// Whether notes and figures should be left out.
 pub fn suppress_chrome(ui: &Ui) -> bool {
-    open(ui.ctx(), |f| f.querying() && !f.shows_all())
+    open(ui.ctx(), |f| f.querying() && !f.shows_everything())
 }
 
 pub fn texts_hit(ui: &Ui, texts: &[&str]) -> bool {
@@ -289,6 +291,7 @@ pub struct BlockGate {
     pub show: bool,
     /// It is a result by itself: everything inside shows.
     pub matched: bool,
+    hidden_hits_before: u32,
     key: Key,
 }
 
@@ -302,7 +305,7 @@ pub fn block_gate(ui: &Ui, label: &str, hint: Option<&str>) -> Option<BlockGate>
         }
         let key = frame.key(label);
         let stays = s.blocks.get(&key).copied().unwrap_or(false);
-        Some(BlockGate { show: matched || stays, matched, key })
+        Some(BlockGate { show: matched || stays, matched, hidden_hits_before: frame.hidden_hits, key })
     })
 }
 
@@ -313,7 +316,7 @@ pub fn block_finish(ui: &Ui, gate: &BlockGate, showed: bool, hits_before: u32) {
         if gate.matched {
             frame.force = frame.force.saturating_sub(1);
         }
-        let result = gate.matched || frame.hits > hits_before;
+        let result = gate.matched || frame.hits > hits_before || (!showed && frame.hidden_hits > gate.hidden_hits_before);
         if s.blocks.len() >= MAX_REMEMBERED {
             s.blocks.clear();
         }
@@ -411,6 +414,14 @@ pub fn visible(ui: &mut Ui, texts: &[&str]) -> bool {
         let label = frame.named.take().or_else(|| texts.first().map(|t| (*t).to_owned()));
         frame.current.clone_from(&label);
         if !frame.counting() {
+            if frame.querying() && frame.hidden > 0 {
+                let matched = frame.shows_everything()
+                    || texts.iter().any(|t| words::label(&frame.needle, t))
+                    || label.is_some_and(|l| s.learned.get(&frame.key(&l)).is_some_and(|known| known.matches(&frame.needle)));
+                if matched {
+                    frame.hidden_hits = frame.hidden_hits.saturating_add(1);
+                }
+            }
             return None;
         }
         let matched = frame.shows_everything()
@@ -445,6 +456,9 @@ pub fn recheck(ui: &Ui, texts: &[&str]) {
 pub fn reveal(ui: &mut Ui) {
     let headings = open(ui.ctx(), |f| {
         if !f.counting() {
+            if f.querying() && f.hidden > 0 {
+                f.hidden_hits = f.hidden_hits.saturating_add(1);
+            }
             return (None, None);
         }
         f.hits = f.hits.saturating_add(1);

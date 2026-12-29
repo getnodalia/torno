@@ -58,6 +58,12 @@ impl From<String> for ItemIcon {
     }
 }
 
+impl From<&String> for ItemIcon {
+    fn from(name: &String) -> Self {
+        Self(IconKind::Named(name.clone()))
+    }
+}
+
 impl From<&str> for ItemIcon {
     fn from(name: &str) -> Self {
         Self(IconKind::Named(name.to_owned()))

@@ -87,6 +87,9 @@ pub(crate) fn show(ui: &mut Ui, width: f32, drag: DragValue<'_>) -> Response {
             ui.add_sized(vec2(crate::dimension(width), t.control_height), drag)
         })
         .inner;
+    if response.has_focus() {
+        crate::settings_search::note_key_sink(ui.ctx());
+    }
     t.input_bevel(ui, &response);
     TabAccent::number_focus(ui, &response);
     name_widget(ui, response.id, None);
@@ -116,7 +119,8 @@ fn column_width(ui: &Ui) -> f32 {
 
 /// Drag or type a number; one outside the range is brought into it.
 pub fn number_field<T: Numeric>(ui: &mut Ui, value: &mut T, range: RangeInclusive<T>, speed: f64, suffix: &str) -> Response {
-    let options = Drag::new(&range, speed, suffix, column_width(ui));
+    let width = ui.spacing().interact_size.x.min(widget::available(ui));
+    let options = Drag::new(&range, speed, suffix, width);
     drag(ui, value, options)
 }
 

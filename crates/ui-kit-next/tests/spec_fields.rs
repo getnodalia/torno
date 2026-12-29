@@ -114,7 +114,7 @@ fn dragged_numbers_stay_finite_and_tidy() {
     assert!(kit::scrubbed(1.0, f32::INFINITY, 0.1, false).is_finite());
     assert_eq!(kit::scrubbed(1.0, 1.0, 0.0, false), 1.0);
     let literal = kit::literal(&Sums, " -2,50 mm ").unwrap();
-    assert_eq!((literal.number, literal.unit.as_str(), literal.comma), (-2.5, "mm", true));
+    assert_eq!((literal.number, literal.unit.as_str(), literal.comma), (-2.5, " mm", true));
     assert_eq!(kit::scrub_text(-0.0001, 0.01, &literal), "0,00 mm");
     assert_eq!(kit::scrub_text(3.0, 100.0, &literal), "3 mm");
     for bad in ["width", "2 parsec", "1e3", "2000000000000 mm", "", "1.2.3"] {

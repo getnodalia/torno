@@ -2,18 +2,13 @@
 //! Painting a surface behind content whose size is only known once it has been laid out: a shape
 //! slot is reserved first and filled afterwards.
 
-use egui::epaint::{Shadow, Shape};
+use egui::epaint::Shape;
 use egui::layers::ShapeIdx;
-use egui::{Color32, Frame, InnerResponse, Painter, Rect, Stroke, Ui};
+use egui::{Frame, InnerResponse, Painter, Rect, Ui};
 
 /// A host's replacement for a surface's shape: painter, frame, content and the shape the frame
 /// would paint.
 pub type Background = fn(&Painter, Frame, Rect, Shape) -> Shape;
-
-/// `frame` with the same margins and nothing painted.
-pub(crate) fn hollow(frame: Frame) -> Frame {
-    Frame { fill: Color32::TRANSPARENT, stroke: Stroke::new(frame.stroke.width, Color32::TRANSPARENT), shadow: Shadow::NONE, ..frame }
-}
 
 /// The shape of `frame` around `content`, with the host's replacement and the blurred backing.
 pub(crate) fn surface_shape(painter: &Painter, frame: Frame, content: Rect, background: Option<Background>) -> Shape {
@@ -24,9 +19,21 @@ pub(crate) fn surface_shape(painter: &Painter, frame: Frame, content: Rect, back
     crate::blur::decorate(painter, frame, content, shape)
 }
 
-/// Shows a framed host through `show`, which is given the frame to lay out with. When the frame
-/// has to be painted by the kit (blur, or a host's background), `show` gets a hollow one and the
-/// surface goes into a slot behind the content.
+/// Fills a reserved marker slot immediately before a host that paints its own `frame`.
+pub(crate) fn marker_slot(painter: &Painter, slot: ShapeIdx, frame: Frame, content: Rect, background: Option<Background>) {
+    if !content.is_finite() {
+        return;
+    }
+    let mut shape = Shape::Noop;
+    if let Some(hook) = background {
+        shape = hook(painter, frame, content, shape);
+    }
+    painter.set(slot, crate::blur::decorate(painter, frame, content, shape));
+}
+
+/// Shows a framed host through `show`, which is given the frame to lay out and paint with. When a
+/// backing marker is active (blur, or a host's background), a marker slot is placed directly behind
+/// the host while keeping the host's own frame, stack metadata and clip intact.
 pub(crate) fn backed<R>(
     ui: &mut Ui,
     frame: Frame,
@@ -37,8 +44,8 @@ pub(crate) fn backed<R>(
         return show(ui, frame);
     }
     let slot = ui.painter().add(Shape::Noop);
-    let shown = show(ui, hollow(frame));
-    fill_slot(ui.painter(), slot, frame, shown.response.rect - frame.total_margin(), background);
+    let shown = show(ui, frame);
+    marker_slot(ui.painter(), slot, frame, shown.response.rect - frame.total_margin(), background);
     shown
 }
 
