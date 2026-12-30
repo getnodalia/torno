@@ -239,6 +239,35 @@ fn canvas_value_boxes_leave_the_canvas_click_alone() {
     }
 }
 
+/// Text shown line by line (the licences) can be read by a screen reader, each line as it is.
+#[test]
+fn every_shown_line_of_a_text_is_readable() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let draw = |ui: &mut egui::Ui| kit::text_lines(ui, "licences", "Third-party software\n\nsecond line");
+    run(&ctx, vec![], draw);
+    let out = run(&ctx, vec![], draw);
+    let update = out.platform_output.accesskit_update.expect("accessibility is on");
+    for line in ["Third-party software", "second line"] {
+        assert!(update.nodes.iter().any(|(_, n)| n.label() == Some(line) || n.value() == Some(line)), "{line}: not readable");
+    }
+}
+
+/// A value that copies itself keeps its spoken name and also carries the value it shows.
+#[test]
+fn a_copyable_value_is_readable_by_the_value_it_shows() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let draw = |ui: &mut egui::Ui| {
+        kit::copy_cell(ui, "(1.00, 2.00) mm", "Centre: (1.00, 2.00) mm", false, "Copy");
+    };
+    run(&ctx, vec![], draw);
+    let out = run(&ctx, vec![], draw);
+    let update = out.platform_output.accesskit_update.expect("accessibility is on");
+    let found = update.nodes.iter().find(|(_, n)| n.value() == Some("(1.00, 2.00) mm")).expect("a node with the value");
+    assert_eq!(found.1.label(), Some("Centre: (1.00, 2.00) mm"));
+}
+
 #[test]
 fn drawing_alone_changes_no_value() {
     let ctx = context();
@@ -295,6 +324,40 @@ fn a_field_accepts_with_enter_and_a_password_is_never_copied() {
         !out.platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(text) if text.contains("hunter2"))),
         "the password reached the clipboard"
     );
+}
+
+/// After a pick with the pointer the box lets go of the keyboard, so a value typed next and its
+/// Enter go to the window, not back into the list.
+#[test]
+fn a_dropdown_picked_with_the_pointer_does_not_keep_the_keyboard() {
+    let ctx = context();
+    let mut selected = 0;
+    let mut draw = |ui: &mut egui::Ui| {
+        kit::row(ui, "Mode", |ui| kit::dropdown(ui, "mode", &mut selected, &["Join", "Cut"]));
+    };
+    settle(&ctx, &mut draw);
+    let box_at = registry::rects("").into_iter().find(|(name, _)| name.contains("Mode")).map(|(_, rect)| rect.center());
+    click_at(&ctx, box_at.expect("the box published a rect"), &mut draw);
+    click(&ctx, "dialog:Mode:Cut", &mut draw);
+    settle(&ctx, &mut draw);
+    assert_eq!(ctx.memory(|memory| memory.focused()), None);
+    press(&ctx, Key::Enter, &mut draw);
+    settle(&ctx, &mut draw);
+    assert!(registry::handle_at("dialog:Mode:Join").is_none(), "Enter opened the list again");
+}
+
+/// A whole number in Preferences steps by one with the arrows beside it.
+#[test]
+fn a_whole_number_setting_steps_with_its_arrows() {
+    let ctx = context();
+    let mut rows = 50_u16;
+    let mut draw = |ui: &mut egui::Ui| {
+        kit::row(ui, "Rows", |ui| kit::settings_whole_number(ui, &mut rows, 5..=200));
+    };
+    click(&ctx, "dialog:Rows down", &mut draw);
+    click(&ctx, "dialog:Rows up", &mut draw);
+    click(&ctx, "dialog:Rows up", &mut draw);
+    assert_eq!(rows, 51);
 }
 
 #[test]

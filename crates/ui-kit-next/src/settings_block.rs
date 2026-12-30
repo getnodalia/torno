@@ -16,7 +16,6 @@ use crate::{dimension, row_height, settings_search, widget};
 const PAGE_STACK_TAG: &str = "torno-kit/settings-page";
 const MAX_LABEL_FRACTION: f32 = 0.45;
 const FALLBACK_DRAG_SPEED: f64 = 1.0;
-const WHOLE_NUMBER_SPEED: f64 = 0.1;
 
 /// Opens a vertical preferences page scope with standard inter-block spacing.
 pub fn settings_page<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -192,8 +191,9 @@ pub fn settings_whole_number<T: Numeric>(ui: &mut Ui, value: &mut T, range: Rang
     }
     let t = Tokens::get();
     ui.scope(|ui| {
-        ui.spacing_mut().interact_size.x = t.form_label_width - t.space_6;
-        crate::fields::number_field(ui, value, range, WHOLE_NUMBER_SPEED, "")
+        // The box and its arrows take the width of the other settings fields.
+        ui.set_max_width(t.form_label_width - t.space_6);
+        crate::fields::whole_number_field(ui, value, range, "")
     })
     .inner
 }
