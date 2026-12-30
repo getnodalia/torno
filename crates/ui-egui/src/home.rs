@@ -1446,7 +1446,9 @@ mod tests {
         crate::test_support::frame(&ctx, egui::RawInput::default(), |ui| {
             let font = egui::FontId::monospace(12.0);
             let full = "~/Projects/exports/out/plate.step";
-            shown = crate::ui_kit::ellipsize_middle(ui, full, font, 80.0);
+            // Room for eleven letters, whatever the width of the bundled monospaced font.
+            let width = 11.0 * ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'm'));
+            shown = crate::ui_kit::ellipsize_middle(ui, full, font, width);
         });
         assert!(shown.contains('…'), "{shown}");
         assert!(shown.ends_with("plate.step") || shown.ends_with(".step"), "{shown}");
