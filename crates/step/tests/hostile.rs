@@ -68,7 +68,7 @@ fn damaged_bytes() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     for file in SMALL {
         let data = repository(file);
-        for _ in 0..120 {
+        for _ in 0..rounds(120) {
             let mut d = data.clone();
             for _ in 0..1 + random.below(6) {
                 let at = random.below(d.len());
@@ -115,7 +115,7 @@ fn damaged_values() {
             }
             out
         };
-        for _ in 0..200 {
+        for _ in 0..rounds(200) {
             let (a, b) = numbers[random.below(numbers.len())];
             let new = if text.as_bytes()[a] == b'#' && random.below(3) > 0 {
                 format!("#{}", 1 + random.below(110))
@@ -125,6 +125,11 @@ fn damaged_values() {
             survives(format!("{}{new}{}", &text[..a], &text[b..]).as_bytes());
         }
     }
+}
+
+/// More rounds when asked: `NODALIA_STEP_ROUNDS=20` for twenty times as many.
+fn rounds(usual: usize) -> usize {
+    usual * std::env::var("NODALIA_STEP_ROUNDS").ok().and_then(|n| n.parse().ok()).unwrap_or(1)
 }
 
 fn around(data: &str) -> Vec<u8> {

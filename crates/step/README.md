@@ -21,7 +21,7 @@ for body in &import.rejected { eprintln!("#{} {}: {:?}", body.id, body.kind, bod
 - **Surfaces**: plane, cylinder, cone, sphere, torus (degenerate too), linear extrusion, revolution, B-splines (rational or not,
   every knot form), offsets of the simple ones, trimmed surfaces by what they trim. A spline surface that is one of the simpler
   surfaces is made that surface, checked on a grid.
-- **Curves**: line, circle, ellipse, parabola, hyperbola, B-splines, polylines, trimmed, composite and surface curves by their
+- **Curves**: line, circle, ellipse, parabola, hyperbola, B-splines, polylines, trimmed and surface curves by their
   space curve.
 - **Units** of length and angle, by context, conversion-based ones included; the file's own uncertainty.
 - **Assemblies**: `NEXT_ASSEMBLY_USAGE_OCCURRENCE` with an item-defined transformation or an operator that does not scale, and
@@ -36,7 +36,7 @@ of it is listed in `repairs`.
 
 ## What is not
 
-Open shells and surface models, wires, meshes, solids given by their operations, names of faces, colours, layers, dimensions
+Open shells and surface models, wires, composite curves, meshes, solids given by their operations, names of faces, colours, layers, dimensions
 and tolerances, properties, external references, scaled instances. Bodies among these are in `Import::rejected` with a reason;
 the rest is counted by type in `Import::unread`.
 
