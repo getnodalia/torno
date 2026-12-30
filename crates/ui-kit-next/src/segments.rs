@@ -119,8 +119,9 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
         && !config.proportional
         && !config.compact;
     if may_list {
-        let need = if config.intrinsic { total } else { widest * count };
-        if !fits_steadily(ui, ("segments", row.as_str()), need, room) {
+        // Equal parts when the longest word fits one, parts by their words when it does not: a list
+        // only when the words themselves need more than the row.
+        if !fits_steadily(ui, ("segments", row.as_str()), total, room) {
             let id = format!("segments:{row}");
             return fields::dropdown_targeted(ui, &id, selected, options, config.targets).changed();
         }
@@ -129,7 +130,7 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
     let widths: Vec<f32> = if config.intrinsic {
         let share = if total > room && total > 0.0 { room / total } else { 1.0 };
         wanted.iter().map(|w| w * share).collect()
-    } else if config.proportional {
+    } else if config.proportional || (may_list && widest * count > room) {
         let share = if total > 0.0 { room / total } else { 0.0 };
         wanted.iter().map(|w| w * share).collect()
     } else {

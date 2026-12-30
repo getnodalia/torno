@@ -1,31 +1,28 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Bundled IBM Plex interface faces and symbol fallback configuration for `egui`.
+//! Bundled Nodalia Arco interface faces and symbol fallback configuration for `egui`.
 
 use std::sync::Arc;
 
-use egui::epaint::text::{FontTweak, VariationCoords};
 use egui::{Context, FontData, FontDefinitions, FontFamily, FontId, TextStyle};
 use torno_ui_kit::type_face::{BOLD_FAMILY, MEDIUM_FAMILY, SEMIBOLD_FAMILY, SYMBOL_FALLBACK, sans_families, semibold};
 
-/// Embedded IBM Plex Sans variable font bytes.
-pub const PLEX_SANS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ibm-plex-sans/IBMPlexSans-Variable.ttf"));
+/// Embedded Nodalia Arco Técnica faces: regular, medium, semibold and bold.
+pub const ARCO_TECNICA: [&[u8]; 4] = nodalia_arco::TECHNICAL;
 
-/// Embedded IBM Plex Mono regular font bytes.
-pub const PLEX_MONO: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/ibm-plex-mono/IBMPlexMono-Regular.ttf"));
+/// Embedded Nodalia Arco Mono regular font bytes.
+pub const ARCO_MONO: &[u8] = nodalia_arco::MONO;
 
-/// Bundled sans-serif weight keys paired with their `wght` axis coordinates.
-pub const WEIGHTS: [(&str, f32); 4] = [("plex-sans", 400.0), (MEDIUM_FAMILY, 500.0), (SEMIBOLD_FAMILY, 600.0), (BOLD_FAMILY, 700.0)];
+/// Bundled sans-serif keys, in the order of [`ARCO_TECNICA`], paired with their weight.
+pub const WEIGHTS: [(&str, f32); 4] = [("arco-tecnica", 400.0), (MEDIUM_FAMILY, 500.0), (SEMIBOLD_FAMILY, 600.0), (BOLD_FAMILY, 700.0)];
 
-/// Builds `egui` font definitions layering IBM Plex Sans (all four weights) and IBM Plex Mono
-/// ahead of `egui`'s default fallback chains, with symbol fallback last in every sans family.
+/// Builds `egui` font definitions layering Nodalia Arco Técnica (all four weights) and Nodalia Arco
+/// Mono ahead of `egui`'s default fallback chains, with symbol fallback last in every sans family.
 pub fn definitions() -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     let default_proportional = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
 
-    for ((key, weight), family) in WEIGHTS.into_iter().zip(sans_families()) {
-        let mut data = FontData::from_static(PLEX_SANS);
-        data.tweak = FontTweak { coords: VariationCoords::new([(b"wght", weight)]), ..FontTweak::default() };
-        defs.font_data.insert(key.to_owned(), Arc::new(data));
+    for (((key, _), face), family) in WEIGHTS.into_iter().zip(ARCO_TECNICA).zip(sans_families()) {
+        defs.font_data.insert(key.to_owned(), Arc::new(FontData::from_static(face)));
 
         let mut chain = Vec::with_capacity(1 + default_proportional.len());
         chain.push(key.to_owned());
@@ -33,10 +30,13 @@ pub fn definitions() -> FontDefinitions {
         defs.families.insert(family, chain);
     }
 
-    defs.font_data.insert("plex-mono".to_owned(), Arc::new(FontData::from_static(PLEX_MONO)));
+    defs.font_data.insert("arco-mono".to_owned(), Arc::new(FontData::from_static(ARCO_MONO)));
     let mono_chain = defs.families.entry(FontFamily::Monospace).or_default();
-    mono_chain.retain(|entry| entry != "plex-mono");
-    mono_chain.insert(0, "plex-mono".to_owned());
+    mono_chain.retain(|entry| entry != "arco-mono");
+    mono_chain.insert(0, "arco-mono".to_owned());
+
+    // Korean, Arabic and Armenian in Arco's own drawing, right behind it.
+    nodalia_arco::scripts!(egui, defs);
 
     with_symbol_fallback(defs)
 }
@@ -67,7 +67,7 @@ pub fn apply(ctx: &Context, fonts: FontDefinitions) {
     });
 }
 
-/// Installs Torno's default IBM Plex font definitions and heading style onto `ctx`.
+/// Installs Torno's default Nodalia Arco font definitions and heading style onto `ctx`.
 pub fn install(ctx: &Context) {
     apply(ctx, definitions());
 }

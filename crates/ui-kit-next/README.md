@@ -11,7 +11,7 @@ Licence: MIT OR Apache-2.0.
 
 ## Public API
 
-- `type_face`: weight families (Nodalia Design's IBM Plex names), and when a CJK face is needed.
+- `type_face`: weight families (Nodalia Design's names), and when a CJK face is needed.
 - `text`: `paint_text`. At the root: `dashed_line`, `ContentWidth`, row and header heights,
   `dimension`, `fits_steadily`.
 - Keyboard: `install_keyboard_focus`, `select_all_text`, `cell_key`, cell landing,

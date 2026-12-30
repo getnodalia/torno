@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Torno's visual identity assets and installers: icon sets, code-drawn glyphs, compass axis tips,
-//! agent cursor painting, bundled IBM Plex fonts, and built-in themes.
+//! agent cursor painting, bundled Nodalia Arco fonts, and built-in themes.
 
 pub mod compass;
 pub mod fonts;
@@ -22,7 +22,7 @@ pub fn install_tables() {
     themes::install();
 }
 
-/// Registers all static visual tables and installs Torno's IBM Plex fonts on `ctx`.
+/// Registers all static visual tables and installs Torno's Nodalia Arco fonts on `ctx`.
 ///
 /// Safe to call repeatedly across contexts or frames.
 pub fn install(ctx: &egui::Context) {

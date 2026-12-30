@@ -184,12 +184,9 @@ fn render(root: &Path, crates: &[Crate]) -> String {
          - CraftUI-KR.otf (assets/fonts/nodalia-ui-kr/CraftUI-KR.otf)\n  \
            Copyright 2014-2021 Adobe / Google Inc. (Noto Sans KR subset for Torno web ko)\n  \
            Source: https://github.com/notofonts/noto-cjk (Sans SubsetOTF/KR)\n\n\
-         - IBMPlexSans-Variable.ttf (crates/look/fonts/ibm-plex-sans/IBMPlexSans-Variable.ttf)\n  \
-           Copyright 2017 IBM Corp. with Reserved Font Name \"Plex\"\n  \
-           Source: https://github.com/IBM/plex\n\n\
-         - IBMPlexMono-Regular.ttf (crates/look/fonts/ibm-plex-mono/IBMPlexMono-Regular.ttf)\n  \
-           Copyright 2017 IBM Corp. with Reserved Font Name \"Plex\"\n  \
-           Source: https://github.com/IBM/plex\n\n\
+         - NodaliaArcoTecnica-Regular, -Medium, -SemiBold and -Bold.ttf, NodaliaArcoMono-Regular.ttf (nodalia-arco crate)\n  \
+           Copyright 2026 The Nodalia Project Authors (https://github.com/getnodalia/foundation)\n  \
+           Source: https://github.com/getnodalia/foundation/tree/nodalia/fonts\n\n\
          - NotoSansArabic-Regular.ttf (assets/fonts/noto-sans-arabic/NotoSansArabic-Regular.ttf)\n  \
            Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)\n  \
            Source: https://github.com/notofonts/notofonts.github.io\n\n\

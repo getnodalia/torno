@@ -81,5 +81,5 @@ fn install_registers_icons_themes_and_fonts() {
     for &(key, _) in &fonts::WEIGHTS {
         assert!(defs.font_data.contains_key(key), "missing font weight key {key}");
     }
-    assert!(defs.font_data.contains_key("plex-mono"));
+    assert!(defs.font_data.contains_key("arco-mono"));
 }

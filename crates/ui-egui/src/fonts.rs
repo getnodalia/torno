@@ -1,4 +1,4 @@
-//! The host part of the interface type: Torno's bundled IBM Plex faces (from its look,
+//! The host part of the interface type: Torno's bundled Nodalia Arco faces (from its look,
 //! `torno_look::fonts`), user overrides, and language-specific system fallbacks (CJK, Hangul,
 //! Thai, Hebrew), installed under the names the kit's type API gives (see [`crate::ui_kit::type_face`]).
 //! The same definitions are used on desktop and web; the web shell adds Japanese and Chinese
@@ -59,7 +59,7 @@ fn is_ui_font_entry(entry: &str) -> bool {
     entry == UI_FONT || UI_FONT_WEIGHTS.contains(&entry)
 }
 
-/// Put a chosen interface face first in every sans family; keep Plex and language fallbacks.
+/// Put a chosen interface face first in every sans family; keep Arco and language fallbacks.
 /// A user-selected static face keeps its own weight (we never synthesize a bold face).
 pub fn with_ui_font(fonts: FontDefinitions, font: egui::FontData) -> FontDefinitions {
     with_ui_font_faces(fonts, font, [None, None, None])
@@ -174,7 +174,7 @@ fn with_fallback(mut fonts: egui::FontDefinitions, name: &str, bytes: Vec<u8>) -
 }
 
 /// Use one primary CJK face for mixed-script labels in every sans weight family.
-/// An explicit interface font stays first; Plex and the other fallbacks remain available.
+/// An explicit interface font stays first; Arco and the other fallbacks remain available.
 fn promote_font_to_front(fonts: &mut FontDefinitions, name: &str) {
     for family in sans_families() {
         if let Some(list) = fonts.families.get_mut(&family)
@@ -904,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn web_download_and_preference_changes_compose_without_losing_plex_or_japanese() {
+    fn web_download_and_preference_changes_compose_without_losing_arco_or_japanese() {
         let ctx = test_context();
         let chosen = torno_engine::sketch::DEFAULT_FONT_FAMILY;
         install(&ctx, web_font_definitions(chosen, None));
@@ -1045,8 +1045,9 @@ mod tests {
         assert!(found.hangul.as_ref().is_none_or(|bytes| has(bytes, "안녕")));
     }
 
-    /// The Hebrew interface (#3457): every Hebrew candidate this machine has that passes the
-    /// coverage check draws Hebrew, and the fonts set up must then draw it.
+    /// The Hebrew interface (#3457): Arco draws Hebrew, so the bundled faces must with no font from
+    /// the system, and every Hebrew candidate this machine has that passes the coverage check must
+    /// draw it too, behind them.
     #[test]
     fn a_hebrew_fallback_draws_hebrew() {
         let found: Vec<Vec<u8>> = fallback::candidate_files(fallback::HEBREW)
@@ -1065,7 +1066,7 @@ mod tests {
             ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
             ctx.fonts_mut(|f| f.has_glyphs(&egui::FontId::proportional(14.0), "שלום"))
         };
-        assert!(!hebrew(look::definitions()), "the bundled faces have no Hebrew");
+        assert!(hebrew(look::definitions()), "Arco draws Hebrew");
         let Some(bytes) = found.into_iter().next() else { return };
         assert!(hebrew(with_fallback(look::definitions(), HEBREW_FALLBACK, bytes).unwrap()), "Hebrew draws with the fallback");
     }
@@ -1156,8 +1157,8 @@ mod tests {
             assert_eq!(list.first().map(String::as_str), Some(CJK_FALLBACK));
             assert!(list.contains(&defaults.families[&family][0]), "the bundled weight remains available");
         }
-        assert_eq!(fonts.families[&FontFamily::Monospace][0], "plex-mono");
-        let chosen = egui::FontData::from_static(look::PLEX_SANS);
+        assert_eq!(fonts.families[&FontFamily::Monospace][0], "arco-mono");
+        let chosen = egui::FontData::from_static(look::ARCO_TECNICA[0]);
         let mut fonts = with_ui_font(fonts, chosen);
         promote_font_to_front(&mut fonts, CJK_FALLBACK);
         for family in sans_families() {

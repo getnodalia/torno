@@ -35,7 +35,9 @@ pub const ICON_GROUP_HEIGHT: f32 = 62.0;
 
 pub const BUTTON_GAP: f32 = 6.0;
 pub const BUTTON_MIN_WIDTH: f32 = 54.0;
-pub const BUTTON_MAX_WIDTH: f32 = 76.0;
+pub const BUTTON_MAX_WIDTH: f32 = 81.0;
+/// Where a label breaks into two lines; only a single word that is longer widens its button past it.
+pub const BUTTON_WRAP_WIDTH: f32 = 76.0;
 pub const BUTTON_LABEL_PADDING: f32 = 10.0;
 pub const BUTTON_LABEL_TOP: f32 = 32.0;
 pub const BUTTON_LABEL_BOTTOM: f32 = 2.0;
@@ -558,10 +560,12 @@ pub fn button_lines(painter: &Painter, label: &str, width: f32) -> Vec<String> {
 }
 
 /// Computes the preferred ribbon button width for `label`, clamped to `[BUTTON_MIN_WIDTH, BUTTON_MAX_WIDTH]`.
+/// The text's width counts as whole points: two centred lines can come out a fraction wider together
+/// than each one alone.
 pub fn button_width(painter: &Painter, label: &str) -> f32 {
-    let max_text = BUTTON_MAX_WIDTH - BUTTON_LABEL_PADDING;
-    let widest = label_lines(painter, label, max_text).iter().map(|line| label_width(painter, line)).fold(0.0_f32, f32::max);
-    (widest + BUTTON_LABEL_PADDING).clamp(BUTTON_MIN_WIDTH, BUTTON_MAX_WIDTH)
+    let wrap = BUTTON_WRAP_WIDTH - BUTTON_LABEL_PADDING;
+    let widest = label_lines(painter, label, wrap).iter().map(|line| label_width(painter, line)).fold(0.0_f32, f32::max);
+    (widest.ceil() + BUTTON_LABEL_PADDING).clamp(BUTTON_MIN_WIDTH, BUTTON_MAX_WIDTH)
 }
 
 /// Lays out a centered 1–2 line button caption in regular weight.

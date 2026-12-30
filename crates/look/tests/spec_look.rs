@@ -119,23 +119,23 @@ fn install_gives_the_kit_the_icons_glyphs_themes_and_fonts_and_is_idempotent() {
             assert!(defs.font_data.contains_key(name), "{name}");
         }
         let mono = defs.families[&FontFamily::Monospace].first().unwrap();
-        assert_eq!(defs.font_data[mono].bytes(), fonts::PLEX_MONO);
+        assert_eq!(defs.font_data[mono].bytes(), fonts::ARCO_MONO);
         let heading = ctx.global_style().text_styles[&egui::TextStyle::Heading].family.clone();
         assert_eq!(heading, type_face::semibold(1.0).family);
     }
 }
 
 #[test]
-fn the_weight_faces_are_four_rising_weights_of_plex_sans() {
+fn the_weight_faces_are_four_rising_weights_of_arco_tecnica() {
     let weights: Vec<f32> = fonts::WEIGHTS.iter().map(|(_, w)| *w).collect();
     assert_eq!(weights, [400.0, 500.0, 600.0, 700.0]);
     let defs = fonts::definitions();
-    for (name, _) in fonts::WEIGHTS {
-        assert_eq!(defs.font_data[name].bytes(), fonts::PLEX_SANS, "{name}");
+    for ((name, _), face) in fonts::WEIGHTS.into_iter().zip(fonts::ARCO_TECNICA) {
+        assert_eq!(defs.font_data[name].bytes(), face, "{name}");
     }
     let proportional = &defs.families[&FontFamily::Proportional];
     assert_eq!(proportional.first().map(String::as_str), Some(fonts::WEIGHTS[0].0));
-    assert!(proportional.len() > 1, "egui's own faces stay behind Plex as fallbacks");
+    assert!(proportional.len() > 1, "egui's own faces stay behind Arco as fallbacks");
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn hack_is_the_last_fallback_of_every_sans_family() {
     let unchanged = fonts::with_symbol_fallback(without.clone());
     assert_eq!(unchanged.families, without.families);
 
-    // Symbols that Plex lacks still draw.
+    // Symbols that Arco lacks still draw.
     let ctx = installed();
     assert!(ctx.fonts_mut(|f| f.has_glyphs(&egui::FontId::proportional(14.0), "▲▼↑↓→")));
 }
@@ -411,5 +411,9 @@ fn bench_look() {
     println!("read_builtin ({} themes): {:?}", themes::BUILTIN.len(), start.elapsed() / 10);
     let svg: usize = icons::MASTERS.iter().map(|(_, _, s)| s.len()).sum();
     let json: usize = themes::BUILTIN.iter().map(|(_, s)| s.len()).sum();
-    println!("embedded: {} masters {svg} B, themes {json} B, fonts {} B", icons::MASTERS.len(), fonts::PLEX_SANS.len() + fonts::PLEX_MONO.len());
+    println!(
+        "embedded: {} masters {svg} B, themes {json} B, fonts {} B",
+        icons::MASTERS.len(),
+        fonts::ARCO_TECNICA.iter().map(|face| face.len()).sum::<usize>() + fonts::ARCO_MONO.len()
+    );
 }

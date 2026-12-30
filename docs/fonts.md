@@ -1,21 +1,23 @@
 # Interface fonts
 
-Torno bundles IBM Plex Sans as its default interface font on desktop and web.
-The unmodified variable font provides regular (400), medium (500), semibold (600)
+Torno bundles Nodalia Arco Técnica, the engineering suite's own typeface, as its default interface font on desktop and web.
+Four static files provide regular (400), medium (500), semibold (600)
 and bold (700) faces. Titles and selected labels use semibold; compass letters
 and the primary OK action use bold. Selection fields and status messages use
-medium. Numeric fields and sketch dimensions use IBM Plex Mono Regular.
+medium. Numeric fields and sketch dimensions use Nodalia Arco Mono Regular.
 
-Both fonts are licensed under the SIL Open Font License 1.1. Their licence texts
-are in `crates/look/fonts/ibm-plex-sans/OFL.txt` and
-`crates/look/fonts/ibm-plex-mono/OFL.txt`; provenance is recorded in
+Both fonts are licensed under the SIL Open Font License 1.1. They come
+from the `nodalia-arco` crate of [nodalia-design](https://github.com/getnodalia/nodalia-design),
+which carries the licence text; their sources are in
+[foundation](https://github.com/getnodalia/foundation/tree/nodalia/fonts). The IBM Plex
+files in `crates/look/fonts` are only samples for the tests; provenance is recorded in
 [ATTRIBUTION.md](../ATTRIBUTION.md).
 
 The `ui_font` preference puts the chosen font first in every sans family. The
 three weighted families take a heavier sibling file first when one is there
 (below). Without one, a chosen static font keeps its own weight; Torno
 does not simulate bold by drawing text twice. Clearing the
-preference restores Plex. Monospace fields keep Plex Mono.
+preference restores Arco Técnica. Monospace fields keep Arco Mono.
 
 A chosen font file named `Family-Weight.ttf` (or `.otf`), such as
 `IosevkaAile-Extralight.ttf`, brings its heavier sibling files from the same
@@ -37,7 +39,7 @@ and the web app, keep one face for every weight.
 
 Egui's symbol and emoji fallbacks remain available. Desktop also appends the
 available Japanese/Chinese, Hangul and Thai system fonts to every family, ordered
-for the selected language. The web app installs Plex at startup and adds its
+for the selected language. The web app installs Arco at startup and adds its
 bundled Japanese font asynchronously when needed, preserving the interface faces
 and any font preference.
 

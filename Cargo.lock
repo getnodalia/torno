@@ -3774,6 +3774,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodalia-arco"
+version = "1.301.0"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=3d989dea7be34935298499a29b784ec4d9ae8a40#3d989dea7be34935298499a29b784ec4d9ae8a40"
+
+[[package]]
 name = "nodalia-brep"
 version = "0.8.0"
 
@@ -3846,9 +3851,10 @@ dependencies = [
 [[package]]
 name = "nodalia-theme"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=1c522c3b3e2ba539c4cb0862f4303141004a6c69#1c522c3b3e2ba539c4cb0862f4303141004a6c69"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=3d989dea7be34935298499a29b784ec4d9ae8a40#3d989dea7be34935298499a29b784ec4d9ae8a40"
 dependencies = [
  "egui",
+ "nodalia-arco",
 ]
 
 [[package]]
@@ -6193,7 +6199,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.52.0",
@@ -6661,6 +6667,7 @@ version = "0.8.0"
 dependencies = [
  "egui",
  "log",
+ "nodalia-arco",
  "tiny-skia",
  "toml",
  "torno-theme",

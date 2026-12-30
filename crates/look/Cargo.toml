@@ -1,6 +1,6 @@
 [package]
 name = "torno-look"
-description = "Torno's look, ready to install into the UI kit: its icon masters and colour roles, code-drawn glyphs, IBM Plex interface faces and built-in themes"
+description = "Torno's look, ready to install into the UI kit: its icon masters and colour roles, code-drawn glyphs, Nodalia Arco interface faces and built-in themes"
 version.workspace = true
 edition.workspace = true
 license-file = "LICENSE"
@@ -14,6 +14,8 @@ torno-ui-kit = { workspace = true }
 # The tokens the glyph painters draw with.
 torno-theme = { workspace = true }
 egui = { workspace = true }
+# The engineering suite's interface and code faces.
+nodalia-arco = { workspace = true }
 log = { workspace = true }
 
 [dev-dependencies]

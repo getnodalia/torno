@@ -259,7 +259,8 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                     search: &search,
                     menu: &menu,
                 },
-                quick_access: &[TitleAction::Save, TitleAction::Undo, TitleAction::Redo],
+                // Too narrow a bar keeps its search field and gives up these, which have their keys.
+                quick_access: if content.width() < 400.0 { &[] } else { &[TitleAction::Save, TitleAction::Undo, TitleAction::Redo] },
                 controls_width: 0.0,
                 leading_width: 0.0,
             };

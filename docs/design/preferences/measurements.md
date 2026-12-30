@@ -6,7 +6,7 @@ Borders are 1 px (2 px on a selected card or tile); a measured 40.9 means 40 plu
 Where the app already has a token for a dimension, the token is named; otherwise map the value to
 the nearest `space_*` / `font_*` token or add one.
 
-Fonts are IBM Plex Sans (text) and IBM Plex Mono (key caps, figure captions), as in the app.
+Fonts are Nodalia Arco Técnica (text) and Nodalia Arco Mono (key caps, figure captions), as in the app.
 
 ## Dialog frame
 
@@ -43,7 +43,7 @@ Fonts are IBM Plex Sans (text) and IBM Plex Mono (key caps, figure captions), as
 | Segmented | The existing `ui_kit` segmented control, as the app draws it (the board's accent-filled segment was wrong). A row of segments on a `control_fill` ground, 1 px `control_border` around, radius `control_radius` (6) on the group only, a 1 px `control_border` divider between segments, button padding 0 12, 12.5 px. Height is the control row (about 28). The selected segment fills its whole cell, top to bottom, with `selected_bg` (no gap under it, no inset), its text in `selected_ink` at weight 600; the others have `form_ink` text at weight 400; a hovered unselected segment fills with `hover`. A disabled segment uses `form_dim`. An accent-filled segment with `on_accent` text exists only for a primary choice in a dialog footer, never on a Preferences page. |
 | Button | 28 high, radius 6, 1 px `control_border`, 12.5 px; primary: accent fill, weight 600. Small button (Apply, Reset, Test, Show in folder, Remove): 24 high, 12 px. |
 | Chip (scale presets) | 22 high, radius 11, 11.5 px, padding 0 8: "75%", "100%", "110%", "125%", "150%", "200%". Selected: 1 px `form_primary` border, `selected_bg` fill, `selected_ink` text, weight 600. |
-| Key cap | 17.7 high, radius 4, 1 px `control_border`, IBM Plex Mono 10.5 px, padding 0 5. |
+| Key cap | 17.7 high, radius 4, 1 px `control_border`, Nodalia Arco Mono 10.5 px, padding 0 5. |
 | Badge | 18 high, radius 9, 11 px, padding 0 8: warning `pref_note` on `pref_note_fill` ("Restart needed", "Not on this GPU", "Desktop only"); success badge for "Connected", "Calibrated", "Up to date", "Signed in", "Default". |
 | (i) help icon | A 13 px (11 px in dense rows) line icon, `form_dim`; its `title` is the hover text. It sits right after the label. |
 | Value readout | e.g. "1.00x", "110 %", "34 degrees": a 44 px column. |
