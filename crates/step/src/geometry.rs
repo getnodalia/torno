@@ -479,7 +479,7 @@ pub fn reversed(c: Curve) -> Res<Curve> {
         Curve::Circle(c) => Curve::Circle(Circle { frame: c.frame.flipped(), radius: c.radius }),
         Curve::Ellipse(e) => Curve::Ellipse(Ellipse { frame: e.frame.flipped(), ..e }),
         Curve::Nurbs(n) => Curve::Nurbs(brep(n.reversed())?),
-        Curve::Quartic(_) => return Err("a curve that is not turned round".into()),
+        Curve::Quartic(_) | Curve::Spiral(_) => return Err("a curve that is not turned round".into()),
     })
 }
 
