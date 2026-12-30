@@ -59,8 +59,9 @@
 //! * The solids inside one operand must not overlap each other; that is not checked.
 
 use crate::error::{BrepError, Result};
+use crate::surface::Surface;
 use crate::tol::Tolerance;
-use crate::topology::Brep;
+use crate::topology::{Brep, Edge};
 
 mod apart;
 mod arcs;
@@ -74,6 +75,11 @@ mod shape;
 mod sheet;
 
 pub(crate) use shape::height;
+
+/// Where an edge meets a surface, or `None` when it lies on it (see [`shape`]).
+pub(crate) fn contacts(edge: &Edge, surface: &Surface, tol: &Tolerance) -> Result<Option<Vec<f64>>> {
+    shape::Span { curve: edge.curve.clone(), t0: edge.t0, t1: edge.t1 }.contacts(surface, tol.linear, tol.linear)
+}
 
 /// Which boolean operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +101,13 @@ impl BooleanOp {
             BooleanOp::Difference => in_a && !in_b,
         }
     }
+}
+
+/// Whether two solids have any volume in common.
+pub(crate) fn share_volume(a: &Brep, b: &Brep, tol: &Tolerance) -> Result<bool> {
+    let mut scene = scene::Scene::read(a, b, tol)?;
+    let (arcs, layouts) = arcs::intersect_operands(&mut scene)?;
+    Ok(!cells::select(&scene, &arcs, &layouts, BooleanOp::Intersection)?.0.is_empty())
 }
 
 /// `a op b`, as one B-rep holding every solid of the result. See the [module

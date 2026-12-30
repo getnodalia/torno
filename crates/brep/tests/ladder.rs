@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 05 and 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 05, 08 and 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -14,10 +14,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
+use nodalia_brep::chamfer::{Setback, chamfer};
 use nodalia_brep::nurbs::NurbsCurve;
 use nodalia_brep::pattern::{self, Row};
 use nodalia_brep::profile::{Profile, Profile2, Seg};
-use nodalia_brep::topology::Brep;
+use nodalia_brep::topology::{Brep, EdgeId, FaceId};
 use nodalia_brep::{BrepError, Frame, Tolerance, Transform, Vec2, Vec3, build, mass, tessellate};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -90,6 +91,12 @@ const PASSING: &[&str] = &[
     "05-holes-and-taps/015-tapped-1-4-28-unf-blind",
     "05-holes-and-taps/016-tapped-rc-1-2-through",
     "05-holes-and-taps/017-tapped-1-4-npt-through",
+    "08-chamfers/001-equal-5",
+    "08-chamfers/002-two-distances-5-3",
+    "08-chamfers/003-distance-angle-5-30",
+    "08-chamfers/004-corner-three-equal-3",
+    "08-chamfers/005-corner-two-mitred-3",
+    "08-chamfers/006-curved-edge-2",
     "10-patterns-and-mirrors/001-rect-pattern-holes",
     "10-patterns-and-mirrors/002-circular-pattern-holes",
     "10-patterns-and-mirrors/003-overlapping-pattern-leaves-core",
@@ -350,6 +357,26 @@ fn drill_y(base: &Brep, x: f64, d: f64) -> Result<Brep, BrepError> {
     cut(base, &build::cylinder(&frame, 0.5 * d, 42.0, &tol())?)
 }
 
+/// The edge that passes through a point, as a recipe picks it.
+fn edge_at(b: &Brep, p: [f64; 3]) -> Result<EdgeId, BrepError> {
+    let p = Vec3::from_array(p);
+    let on = |e: &EdgeId| b.edge(*e).is_ok_and(|e| e.curve.closest_point(p, e.t0, e.t1).is_ok_and(|q| q.distance < 1.0e-6));
+    b.edge_ids().find(on).ok_or_else(|| BrepError::Invalid(format!("no edge at {p:?}")))
+}
+
+/// `part` with the same chamfer at the edges through these points.
+fn chamfered(part: &Brep, points: &[[f64; 3]], setback: Setback) -> Result<Brep, BrepError> {
+    let edges = points.iter().map(|&p| Ok((edge_at(part, p)?, setback))).collect::<Result<Vec<_>, BrepError>>()?;
+    chamfer(part, &edges, &tol())
+}
+
+/// The top face of the stock, which the first distance of a chamfer is measured on.
+fn top(stock: &Brep) -> Result<FaceId, BrepError> {
+    let middle = Vec3::new(30.0, 20.0, 20.0);
+    let on = |f: &FaceId| stock.face(*f).is_ok_and(|f| f.surface.closest_point(middle).is_ok_and(|q| q.distance < 1.0e-6));
+    stock.face_ids().find(on).ok_or_else(|| BrepError::Invalid("no top face".into()))
+}
+
 /// The mirror image in the plane x = 30.
 fn mirror_at_30() -> Result<Transform, BrepError> {
     Transform::mirror(Vec3::new(30.0, 0.0, 0.0), Vec3::X)
@@ -585,6 +612,32 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("05-holes-and-taps/015-tapped-1-4-28-unf-blind", e(1, 47_766.717_110_517).faces(8), || blind(5.45)),
         ("05-holes-and-taps/016-tapped-rc-1-2-through", e(1, 43_134.301_298_12).faces(7), || through(17.6)),
         ("05-holes-and-taps/017-tapped-1-4-npt-through", e(1, 46_150.819_294_189).faces(7), || through(10.85)),
+        ("08-chamfers/001-equal-5", e(1, 47250.0).faces(7), || one(chamfered(&stock()?, &[[30.0, 0.0, 20.0]], Setback::Equal(5.0)))),
+        ("08-chamfers/002-two-distances-5-3", e(1, 47550.0).faces(7), || {
+            let part = stock()?;
+            one(chamfered(&part, &[[30.0, 0.0, 20.0]], Setback::Sides { on: top(&part)?, distance: 5.0, other: 3.0 }))
+        }),
+        ("08-chamfers/003-distance-angle-5-30", e(1, 47_566.987_298_108).faces(7), || {
+            let part = stock()?;
+            one(chamfered(&part, &[[30.0, 0.0, 20.0]], Setback::Angle { on: top(&part)?, distance: 5.0, angle: 30f64.to_radians() }))
+        }),
+        ("08-chamfers/004-corner-three-equal-3", e(1, 47_480.25).faces(9), || {
+            one(chamfered(&stock()?, &[[30.0, 40.0, 20.0], [60.0, 20.0, 20.0], [60.0, 40.0, 10.0]], Setback::Equal(3.0)))
+        }),
+        ("08-chamfers/005-corner-two-mitred-3", e(1, 47559.0).faces(8), || {
+            one(chamfered(&stock()?, &[[30.0, 40.0, 20.0], [60.0, 20.0, 20.0]], Setback::Equal(3.0)))
+        }),
+        ("08-chamfers/006-curved-edge-2", e(1, 6_165.899_181_446).faces(4), || {
+            one(chamfered(&cyl([0.0; 3], 10.0, 20.0)?, &[[10.0, 0.0, 20.0]], Setback::Equal(2.0)))
+        }),
+        (
+            "08-chamfers/007-chamfer-then-fillets",
+            e(1, 47_700.047_187_503).counts(9, 21, 14).rel(1.0e-5).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            || Err(BrepError::Unsupported("fillets".into())),
+        ),
+        ("08-chamfers/008-part-chamfers", e(1, 53_006.936_547_015).faces(26), || {
+            Err(BrepError::Unsupported("the fillets of the part that is chamfered".into()))
+        }),
         ("10-patterns-and-mirrors/001-rect-pattern-holes", e(1, 22_821.902_754_904).faces(12), || {
             let rows =
                 pattern::rectangular(Row { direction: Vec3::X, count: 3, spacing: 20.0 }, Some(Row { direction: Vec3::Y, count: 2, spacing: 20.0 }));

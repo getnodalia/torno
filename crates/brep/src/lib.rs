@@ -7,6 +7,7 @@ pub mod bernstein;
 pub mod boolean;
 pub mod build;
 pub mod cdt;
+pub mod chamfer;
 pub mod check;
 pub(crate) mod crossing;
 pub mod curve;
