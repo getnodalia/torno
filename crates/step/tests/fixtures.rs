@@ -4,6 +4,7 @@
 mod common;
 
 use common::{METRE, MM, RAD, Writer, close, mass};
+use nodalia_brep::surface::Surface;
 use std::f64::consts::PI;
 
 const CUBE: ([f64; 3], [f64; 3]) = ([1.0, 2.0, 3.0], [3.0, 5.0, 7.0]);
@@ -305,4 +306,80 @@ fn every_conic() {
         w.add(&format!("TRIMMED_CURVE('',#{c},(PARAMETER_VALUE(-1.5707963267949)),(PARAMETER_VALUE(1.5707963267949)),.T.,.PARAMETER.)"))
     };
     close(cut_off(trimmed, [0.0, -2.0], [0.0, 2.0]), 3.0 * 2.0 * PI, 1.0e-9);
+}
+
+/// The ball of radius 10 between the heights 0 and `10 sin(top)`, stretched by 1.3 along x: closed splines that are no
+/// surface of revolution, written without the line they close on. `swapped` has the parameters the other way round.
+fn stretched_ball(top: f64, swapped: bool) -> Writer {
+    let mut w = Writer::default();
+    let context = w.millimetres();
+    // Quadratic arcs: of the section, and of the full turn in quarters.
+    let half = 0.5 * top;
+    let section = [(10.0, 0.0, 1.0), (10.0, 10.0 * half.tan(), half.cos()), (10.0 * top.cos(), 10.0 * top.sin(), 1.0)];
+    let s = 0.5f64.sqrt();
+    let turn = [
+        (1.0, 0.0, 1.0),
+        (1.0, 1.0, s),
+        (0.0, 1.0, 1.0),
+        (-1.0, 1.0, s),
+        (-1.0, 0.0, 1.0),
+        (-1.0, -1.0, s),
+        (0.0, -1.0, 1.0),
+        (1.0, -1.0, s),
+        (1.0, 0.0, 1.0),
+    ];
+    let (columns, rows) = if swapped { (3, 9) } else { (9, 3) };
+    let (mut points, mut weights) = (Vec::new(), Vec::new());
+    for i in 0..columns {
+        let (mut p, mut q) = (Vec::new(), Vec::new());
+        for j in 0..rows {
+            let ((x, y, a), (r, z, b)) = if swapped { (turn[j], section[i]) } else { (turn[i], section[j]) };
+            p.push(format!("#{}", w.point([1.3 * r * x, r * y, z])));
+            q.push(format!("{:?}", a * b));
+        }
+        points.push(format!("({})", p.join(",")));
+        weights.push(format!("({})", q.join(",")));
+    }
+    let (round, across) = (("(3,2,2,2,3)", "(0.,1.,2.,3.,4.)"), ("(3,3)", "(0.,1.)"));
+    let (u, v) = if swapped { (across, round) } else { (round, across) };
+    let wall = w.add(&format!(
+        "(BOUNDED_SURFACE()B_SPLINE_SURFACE(2,2,({}),.UNSPECIFIED.,.F.,.F.,.F.)B_SPLINE_SURFACE_WITH_KNOTS({},{},{},{},.UNSPECIFIED.)GEOMETRIC_REPRESENTATION_ITEM()RATIONAL_B_SPLINE_SURFACE(({}))REPRESENTATION_ITEM('')SURFACE())",
+        points.join(","), u.0, v.0, u.1, v.1, weights.join(",")
+    ));
+    let (mut rims, mut faces) = (Vec::new(), Vec::new());
+    for (r, z, _) in [section[0], section[2]] {
+        if r < 1.0e-9 {
+            continue;
+        }
+        let at = w.vertex([1.3 * r, 0.0, z]);
+        let axes = w.axes([0.0, 0.0, z], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+        let c = w.add(&format!("ELLIPSE('',#{axes},{:?},{r:?})", 1.3 * r));
+        let rim = w.add(&format!("EDGE_CURVE('',#{at},#{at},#{c},.T.)"));
+        let plane = w.add(&format!("PLANE('',#{axes})"));
+        let up = !rims.is_empty();
+        faces.push(w.face(plane, up, &[vec![(rim, up)]]));
+        rims.push(vec![(rim, !up)]);
+    }
+    faces.push(w.face(wall, !swapped, &rims));
+    let faces: Vec<String> = faces.iter().map(|f| format!("#{f}")).collect();
+    let shell = w.add(&format!("CLOSED_SHELL('',({}))", faces.join(",")));
+    let solid = w.solid(shell);
+    let shape = w.representation(&[solid], context);
+    w.product("ball", shape);
+    w
+}
+
+#[test]
+fn closed_spline_surfaces_without_a_seam() {
+    let top = 0.8f64.asin();
+    for (top, volume, faces) in [(top, 1.3 * PI * (800.0 - 512.0 / 3.0), 3), (0.5 * PI, 1.3 * PI * 2000.0 / 3.0, 2)] {
+        for swapped in [false, true] {
+            let import = stretched_ball(top, swapped).read();
+            assert_eq!(import.rejected, [], "{top} {swapped}");
+            let brep = &import.parts[0].brep;
+            assert_eq!(brep.face_count(), faces);
+            assert!(brep.face_ids().any(|f| matches!(brep.face(f).unwrap().surface, Surface::Nurbs(_))));
+            close(mass(brep).volume, volume, 1.0e-10);
+        }
+    }
 }

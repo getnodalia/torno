@@ -158,7 +158,7 @@ impl Piece {
     }
 
     /// The point of the piece nearest to `p`.
-    fn nearest(&self, p: Vec2) -> Vec2 {
+    pub(crate) fn nearest(&self, p: Vec2) -> Vec2 {
         match &self.kind {
             PieceKind::Spline(c) => {
                 let (lo, hi) = c.domain();

@@ -47,23 +47,27 @@ area (5e-5 for two files that are off on purpose). `grooved_shaft.step` reads as
 back and forth across it.
 
 NIST's MBE PMI test cases (public domain, not in this repository) were read by hand with the example. All 32 files with a B-rep
-solid give one valid solid; the one with a mesh only (`nist_ftc_08_asme1_ap242-e1-tg`) gives none and says so. Where the file
-states its volume as a property and every face can be measured:
+solid give one valid solid whose volume, area and moments are measured, free-form faces included; the one with a mesh only
+(`nist_ftc_08_asme1_ap242-e1-tg`) gives none and says so. Where the file states its volume as a property:
 
 | File | Read (mm³) | Stated (mm³) | Difference |
 |---|---|---|---|
-| ctc_01 ap242-e1 | 14644821.6008 | 14644822.6361 | 7e-8 |
-| ctc_01 ap203 with PMI | 14642805.4047 | 14642797.5187 | 5e-7 |
+| ctc_01 ap242-e1 | 14644823.354 | 14644822.636 | 5e-8 |
+| ctc_01 ap203 with PMI | 14642823.529 | 14642797.519 | 1.8e-6 |
+| ctc_02 ap242-e2, free-form faces | 47106814.74 | 47106788.03 | 6e-7 |
 | ctc_03 ap242-e2 | 332122.907627 | 332122.907626 | under 1e-11 |
-| ctc_03 ap203 with PMI | 331938.2216 | 331938.2592 | 1e-7 |
-| ctc_04 ap242-e1 | 17519836.278 | 17519780.220 | 3e-6 |
-| ftc_06 ap242-e2 | 3323556.8887 | 3323556.5053 | 1e-7 |
-| stc_08 ap242-e3 | 503592.17826 | 503592.17524 | 6e-9 |
+| ctc_03 ap203 with PMI | 331938.2644 | 331938.2592 | 1.6e-8 |
+| ctc_04 ap242-e1 | 17519780.334 | 17519780.220 | 7e-9 |
+| ctc_05 ap242-e1, free-form faces | 12694903.28 | 12694920.7 | 1.4e-6 |
+| ftc_06 ap242-e2 | 3323557.192 | 3323556.505 | 2e-7 |
+| ftc_07 ap242-e2, free-form faces | 1726411.9 | 1726247.6 | 1e-4 |
+| stc_08 ap242-e3 | 503592.17724 | 503592.17524 | 4e-9 |
 | stc_09 ap242-e3 | 136445.105 | 136465.161 | 1.5e-4 |
+| stc_10 ap242-e2, free-form faces | 188312.77 | 188312.24 | 3e-6 |
 
-The last is not explained; the two other files of the same part give the volume read here. Twelve of the solids (ctc_02, ctc_05,
-ftc_07, ftc_10 and their stc files) have free-form faces: `nodalia-brep` cannot measure those yet, so their volume is not
-checked, and its validation says less about such faces.
+The edges of ftc_07 ap242-e2 are up to 0.1 mm off their faces, and that is what its difference comes from: the AP203 file of the
+same part, whose edges fit to 0.01 mm, gives 1726247.1. The difference of stc_09 is not explained; the two other files of the same
+part give the volume read here.
 
 ## Rules
 

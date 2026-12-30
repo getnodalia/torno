@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 11 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 12 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -21,6 +21,7 @@ use nodalia_brep::nurbs::NurbsCurve;
 use nodalia_brep::offset::offset_faces;
 use nodalia_brep::pattern::{self, Row};
 use nodalia_brep::profile::{Profile, Profile2, Seg};
+use nodalia_brep::sheet::{Relief, Rule, Sheet};
 use nodalia_brep::shell::{Wall, shell};
 use nodalia_brep::thread::standard::{self, Form};
 use nodalia_brep::thread::{Hand, Thread, Tip, thread};
@@ -74,6 +75,8 @@ const PASSING: &[&str] = &[
     "03-analytic-profiles/010-revolve-horn-torus-270",
     "04-spline-profiles/001-extrude-bezier-arch",
     "04-spline-profiles/002-revolve-bezier-profile",
+    "04-spline-profiles/003-pipe-along-bezier",
+    "04-spline-profiles/004-sweep-square-along-bezier",
     "04-spline-profiles/005-loft-square-frustum",
     "04-spline-profiles/006-loft-circle-frustum",
     "04-spline-profiles/007-loft-three-circles",
@@ -175,6 +178,20 @@ const PASSING: &[&str] = &[
     "11-cumulative-parts/001-bracket",
     "11-cumulative-parts/002-flange",
     "11-cumulative-parts/003-threaded-flange",
+    "12-sheet-metal/001-base-flange",
+    "12-sheet-metal/002-edge-flange-90",
+    "12-sheet-metal/003-four-flanges-90-closed-corners",
+    "12-sheet-metal/004-four-flanges-72-leaning-out",
+    "12-sheet-metal/005-four-flanges-108-leaning-in",
+    "12-sheet-metal/006-corner-relief-round",
+    "12-sheet-metal/007-corner-relief-rectangular",
+    "12-sheet-metal/008-corner-relief-tear",
+    "12-sheet-metal/009-hem-on-the-back-edge",
+    "12-sheet-metal/010-fold-90",
+    "12-sheet-metal/011-fold-unfolded",
+    "12-sheet-metal/012-fold-refolded",
+    "12-sheet-metal/013-flat-pattern",
+    "12-sheet-metal/014-bracket",
 ];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
@@ -789,11 +806,9 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             one(build::revolve(&Profile2 { start: from, segs: std::iter::once(side).chain(lines).collect() }, &Frame::WORLD, &tol()))
         }),
         ("04-spline-profiles/003-pipe-along-bezier", e(1, 580.824_882_281).area(605.957_623_51), || {
-            Err(BrepError::Unsupported("a sweep along a spline".into()))
+            along_the_bezier(Profile2::circle(Vec2::ZERO, 2.0)?)
         }),
-        ("04-spline-profiles/004-sweep-square-along-bezier", e(1, 739.529_208_687).area(771.529_208_687), || {
-            Err(BrepError::Unsupported("a sweep along a spline".into()))
-        }),
+        ("04-spline-profiles/004-sweep-square-along-bezier", e(1, 739.529_208_687).area(771.529_208_687), || along_the_bezier(square(2.0)?)),
         ("04-spline-profiles/005-loft-square-frustum", e(1, 28000.0).area(5_794.733_192_202).faces(6), || {
             loft(&[(0.0, square(20.0)?), (30.0, square(10.0)?)])
         }),
@@ -1164,7 +1179,97 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("11-cumulative-parts/004-housing", e(1, 15111.5575).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
             one(threaded(&vents()?.remove(0), [23.0, 15.0, 25.0], Form::Metric, M16, |_| {}))
         }),
+        ("12-sheet-metal/001-base-flange", e(1, 12000.0).area(12640.0).box_like().bbox([0.0; 3], [100.0, 60.0, 2.0]), || one(plate()?.body())),
+        ("12-sheet-metal/002-edge-flange-90", e(1, 15_428.318_530_718).faces(10).bbox([0.0; 3], [100.0, 60.0, 20.0]), || one(bent_up()?.body())),
+        ("12-sheet-metal/003-four-flanges-90-closed-corners", e(1, 22_251.656_328_684).bbox([0.0; 3], [100.0, 60.0, 20.0]), || {
+            one(tray(90.0, Relief::Notch)?.body())
+        }),
+        (
+            "12-sheet-metal/004-four-flanges-72-leaning-out",
+            e(1, 23_902.891_082).bbox([-6.180339887498949, -6.180339887498949, 0.0], [106.18033988749895, 66.18033988749895, 19.639164314652966]),
+            || one(tray(72.0, Relief::Notch)?.body()),
+        ),
+        (
+            "12-sheet-metal/005-four-flanges-108-leaning-in",
+            e(1, 20_295.276_640).bbox([1.1291457614135192, 1.1291457614135192, 0.0], [98.87085423858647, 58.87085423858648, 19.021130325903073]),
+            || one(tray(108.0, Relief::Notch)?.body()),
+        ),
+        ("12-sheet-metal/006-corner-relief-round", e(1, 22_125.992_622_54).bbox([0.0; 3], [100.0, 60.0, 20.0]), || {
+            one(tray(90.0, Relief::Round(4.0))?.body())
+        }),
+        ("12-sheet-metal/007-corner-relief-rectangular", e(1, 22_119.125_363_769).bbox([0.0; 3], [100.0, 60.0, 20.0]), || {
+            one(tray(90.0, Relief::Rectangular(4.0))?.body())
+        }),
+        ("12-sheet-metal/008-corner-relief-tear", e(1, 22_267.903_304_036).bbox([0.0; 3], [100.0, 60.0, 20.0]), || {
+            one(tray(90.0, Relief::Tear)?.body())
+        }),
+        ("12-sheet-metal/009-hem-on-the-back-edge", e(1, 17_684.955_592_154).bbox([0.0, 0.0, -4.0], [100.0, 63.0, 20.0]), || {
+            one(bent_up()?.hem(Vec3::new(50.0, 60.0, 2.0), 8.0, 1.0)?.body())
+        }),
+        ("12-sheet-metal/010-fold-90", e(1, 12000.0).faces(10).bbox([0.0; 3], [71.429_203_673_205_11, 60.0, 31.429_203_673_205_1]), || {
+            one(folded_plate()?.body())
+        }),
+        ("12-sheet-metal/011-fold-unfolded", e(1, 12000.0).bbox([0.0; 3], [100.0, 60.0, 2.0]), || one(folded_plate()?.unfold().body())),
+        ("12-sheet-metal/012-fold-refolded", e(1, 12000.0).faces(10).bbox([0.0; 3], [71.429_203_673_205_11, 60.0, 31.429_203_673_205_1]), || {
+            one(folded_plate()?.unfold().refold().body())
+        }),
+        ("12-sheet-metal/013-flat-pattern", e(1, 22_251.656_328_684), flat_tray),
+        ("12-sheet-metal/014-bracket", e(1, 18_699.557_428_756).bbox([0.0, -8.0, 0.0], [100.0, 60.0, 30.0]), || {
+            let bent = plate()?.flange(&[FRONT], 30.0, 0.5 * PI, Relief::Notch)?;
+            let lip = bent.flange(&[Vec3::new(50.0, 0.0, 30.0)], 10.0, 0.5 * PI, Relief::Notch)?;
+            one(lip.hole(Vec3::new(50.0, 35.0, 2.0), 10.0)?.body())
+        }),
     ]
+}
+
+/// The 100 × 60 plate of tier 12, 2 mm thick, to be bent with a 1 mm radius about its middle layer.
+fn plate() -> Result<Sheet, BrepError> {
+    let rule = Rule { thickness: 2.0, bend_radius: 1.0, k_factor: 0.5, gap: 0.5 };
+    Sheet::base(rule, &Profile::new(Profile2::rectangle(0.0, 0.0, 100.0, 60.0)?), &Frame::WORLD, &tol())
+}
+
+const FRONT: Vec3 = Vec3::new(50.0, 0.0, 2.0);
+
+fn bent_up() -> Result<Sheet, BrepError> {
+    plate()?.flange(&[FRONT], 20.0, 0.5 * PI, Relief::Notch)
+}
+
+/// The plate with 20 mm flanges on all four edges.
+fn tray(degrees: f64, relief: Relief) -> Result<Sheet, BrepError> {
+    let edges = [FRONT, Vec3::new(100.0, 30.0, 2.0), Vec3::new(50.0, 60.0, 2.0), Vec3::new(0.0, 30.0, 2.0)];
+    plate()?.flange(&edges, 20.0, degrees.to_radians(), relief)
+}
+
+fn folded_plate() -> Result<Sheet, BrepError> {
+    plate()?.fold(Vec3::new(70.0, 0.0, 2.0), Vec3::new(70.0, 60.0, 2.0), 0.5 * PI)
+}
+
+/// The tray, if its flat pattern is what the case says.
+fn flat_tray() -> Bodies {
+    let sheet = tray(90.0, Relief::Notch)?;
+    let flat = sheet.flat_pattern()?;
+    let near = |a: f64, b: f64| (a - b).abs() <= 1.0e-6 * b;
+    let wrong = |what: String| Err(BrepError::Topology(format!("the flat pattern has {what}")));
+    let size = flat.max - flat.min;
+    if !near(size.x, 134.283_185_307_179_6) || !near(size.y, 94.283_185_307_179_6) || !near(flat.area, 11_125.828_164_341_892) {
+        return wrong(format!("size {size:?} and area {}", flat.area));
+    }
+    let (a, b) = (1.429_203_673_205_103, 98.570_796_326_794_89);
+    let want = [((3.0, a), (97.0, a)), ((b, 3.0), (b, 57.0)), ((3.0, 60.0 - a), (97.0, 60.0 - a)), ((a, 3.0), (a, 57.0))];
+    let found = |((x0, y0), (x1, y1)): ((f64, f64), (f64, f64))| {
+        let (p, q) = (Vec2::new(x0, y0), Vec2::new(x1, y1));
+        flat.bend_lines.iter().any(|&[s, e]| s.distance(p) + e.distance(q) < 1.0e-6 || s.distance(q) + e.distance(p) < 1.0e-6)
+    };
+    if flat.bend_lines.len() != 4 || !want.into_iter().all(found) {
+        return wrong(format!("bend lines {:?}", flat.bend_lines));
+    }
+    one(sheet.body())
+}
+
+/// A profile on the XY plane swept along the Bézier curve of tier 04.
+fn along_the_bezier(profile: Profile2) -> Bodies {
+    let points = [(0.0, 0.0), (0.0, 20.0), (20.0, 20.0), (20.0, 40.0)].map(|(x, z)| Vec3::new(x, 0.0, z));
+    one(build::sweep(&Profile::new(profile), &Frame::WORLD, &NurbsCurve::bezier(points.to_vec())?, &tol()))
 }
 
 /// Why a case fails, or nothing when it passes.
