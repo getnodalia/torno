@@ -221,6 +221,24 @@ fn no_field_fails_on_hostile_values_with_or_without_a_language() {
     }
 }
 
+/// A box that floats over the canvas is compact: the app reserves 24 points for it, frame
+/// included, and places the next click beside it. A taller box takes that click.
+#[test]
+fn canvas_value_boxes_leave_the_canvas_click_alone() {
+    let ctx = context();
+    let mut words = String::from("12.345");
+    let mut heights = [0.0_f32; 3];
+    settle(&ctx, |ui| {
+        heights[0] = kit::placement_field(ui, egui::Id::unique("place"), &mut words, "Radius").rect.height();
+        heights[1] = kit::canvas_value_field(ui, egui::Id::unique("canvas"), &mut words, true, "Radius").rect.height();
+        heights[2] = kit::placement_field_content_size(ui, &words).y;
+    });
+    // The owner's frame adds up to two points above and two below.
+    for height in heights {
+        assert!(height > 0.0 && height <= 20.0, "{heights:?}");
+    }
+}
+
 #[test]
 fn drawing_alone_changes_no_value() {
     let ctx = context();

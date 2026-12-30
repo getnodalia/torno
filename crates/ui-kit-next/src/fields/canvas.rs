@@ -16,9 +16,19 @@ fn width_for(ui: &Ui, value: &str, least: f32) -> f32 {
     (words + 2.0 * t.form_inset + t.space_4).ceil().clamp(least, 3.0 * least)
 }
 
+/// Boxes over the canvas are lower than a panel's fields: the owner reserves 24 points, its frame
+/// included, and places the next click beside them.
+fn box_height() -> f32 {
+    let t = Tokens::get();
+    t.control_height - t.space_8
+}
+
 fn canvas_box(ui: &mut Ui, id: Id, value: &mut String, hint: &str, width: f32, keys: EventFilter, name: Option<&str>) -> Response {
-    let look = Look { name, publish: false, ..Look::expression(ui, width).id(id).hint(hint) };
+    let look = Look { name, publish: false, height: box_height(), ..Look::expression(ui, width).id(id).hint(hint) };
+    // The style's touch height is also a floor for text boxes; lower it for this one.
+    let row = std::mem::replace(&mut ui.spacing_mut().interact_size.y, box_height());
     let response = text_box(ui, value, look).response;
+    ui.spacing_mut().interact_size.y = row;
     if response.has_focus() {
         ui.memory_mut(|m| m.set_focus_lock_filter(response.id, keys));
     }
@@ -40,7 +50,7 @@ fn placement_width(ui: &Ui, value: &str) -> f32 {
 
 /// The size [`placement_field`] takes for `value`.
 pub fn placement_field_content_size(ui: &Ui, value: &str) -> Vec2 {
-    vec2(placement_width(ui, value), Tokens::get().control_height)
+    vec2(placement_width(ui, value), box_height())
 }
 
 /// A value box for placing things. It keeps Tab and the arrows; what Enter does is the owner's.
