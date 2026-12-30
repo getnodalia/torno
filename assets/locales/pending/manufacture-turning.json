@@ -1,7 +1,7 @@
 {
   "en": {
     "cmd.cam.turn": "Turning",
-    "help.cam.turn": "Turns a part from a bar on a lathe: faces the end, roughs it to shape, finishes the profile and can part it off, with the program and a side view of the cut. The profile is typed or drawn as a half section in a sketch.",
+    "help.cam.turn": "Turns a part from a bar on a lathe: faces the end, roughs it to shape, finishes the profile and can part it off, with the program and a side view of the cut. The profile is typed or drawn as a half section in a sketch. It can also cut an external metric thread.",
     "ui.heading_turning": "TURNING",
     "ui.turn.bar": "Bar",
     "ui.turn.diameter": "Bar diameter",
@@ -25,11 +25,17 @@
     "ui.turn.gouge": "Cut into the part",
     "ui.turn.residual": "Left on the part",
     "ui.turn.grooves": "Left in grooves",
-    "ui.turn.rapids": "Rapids in stock"
+    "ui.turn.rapids": "Rapids in stock",
+    "ui.turn.thread": "Cut a thread",
+    "ui.turn.thread_diameter": "Thread Ø",
+    "ui.turn.pitch": "Pitch",
+    "ui.turn.thread_length": "Thread length",
+    "ui.turn.thread_depth": "Thread depth",
+    "ui.turn.thread_note": "The thread is not simulated."
   },
   "es": {
     "cmd.cam.turn": "Torneado",
-    "help.cam.turn": "Tornea una pieza a partir de una barra: refrenta el extremo, desbasta, acaba el perfil y puede tronzarla, con el programa y una vista lateral del corte. El perfil se escribe o se dibuja como media sección en un boceto.",
+    "help.cam.turn": "Tornea una pieza a partir de una barra: refrenta el extremo, desbasta, acaba el perfil y puede tronzarla, con el programa y una vista lateral del corte. El perfil se escribe o se dibuja como media sección en un boceto. También puede cortar una rosca métrica exterior.",
     "ui.heading_turning": "TORNEADO",
     "ui.turn.bar": "Barra",
     "ui.turn.diameter": "Diámetro barra",
@@ -53,11 +59,17 @@
     "ui.turn.gouge": "Cortado de más",
     "ui.turn.residual": "Sin quitar",
     "ui.turn.grooves": "En ranuras",
-    "ui.turn.rapids": "Rápidos en mat."
+    "ui.turn.rapids": "Rápidos en mat.",
+    "ui.turn.thread": "Roscar",
+    "ui.turn.thread_diameter": "Ø rosca",
+    "ui.turn.pitch": "Paso",
+    "ui.turn.thread_length": "Largo rosca",
+    "ui.turn.thread_depth": "Fondo rosca",
+    "ui.turn.thread_note": "La rosca no se simula."
   },
   "ar": {
     "cmd.cam.turn": "خراطة",
-    "help.cam.turn": "يشكّل قطعة من قضيب على المخرطة: يسوّي الطرف ويخشّن الشكل وينهي المقطع ويمكنه فصلها، مع البرنامج ومنظر جانبي للقطع. يُكتب المقطع أو يُرسم كنصف مقطع في رسم تخطيطي.",
+    "help.cam.turn": "يشكّل قطعة من قضيب على المخرطة: يسوّي الطرف ويخشّن الشكل وينهي المقطع ويمكنه فصلها، مع البرنامج ومنظر جانبي للقطع. يُكتب المقطع أو يُرسم كنصف مقطع في رسم تخطيطي. ويمكنها أيضًا قطع سن لولبي متري خارجي.",
     "ui.heading_turning": "خراطة",
     "ui.turn.bar": "القضيب",
     "ui.turn.diameter": "قطر القضيب",
@@ -81,11 +93,17 @@
     "ui.turn.gouge": "قطع داخل القطعة",
     "ui.turn.residual": "المتبقي على القطعة",
     "ui.turn.grooves": "المتبقي في الأخاديد",
-    "ui.turn.rapids": "حركات سريعة في المادة"
+    "ui.turn.rapids": "حركات سريعة في المادة",
+    "ui.turn.thread": "قطع سن لولبي",
+    "ui.turn.thread_diameter": "قطر السن Ø",
+    "ui.turn.pitch": "خطوة السن",
+    "ui.turn.thread_length": "طول السن",
+    "ui.turn.thread_depth": "عمق السن",
+    "ui.turn.thread_note": "السن غير مشمول في المحاكاة."
   },
   "he": {
     "cmd.cam.turn": "חריטה",
-    "help.cam.turn": "חורט חלק ממוט במחרטה: מיישר את הקצה, חורט גס לצורה, מגמר את הפרופיל ויכול לנתק אותו, עם התוכנית ומבט צד על החיתוך. הפרופיל מוקלד או משורטט כחצי חתך בסקיצה.",
+    "help.cam.turn": "חורט חלק ממוט במחרטה: מיישר את הקצה, חורט גס לצורה, מגמר את הפרופיל ויכול לנתק אותו, עם התוכנית ומבט צד על החיתוך. הפרופיל מוקלד או משורטט כחצי חתך בסקיצה. אפשר גם לחתוך תבריג מטרי חיצוני.",
     "ui.heading_turning": "חריטה",
     "ui.turn.bar": "מוט",
     "ui.turn.diameter": "קוטר המוט",
@@ -109,11 +127,17 @@
     "ui.turn.gouge": "חדירה לחלק",
     "ui.turn.residual": "נשאר על החלק",
     "ui.turn.grooves": "נשאר בחריצים",
-    "ui.turn.rapids": "תנועות מהירות בחומר"
+    "ui.turn.rapids": "תנועות מהירות בחומר",
+    "ui.turn.thread": "חיתוך תבריג",
+    "ui.turn.thread_diameter": "קוטר התבריג Ø",
+    "ui.turn.pitch": "פסיעה",
+    "ui.turn.thread_length": "אורך התבריג",
+    "ui.turn.thread_depth": "עומק התבריג",
+    "ui.turn.thread_note": "התבריג אינו מדומה."
   },
   "ja": {
     "cmd.cam.turn": "旋削",
-    "help.cam.turn": "旋盤で丸棒から部品を削り出します。端面削り、荒削り、輪郭の仕上げを行い、突切りもできます。プログラムと切削の側面図が表示されます。輪郭は数値で入力するか、スケッチに半断面として描きます。",
+    "help.cam.turn": "旋盤で丸棒から部品を削り出します。端面削り、荒削り、輪郭の仕上げを行い、突切りもできます。プログラムと切削の側面図が表示されます。輪郭は数値で入力するか、スケッチに半断面として描きます。メートルおねじの加工もできます。",
     "ui.heading_turning": "旋削",
     "ui.turn.bar": "素材",
     "ui.turn.diameter": "素材径",
@@ -137,11 +161,17 @@
     "ui.turn.gouge": "食い込み量",
     "ui.turn.residual": "削り残し",
     "ui.turn.grooves": "溝の削り残し",
-    "ui.turn.rapids": "材料内の早送り"
+    "ui.turn.rapids": "材料内の早送り",
+    "ui.turn.thread": "ねじ切り",
+    "ui.turn.thread_diameter": "ねじ外径 Ø",
+    "ui.turn.pitch": "ピッチ",
+    "ui.turn.thread_length": "ねじ長さ",
+    "ui.turn.thread_depth": "ねじ山の深さ",
+    "ui.turn.thread_note": "ねじはシミュレーションされません。"
   },
   "vi": {
     "cmd.cam.turn": "Tiện",
-    "help.cam.turn": "Tiện chi tiết từ phôi thanh: tiện mặt đầu, tiện thô theo hình, tiện tinh biên dạng và có thể cắt đứt, kèm chương trình và hình chiếu bên của đường cắt. Biên dạng được nhập số hoặc vẽ nửa mặt cắt trong bản phác.",
+    "help.cam.turn": "Tiện chi tiết từ phôi thanh: tiện mặt đầu, tiện thô theo hình, tiện tinh biên dạng và có thể cắt đứt, kèm chương trình và hình chiếu bên của đường cắt. Biên dạng được nhập số hoặc vẽ nửa mặt cắt trong bản phác. Cũng có thể cắt ren ngoài hệ mét.",
     "ui.heading_turning": "TIỆN",
     "ui.turn.bar": "Phôi",
     "ui.turn.diameter": "Đường kính phôi",
@@ -165,11 +195,17 @@
     "ui.turn.gouge": "Cắt lẹm vào chi tiết",
     "ui.turn.residual": "Còn lại trên chi tiết",
     "ui.turn.grooves": "Còn lại trong rãnh",
-    "ui.turn.rapids": "Chạy nhanh vào phôi"
+    "ui.turn.rapids": "Chạy nhanh vào phôi",
+    "ui.turn.thread": "Cắt ren",
+    "ui.turn.thread_diameter": "Ø ren",
+    "ui.turn.pitch": "Bước ren",
+    "ui.turn.thread_length": "Dài ren",
+    "ui.turn.thread_depth": "Sâu ren",
+    "ui.turn.thread_note": "Ren không được mô phỏng."
   },
   "zh": {
     "cmd.cam.turn": "车削",
-    "help.cam.turn": "在车床上用棒料车出零件：车端面、粗车成形、精车轮廓，还可切断，并给出程序和切削侧视图。轮廓可直接输入，或在草图中画成半剖面。",
+    "help.cam.turn": "在车床上用棒料车出零件：车端面、粗车成形、精车轮廓，还可切断，并给出程序和切削侧视图。轮廓可直接输入，或在草图中画成半剖面。还可以车削米制外螺纹。",
     "ui.heading_turning": "车削",
     "ui.turn.bar": "棒料",
     "ui.turn.diameter": "棒料直径",
@@ -193,6 +229,12 @@
     "ui.turn.gouge": "过切量",
     "ui.turn.residual": "残留量",
     "ui.turn.grooves": "槽内残留",
-    "ui.turn.rapids": "快移入料"
+    "ui.turn.rapids": "快移入料",
+    "ui.turn.thread": "车螺纹",
+    "ui.turn.thread_diameter": "螺纹 Ø",
+    "ui.turn.pitch": "螺距",
+    "ui.turn.thread_length": "螺纹长度",
+    "ui.turn.thread_depth": "牙深",
+    "ui.turn.thread_note": "螺纹未参与仿真。"
   }
 }

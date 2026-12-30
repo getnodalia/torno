@@ -4,7 +4,8 @@
 use std::f64::consts::PI;
 
 use crate::{
-    Bar, CamError, Move, TurnCut, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline, turn_part, turn_rough, turn_simulation,
+    Bar, CamError, Move, Thread, TurnCut, TurnStep, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline, turn_part, turn_rough,
+    turn_simulation, turn_thread,
 };
 
 /// A shaft of 20 mm for 20 mm, then 40 mm to 40 mm back; `[z, radius]`.
@@ -143,7 +144,7 @@ fn parting_off_goes_down_at_the_back_face() {
 fn the_program_is_written_in_diameters_with_feed_per_turn() {
     let t = TurnTool { nose: 0.0, feed: 0.15, rpm: 800.0, number: 3 };
     let finish = turn_finish(&t, &cut(), &BAR, &STEPPED).unwrap();
-    let code = post_turn("Shaft (1)", &[(&t, &finish.path)]).unwrap();
+    let code = post_turn("Shaft (1)", &[TurnStep { tool: &t, path: &finish.path, threading: false }]).unwrap();
     for line in ["G21 G18 G40 G99", "T0303", "G97 S800 M3", "M5", "M30"] {
         assert!(code.lines().any(|l| l.starts_with(line)), "no {line} in\n{code}");
     }
@@ -202,4 +203,75 @@ fn a_drawn_half_section_gives_its_outer_profile() {
     assert!(turn_outline(&[[0.0, -1.0], [10.0, 5.0], [0.0, 5.0]]).unwrap_err().to_string().contains("above the axis"));
     assert!(turn_outline(&[[0.0, 1.0], [0.0, 5.0]]).is_err());
     assert!(turn_outline(&[]).is_err());
+}
+
+/// M20 x 2.5 on the 20 mm end of the stepped shaft.
+const M20: Thread = Thread { diameter: 20.0, pitch: 2.5, from: 0.0, to: -15.0, passes: None };
+/// The depth of an external ISO metric thread is 17/24 of the triangle of 60 degrees.
+const DEPTH: f64 = 2.5 * 0.866_025_403_784_438_6 * 17.0 / 24.0;
+
+#[test]
+fn a_thread_is_cut_in_passes_of_equal_area_down_to_the_iso_depth() {
+    let thread = Thread { passes: Some(8), ..M20 };
+    let t = turn_thread(&tool(0.0), &cut(), &BAR, &STEPPED, &thread).unwrap();
+    let passes = cuts(&t);
+    // Eight passes and one more at full depth to take the spring out.
+    assert_eq!(passes.len(), 9, "{passes:?}");
+    for (i, p) in passes.iter().enumerate() {
+        let depth = DEPTH * ((i + 1).min(8) as f64 / 8.0).sqrt();
+        assert!(near(p[1], 10.0 - depth, 1e-9) && near(p[0], -15.0, 1e-9), "pass {i}: {p:?}");
+    }
+    // Every threading move starts at least two pitches ahead of the thread, so the spindle and
+    // the axis are in step when it reaches the part.
+    for (m, before) in t.path.moves.iter().skip(1).zip(&t.path.moves) {
+        if let Move::Feed(to, f) = m {
+            assert!(before.end()[2] >= 5.0 - 1e-9 && near(before.end()[0], to[0], 1e-9), "{before:?}");
+            assert!(near(*f, 2500.0, 1e-9), "one pitch a turn at 1000 rev/min");
+        }
+    }
+}
+
+#[test]
+fn the_passes_left_to_the_tool_start_at_no_more_than_a_third_of_a_millimetre() {
+    let passes = cuts(&turn_thread(&tool(0.0), &cut(), &BAR, &STEPPED, &M20).unwrap());
+    assert!(10.0 - passes[0][1] <= 0.35 && passes.len() > 8, "{passes:?}");
+    assert!(near(passes.last().unwrap()[1], 10.0 - DEPTH, 1e-9));
+}
+
+#[test]
+fn the_program_cuts_a_thread_with_g32_and_the_pitch_a_turn() {
+    let t = tool(0.0);
+    let finish = turn_finish(&t, &cut(), &BAR, &STEPPED).unwrap();
+    let thread_tool = TurnTool { rpm: 400.0, number: 4, ..t };
+    let thread = turn_thread(&thread_tool, &cut(), &BAR, &STEPPED, &M20).unwrap();
+    let code = post_turn(
+        "Shaft",
+        &[TurnStep { tool: &t, path: &finish.path, threading: false }, TurnStep { tool: &thread_tool, path: &thread.path, threading: true }],
+    )
+    .unwrap();
+    let (before, after) = code.split_once("T0404").unwrap();
+    assert!(!before.contains("G32"));
+    assert!(after.contains("G97 S400 M3") && after.contains("Z-15 F2.5"), "{after}");
+    assert!(after.lines().any(|l| l.starts_with("G32 ")) && !after.lines().any(|l| l.starts_with("G1 ")), "{after}");
+}
+
+#[test]
+fn a_thread_that_cannot_be_cut_is_refused_with_the_reason() {
+    let t = tool(0.0);
+    let refuse = |thread: Thread, profile: &[[f64; 2]]| turn_thread(&t, &cut(), &BAR, profile, &thread).unwrap_err().to_string();
+    assert!(refuse(Thread { pitch: 0.0, ..M20 }, &STEPPED).contains("pitch"));
+    assert!(refuse(Thread { pitch: f64::NAN, ..M20 }, &STEPPED).contains("pitch"));
+    assert!(refuse(Thread { diameter: 2.0, ..M20 }, &STEPPED).contains("diameter"));
+    assert!(refuse(Thread { to: 0.0, ..M20 }, &STEPPED).contains("length"));
+    assert!(refuse(Thread { to: -45.0, ..M20 }, &STEPPED).contains("length"));
+    assert!(refuse(Thread { passes: Some(0), ..M20 }, &STEPPED).contains("passes"));
+    assert!(refuse(Thread { passes: Some(1000), ..M20 }, &STEPPED).contains("passes"));
+    // The blank under the thread must be turned to the thread's diameter.
+    assert!(refuse(Thread { diameter: 16.0, ..M20 }, &STEPPED).contains("profile"));
+    assert!(refuse(Thread { diameter: 30.0, ..M20 }, &STEPPED).contains("profile"));
+    // Right up to the shoulder the tool's flank would hit it.
+    assert!(refuse(Thread { to: -19.5, ..M20 }, &STEPPED).contains("shoulder"));
+    // A thread that starts behind a wider front would cut that front too.
+    let neck = [[0.0, 15.0], [-5.0, 15.0], [-5.0, 10.0], [-30.0, 10.0]];
+    assert!(refuse(Thread { from: -8.0, to: -20.0, ..M20 }, &neck).contains("front"));
 }

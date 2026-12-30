@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Turning on the outside of a bar: facing, roughing by passes along the axis, a finishing pass
-//! along the profile, parting off, a simulation of what is left and the lathe's G-code.
+//! along the profile, an ISO metric thread, parting off, a simulation of what is left and the
+//! lathe's G-code.
 //!
 //! The axis is Z, `z = 0` is the part's finished front face and the chuck is toward `-z`. A
 //! profile is the part's outline as `[z, radius]` points from the front to the back. In a
@@ -9,8 +10,9 @@
 //!
 //! Limits, stated plainly: the tool cuts toward the chuck from outside, so it follows only what
 //! rises from the front to the back: a groove or an undercut is left and its volume reported
-//! ([`Turning::left_mm3`]). No boring, threading or constant surface speed, and the insert's
-//! flank angles are not checked. Nothing has run on a real lathe.
+//! ([`Turning::left_mm3`]). No boring or constant surface speed, and the insert's flank angles
+//! are not checked. Threads are external, single start, fed straight in. Nothing has run on a
+//! real lathe.
 
 use std::f64::consts::PI;
 use std::fmt::Write as _;
@@ -57,6 +59,36 @@ pub struct Turning {
     pub path: Toolpath,
     /// Volume of the grooves and undercuts the operation cannot reach and leaves, mm³.
     pub left_mm3: f64,
+}
+
+/// An external single-start thread of the 60 degree ISO metric form.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thread {
+    /// Its major diameter, mm: the diameter the blank is turned to.
+    pub diameter: f64,
+    /// Distance between crests, mm.
+    pub pitch: f64,
+    /// Where it starts, z: 0 is the front face.
+    pub from: f64,
+    /// Where the tool pulls out, z, toward the chuck.
+    pub to: f64,
+    /// Passes down to depth, before one more that takes the spring out. None: as many as keep
+    /// the first one at 0.35 mm.
+    pub passes: Option<u32>,
+}
+
+/// Depth of an external ISO metric thread per pitch: 17/24 of the 60 degree triangle.
+pub const THREAD_DEPTH: f64 = 17.0 / 24.0 * 0.866_025_403_784_438_6;
+/// The most a thread's first pass takes on the radius when the passes are not given, mm.
+const FIRST_BITE: f64 = 0.35;
+
+/// One operation of a lathe program.
+#[derive(Clone, Copy, Debug)]
+pub struct TurnStep<'a> {
+    pub tool: &'a TurnTool,
+    pub path: &'a Toolpath,
+    /// Its feeds cut a thread: written as `G32`, in step with the spindle.
+    pub threading: bool,
 }
 
 /// What [`turn_simulation`] found.
@@ -449,6 +481,77 @@ pub fn turn_finish(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2
     Ok(Turning { path, left_mm3: unreachable_volume(profile, &env) })
 }
 
+/// The profile's greatest radius strictly between two positions.
+fn highest(profile: &[[f64; 2]], from: f64, to: f64) -> f64 {
+    profile
+        .windows(2)
+        .filter_map(|w| {
+            let ([z0, r0], [z1, r1]) = (w[0], w[1]);
+            if z0 > z1 {
+                let (lo, hi) = (z1.max(from), z0.min(to));
+                let at = |z: f64| r0 + (r1 - r0) * (z0 - z) / (z0 - z1);
+                (lo < hi).then(|| at(lo).max(at(hi)))
+            } else {
+                (z0 > from && z0 < to).then(|| r0.max(r1))
+            }
+        })
+        .fold(0.0, f64::max)
+}
+
+/// Cuts a thread on a blank already turned to its diameter, fed straight in: each pass takes the
+/// same area of the groove, and the last is run twice. The path's points are the tool's tip, its
+/// feeds one pitch a turn. [`turn_simulation`] does not model threads.
+pub fn turn_thread(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2]], thread: &Thread) -> Result<Turning, CamError> {
+    tool.check()?;
+    cut.check()?;
+    check_profile(bar, profile)?;
+    let Thread { diameter, pitch, from, to, passes } = *thread;
+    if !(pitch.is_finite() && (0.2..=8.0).contains(&pitch)) {
+        return Err(invalid("The thread's pitch goes from 0.2 to 8 mm."));
+    }
+    let depth = THREAD_DEPTH * pitch;
+    let radius = diameter / 2.0;
+    if !(radius.is_finite() && radius > 2.0 * depth && radius <= bar.radius()) {
+        return Err(invalid("The thread's diameter must be more than four times its depth and no more than the bar's."));
+    }
+    let back = profile.last().map_or(0.0, |p| p[0]);
+    if !(from <= 0.0 && to < from && to >= back) {
+        return Err(invalid("The thread's length must be above 0 and end within the profile."));
+    }
+    let passes = match passes {
+        None => (depth / FIRST_BITE).powi(2).ceil().clamp(4.0, 40.0) as u32,
+        Some(n @ 1..=99) => n,
+        Some(_) => return Err(invalid("The thread's passes go from 1 to 99.")),
+    };
+    if highest(profile, to, from) > radius + 1e-6 {
+        return Err(invalid("The profile under the thread is wider than the thread's diameter."));
+    }
+    let middle = f64::midpoint(from, to);
+    if highest(profile, middle - 1e-3, middle + 1e-3) < radius - depth / 2.0 {
+        return Err(invalid("The profile under the thread is narrower than the thread's diameter."));
+    }
+    // A flank of the tool reaches this far past its tip at full depth.
+    if highest(profile, to - depth / 3.0_f64.sqrt(), to) > radius + 1e-6 {
+        return Err(invalid("The thread ends against a shoulder: end it sooner, or cut a relief there."));
+    }
+    if from < 0.0 && highest(profile, from, 1.0) > radius - depth + 1e-6 {
+        return Err(invalid("In front of the thread the profile is not below its core, so the tool would cut it: start at the front face."));
+    }
+    // Far enough ahead for the axis to be in step with the spindle, and clear of the face.
+    let lead = (from + 2.0 * pitch).max(bar.face + cut.clearance);
+    let out = bar.radius() + cut.clearance;
+    let mut path = Toolpath::default();
+    path.rapid([out, 0.0, lead]);
+    for i in 1..=passes + 1 {
+        let at = radius - depth * (f64::from(i.min(passes)) / f64::from(passes)).sqrt();
+        path.rapid([at, 0.0, lead]);
+        path.feed([at, 0.0, to], pitch * tool.rpm);
+        path.rapid([out, 0.0, to]);
+        path.rapid([out, 0.0, lead]);
+    }
+    Ok(Turning { path, left_mm3: 0.0 })
+}
+
 /// Cuts the part off behind its last point with a blade `width` wide. The program's Z is the
 /// blade's corner on the chuck side.
 pub fn turn_part(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2]], width: f64) -> Result<Turning, CamError> {
@@ -470,7 +573,8 @@ pub fn turn_part(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2]]
 /// Runs the paths, each with its tool's nose radius, over the bar and compares what is left with
 /// the profile. The tool is its nose, a cutting edge 10 mm long toward the front, and everything
 /// further from the axis than those. Behind the profile's last point nothing is compared, so a
-/// parting pass is only checked for rapids.
+/// parting pass is only checked for rapids. A thread's path does not belong here: the tool's
+/// shape would read its groove as a cut into the part.
 pub fn turn_simulation(bar: &Bar, profile: &[[f64; 2]], paths: &[(&Toolpath, f64)]) -> Result<TurnReport, CamError> {
     check_profile(bar, profile)?;
     let back = profile.last().map_or(0.0, |p| p[0]);
@@ -548,16 +652,16 @@ pub fn turn_simulation(bar: &Bar, profile: &[[f64; 2]], paths: &[(&Toolpath, f64
 
 /// The lathe's program for the operations in order: diameters for X, feed per turn, constant
 /// spindle speed, the tool changed by `T0101`.
-pub fn post_turn(name: &str, steps: &[(&TurnTool, &Toolpath)]) -> Result<String, CamError> {
+pub fn post_turn(name: &str, steps: &[TurnStep]) -> Result<String, CamError> {
     if steps.is_empty() {
         return Err(invalid("The program has no operations."));
     }
-    let moves: f64 = steps.iter().map(|(_, p)| p.moves.len() as f64).sum();
+    let moves: f64 = steps.iter().map(|s| s.path.moves.len() as f64).sum();
     check_moves(moves)?;
     let mut out = String::new();
     let _ = writeln!(out, "%\n({})\nG21 G18 G40 G99", crate::post::comment(name));
     let mut before: Option<&TurnTool> = None;
-    for &(tool, path) in steps {
+    for &TurnStep { tool, path, threading } in steps {
         tool.check()?;
         let changed = before.is_none_or(|b| b.number != tool.number);
         if changed {
@@ -574,12 +678,13 @@ pub fn post_turn(name: &str, steps: &[(&TurnTool, &Toolpath)]) -> Result<String,
             let [x, _, z] = m.end();
             let (word, f) = match m {
                 Move::Rapid(_) => ("G0", None),
-                Move::Feed(_, f) => ("G1", Some(num(f / tool.rpm))),
+                Move::Feed(_, f) => (if threading { "G32" } else { "G1" }, Some(num(f / tool.rpm))),
                 _ => return Err(invalid("A lathe path has only straight moves.")),
             };
             let _ = write!(out, "{word} X{} Z{}", num(2.0 * x), num(z));
+            // A threading line says its pitch every time.
             if let Some(f) = f
-                && f != feed
+                && (threading || f != feed)
             {
                 let _ = write!(out, " F{f}");
                 feed = f;

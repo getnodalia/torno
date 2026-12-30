@@ -36,6 +36,10 @@ struct Fields {
     clearance: String,
     part: bool,
     blade: String,
+    thread: bool,
+    thread_diameter: String,
+    pitch: String,
+    thread_length: String,
 }
 
 impl Default for Fields {
@@ -54,6 +58,11 @@ impl Default for Fields {
             clearance: s("2"),
             part: false,
             blade: s("3"),
+            thread: false,
+            // M20 x 2.5 on the sample shaft, ending clear of its shoulder.
+            thread_diameter: s("20"),
+            pitch: s("2.5"),
+            thread_length: s("15"),
         }
     }
 }
@@ -97,6 +106,10 @@ impl Fields {
         match self.sketch {
             Some(id) => call["sketch"] = json!(id),
             None => call["profile"] = json!(typed_profile(&self.profile)?),
+        }
+        if self.thread {
+            operations.push("thread");
+            call["thread"] = json!({"diameter": n("ui.turn.thread_diameter", &self.thread_diameter)?, "pitch": n("ui.turn.pitch", &self.pitch)?, "length": n("ui.turn.thread_length", &self.thread_length)?});
         }
         if self.part {
             operations.push("part");
@@ -188,6 +201,12 @@ fn form(ui: &mut egui::Ui, f: &mut Fields, sketches: &[(u64, String)]) {
     ui_kit::text_row(ui, tr("ui.turn.depth"), &mut f.depth, "mm");
     ui_kit::text_row(ui, tr("ui.turn.allowance"), &mut f.allowance, "mm");
     ui_kit::text_row(ui, tr("ui.turn.clearance"), &mut f.clearance, "mm");
+    ui_kit::checkbox(ui, tr("ui.turn.thread"), &mut f.thread);
+    if f.thread {
+        ui_kit::text_row(ui, tr("ui.turn.thread_diameter"), &mut f.thread_diameter, "mm");
+        ui_kit::text_row(ui, tr("ui.turn.pitch"), &mut f.pitch, "mm");
+        ui_kit::text_row(ui, tr("ui.turn.thread_length"), &mut f.thread_length, "mm");
+    }
     ui_kit::checkbox(ui, tr("ui.turn.part"), &mut f.part);
     if f.part {
         ui_kit::text_row(ui, tr("ui.turn.blade"), &mut f.blade, "mm");
@@ -286,6 +305,10 @@ fn answer_side(ui: &mut egui::Ui, ctx: &egui::Context, panel: &TurnPanel, ready:
     cell(ui, tr("ui.turn.rapids"), sim["rapid_in_material"].as_u64().map_or_else(|| "-".to_string(), |m| m.to_string()));
     if v["left_mm3"].as_f64().is_some_and(|x| x > 0.0) {
         cell(ui, tr("ui.turn.grooves"), num(&v["left_mm3"], "mm³", 0));
+    }
+    if v["thread"].is_object() {
+        cell(ui, tr("ui.turn.thread_depth"), num(&v["thread"]["depth_mm"], "mm", 3));
+        ui_kit::text(ui, tr("ui.turn.thread_note"), ui_kit::Text::Note("turn_thread_note"));
     }
     let code = v["gcode"].as_str().unwrap_or_default();
     let height = ui_kit::row_height() * CODE_ROWS;

@@ -47,7 +47,8 @@ pub use rough::{Levels, rough, waterline};
 pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
 pub use turn::{
-    Bar, MAX_PROFILE, TurnCut, TurnReport, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline, turn_part, turn_rough, turn_simulation,
+    Bar, MAX_PROFILE, THREAD_DEPTH, Thread, TurnCut, TurnReport, TurnStep, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline,
+    turn_part, turn_rough, turn_simulation, turn_thread,
 };
 
 /// A point in the XY plane.

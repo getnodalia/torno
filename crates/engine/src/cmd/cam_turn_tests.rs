@@ -75,3 +75,41 @@ fn bad_turning_requests_say_why() {
         assert!(e.contains(says), "{change}: {e}");
     }
 }
+
+#[test]
+fn a_thread_is_cut_after_finishing_with_its_own_tool() {
+    let mut s = Session::new(torno_doc::Document::new("Untitled"));
+    let mut p = shaft();
+    p["thread"] = json!({"diameter": 20.0, "pitch": 2.5, "length": 15.0});
+    let out = call(&mut s, p).unwrap();
+    let names: Vec<&str> = out["operations"].as_array().unwrap().iter().filter_map(|o| o["name"].as_str()).collect();
+    assert_eq!(names, ["face", "rough", "finish", "thread"]);
+    let gcode = out["gcode"].as_str().unwrap();
+    let (before, after) = gcode.split_once("T0404").unwrap();
+    assert!(!before.contains("G32") && after.contains("G97 S600 M3"), "{gcode}");
+    assert!(after.contains("Z-15 F2.5") && after.contains("G32 X"), "{gcode}");
+    assert!((out["thread"]["depth_mm"].as_f64().unwrap() - 1.5336).abs() < 1e-3);
+    assert!((out["thread"]["minor_diameter"].as_f64().unwrap() - 16.933).abs() < 1e-3);
+    assert_eq!(out["thread"]["passes"], 21);
+    // The simulation does not model the thread, so its groove is not read as a cut into the part.
+    assert!(out["simulation"]["gouge_mm"].as_f64().unwrap() <= 0.01);
+}
+
+#[test]
+fn a_thread_needs_its_numbers_and_its_own_station() {
+    let mut s = Session::new(torno_doc::Document::new("Untitled"));
+    let mut p = shaft();
+    p["operations"] = json!(["thread"]);
+    assert!(call(&mut s, p).unwrap_err().contains("`thread`"));
+    let mut p = shaft();
+    p["thread_tool"] = json!({"rpm": 300});
+    assert!(call(&mut s, p).unwrap_err().contains("thread_tool"));
+    let mut p = shaft();
+    p["thread"] = json!({"diameter": 20.0, "pitch": 2.5, "length": 15.0});
+    p["thread_tool"] = json!({"rpm": 300, "number": 1});
+    assert!(call(&mut s, p.clone()).unwrap_err().contains("own turret station"));
+    p["thread_tool"] = json!({"rpm": 300, "number": 5});
+    assert!(call(&mut s, p.clone()).unwrap()["gcode"].as_str().unwrap().contains("T0505"));
+    p["thread"]["diameter"] = json!(16.0);
+    assert!(call(&mut s, p).unwrap_err().contains("profile"));
+}
