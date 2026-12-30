@@ -29,10 +29,12 @@ use std::sync::Arc;
 
 mod loft;
 mod revolve;
+mod sweep;
 mod taper;
 
 pub use loft::loft;
 pub use revolve::{revolve, revolve_by};
+pub use sweep::sweep;
 pub use taper::extrude_tapered;
 
 /// Largest extent accepted for a constructor's dimensions.

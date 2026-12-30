@@ -31,6 +31,7 @@ pub mod quartic;
 pub mod region;
 pub mod robust;
 pub mod ruled;
+pub mod sheet;
 pub mod shell;
 pub mod surface;
 pub mod swept;
