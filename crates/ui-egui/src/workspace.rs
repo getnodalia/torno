@@ -481,6 +481,7 @@ pub const SECTIONS: &[Section] = &[
     Section { tab: "MANUFACTURE", panel: "2D MILLING", promoted: 4, ids: &["cam.facing", "cam.contour", "cam.pocket", "cam.slot", "cam.chamfer"] },
     Section { tab: "MANUFACTURE", panel: "3D MILLING", promoted: 3, ids: &["cam.rough", "cam.parallel", "cam.waterline"] },
     Section { tab: "MANUFACTURE", panel: "DRILLING", promoted: 2, ids: &["cam.drill", "cam.bore"] },
+    Section { tab: "MANUFACTURE", panel: "TURNING", promoted: 1, ids: &["cam.turn"] },
     Section { tab: "INSPECT", panel: "HISTORY", promoted: 3, ids: &["timeline.play", "timeline.dependents", "document.inspect"] },
     Section {
         tab: "MANAGE",

@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Turning, checked against shapes whose sizes and volumes are known by hand.
+
+use std::f64::consts::PI;
+
+use crate::{
+    Bar, CamError, Move, TurnCut, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline, turn_part, turn_rough, turn_simulation,
+};
+
+/// A shaft of 20 mm for 20 mm, then 40 mm to 40 mm back; `[z, radius]`.
+const STEPPED: [[f64; 2]; 4] = [[0.0, 10.0], [-20.0, 10.0], [-20.0, 20.0], [-40.0, 20.0]];
+const BAR: Bar = Bar { diameter: 50.0, face: 1.0 };
+
+fn tool(nose: f64) -> TurnTool {
+    TurnTool { nose, feed: 0.2, rpm: 1000.0, number: 1 }
+}
+
+fn cut() -> TurnCut {
+    TurnCut { depth: 2.0, allowance: 0.3, clearance: 2.0 }
+}
+
+/// The tool tip's positions of the cutting moves, as `[z, radius]`.
+fn cuts(t: &Turning) -> Vec<[f64; 2]> {
+    t.path.moves.iter().filter(|m| matches!(m, Move::Feed(..))).map(|m| [m.end()[2], m.end()[0]]).collect()
+}
+
+fn near(a: f64, b: f64, within: f64) -> bool {
+    (a - b).abs() <= within
+}
+
+#[test]
+fn a_sharp_tool_finishes_along_the_profile_itself() {
+    let path = turn_finish(&tool(0.0), &cut(), &BAR, &STEPPED).unwrap();
+    let cuts = cuts(&path);
+    // Straight runs are one move, so a corner of the drawing is a point of one of the lines.
+    let on = |want: [f64; 2]| {
+        cuts.windows(2).any(|w| {
+            let (d, e) = ([w[1][0] - w[0][0], w[1][1] - w[0][1]], [want[0] - w[0][0], want[1] - w[0][1]]);
+            let t = ((d[0] * e[0] + d[1] * e[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-12)).clamp(0.0, 1.0);
+            (e[0] - t * d[0]).hypot(e[1] - t * d[1]) <= 1e-3
+        })
+    };
+    for want in [[0.0, 10.0], [-20.0, 10.0], [-20.0, 20.0], [-40.0, 20.0]] {
+        assert!(on(want), "{want:?} missing from {cuts:?}");
+    }
+    // Nothing cuts inside the part.
+    assert!(cuts.iter().all(|p| p[1] >= if p[0] < -20.0 - 1e-3 { 20.0 } else { 10.0 } - 1e-3), "{cuts:?}");
+    assert_eq!(path.left_mm3, 0.0);
+}
+
+#[test]
+fn face_rough_and_finish_take_off_what_the_drawing_says_and_no_more() {
+    for nose in [0.0, 0.8] {
+        let t = tool(nose);
+        let paths =
+            [turn_face(&t, &cut(), &BAR).unwrap(), turn_rough(&t, &cut(), &BAR, &STEPPED).unwrap(), turn_finish(&t, &cut(), &BAR, &STEPPED).unwrap()];
+        let moves: Vec<_> = paths.iter().map(|p| (&p.path, nose)).collect();
+        let report = turn_simulation(&BAR, &STEPPED, &moves).unwrap();
+        // The face, then the two rings down to 20 and 40 mm.
+        let by_hand = PI * 625.0 * 1.0 + PI * (625.0 - 100.0) * 20.0 + PI * (625.0 - 400.0) * 20.0;
+        assert!(near(report.removed_mm3, by_hand, by_hand * 0.002), "removed {} for {by_hand}, nose {nose}", report.removed_mm3);
+        assert!(report.gouge <= 0.01, "gouge {} with nose {nose}", report.gouge);
+        assert_eq!(report.rapids_in_material, 0, "nose {nose}");
+        // What is left stands only in the inside corner the nose cannot reach.
+        assert!(report.residual <= nose + 0.06, "left {} with nose {nose}", report.residual);
+    }
+}
+
+#[test]
+fn roughing_leaves_the_allowance_everywhere_and_never_more_than_one_bite_per_pass() {
+    let t = tool(0.8);
+    let face = turn_face(&t, &cut(), &BAR).unwrap();
+    let rough = turn_rough(&t, &cut(), &BAR, &STEPPED).unwrap();
+    let paths = [(&face.path, t.nose), (&rough.path, t.nose)];
+    let report = turn_simulation(&BAR, &STEPPED, &paths).unwrap();
+    assert!(report.gouge == 0.0, "{}", report.gouge);
+    assert_eq!(report.rapids_in_material, 0);
+    // The part grown by the 0.3 mm allowance, along the radius and along the walls: never cut
+    // into, and nothing left above it but what the nose cannot reach.
+    // An offset goes round an outside corner.
+    let mut grown = vec![[0.0, 10.3], [-19.7, 10.3]];
+    grown.extend((0..=16).map(|i| {
+        let a = f64::from(i) * std::f64::consts::FRAC_PI_2 / 16.0;
+        [-20.0 + 0.3 * a.cos(), 20.0 + 0.3 * a.sin()]
+    }));
+    grown.push([-40.0, 20.3]);
+    let report = turn_simulation(&BAR, &grown, &paths).unwrap();
+    assert!(report.gouge <= 0.01, "{}", report.gouge);
+    assert!(report.residual <= 0.8 + 0.06, "{}", report.residual);
+    // Passes along the bar: from 25 mm radius down to 10.3 in bites of at most 2.
+    let mut radii: Vec<f64> = rough
+        .path
+        .moves
+        .windows(2)
+        .filter(|w| matches!(w[1], Move::Feed(..)) && w[0].end()[0] == w[1].end()[0] && w[1].end()[2] < w[0].end()[2] - 5.0)
+        .map(|w| w[1].end()[0])
+        .collect();
+    radii.sort_by(|a, b| b.total_cmp(a));
+    radii.dedup_by(|a, b| near(*a, *b, 1e-6));
+    assert!(near(*radii.last().unwrap(), 10.3, 1e-6), "{radii:?}");
+    let mut from = 25.0;
+    for r in radii {
+        assert!(from - r <= 2.0 + 1e-6, "a bite from {from} to {r}");
+        from = r;
+    }
+}
+
+#[test]
+fn a_groove_is_left_and_said_how_much() {
+    // 30 mm, a groove to 20 mm from z -10 to -15, then 30 mm again.
+    let grooved = [[0.0, 15.0], [-10.0, 15.0], [-10.0, 10.0], [-15.0, 10.0], [-15.0, 15.0], [-30.0, 15.0]];
+    let t = tool(0.0);
+    let finish = turn_finish(&t, &cut(), &BAR, &grooved).unwrap();
+    let by_hand = PI * (225.0 - 100.0) * 5.0;
+    assert!(near(finish.left_mm3, by_hand, 1e-6), "{} for {by_hand}", finish.left_mm3);
+    let rough = turn_rough(&t, &cut(), &BAR, &grooved).unwrap();
+    let face = turn_face(&t, &cut(), &BAR).unwrap();
+    let report = turn_simulation(&BAR, &grooved, &[(&face.path, 0.0), (&rough.path, 0.0), (&finish.path, 0.0)]).unwrap();
+    assert!(report.gouge <= 0.01, "{}", report.gouge);
+    assert!(near(report.residual, 5.0, 0.01), "{}", report.residual);
+}
+
+#[test]
+fn facing_takes_the_end_down_to_zero_past_the_centre() {
+    let t = tool(0.8);
+    let face = turn_face(&t, &TurnCut { depth: 0.4, ..cut() }, &BAR).unwrap();
+    let across: Vec<[f64; 2]> = cuts(&face).into_iter().filter(|p| near(p[1], -0.8, 1e-9)).collect();
+    let depths: Vec<f64> = across.iter().map(|p| p[0]).collect();
+    assert_eq!(depths.len(), 3, "{depths:?}");
+    assert!(near(depths[2], 0.0, 1e-9) && near(depths[0], 1.0 - 1.0 / 3.0, 1e-9), "{depths:?}");
+    assert!(turn_face(&t, &cut(), &Bar { face: 0.0, ..BAR }).unwrap().path.moves.len() >= 3, "a face with nothing to take still trues the end");
+}
+
+#[test]
+fn parting_off_goes_down_at_the_back_face() {
+    let part = turn_part(&tool(0.0), &cut(), &BAR, &STEPPED, 3.0).unwrap();
+    assert!(cuts(&part).iter().any(|p| near(p[0], -43.0, 1e-9) && p[1] <= 0.0), "{:?}", cuts(&part));
+    let report = turn_simulation(&BAR, &STEPPED, &[(&part.path, 0.0)]).unwrap();
+    assert_eq!(report.rapids_in_material, 0);
+}
+
+#[test]
+fn the_program_is_written_in_diameters_with_feed_per_turn() {
+    let t = TurnTool { nose: 0.0, feed: 0.15, rpm: 800.0, number: 3 };
+    let finish = turn_finish(&t, &cut(), &BAR, &STEPPED).unwrap();
+    let code = post_turn("Shaft (1)", &[(&t, &finish.path)]).unwrap();
+    for line in ["G21 G18 G40 G99", "T0303", "G97 S800 M3", "M5", "M30"] {
+        assert!(code.lines().any(|l| l.starts_with(line)), "no {line} in\n{code}");
+    }
+    assert!(code.contains("(Shaft 1)"), "{code}");
+    assert!(code.contains("X40 Z-40"), "the 40 mm diameter is written as X40:\n{code}");
+    assert!(code.contains("F0.15"), "{code}");
+    assert!(!code.contains("Y"), "a lathe has no Y:\n{code}");
+}
+
+#[test]
+fn hostile_turning_requests_are_refused_with_a_reason() {
+    let t = tool(0.8);
+    let bad = |r: Result<Turning, CamError>| r.unwrap_err().to_string();
+    assert!(bad(turn_finish(&t, &cut(), &BAR, &[[0.0, 10.0]])).contains("two points"));
+    assert!(bad(turn_finish(&t, &cut(), &BAR, &[[0.0, 10.0], [5.0, 10.0]])).contains("toward the chuck"));
+    assert!(bad(turn_finish(&t, &cut(), &BAR, &[[-5.0, 10.0], [-10.0, 10.0]])).contains("front face"));
+    assert!(bad(turn_finish(&t, &cut(), &BAR, &[[0.0, f64::NAN], [-5.0, 10.0]])).contains("number"));
+    assert!(bad(turn_finish(&t, &cut(), &BAR, &[[0.0, 30.0], [-5.0, 30.0]])).contains("bar"));
+    assert!(bad(turn_finish(&TurnTool { feed: 0.0, ..t }, &cut(), &BAR, &STEPPED)).contains("feed"));
+    assert!(bad(turn_finish(&TurnTool { number: 100, ..t }, &cut(), &BAR, &STEPPED)).contains("1 to 99"));
+    assert!(bad(turn_rough(&t, &TurnCut { depth: 0.001, ..cut() }, &BAR, &STEPPED)).contains("passes"));
+    assert!(bad(turn_rough(&t, &TurnCut { allowance: -1.0, ..cut() }, &BAR, &STEPPED)).contains("allowance"));
+    assert!(bad(turn_part(&t, &cut(), &BAR, &STEPPED, 0.0)).contains("width"));
+}
+
+#[test]
+fn a_long_taper_and_a_curve_stay_on_the_drawing() {
+    // A taper, then a quarter round of 10 mm up to 30 mm, on a part 400 mm long.
+    let mut profile = vec![[0.0, 10.0], [-300.0, 20.0]];
+    profile.extend((1..=32).map(|i| {
+        let a = f64::from(i) * PI / 64.0;
+        [-300.0 - 10.0 * a.sin(), 30.0 - 10.0 * a.cos()]
+    }));
+    profile.push([-400.0, 30.0]);
+    let bar = Bar { diameter: 70.0, face: 0.0 };
+    let t = tool(0.4);
+    let finish = turn_finish(&t, &cut(), &bar, &profile).unwrap();
+    // Straight stretches are single moves.
+    assert!(finish.path.moves.len() < 600, "{} moves", finish.path.moves.len());
+    let rough = turn_rough(&t, &cut(), &bar, &profile).unwrap();
+    let report = turn_simulation(&bar, &profile, &[(&rough.path, t.nose), (&finish.path, t.nose)]).unwrap();
+    assert!(report.gouge <= 0.01, "{}", report.gouge);
+    assert!(report.residual <= 0.1, "{}", report.residual);
+    assert_eq!(report.rapids_in_material, 0);
+}
+
+#[test]
+fn a_drawn_half_section_gives_its_outer_profile() {
+    // Drawn from x 100 to 140 above the axis, with a 5 mm bore that does not count.
+    let ring = [[100.0, 5.0], [140.0, 5.0], [140.0, 10.0], [120.0, 10.0], [120.0, 20.0], [100.0, 20.0]];
+    assert_eq!(turn_outline(&ring).unwrap(), vec![[0.0, 10.0], [-20.0, 10.0], [-20.0, 20.0], [-40.0, 20.0]]);
+    // The same drawn the other way round.
+    let mut back = ring;
+    back.reverse();
+    assert_eq!(turn_outline(&back).unwrap(), turn_outline(&ring).unwrap());
+    assert!(turn_outline(&[[0.0, -1.0], [10.0, 5.0], [0.0, 5.0]]).unwrap_err().to_string().contains("above the axis"));
+    assert!(turn_outline(&[[0.0, 1.0], [0.0, 5.0]]).is_err());
+    assert!(turn_outline(&[]).is_err());
+}
