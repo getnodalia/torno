@@ -299,9 +299,6 @@ impl Draft {
     /// Put the loop that goes round the face the right way first. `false` when all go the way of holes.
     fn outer_first(&mut self, f: usize) -> Res<bool> {
         let face = self.face(f)?;
-        if matches!(face.surface, Surface::Nurbs(_)) {
-            return if face.loops.is_empty() { Err("a face without a boundary on a spline surface".into()) } else { Ok(true) };
-        }
         let mut outer = Vec::new();
         for (l, uses) in face.loops.iter().enumerate() {
             let points: Vec<Point3> = self.run(uses)?.into_iter().map(|p| p.0).collect();
@@ -316,7 +313,11 @@ impl Draft {
         {
             face.loops.swap(0, l);
         }
-        let closed = matches!(self.face(f)?.surface, Surface::Sphere(_) | Surface::Torus(_));
+        let closed = match &self.face(f)?.surface {
+            Surface::Sphere(_) | Surface::Torus(_) => true,
+            Surface::Nurbs(s) => s.poles_v().len() == 2 || matches!(s.periods(), (Some(_), Some(_))),
+            _ => false,
+        };
         Ok(!outer.is_empty() || (!closed && !self.face(f)?.loops.is_empty()))
     }
 
@@ -736,6 +737,15 @@ fn named(message: &str, ids: &HashMap<usize, u64>) -> String {
 /// increasing order.
 fn seam(surface: &Surface, k: usize, c: f64, from: f64, by: f64) -> Res<(Curve, f64, f64)> {
     let (a, b) = (from.min(from + by), from.max(from + by));
+    if let Surface::Nurbs(s) = surface {
+        let (lo, hi) = if k == 0 { s.domain_v() } else { s.domain_u() };
+        // The search for its ends is good to a rounding.
+        let slack = 1.0e-9 * (hi - lo);
+        if !(a >= lo - slack && b <= hi + slack) {
+            return Err("a seam over the start of a closed spline surface".into());
+        }
+        return brep(s.line(k, c)).map(|n| (Curve::Nurbs(n), a.max(lo), b.min(hi)));
+    }
     let frame = surface.frame().ok_or("a seam on a surface without an axis")?;
     let radial = frame.x * c.cos() + frame.y * c.sin();
     let straight = |scale: f64| {

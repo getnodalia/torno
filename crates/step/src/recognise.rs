@@ -233,7 +233,7 @@ fn meridian(c: &NurbsCurve, frame: &Frame, at: Point3, fit: f64) -> Res<Surface>
     brep(Revolution::new(*frame, section)).map(|r| Surface::Revolution(Arc::new(r)))
 }
 
-/// A spline surface as the simplest surface it is within `fit`, the /// closest first: a coarser fit is only tried when a finer one finds nothing.
+/// A spline surface as the simplest surface it is within `fit`, the closest first: a coarser fit is only tried when a finer one finds nothing.
 pub fn spline(s: NurbsSurface, fit: f64) -> Oriented {
     let at = |fit: f64| flat(&s, fit).or_else(|| turned(&s, fit)).or_else(|| along_a_line(&s, fit)).or_else(|| between_two(&s, fit));
     let mut tried = fit.min(FINEST);
@@ -242,7 +242,11 @@ pub fn spline(s: NurbsSurface, fit: f64) -> Oriented {
         tried = (10.0 * tried).min(fit);
         found = at(tried);
     }
-    found.unwrap_or_else(|| Oriented { surface: Surface::Nurbs(Box::new(s)), flipped: false })
+    found.unwrap_or_else(|| {
+        // The kernel's poles are ends of `v`.
+        let turned = !s.poles_u().is_empty() && s.poles_v().is_empty();
+        Oriented { surface: Surface::Nurbs(Box::new(if turned { s.transposed() } else { s })), flipped: turned }
+    })
 }
 
 /// Points of the surface on a grid, with the normal there.
