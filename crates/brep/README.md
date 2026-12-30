@@ -48,6 +48,9 @@ truck.
 | `moved` | A solid moved, turned or mirrored: every entity keeps its id and every edge its parameters |
 | `fillet` | Rolling-ball rounds of straight edges between planes and of circles and arcs between planes, cylinders and cones, along chains of tangent edges, with mitres and balls in corners; a radius that changes evenly along one straight edge |
 | `chamfer` | Chamfers of straight edges between planes and of circles between planes, cylinders and cones, with mitres where chosen edges meet |
+| `offset` | Faces of a solid moved along their normals (planes, cylinders, cones, spheres, tori), the faces around them stretched or cut to meet them; rounds that shrink to nothing leave a sharp edge |
+| `shell` | A solid made hollow with a wall of one thickness, inside or outside it, open at chosen faces or closed |
+| `clash` (internal) | Whether two faces that share no edge meet: edges against faces, whole curves of intersection, and meshes where there is no closed form |
 | `pattern` | Rectangular and circular patterns and mirrored features: copies of a body, or a tool applied in each place |
 | `trim`, `imprint` | A curve trimmed to a face; a curve imprinted on a face |
 
@@ -109,7 +112,7 @@ near it, whole tubes, and faces made of revolved splines or twisted lines are re
 ## What is verified, and how
 
 Every number below comes from a test in this crate that was run (`cargo test -p nodalia-brep`:
-277 tests: 108 unit tests, 15 in `tests/fillet.rs`, 7 in `tests/nurbs.rs`, 12 in `tests/spline.rs`, 6 in `tests/chamfer.rs`, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 7 in `tests/pattern.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 11 in `tests/taper.rs`, 6 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
+287 tests: 108 unit tests, 15 in `tests/fillet.rs`, 7 in `tests/nurbs.rs`, 12 in `tests/spline.rs`, 6 in `tests/chamfer.rs`, 8 in `tests/check.rs`, 11 in `tests/edit.rs`, 31 in `tests/boolean.rs`, 1 in `tests/ladder.rs`, 6 in `tests/imprint.rs`, 13 in `tests/intersect.rs`, 7 in `tests/pattern.rs`, 13 in `tests/primitives.rs`, 9 in `tests/revolve.rs`, 10 in `tests/shell.rs`, 11 in `tests/taper.rs`, 6 in `tests/tessellate.rs`, 13 in `tests/trim.rs`,
 all passing at the last run). "Verified" means: agrees with the stated reference within the stated
 tolerance on the cases tested. It does not mean proved.
 
@@ -149,6 +152,7 @@ tolerance on the cases tested. It does not mean proved.
 | Patterns | places against closed forms; a tool that overlaps, touches or misses its next copy, cut and joined five times along a bar | volume `1e-8 mm³`, faces exact |
 | Chamfers (`tests/chamfer.rs`) | the area of an offset outline is a square function of the offset: five outlines, three with inner corners, chamfered all round as a prism (two frames, three kinds of size) and as a pocket at its mouth, its floor and both; one edge of 60 random tetrahedra with two random distances against determinants; rims, mouths and roots on cylinders by Pappus. All `validate`-clean with watertight meshes. Sizes that use up a face, run into a hole, overlap, cut through the part or are no numbers are errors | volume `1e-9` relative, face counts exact |
 | Rounds (`tests/fillet.rs`) | the area of an offset outline integrated over the depth of the round: four outlines, two with inner corners, rounded all round as a prism, along their upright edges at any angle, and as a pocket at its mouth and floor; prisms and 60 random tetrahedra with every edge rounded by Steiner's formula (tetrahedra with a corner that leans over too far are refused), and an inner corner; one edge of 80 random tetrahedra, whose rounds end at slanted planes; rims of cylinders and cones, and the foot, top, mouth and floor of bosses and holes by Pappus; chains round a box with rounded corners; two rounds one after the other; a changing radius against the section of its cone by quadrature; rounded rims cut by planes and a bore. All `validate`-clean with watertight meshes. Sizes that do not fit, that overlap or are no numbers are errors | volume `1e-9` relative (tetrahedra `1e-8`, changing radius `1e-6` of what is removed), face counts exact |
+| Offset faces and shells (`tests/shell.rs`) | closed forms: prisms with a hole, prisms of splines with their caps moved, solids of revolution, rounds that shrink, go, or grow until their torus reaches its axis (Pappus), random tetrahedra moved in and out about their inscribed ball. Random plates with a hole: a wall is built where the room left says it fits and refused where it does not. Refused with an error: walls in which only faces without a common edge would meet (a blind hole over the bottom, two pockets, a ball under the top, two rounded pins), nothing left, a void that would end up outside, and hostile arguments | volumes relative, tolerance per test |
 | Surface/surface intersection (analytic pairs) | every returned curve sampled and projected on both surfaces with `Surface::closest_point`; radii and semi-axes against closed forms (cylinder cut at 45° has semi-axes `r√2` and `r`); a seeded random sweep of 600 placements | every sample within `1e-9`; classification (empty, point, tangent, coincident) checked at the exact thresholds |
 | Tessellation is watertight | `Mesh::check`: every directed edge has its opposite, none repeats | every tested solid: box, plate with round and square holes, cylinder, cone, inverted cone, frustum, sphere, torus |
 | Tessellation volume and area | the exact values above | within `1.5 · chord / radius` relative (`3.0` for sphere and torus); measured about `4e-3` at chord `1e-2` on a sphere of radius 1 |
@@ -156,8 +160,8 @@ tolerance on the cases tested. It does not mean proved.
 
 ## Scoreboard: Torno's kernel ladder
 
-`tests/ladder.rs` builds tiers 01 to 05, 07, 08 and 10 of [the kernel ladder](../../docs/kernel-ladder.md) with this
-crate alone and grades them as the ladder does. The current kernel passes all 107; this crate passes 97:
+`tests/ladder.rs` builds tiers 01 to 05 and 07 to 10 of [the kernel ladder](../../docs/kernel-ladder.md) with this
+crate alone and grades them as the ladder does. The current kernel passes all 122; this crate passes 111:
 
 - 01-primitives: all six (box, cylinder, cone, frustum, sphere, torus).
 - 02-booleans: all 25, among them tangent cylinders and gaps and overlaps of `1e-6 mm`.
@@ -170,9 +174,10 @@ crate alone and grades them as the ladder does. The current kernel passes all 10
   round; 013, a corner set back; 015 and 019, corners with continuous curvature; 021, a round that tapers off where two others become
   tangent.
 - 08-chamfers: all 8.
-- 10-patterns-and-mirrors: 7 of 8. Missing: 008, vents in a part that has been rounded and shelled.
+- 09-shells-and-offsets: 14 of 15. Missing: 011, the shell of a part with a Bézier side, which needs the offset of a spline.
+- 10-patterns-and-mirrors: 7 of 8. Missing: 008, vents in the shell of 09-011.
 
-107 cases are few: they say that these cases work and not that booleans are finished.
+122 cases are few: they say that these cases work and not that booleans are finished.
 
 The test's list of passing cases only grows.
 
@@ -198,7 +203,13 @@ The test's list of passing cases only grows.
   where other surfaces meet (a hole into a round bar, a plane along a cylinder, ellipses), three rounds with different radii or bends in one
   corner, or in one that leans over so far that the ball never gets level with it, rounds that overlap without meeting, ends at round faces, and a changing radius anywhere but on one straight edge between
   corners. No corners set back or with continuous curvature. Each chain and each corner is one boolean.
-- **No shells, drafts of existing faces, offsets, sweeps along a curve, sheet metal, threads.**
+- **Offsets and shells** move planes, cylinders, cones, spheres and tori. Refused: faces on splines, revolved splines and
+  ruled surfaces that move; edges after the move that have no closed form; anything that changes how the faces are joined, but for rounds
+  that shrink to nothing (a wall that closes a hole or uses up an edge is an error, not a simpler cavity); rounds beside which other edges end
+  on both sides; parts of several solids or with a void (shells). Openings that touch each other or are not planar are cut by a
+  boolean, with its limits. Where the surfaces of two faces far from each other have no closed-form intersection (tori), that they keep apart is
+  measured on meshes, and faces that come close are refused. One thickness for the whole wall.
+- **No drafts of existing faces, sweeps along a curve, sheet metal, threads.**
 - **Chamfers** only of straight edges between planes that end where exactly three planar faces meet, and of whole circles between
   planes, cylinders and cones. Refused: arcs (so any edge of a rounded outline), edges that end at a round face or where more than three edges
   meet, two cones (the rim of a cone), a convex and a concave edge that meet, different depths at an inner corner, and a distance that does not leave

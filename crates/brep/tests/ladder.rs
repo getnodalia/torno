@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 05, 07, 08 and 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 05 and 07 to 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -18,8 +18,10 @@ use nodalia_brep::boolean::{BooleanOp, boolean};
 use nodalia_brep::chamfer::{Setback, chamfer};
 use nodalia_brep::fillet::{fillet, fillet_variable, tangent_chain};
 use nodalia_brep::nurbs::NurbsCurve;
+use nodalia_brep::offset::offset_faces;
 use nodalia_brep::pattern::{self, Row};
 use nodalia_brep::profile::{Profile, Profile2, Seg};
+use nodalia_brep::shell::{Wall, shell};
 use nodalia_brep::topology::{Brep, EdgeId, FaceId};
 use nodalia_brep::{BrepError, Frame, Tolerance, Transform, Vec2, Vec3, build, mass, tessellate};
 use std::f64::consts::{PI, TAU};
@@ -117,6 +119,20 @@ const PASSING: &[&str] = &[
     "08-chamfers/006-curved-edge-2",
     "08-chamfers/007-chamfer-then-fillets",
     "08-chamfers/008-part-chamfers",
+    "09-shells-and-offsets/001-box-open-top-t2",
+    "09-shells-and-offsets/002-cylinder-open-top-t1",
+    "09-shells-and-offsets/003-tube-two-open-faces",
+    "09-shells-and-offsets/004-thin-wall-0.2",
+    "09-shells-and-offsets/005-shell-rounds-r5-t2",
+    "09-shells-and-offsets/006-shell-rounds-r1-thinner-than-t2",
+    "09-shells-and-offsets/007-offset-top-face-5",
+    "09-shells-and-offsets/008-offset-cylinder-wall-2",
+    "09-shells-and-offsets/009-shell-outside-t2",
+    "09-shells-and-offsets/010-shell-under-rounded-top",
+    "09-shells-and-offsets/012-closed-shell-sealed-void",
+    "09-shells-and-offsets/013-dome-shelled-from-base",
+    "09-shells-and-offsets/014-drafted-box-with-rounds-shelled",
+    "09-shells-and-offsets/015-shelled-dome-ring-joined-back",
     "10-patterns-and-mirrors/001-rect-pattern-holes",
     "10-patterns-and-mirrors/002-circular-pattern-holes",
     "10-patterns-and-mirrors/003-overlapping-pattern-leaves-core",
@@ -136,16 +152,31 @@ struct Expect {
     /// The case's own relative tolerance on volume and area, where it has one.
     rel: f64,
     area: Option<f64>,
+    shells: Option<usize>,
     faces: Option<usize>,
     edges: Option<usize>,
     vertices: Option<usize>,
     bbox: Option<([f64; 3], [f64; 3])>,
+    /// Of all bodies together, within the relative tolerance of the diagonal of the bounding box.
+    centroid: Option<[f64; 3]>,
     /// What the refusal of the last step has to say, where the right answer is one.
     refused: Option<&'static str>,
 }
 
 const fn e(bodies: usize, volume: f64) -> Expect {
-    Expect { bodies, volume: Some(volume), rel: 1.0e-3, area: None, faces: None, edges: None, vertices: None, bbox: None, refused: None }
+    Expect {
+        bodies,
+        volume: Some(volume),
+        rel: 1.0e-3,
+        area: None,
+        shells: None,
+        faces: None,
+        edges: None,
+        vertices: None,
+        bbox: None,
+        centroid: None,
+        refused: None,
+    }
 }
 
 /// A case without a volume to compare with.
@@ -167,6 +198,10 @@ impl Expect {
         self.rel = rel;
         self
     }
+    fn shells(mut self, s: usize) -> Self {
+        self.shells = Some(s);
+        self
+    }
     fn faces(mut self, f: usize) -> Self {
         self.faces = Some(f);
         self
@@ -177,6 +212,10 @@ impl Expect {
     }
     fn counts(mut self, f: usize, edges: usize, v: usize) -> Self {
         (self.faces, self.edges, self.vertices) = (Some(f), Some(edges), Some(v));
+        self
+    }
+    fn centroid(mut self, at: [f64; 3]) -> Self {
+        self.centroid = Some(at);
         self
     }
     fn bbox(mut self, min: [f64; 3], max: [f64; 3]) -> Self {
@@ -405,9 +444,29 @@ fn chamfered(part: &Brep, points: &[[f64; 3]], setback: Setback) -> Result<Brep,
 
 /// The top face of the stock, which the first distance of a chamfer is measured on.
 fn top(stock: &Brep) -> Result<FaceId, BrepError> {
-    let middle = Vec3::new(30.0, 20.0, 20.0);
-    let on = |f: &FaceId| stock.face(*f).is_ok_and(|f| f.surface.closest_point(middle).is_ok_and(|q| q.distance < 1.0e-6));
-    stock.face_ids().find(on).ok_or_else(|| BrepError::Invalid("no top face".into()))
+    face_at(stock, [30.0, 20.0, 20.0])
+}
+
+/// The face whose surface passes through a point, as a recipe picks it.
+fn face_at(part: &Brep, p: [f64; 3]) -> Result<FaceId, BrepError> {
+    let p = Vec3::from_array(p);
+    let on = |f: &FaceId| part.face(*f).is_ok_and(|f| f.surface.closest_point(p).is_ok_and(|q| q.distance < 1.0e-6));
+    part.face_ids().find(on).ok_or_else(|| BrepError::Invalid(format!("no face at {p:?}")))
+}
+
+/// `part` made hollow with this thickness and open at the faces through these points.
+fn hollow(part: &Brep, open: &[[f64; 3]], thickness: f64) -> Result<Brep, BrepError> {
+    let open = open.iter().map(|&p| face_at(part, p)).collect::<Result<Vec<_>, _>>()?;
+    shell(part, &open, thickness, Wall::Inside, &tol())
+}
+
+/// Half a ball of radius 20 on the XY plane, shelled 2 mm from its base.
+fn dome() -> Result<Brep, BrepError> {
+    let quarter = Profile2 {
+        start: Vec2::ZERO,
+        segs: vec![Seg::Line { to: Vec2::new(20.0, 0.0) }, Seg::Arc { center: Vec2::ZERO, sweep: PI / 2.0 }, Seg::Line { to: Vec2::ZERO }],
+    };
+    hollow(&build::revolve(&quarter, &Frame::WORLD, &tol())?, &[[0.0; 3]], 2.0)
 }
 
 /// The mirror image in the plane x = 30.
@@ -481,6 +540,12 @@ fn part_rounds() -> Result<Brep, BrepError> {
     let part = rounded(&holed()?, &[[0.0, 0.0, 10.0], [60.0, 0.0, 10.0]], 5.0, true)?;
     let part = rounded(&part, &[[30.0, 30.0, 35.0]], 3.0, true)?;
     rounded(&part, &[[23.0, 15.0, 20.0]], 1.0, true)
+}
+
+/// [`part_rounds`] with a chamfer on its boss and one on the back of its lug.
+fn part_chamfers() -> Result<Brep, BrepError> {
+    let part = chamfered(&part_rounds()?, &[[23.0, 15.0, 30.0]], Setback::Equal(1.0))?;
+    chamfered(&part, &[[30.0, 40.0, 35.0]], Setback::Equal(2.0))
 }
 
 fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
@@ -786,9 +851,64 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
                 one(rounded(&part, &[[0.0, 0.0, 5.0], [60.0, 0.0, 5.0]], 2.0, true))
             },
         ),
-        ("08-chamfers/008-part-chamfers", e(1, 53_006.936_547_015).faces(26), || {
-            let part = chamfered(&part_rounds()?, &[[23.0, 15.0, 30.0]], Setback::Equal(1.0))?;
-            one(chamfered(&part, &[[30.0, 40.0, 35.0]], Setback::Equal(2.0)))
+        ("08-chamfers/008-part-chamfers", e(1, 53_006.936_547_015).faces(26), || one(part_chamfers())),
+        ("09-shells-and-offsets/001-box-open-top-t2", e(1, 11712.0).faces(11), || one(hollow(&stock()?, &[[30.0, 20.0, 20.0]], 2.0))),
+        ("09-shells-and-offsets/002-cylinder-open-top-t1", e(1, 2_045.176_817_487).faces(5), || {
+            one(hollow(&cyl([0.0; 3], 10.0, 30.0)?, &[[0.0, 0.0, 30.0]], 1.0))
+        }),
+        ("09-shells-and-offsets/003-tube-two-open-faces", e(1, 7680.0).faces(10), || {
+            one(hollow(&stock()?, &[[30.0, 20.0, 20.0], [30.0, 20.0, 0.0]], 2.0))
+        }),
+        ("09-shells-and-offsets/004-thin-wall-0.2", e(1, 1_268.832).faces(11), || one(hollow(&stock()?, &[[30.0, 20.0, 20.0]], 0.2))),
+        ("09-shells-and-offsets/005-shell-rounds-r5-t2", e(1, 11_421.858_316_913).faces(19), || {
+            one(hollow(&round_corners()?, &[[30.0, 20.0, 20.0]], 2.0))
+        }),
+        ("09-shells-and-offsets/006-shell-rounds-r1-thinner-than-t2", e(1, 11_694.831_853_072).faces(15), || {
+            let corners = [[0.0, 0.0, 10.0], [60.0, 0.0, 10.0], [60.0, 40.0, 10.0], [0.0, 40.0, 10.0]];
+            one(hollow(&rounded(&stock()?, &corners, 1.0, true)?, &[[30.0, 20.0, 20.0]], 2.0))
+        }),
+        ("09-shells-and-offsets/007-offset-top-face-5", e(1, 60000.0).faces(6), || {
+            let part = stock()?;
+            one(offset_faces(&part, &[(top(&part)?, 5.0)], &tol()))
+        }),
+        ("09-shells-and-offsets/008-offset-cylinder-wall-2", e(1, 9_047.786_842_339).faces(3), || {
+            let part = cyl([0.0; 3], 10.0, 20.0)?;
+            one(offset_faces(&part, &[(face_at(&part, [10.0, 0.0, 10.0])?, 2.0)], &tol()))
+        }),
+        ("09-shells-and-offsets/009-shell-outside-t2", e(1, 13952.0).faces(11), || {
+            let part = stock()?;
+            one(shell(&part, &[top(&part)?], 2.0, Wall::Outside, &tol()))
+        }),
+        (
+            "09-shells-and-offsets/010-shell-under-rounded-top",
+            e(1, 11_375.173_947_397).counts(19, 40, 24).rel(1.0e-5).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            || {
+                let edges = [[30.0, 0.0, 20.0], [60.0, 20.0, 20.0], [30.0, 40.0, 20.0], [0.0, 20.0, 20.0]];
+                one(hollow(&rounded(&stock()?, &edges, 3.0, true)?, &[[30.0, 20.0, 0.0]], 2.0))
+            },
+        ),
+        ("09-shells-and-offsets/011-part-shell", e(1, 15_397.712_974_981).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
+            one(hollow(&part_chamfers()?, &[[30.0, 20.0, 0.0]], 1.5))
+        }),
+        ("09-shells-and-offsets/012-closed-shell-sealed-void", e(1, 15744.0).faces(12).shells(2), || one(hollow(&stock()?, &[], 2.0))),
+        ("09-shells-and-offsets/013-dome-shelled-from-base", e(1, 4_540.648_581_988).faces(3), || one(dome())),
+        (
+            "09-shells-and-offsets/014-drafted-box-with-rounds-shelled",
+            e(1, 47_497.554_428_404)
+                .counts(19, 48, 32)
+                .rel(1.0e-5)
+                .centroid([0.0, 0.0, 12.820_492_322_003_297])
+                .bbox([-60.0, -40.0, 0.0], [60.0, 40.0, 40.0]),
+            || {
+                let base = Profile::new(Profile2::rectangle(-60.0, -40.0, 60.0, 40.0)?);
+                let part = build::extrude_tapered(&base, &Frame::WORLD, 40.0, (-5f64).to_radians(), &tol())?;
+                let (x, y) = (58.250_226_729_481_52, 38.250_226_729_481_52);
+                let part = rounded(&part, &[[x, y, 20.0], [x, -y, 20.0], [-x, y, 20.0], [-x, -y, 20.0]], 4.0, true)?;
+                one(hollow(&part, &[[0.0, 0.0, 40.0]], 2.0))
+            },
+        ),
+        ("09-shells-and-offsets/015-shelled-dome-ring-joined-back", e(1, 5_540.611_995_642), || {
+            one(join(&dome()?, &build::extrude(&ring(20.0, 18.0)?, &Frame::WORLD, 10.0, &tol())?))
         }),
         ("10-patterns-and-mirrors/001-rect-pattern-holes", e(1, 22_821.902_754_904).faces(12), || {
             let rows =
@@ -817,15 +937,16 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
             pattern::copies(&cyl([0.0; 3], 3.0, 10.0)?, &pattern::rectangular(Row { direction: Vec3::X, count: 4, spacing: 10.0 }, None)?)
         }),
         ("10-patterns-and-mirrors/008-part-vents", e(1, 15_355.301_474_157).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
-            Err(BrepError::Unsupported("the shell of a part with fillets that the vents are cut in".into()))
+            let part = hollow(&part_chamfers()?, &[[30.0, 20.0, 0.0]], 1.5)?;
+            cut_each(&part, &cyl([30.0, 24.0, 18.0], 1.5, 3.0)?, pattern::rectangular(Row { direction: Vec3::X, count: 4, spacing: 5.0 }, None))
         }),
     ]
 }
 
 /// Why a case fails, or nothing when it passes.
 fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
-    let (mut solids, mut faces, mut edges, mut vertices) = (0, 0, 0, 0);
-    let (mut volume, mut area) = (0.0, 0.0);
+    let (mut solids, mut shells, mut faces, mut edges, mut vertices) = (0, 0, 0, 0, 0);
+    let (mut volume, mut area, mut moment) = (0.0, 0.0, Vec3::ZERO);
     let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for body in bodies {
         let report = body.validate(&tol());
@@ -833,6 +954,7 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
             return Err(format!("invalid: {report:?}"));
         }
         solids += body.solid_count();
+        shells += body.shell_count();
         faces += body.face_ids().count();
         edges += body.edge_ids().count();
         vertices += body.vertex_ids().count();
@@ -840,6 +962,7 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
             let p = mass::solid_properties(body, solid).map_err(|x| x.to_string())?;
             volume += p.volume;
             area += p.area;
+            moment += p.centroid * p.volume;
         }
         let mesh = tessellate::tessellate(body, 0.01).map_err(|x| x.to_string())?;
         if !mesh.check().is_watertight() {
@@ -867,7 +990,9 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
     {
         return Err(format!("area {area}, want {a}"));
     }
-    for (got, want, what) in [(faces, want.faces, "faces"), (edges, want.edges, "edges"), (vertices, want.vertices, "vertices")] {
+    for (got, want, what) in
+        [(shells, want.shells, "shells"), (faces, want.faces, "faces"), (edges, want.edges, "edges"), (vertices, want.vertices, "vertices")]
+    {
         if let Some(w) = want
             && got != w
         {
@@ -878,6 +1003,11 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
         let diagonal = (0..3).map(|i| (hi[i] - lo[i]).powi(2)).sum::<f64>().sqrt();
         if (0..3).any(|i| (min[i] - lo[i]).abs() > 1.0e-3 * diagonal || (max[i] - hi[i]).abs() > 1.0e-3 * diagonal) {
             return Err(format!("bounding box {min:?} to {max:?}"));
+        }
+        if let Some(c) = want.centroid
+            && (moment / volume).distance(Vec3::from_array(c)) > rel * diagonal
+        {
+            return Err(format!("centre of mass {:?}, want {c:?}", moment / volume));
         }
     }
     Ok(())
