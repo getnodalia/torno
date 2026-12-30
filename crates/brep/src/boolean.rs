@@ -50,6 +50,8 @@
 //!   direction and another spline are refused unless they are proved to keep apart from it.
 //! * Faces on a torus that do not go all the way round its tube, which rounds of circles make, meet surfaces about the torus's axis
 //!   and planes through it. Anything else near them is refused, and so are whole tubes.
+//! * A thread ([`crate::thread`]) is put aside before the operation and put back after it ([`aside`]). So it must be out of the box of
+//!   the other operand, together with every face that its groove cuts, and end in one or two circles.
 //! * Faces on revolved splines, ruled surfaces and general NURBS surfaces are refused.
 //! * An operand that does not pass [`Brep::validate`] is refused. A result of this function has passed it and is not
 //!   checked again, unless it was changed or the tolerance is another.
@@ -67,6 +69,7 @@ use crate::topology::{Brep, Edge};
 
 mod apart;
 mod arcs;
+mod aside;
 mod assemble;
 mod cells;
 mod index;
@@ -107,14 +110,42 @@ impl BooleanOp {
 
 /// Whether two solids have any volume in common.
 pub(crate) fn share_volume(a: &Brep, b: &Brep, tol: &Tolerance) -> Result<bool> {
+    // Threads are clear of the other operand, so they do not matter.
+    let aside = aside::Aside::of(a, b, tol)?;
+    let (a, b) = aside.as_ref().map_or((a, b), |x| (x.first(), x.second()));
+    Ok(!is_empty(a, b, BooleanOp::Intersection, tol)?)
+}
+
+/// Whether all of `a`, which has no thread, is within `b`.
+pub(crate) fn within(a: &Brep, b: &Brep, tol: &Tolerance) -> Result<bool> {
+    let aside = aside::Aside::of(a, b, tol)?;
+    let (a, b) = aside.as_ref().map_or((a, b), |x| (x.first(), x.second()));
+    is_empty(a, b, BooleanOp::Difference, tol)
+}
+
+fn is_empty(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<bool> {
     let mut scene = scene::Scene::read(a, b, tol)?;
     let (arcs, layouts) = arcs::intersect_operands(&mut scene)?;
-    Ok(!cells::select(&scene, &arcs, &layouts, BooleanOp::Intersection)?.0.is_empty())
+    Ok(cells::select(&scene, &arcs, &layouts, op)?.0.is_empty())
 }
 
 /// `a op b`, as one B-rep holding every solid of the result. See the [module
 /// documentation](self) for how it works and what is refused.
 pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<Brep> {
+    if let Some(aside) = aside::Aside::of(a, b, tol)? {
+        let mut out = aside.put_back(plain(aside.first(), aside.second(), op, tol)?, op)?;
+        let report = out.validate(tol);
+        if !report.is_valid() {
+            return Err(BrepError::topology(format!("the boolean result with its threads put back is not a valid solid:\n{report}")));
+        }
+        out.mark_valid(tol);
+        return Ok(out);
+    }
+    plain(a, b, op, tol)
+}
+
+/// [`boolean`] of operands without threads.
+fn plain(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<Brep> {
     let mut scene = scene::Scene::read(a, b, tol)?;
     let (arcs, layouts) = arcs::intersect_operands(&mut scene)?;
     let (faces, uses) = cells::select(&scene, &arcs, &layouts, op)?;

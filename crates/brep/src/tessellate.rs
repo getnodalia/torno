@@ -21,8 +21,8 @@
 //! [`Mesh::check`]); the chord tolerance bounds the deviation of *edge* samples, and the interior
 //! grid uses a spacing a safe fraction of it. The tests measure the deviation of triangle
 //! interiors against the true surfaces and the volume and area against the exact values; the
-//! deviation is not a proved bound for every trimmed face. Faces on NURBS surfaces are refused
-//! ([`BrepError::Unsupported`]).
+//! deviation is not a proved bound for every trimmed face. The grid of a face on a NURBS surface is even in its parameters, so one
+//! whose points are bunched up can need more points than are allowed, which is an error.
 
 use crate::cdt::Cdt;
 use crate::error::{BrepError, Result};
@@ -130,7 +130,7 @@ struct Metric {
     hv: f64,
 }
 
-fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Result<Metric> {
+fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Metric {
     let step = |r: f64| angle_step(chord * GRID_SAFETY, r);
     let span_v = (hi.y - lo.y).max(0.0);
     // Rows of a surface that is straight in `v`: cells about as tall as they are wide.
@@ -139,7 +139,7 @@ fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Result<Metric> {
         let rows = ((span_v * length_per_v) / cell).ceil().clamp(1.0, 1.0e6);
         span_v.max(1.0e-12) / rows
     };
-    Ok(match surface {
+    match surface {
         Surface::Plane(_) => Metric { sx: 1.0, sy: 1.0, hu: None, hv: 1.0 },
         Surface::Cylinder(c) => {
             let hu = step(c.radius);
@@ -162,6 +162,15 @@ fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Result<Metric> {
             let (hu, hv) = (step(t.major + t.minor) * TORUS_SHRINK, step(t.minor) * TORUS_SHRINK);
             Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
         }
+        Surface::Helicoid(s) => {
+            // Straight along `v` and twisted: the middle of a cell is off its diagonal by a quarter of `hu · hv` times the
+            // outward part of the line, besides the arc that `hu` cuts off.
+            let reach = |p: Vec2| (s.point(p.x, p.y) - s.frame.origin).cross(s.frame.z).norm();
+            let widest = [lo, hi, Vec2::new(lo.x, hi.y), Vec2::new(hi.x, lo.y)].into_iter().map(reach).fold(1.0e-9, f64::max);
+            let hu = step(widest) * TORUS_SHRINK;
+            let hv = straight(widest, hu, 1.0).min((2.0 * chord * GRID_SAFETY / (hu * s.line.x.abs()).max(1.0e-12)).max(1.0e-6));
+            Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
+        }
         Surface::Extrusion(e) => {
             let hu = e.base.step(chord * GRID_SAFETY);
             let hv = straight(e.base.speed(), hu, 1.0);
@@ -175,8 +184,11 @@ fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Result<Metric> {
             let h = r.steps(chord * GRID_SAFETY);
             Metric { sx: 1.0 / h.x, sy: 1.0 / h.y, hu: Some(h.x), hv: h.y }
         }
-        Surface::Nurbs(_) => return Err(BrepError::Unsupported("tessellation of faces on NURBS surfaces".into())),
-    })
+        Surface::Nurbs(n) => {
+            let h = n.steps(chord * GRID_SAFETY) * TORUS_SHRINK;
+            Metric { sx: 1.0 / h.x, sy: 1.0 / h.y, hu: Some(h.x), hv: h.y }
+        }
+    }
 }
 
 struct PolyPt {
@@ -373,7 +385,7 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
     }
     // A rough extent to choose the metric (closure detours extend it to the pole).
     let (lo, hi) = extent(raw.iter().flat_map(|(uv, _)| uv.polygon()));
-    let m = metric(surface, ctx.chord, lo, hi)?;
+    let m = metric(surface, ctx.chord, lo, hi);
     let mut polys: Vec<Vec<PolyPt>> = Vec::new();
     for (uv, gids) in &raw {
         let hu = m.hu.unwrap_or(FRAC_PI_4);

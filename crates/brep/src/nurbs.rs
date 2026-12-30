@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 pub mod bezier;
 mod make;
+pub mod patch;
 
 use bezier::Bezier;
 
@@ -316,6 +317,7 @@ pub struct NurbsSurface {
     weights: Vec<f64>,
     domain_u: (f64, f64),
     domain_v: (f64, f64),
+    known: patch::Known,
 }
 
 impl NurbsSurface {
@@ -340,7 +342,7 @@ impl NurbsSurface {
         if points.iter().any(|p| !p.is_finite()) {
             return Err(BrepError::non_finite("NURBS surface: control point"));
         }
-        Ok(NurbsSurface { degree_u, degree_v, knots_u, knots_v, nu, nv, points, weights, domain_u, domain_v })
+        Ok(NurbsSurface { degree_u, degree_v, knots_u, knots_v, nu, nv, points, weights, domain_u, domain_v, known: patch::Known::default() })
     }
 
     /// The surface in another place, with the same parameters.
@@ -349,7 +351,7 @@ impl NurbsSurface {
         if points.iter().any(|p| !p.is_finite()) {
             return Err(BrepError::non_finite("NURBS surface: control point"));
         }
-        Ok(NurbsSurface { points, ..self.clone() })
+        Ok(NurbsSurface { points, known: patch::Known::default(), ..self.clone() })
     }
 
     pub fn domain_u(&self) -> (f64, f64) {
@@ -366,7 +368,7 @@ impl NurbsSurface {
     }
 
     /// Partial derivatives `S^{(k,l)}` for `k + l ≤ order`, as `result[k][l]` (entries with
-    /// `k + l > order` are zero). `(u, v)` is clamped into the domain.
+    /// `k + l > order` are zero). `(u, v)` is clamped into the domain; [`NurbsSurface::jet`] is faster and goes round a closed surface.
     pub fn derivatives(&self, u: f64, v: f64, order: usize) -> Vec<Vec<Vec3>> {
         let clamp = |x: f64, d: (f64, f64)| if x.is_nan() { d.0 } else { x.clamp(d.0, d.1) };
         let (u, v) = (clamp(u, self.domain_u), clamp(v, self.domain_v));
@@ -412,7 +414,7 @@ impl NurbsSurface {
     }
 
     pub fn point(&self, u: f64, v: f64) -> Point3 {
-        self.derivatives(u, v, 0).first().and_then(|r| r.first()).copied().unwrap_or(Vec3::ZERO)
+        self.jet(u, v).p
     }
 }
 
