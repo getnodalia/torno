@@ -7,6 +7,7 @@
 //! * [`Circle`]: `origin + r (cos t · x + sin t · y)` in its frame, counter-clockwise about `z`;
 //! * [`Ellipse`]: `origin + a cos t · x + b sin t · y` (`a` along the frame's `x`);
 //! * [`Quartic`]: where two cylinders, or a cylinder and a sphere, cross (see [`crate::quartic`]);
+//! * [`Spiral`]: the angle about its axis, over as many turns as it takes (see [`crate::helix`]);
 //! * [`NurbsCurve`]: its knot domain.
 //!
 //! Closest-point projection is closed form for the line and the circle, the zeros of a polynomial for NURBS, and a bracketed Newton
@@ -14,6 +15,7 @@
 //! [`Curve::closest_point`] for what is promised).
 
 use crate::error::{BrepError, Result};
+use crate::helix::Spiral;
 use crate::math::{Frame, Point3, Vec3, nearest_periodic};
 use crate::nurbs::NurbsCurve;
 use crate::quartic::Quartic;
@@ -53,6 +55,7 @@ pub enum Curve {
     Circle(Circle),
     Ellipse(Ellipse),
     Quartic(Box<Quartic>),
+    Spiral(Box<Spiral>),
     Nurbs(NurbsCurve),
 }
 
@@ -121,6 +124,7 @@ impl Curve {
                 e.frame.origin + e.frame.x * (e.major * co) + e.frame.y * (e.minor * s)
             }
             Curve::Quartic(q) => q.point(t),
+            Curve::Spiral(s) => s.point(t),
             Curve::Nurbs(n) => n.point(t),
         }
     }
@@ -143,6 +147,7 @@ impl Curve {
             Curve::Circle(Circle { frame, radius }) => trig_derivatives(frame, *radius, *radius, t, order),
             Curve::Ellipse(e) => trig_derivatives(&e.frame, e.major, e.minor, t, order),
             Curve::Quartic(q) => q.derivatives(t, order),
+            Curve::Spiral(s) => s.derivatives(t, order),
             Curve::Nurbs(n) => n.derivatives(t, order),
         }
     }
@@ -156,10 +161,10 @@ impl Curve {
         }
     }
 
-    /// The parameter interval the curve naturally lives on; infinite for a line.
+    /// The parameter interval the curve naturally lives on; infinite for a line and a spiral.
     pub fn natural_domain(&self) -> (f64, f64) {
         match self {
-            Curve::Line(_) => (f64::NEG_INFINITY, f64::INFINITY),
+            Curve::Line(_) | Curve::Spiral(_) => (f64::NEG_INFINITY, f64::INFINITY),
             Curve::Circle(_) | Curve::Ellipse(_) | Curve::Quartic(_) => (0.0, TAU),
             Curve::Nurbs(n) => n.domain(),
         }
@@ -199,7 +204,7 @@ impl Curve {
                 Ok(make(arc_clamp(local.y.atan2(local.x), t0, t1, |t| self.point(t).distance(p)), true))
             }
             Curve::Nurbs(n) => Ok(make(n.nearest(p, t0, t1).clamp(t0, t1), true)),
-            Curve::Ellipse(_) | Curve::Quartic(_) => self.closest_numeric(p, t0, t1),
+            Curve::Ellipse(_) | Curve::Quartic(_) | Curve::Spiral(_) => self.closest_numeric(p, t0, t1),
         }
     }
 
@@ -324,6 +329,11 @@ impl Curve {
                 uniform(t0, t1, step)
             }
             Curve::Quartic(q) => self.bisected(q.marks(t0, t1), chord),
+            Curve::Spiral(s) => {
+                let r = s.widest(t0, t1);
+                let step = if chord >= r { PI / 4.0 } else { (2.0 * (1.0 - chord / r).acos()).min(PI / 4.0) };
+                self.bisected(uniform(t0, t1, step)?, chord)
+            }
             Curve::Nurbs(n) => {
                 let mut breaks: Vec<f64> = vec![t0];
                 breaks.extend(n.knots().iter().copied().filter(|&k| k > t0 && k < t1));

@@ -14,6 +14,8 @@
 //! | ring torus, `R > r` | `o + (R + r cos v)·e(u) + r sin v·z` | `u`, `v` periodic 2π |
 //! | torus reaching its axis, `−r < R ≤ r` | the same | `u` periodic 2π, `v ∈ [−p, p]` with `cos p = −R/r` |
 //!
+//! A [`Helicoid`] is a line that turns about the axis and moves on evenly: `u ∈ ℝ` is the angle, `v ∈ ℝ` the place on the line.
+//!
 //! Natural normals point away from the axis (plane: along `z`; cone: away from the axis on both
 //! nappes; sphere and torus: out of the solid). The sphere's poles (`v = ±π/2`) and the cone's
 //! apex (`v = 0`) are singular: `u` has no meaning there.
@@ -24,6 +26,7 @@
 //! `v = ±p`; those of a horn torus are the same point.
 
 use crate::error::{BrepError, Result};
+use crate::helix::Helicoid;
 use crate::math::{Frame, Point3, Vec2, Vec3, nearest_periodic};
 use crate::nurbs::NurbsSurface;
 use crate::ruled::Ruled;
@@ -70,6 +73,7 @@ pub enum Surface {
     Cone(Cone),
     Sphere(Sphere),
     Torus(Torus),
+    Helicoid(Box<Helicoid>),
     Extrusion(Arc<Extrusion>),
     Revolution(Arc<Revolution>),
     Ruled(Arc<Ruled>),
@@ -177,6 +181,7 @@ impl Surface {
             Surface::Cone(s) => Some(&s.frame),
             Surface::Sphere(s) => Some(&s.frame),
             Surface::Torus(s) => Some(&s.frame),
+            Surface::Helicoid(s) => Some(&s.frame),
             Surface::Extrusion(s) => Some(&s.frame),
             Surface::Revolution(s) => Some(&s.frame),
             Surface::Ruled(_) | Surface::Nurbs(_) => None,
@@ -190,6 +195,7 @@ impl Surface {
             Surface::Cone(s) => s.frame.origin + s.frame.z * v + radial(&s.frame, u) * (v * s.tan()),
             Surface::Sphere(s) => s.frame.origin + (radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()) * s.radius,
             Surface::Torus(s) => s.frame.origin + radial(&s.frame, u) * (s.major + s.minor * v.cos()) + s.frame.z * (s.minor * v.sin()),
+            Surface::Helicoid(s) => s.point(u, v),
             Surface::Extrusion(s) => s.point(u, v),
             Surface::Revolution(s) => s.point(u, v),
             Surface::Ruled(s) => s.point(u, v),
@@ -214,6 +220,7 @@ impl Surface {
                 let (sv, cv) = v.sin_cos();
                 (tangential(&s.frame, u) * (s.major + s.minor * cv), (radial(&s.frame, u) * -sv + s.frame.z * cv) * s.minor)
             }
+            Surface::Helicoid(s) => s.partials(u, v),
             Surface::Extrusion(s) => s.partials(u, v),
             Surface::Revolution(s) => s.partials(u, v),
             Surface::Ruled(s) => s.partials(u, v),
@@ -239,7 +246,7 @@ impl Surface {
             }
             Surface::Sphere(s) => Some(radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()),
             Surface::Torus(s) => Some(radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()),
-            Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_) => {
+            Surface::Helicoid(_) | Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_) => {
                 let (su, sv) = self.partials(u, v);
                 su.cross(sv).normalized()
             }
@@ -249,7 +256,7 @@ impl Surface {
     /// The periods of the parametrisation in `u` and `v` (`2π`, or the length of a closed spline's domain, where periodic).
     pub fn periods(&self) -> (Option<f64>, Option<f64>) {
         match self {
-            Surface::Plane(_) | Surface::Ruled(_) | Surface::Nurbs(_) => (None, None),
+            Surface::Plane(_) | Surface::Helicoid(_) | Surface::Ruled(_) | Surface::Nurbs(_) => (None, None),
             Surface::Cylinder(_) | Surface::Cone(_) | Surface::Sphere(_) => (Some(TAU), None),
             Surface::Torus(t) => (Some(TAU), t.pole().is_none().then_some(TAU)),
             Surface::Extrusion(s) => (s.base.period(), None),
@@ -343,6 +350,7 @@ impl Surface {
                 let (up, down) = (make(candidate(1.0)), make(candidate(-1.0)));
                 Ok(if down.distance < up.distance { down } else { up })
             }
+            Surface::Helicoid(s) => Ok(make(s.nearest(p))),
             Surface::Extrusion(s) => Ok(make(s.nearest(p))),
             Surface::Revolution(s) => Ok(make(s.nearest(p))),
             Surface::Ruled(s) => Ok(make(s.nearest(p))),

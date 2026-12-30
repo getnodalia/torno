@@ -13,6 +13,7 @@
 
 use crate::curve::{Circle, Curve, Ellipse, Line};
 use crate::error::{BrepError, Result};
+use crate::helix::{Helicoid, Spiral};
 use crate::math::{Frame, Mat3, Transform, Vec3};
 use crate::nurbs::NurbsCurve;
 use crate::ruled::Ruled;
@@ -70,6 +71,11 @@ impl Motion<'_> {
             Curve::Circle(c) => Curve::Circle(Circle::new(self.of_curve(&c.frame), c.radius)?),
             Curve::Ellipse(e) => Curve::Ellipse(Ellipse::new(self.of_curve(&e.frame), e.major, e.minor)?),
             Curve::Quartic(q) => Curve::Quartic(Box::new(q.moved(self.by))),
+            Curve::Spiral(s) => {
+                // The frame of a mirrored curve has its axis the other way round.
+                let way = if self.mirrors { -1.0 } else { 1.0 };
+                Curve::Spiral(Box::new(Spiral::new(self.of_curve(&s.frame), s.radius, s.widening, way * s.height, way * s.rise)?))
+            }
             Curve::Nurbs(n) => Curve::Nurbs(n.moved(self.by)?),
         })
     }
@@ -83,6 +89,12 @@ impl Motion<'_> {
             Surface::Cone(s) => (Surface::Cone(Cone::new(place(&s.frame), s.half_angle)?), false),
             Surface::Sphere(s) => (Surface::Sphere(Sphere::new(place(&s.frame), s.radius)?), false),
             Surface::Torus(s) => (Surface::Torus(Torus::swept(place(&s.frame), s.major, s.minor)?), false),
+            Surface::Helicoid(s) => {
+                // A mirror turns the angle round, and the natural normal with it, which is then where the mirror takes it.
+                let way = if self.mirrors { -1.0 } else { 1.0 };
+                let image = Helicoid::new(place(&s.frame), s.radius, way * s.widening, s.height, way * s.rise, s.line)?;
+                (Surface::Helicoid(Box::new(image)), false)
+            }
             Surface::Revolution(s) => (Surface::Revolution(Arc::new(Revolution::new(place(&s.frame), s.base.curve().clone())?)), false),
             Surface::Extrusion(s) => {
                 let base = s.base.curve();
