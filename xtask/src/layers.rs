@@ -52,6 +52,8 @@ pub const TABLE: &[(&str, Class)] = &[
     // topology, validity, constructors, mass properties, tessellation. std only. Experimental: nothing
     // in Torno uses it yet (docs/brep-roadmap.md).
     ("nodalia-brep", Class::Standalone),
+    // Nodalia's own STEP reader onto nodalia-brep solids. Experimental: nothing in Torno uses it yet.
+    ("nodalia-step", Class::Layer(1)),
     ("nodalia-pline", Class::Standalone),
     // Nodalia's own 2.5D milling toolpaths and G-code (std only; docs/industrial-parity.md, CAM row)
     ("nodalia-cam", Class::Standalone),

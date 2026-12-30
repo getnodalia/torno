@@ -3849,6 +3849,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodalia-step"
+version = "0.8.0"
+dependencies = [
+ "nodalia-brep",
+]
+
+[[package]]
 name = "nodalia-theme"
 version = "0.1.0-alpha.1"
 source = "git+https://github.com/getnodalia/nodalia-design?rev=3d989dea7be34935298499a29b784ec4d9ae8a40#3d989dea7be34935298499a29b784ec4d9ae8a40"
