@@ -137,6 +137,10 @@ impl Span {
                 let (centre, radius) = q.ball();
                 off(centre) + radius
             }
+            Curve::Spiral(s) => {
+                let on_axis = |t: f64| off(s.frame.origin + s.frame.z * (s.height + s.rise * t));
+                on_axis(self.t0).max(on_axis(self.t1)) + s.widest(self.t0, self.t1)
+            }
             // It stays within the hull of its control points.
             Curve::Nurbs(n) => n.control_points().iter().map(|&p| off(p)).fold(ends, f64::max),
         }
@@ -324,7 +328,7 @@ impl Span {
             Curve::Line(_) => 1.0,
             Curve::Circle(c) => c.radius,
             Curve::Ellipse(c) => c.major,
-            Curve::Quartic(_) | Curve::Nurbs(_) => {
+            Curve::Quartic(_) | Curve::Spiral(_) | Curve::Nurbs(_) => {
                 let at = |i: i32| self.curve.derivative(self.at(f64::from(i) / 64.0)).norm();
                 2.0 * (0..=64).map(at).fold(0.0, f64::max)
             }

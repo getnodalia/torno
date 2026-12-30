@@ -568,8 +568,19 @@ fn free_of(brep: &Brep, face: &Side, t: &Torus, rims: &[Rim]) -> Result<(f64, f6
     Err(refuse())
 }
 
+/// A box around a solid.
+pub(super) fn extent(brep: &Brep, what: &str, tol: &Tolerance) -> Result<Bounds> {
+    let mut raw = Vec::new();
+    read_faces(brep, 0, what, tol, &mut Pool::new(tol.linear), &mut raw)?;
+    let boxes = raw.into_iter().map(|f| Face::new(0, true, f.rims, &f.on).bounds);
+    boxes.reduce(|a, b| a.join(&b)).ok_or_else(|| BrepError::invalid(format!("{what} has no faces")))
+}
+
 fn read_faces(brep: &Brep, operand: usize, what: &str, tol: &Tolerance, pool: &mut Pool, out: &mut Vec<RawFace>) -> Result<()> {
     for f in brep.face_ids() {
+        if matches!(brep.face(f)?.surface, Surface::Helicoid(_)) {
+            return Err(BrepError::unsupported(format!("{what} has a thread, which only a boolean with a solid away from it takes")));
+        }
         if matches!(brep.face(f)?.surface, Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_)) {
             return Err(BrepError::unsupported(format!("{what} has a face on a surface made of revolved splines or twisted lines")));
         }

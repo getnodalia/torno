@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 05 and 07 to 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 11 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -22,6 +22,8 @@ use nodalia_brep::offset::offset_faces;
 use nodalia_brep::pattern::{self, Row};
 use nodalia_brep::profile::{Profile, Profile2, Seg};
 use nodalia_brep::shell::{Wall, shell};
+use nodalia_brep::thread::standard::{self, Form};
+use nodalia_brep::thread::{Hand, Thread, Tip, thread};
 use nodalia_brep::topology::{Brep, EdgeId, FaceId};
 use nodalia_brep::{BrepError, Frame, Tolerance, Transform, Vec2, Vec3, build, mass, tessellate};
 use std::f64::consts::{PI, TAU};
@@ -95,6 +97,36 @@ const PASSING: &[&str] = &[
     "05-holes-and-taps/015-tapped-1-4-28-unf-blind",
     "05-holes-and-taps/016-tapped-rc-1-2-through",
     "05-holes-and-taps/017-tapped-1-4-npt-through",
+    "06-threads/001-external-m10-full",
+    "06-threads/002-external-m10x1-fine",
+    "06-threads/003-external-m10-partial-length",
+    "06-threads/004-external-m10-to-shoulder",
+    "06-threads/005-internal-m10-through",
+    "06-threads/006-external-m10-into-chamfer",
+    "06-threads/007-external-m10-at-filleted-shoulder",
+    "06-threads/008-multi-start-thread",
+    "06-threads/009-thread-runout-length",
+    "06-threads/010-part-threaded-boss",
+    "06-threads/011-external-tr20x4",
+    "06-threads/012-external-acme-3-4-6",
+    "06-threads/013-external-s20x4",
+    "06-threads/014-external-buttress-asme-1.5-8",
+    "06-threads/015-internal-tr20x4-nut",
+    "06-threads/016-external-m10-left-hand",
+    "06-threads/017-external-m10-chamfered-tip",
+    "06-threads/018-external-m10-both-hands",
+    "06-threads/019-external-tr40x14-p7-two-start",
+    "06-threads/020-external-g-1-2",
+    "06-threads/021-internal-rp-1-2",
+    "06-threads/022-external-r-1-2-taper",
+    "06-threads/023-external-1-2-npt",
+    "06-threads/024-internal-rc-1-2-taper",
+    "06-threads/025-external-s20x4-steep-flank-end-to-shoulder",
+    "06-threads/026-external-s20x4-steep-flank-start-to-shoulder",
+    "06-threads/027-external-m10-chamfered-start",
+    "06-threads/028-external-tr20x4-chamfer-30-deg-2.5-deep",
+    "06-threads/029-external-tr20x4-chamfer-needs-depth",
+    "06-threads/030-square-thread-refused",
     "07-fillets/001-single-edge-r5",
     "07-fillets/002-four-vertical-edges-r5",
     "07-fillets/003-tangent-chain-r3",
@@ -140,6 +172,9 @@ const PASSING: &[&str] = &[
     "10-patterns-and-mirrors/005-mirror-feature",
     "10-patterns-and-mirrors/006-circular-pattern-counterbores",
     "10-patterns-and-mirrors/007-pattern-bodies",
+    "11-cumulative-parts/001-bracket",
+    "11-cumulative-parts/002-flange",
+    "11-cumulative-parts/003-threaded-flange",
 ];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
@@ -548,6 +583,67 @@ fn part_chamfers() -> Result<Brep, BrepError> {
     chamfered(&part, &[[30.0, 40.0, 35.0]], Setback::Equal(2.0))
 }
 
+/// A thread of a standard form and size over the whole of the round face at `p`, changed by `more`.
+fn threaded(part: &Brep, p: [f64; 3], form: Form, size: (f64, f64), more: impl FnOnce(&mut Thread)) -> Result<Brep, BrepError> {
+    let face = face_at(part, p)?;
+    // The material is inside the face of a shaft and outside that of a hole.
+    let internal = !part.face(face)?.same_sense;
+    let (section, taper) = standard::groove(form, size.0, size.1, internal)?;
+    let mut t = Thread { taper, ..Thread::new(section, size.1) };
+    more(&mut t);
+    thread(part, face, &t, &tol())
+}
+
+/// A rod with a thread along its whole length.
+fn rod(r: f64, h: f64, form: Form, size: (f64, f64), more: impl FnOnce(&mut Thread)) -> Bodies {
+    one(threaded(&cyl([0.0; 3], r, h)?, [r, 0.0, h / 2.0], form, size, more))
+}
+
+/// ISO metric coarse threads: diameter and pitch.
+const M10: (f64, f64) = (10.0, 1.5);
+const M16: (f64, f64) = (16.0, 2.0);
+const M30: (f64, f64) = (30.0, 3.5);
+
+/// A rod of 10 on a head of 16.
+fn bolt() -> Result<Brep, BrepError> {
+    join(&cyl([0.0; 3], 8.0, 10.0)?, &cyl([0.0, 0.0, 10.0], 5.0, 25.0)?)
+}
+
+/// A rod of 20 on a head of 30.
+fn screw() -> Result<Brep, BrepError> {
+    join(&cyl([0.0; 3], 15.0, 10.0)?, &cyl([0.0, 0.0, 10.0], 10.0, 30.0)?)
+}
+
+/// A square nut of 40 with a bore from below its bottom to above its top.
+fn nut(r: f64, h: f64) -> Result<Brep, BrepError> {
+    cut(&boxed([-20.0, -20.0, 0.0], 40.0, 40.0, h)?, &cyl([0.0, 0.0, -1.0], r, h + 2.0)?)
+}
+
+fn at_end(t: &mut Thread, p: [f64; 3]) {
+    t.from = Some(Vec3::from_array(p));
+}
+
+fn flange() -> Result<Brep, BrepError> {
+    let part = turn(poly(&[(8.0, 0.0), (40.0, 0.0), (40.0, 10.0), (15.0, 10.0), (15.0, 30.0), (8.0, 30.0)])?, 360.0)?;
+    let part = cut_each(&part, &cyl([28.0, 0.0, -1.0], 4.0, 12.0)?, round_z(6))?.remove(0);
+    let part = chamfered(&part, &[[15.0, 0.0, 30.0]], Setback::Equal(1.5))?;
+    rounded(&part, &[[15.0, 0.0, 10.0]], 3.0, true)
+}
+
+fn bracket() -> Result<Brep, BrepError> {
+    let section = poly(&[(0.0, 0.0), (60.0, 0.0), (60.0, 8.0), (8.0, 8.0), (8.0, 50.0), (0.0, 50.0)])?;
+    let part = build::extrude(&Profile::new(section), &Frame::from_xy(Vec3::new(0.0, 40.0, 0.0), Vec3::X, Vec3::Z)?, 40.0, &tol())?;
+    let part = rounded(&part, &[[8.0, 20.0, 8.0]], 5.0, true)?;
+    let part = chamfered(&part, &[[0.0, 20.0, 0.0]], Setback::Equal(5.0))?;
+    let part = cut(&part, &cyl([40.0, 20.0, -1.0], 4.0, 10.0)?)?;
+    cut(&part, &cyl_x([-1.0, 20.0, 30.0], 4.0, 10.0)?)
+}
+
+fn vents() -> Bodies {
+    let part = hollow(&part_chamfers()?, &[[30.0, 20.0, 0.0]], 1.5)?;
+    cut_each(&part, &cyl([30.0, 24.0, 18.0], 1.5, 3.0)?, pattern::rectangular(Row { direction: Vec3::X, count: 4, spacing: 5.0 }, None))
+}
+
 fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
     vec![
         ("01-primitives/001-box", e(1, 48000.0).area(8800.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || one(stock())),
@@ -764,6 +860,128 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("05-holes-and-taps/015-tapped-1-4-28-unf-blind", e(1, 47_766.717_110_517).faces(8), || blind(5.45)),
         ("05-holes-and-taps/016-tapped-rc-1-2-through", e(1, 43_134.301_298_12).faces(7), || through(17.6)),
         ("05-holes-and-taps/017-tapped-1-4-npt-through", e(1, 46_150.819_294_189).faces(7), || through(10.85)),
+        ("06-threads/001-external-m10-full", e(1, 1954.24591725).rel(5.0e-3), || rod(5.0, 30.0, Form::Metric, M10, |_| {})),
+        ("06-threads/002-external-m10x1-fine", e(1, 2081.901104148).rel(5.0e-3), || rod(5.0, 30.0, Form::Metric, (10.0, 1.0), |_| {})),
+        (
+            "06-threads/003-external-m10-partial-length",
+            e(1, 2155.220203721).rel(5.0e-4).bbox([-5.0, -5.0, 0.0], [5.0, 5.0, 30.0]).centroid([0.0, 0.0, 14.300_624_991]),
+            || {
+                rod(5.0, 30.0, Form::Metric, M10, |t| {
+                    at_end(t, [0.0, 0.0, 30.0]);
+                    t.length = Some(15.0);
+                })
+            },
+        ),
+        (
+            "06-threads/004-external-m10-to-shoulder",
+            e(1, 3639.157562673).rel(5.0e-4).bbox([-8.0, -8.0, 0.0], [8.0, 8.0, 35.0]).centroid([0.0, 0.0, 12.831_323]),
+            || one(threaded(&bolt()?, [5.0, 0.0, 20.0], Form::Metric, M10, |_| {})),
+        ),
+        ("06-threads/005-internal-m10-through", e(1, 16688.181199219).rel(5.0e-3), || {
+            one(threaded(
+                &cut(&boxed([0.0; 3], 30.0, 30.0, 20.0)?, &cyl([15.0, 15.0, -1.0], 4.25, 22.0)?)?,
+                [19.25, 15.0, 10.0],
+                Form::Metric,
+                M10,
+                |_| {},
+            ))
+        }),
+        ("06-threads/006-external-m10-into-chamfer", e(1, 1948.692985041).rel(5.0e-3), || {
+            let part = chamfered(&cyl([0.0; 3], 5.0, 30.0)?, &[[5.0, 0.0, 30.0]], Setback::Equal(1.0))?;
+            one(threaded(&part, [5.0, 0.0, 15.0], Form::Metric, M10, |_| {}))
+        }),
+        (
+            "06-threads/007-external-m10-at-filleted-shoulder",
+            e(1, 3659.598949526).rel(5.0e-4).bbox([-8.0, -8.0, 0.0], [8.0, 8.0, 35.0]).centroid([0.0, 0.0, 12.817_761]),
+            || {
+                let part = rounded(&bolt()?, &[[5.0, 0.0, 10.0]], 1.0, true)?;
+                one(threaded(&part, [5.0, 0.0, 20.0], Form::Metric, M10, |_| {}))
+            },
+        ),
+        ("06-threads/008-multi-start-thread", e(1, 1954.24591725).rel(1.0e-4), || rod(5.0, 30.0, Form::Metric, M10, |t| t.starts = 2)),
+        ("06-threads/009-thread-runout-length", e(1, 3673.442500807).rel(1.0e-4).bbox([-8.0, -8.0, 0.0], [8.0, 8.0, 35.0]), || {
+            one(threaded(&bolt()?, [5.0, 0.0, 20.0], Form::Metric, M10, |t| {
+                at_end(t, [0.0, 0.0, 35.0]);
+                t.runout = 3.0;
+            }))
+        }),
+        ("06-threads/010-part-threaded-boss", e(1, 53181.215815383).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
+            one(threaded(&holed()?, [23.0, 15.0, 25.0], Form::Metric, M16, |_| {}))
+        }),
+        ("06-threads/011-external-tr20x4", e(1, 6065.46543972).rel(1.0e-4), || rod(10.0, 24.0, Form::Trapezoidal, (20.0, 4.0), |_| {})),
+        ("06-threads/012-external-acme-3-4-6", e(1, 5689.272256144).rel(1.0e-4), || rod(9.525, 25.4, Form::Acme, (19.05, 25.4 / 6.0), |_| {})),
+        ("06-threads/013-external-s20x4", e(1, 5454.579522681).rel(1.0e-4), || rod(10.0, 24.0, Form::Buttress, (20.0, 4.0), |_| {})),
+        ("06-threads/014-external-buttress-asme-1.5-8", e(1, 19631.082660727).rel(1.0e-4), || {
+            rod(19.05, 19.05, Form::ButtressAsme, (38.1, 25.4 / 8.0), |_| {})
+        }),
+        ("06-threads/015-internal-tr20x4-nut", e(1, 32097.519700251).rel(1.0e-4), || {
+            one(threaded(&nut(8.0, 24.0)?, [8.0, 0.0, 12.0], Form::Trapezoidal, (20.0, 4.0), |_| {}))
+        }),
+        ("06-threads/016-external-m10-left-hand", e(1, 1954.24591725).rel(1.0e-4), || rod(5.0, 30.0, Form::Metric, M10, |t| t.hand = Hand::Left)),
+        ("06-threads/017-external-m10-chamfered-tip", e(1, 1945.354522563).rel(1.0e-4), || {
+            let tip = standard::chamfered_end(Form::Metric, M10.1)?;
+            rod(5.0, 30.0, Form::Metric, M10, |t| t.tips = [Some(tip); 2])
+        }),
+        ("06-threads/018-external-m10-both-hands", e(1, 1804.920030661).rel(1.0e-4), || rod(5.0, 30.0, Form::Metric, M10, |t| t.hand = Hand::Both)),
+        ("06-threads/019-external-tr40x14-p7-two-start", e(1, 43534.483709054).rel(1.0e-4).bbox([-20.0, -20.0, 0.0], [20.0, 20.0, 42.0]), || {
+            rod(20.0, 42.0, Form::Trapezoidal, (40.0, 7.0), |t| t.starts = 2)
+        }),
+        ("06-threads/020-external-g-1-2", e(1, 3355.923237102).rel(1.0e-4), || {
+            rod(10.4775, 10.885_714_285_714_286, Form::Pipe, (20.955, 25.4 / 14.0), |_| {})
+        }),
+        ("06-threads/021-internal-rp-1-2", e(1, 14061.219568064).rel(1.0e-4), || {
+            one(threaded(
+                &nut(9.315_763_871_428_57, 10.885_714_285_714_286)?,
+                [9.315_763_871_428_57, 0.0, 5.0],
+                Form::Pipe,
+                (20.955, 25.4 / 14.0),
+                |_| {},
+            ))
+        }),
+        ("06-threads/022-external-r-1-2-taper", e(1, 8233.026663883).rel(1.0e-4).bbox([-10.65, -10.65, 0.0], [10.65, 10.65, 25.0]), || {
+            rod(10.65, 25.0, Form::PipeTaper, (20.4425, 25.4 / 14.0), |t| {
+                at_end(t, [0.0, 0.0, 25.0]);
+                t.length = Some(13.2);
+            })
+        }),
+        ("06-threads/023-external-1-2-npt", e(1, 8226.404941856).rel(1.0e-4).bbox([-10.668, -10.668, 0.0], [10.668, 10.668, 25.0]), || {
+            rod(10.668, 25.0, Form::Npt, ((0.75843 + 0.8 / 14.0) * 25.4, 25.4 / 14.0), |t| {
+                at_end(t, [0.0, 0.0, 25.0]);
+                t.length = Some(13.556);
+            })
+        }),
+        ("06-threads/024-internal-rc-1-2-taper", e(1, 17217.301204408).rel(1.0e-4).bbox([-20.0, -20.0, 0.0], [20.0, 20.0, 13.2]), || {
+            one(threaded(&nut(8.8, 13.2)?, [8.8, 0.0, 6.6], Form::PipeTaper, (18.631 + 2.0 * 0.640_327 * 25.4 / 14.0, 25.4 / 14.0), |t| {
+                at_end(t, [0.0, 0.0, 13.2])
+            }))
+        }),
+        (
+            "06-threads/025-external-s20x4-steep-flank-end-to-shoulder",
+            e(1, 13886.807873931).rel(1.0e-4).bbox([-15.0, -15.0, 0.0], [15.0, 15.0, 40.0]),
+            || one(threaded(&screw()?, [10.0, 0.0, 25.0], Form::Buttress, (20.0, 4.0), |_| {})),
+        ),
+        (
+            "06-threads/026-external-s20x4-steep-flank-start-to-shoulder",
+            e(1, 13886.807873931).rel(1.0e-4).bbox([-15.0, -15.0, 0.0], [15.0, 15.0, 40.0]),
+            || one(threaded(&screw()?, [10.0, 0.0, 25.0], Form::Buttress, (20.0, 4.0), |t| t.section.flanks.reverse())),
+        ),
+        ("06-threads/027-external-m10-chamfered-start", e(1, 1949.80017257).rel(1.0e-4), || {
+            let tip = standard::chamfered_end(Form::Metric, M10.1)?;
+            rod(5.0, 30.0, Form::Metric, M10, |t| {
+                at_end(t, [0.0, 0.0, 30.0]);
+                t.tips = [Some(tip), None];
+            })
+        }),
+        ("06-threads/028-external-tr20x4-chamfer-30-deg-2.5-deep", e(1, 5769.125597583).rel(1.0e-4), || {
+            rod(10.0, 24.0, Form::Trapezoidal, (20.0, 4.0), |t| t.tips = [Some(Tip { depth: 2.5, angle: PI / 6.0 }); 2])
+        }),
+        ("06-threads/029-external-tr20x4-chamfer-needs-depth", refused("ISO 4753's chamfered end is for ISO metric threads"), || {
+            let tip = standard::chamfered_end(Form::Trapezoidal, 4.0)?;
+            rod(10.0, 24.0, Form::Trapezoidal, (20.0, 4.0), |t| t.tips = [Some(tip); 2])
+        }),
+        ("06-threads/030-square-thread-refused", refused("no current standard defines a square thread"), || {
+            rod(10.0, 24.0, Form::Square, (20.0, 4.0), |_| {})
+        }),
         ("07-fillets/001-single-edge-r5", e(1, 47_678.097_245_096).faces(7), || one(rounded(&stock()?, &[[30.0, 0.0, 20.0]], 5.0, true))),
         ("07-fillets/002-four-vertical-edges-r5", e(1, 47_570.796_326_795).faces(10), || one(round_corners())),
         ("07-fillets/003-tangent-chain-r3", e(1, 47_209.224_452_285).faces(18), || {
@@ -936,9 +1154,15 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("10-patterns-and-mirrors/007-pattern-bodies", e(4, 1_130.973_355_292).faces(12), || {
             pattern::copies(&cyl([0.0; 3], 3.0, 10.0)?, &pattern::rectangular(Row { direction: Vec3::X, count: 4, spacing: 10.0 }, None)?)
         }),
-        ("10-patterns-and-mirrors/008-part-vents", e(1, 15_355.301_474_157).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
-            let part = hollow(&part_chamfers()?, &[[30.0, 20.0, 0.0]], 1.5)?;
-            cut_each(&part, &cyl([30.0, 24.0, 18.0], 1.5, 3.0)?, pattern::rectangular(Row { direction: Vec3::X, count: 4, spacing: 5.0 }, None))
+        ("10-patterns-and-mirrors/008-part-vents", e(1, 15_355.301_474_157).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), vents),
+        ("11-cumulative-parts/001-bracket", e(1, 31550.354117284).faces(12), || one(bracket())),
+        ("11-cumulative-parts/002-flange", e(1, 55442.531825321).faces(14), || one(flange())),
+        ("11-cumulative-parts/003-threaded-flange", e(1, 52806.59870975).rel(1.0e-4).bbox([-40.0, -40.0, 0.0], [40.0, 40.0, 30.0]), || {
+            let part = threaded(&flange()?, [15.0, 0.0, 20.0], Form::Metric, M30, |_| {})?;
+            cut_each(&part, &cyl([0.0, 28.0, -1.0], 3.4, 12.0)?, round_z(3))
+        }),
+        ("11-cumulative-parts/004-housing", e(1, 15111.5575).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
+            one(threaded(&vents()?.remove(0), [23.0, 15.0, 25.0], Form::Metric, M16, |_| {}))
         }),
     ]
 }

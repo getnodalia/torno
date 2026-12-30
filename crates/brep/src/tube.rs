@@ -173,6 +173,7 @@ pub(crate) fn meet(t: &Torus, other: &Surface, tol: &Tolerance) -> Result<Surfac
                 Err(refuse("another one about another axis"))
             }
         }
+        Surface::Helicoid(_) => Err(refuse("a helicoid")),
         Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_) => Err(refuse("a surface made of splines")),
     }
 }

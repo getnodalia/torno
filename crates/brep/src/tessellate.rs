@@ -162,6 +162,15 @@ fn metric(surface: &Surface, chord: f64, lo: Vec2, hi: Vec2) -> Result<Metric> {
             let (hu, hv) = (step(t.major + t.minor) * TORUS_SHRINK, step(t.minor) * TORUS_SHRINK);
             Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
         }
+        Surface::Helicoid(s) => {
+            // Straight along `v` and twisted: the middle of a cell is off its diagonal by a quarter of `hu · hv` times the
+            // outward part of the line, besides the arc that `hu` cuts off.
+            let reach = |p: Vec2| (s.point(p.x, p.y) - s.frame.origin).cross(s.frame.z).norm();
+            let widest = [lo, hi, Vec2::new(lo.x, hi.y), Vec2::new(hi.x, lo.y)].into_iter().map(reach).fold(1.0e-9, f64::max);
+            let hu = step(widest) * TORUS_SHRINK;
+            let hv = straight(widest, hu, 1.0).min((2.0 * chord * GRID_SAFETY / (hu * s.line.x.abs()).max(1.0e-12)).max(1.0e-6));
+            Metric { sx: 1.0 / hu, sy: 1.0 / hv, hu: Some(hu), hv }
+        }
         Surface::Extrusion(e) => {
             let hu = e.base.step(chord * GRID_SAFETY);
             let hv = straight(e.base.speed(), hu, 1.0);

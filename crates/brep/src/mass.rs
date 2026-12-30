@@ -137,7 +137,7 @@ fn antiderivative(surface: &Surface, u: f64, v: f64, v0: f64) -> [f64; N] {
         let panels = match surface {
             Surface::Sphere(_) | Surface::Torus(_) => ((span.abs() / FRAC_PI_4).ceil() as usize).clamp(1, 4096),
             // The normal turns along a line, and its length is what the area is made of.
-            Surface::Ruled(_) => 2,
+            Surface::Ruled(_) | Surface::Helicoid(_) => 2,
             _ => 1,
         };
         stops.extend((1..=panels).map(|k| v0 + span * k as f64 / panels as f64));

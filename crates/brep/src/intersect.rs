@@ -101,6 +101,7 @@ fn kind(s: &Surface) -> &'static str {
         Surface::Cone(_) => "cone",
         Surface::Sphere(_) => "sphere",
         Surface::Torus(_) => "torus",
+        Surface::Helicoid(_) => "helicoid",
         Surface::Extrusion(_) => "extruded spline",
         Surface::Revolution(_) => "revolved spline",
         Surface::Ruled(_) => "ruled surface",
@@ -146,7 +147,7 @@ fn check_result(out: &SurfaceIntersection) -> Result<()> {
             Curve::Circle(c) => c.frame.origin.is_finite() && c.radius.is_finite(),
             Curve::Ellipse(e) => e.frame.origin.is_finite() && e.major.is_finite() && e.minor.is_finite(),
             // Checked when it was made.
-            Curve::Quartic(_) | Curve::Nurbs(_) => true,
+            Curve::Quartic(_) | Curve::Spiral(_) | Curve::Nurbs(_) => true,
         }),
         _ => true,
     };
