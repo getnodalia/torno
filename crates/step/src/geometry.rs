@@ -13,6 +13,10 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// Most knots a spline may have after its multiplicities are written out.
 const MAX_KNOTS: usize = 1 << 20;
+/// How many times the least weight of a spline its greatest may be.
+const MAX_WEIGHTS: f64 = 1.0e6;
+/// The furthest coordinate (mm): beyond it a double no longer tells micrometres apart.
+const FURTHEST: f64 = 1.0e9;
 
 /// Reads geometry of one representation.
 pub struct Geometry<'a, 'b> {
@@ -122,7 +126,8 @@ impl Geometry<'_, '_> {
             return Err(format!("#{id} is a {}, not a CARTESIAN_POINT", kind(i)));
         }
         let c = self.triple(i, "CARTESIAN_POINT")?;
-        Ok(c * self.units.length)
+        let p = c * self.units.length;
+        if [p.x, p.y, p.z].iter().all(|x| x.abs() <= FURTHEST) { Ok(p) } else { Err(format!("the point #{id} is out of reach")) }
     }
 
     /// The last attribute, a list of up to three numbers.
@@ -169,6 +174,20 @@ impl Geometry<'_, '_> {
         list(v)?.iter().map(|p| self.point(reference(Some(p))?)).collect()
     }
 
+    /// A parabola or hyperbola: its axes, the half axes of the hyperbola and the focal length of the parabola.
+    fn open_conic(&self, i: &Instance) -> Res<(Frame, Option<(f64, f64)>, f64)> {
+        let conic = attributes(i, &[("REPRESENTATION_ITEM", 1), ("CONIC", 1), ("HYPERBOLA", 2)]);
+        let a = attributes(i, &[("REPRESENTATION_ITEM", 1), ("CONIC", 1), ("PARABOLA", 1)]);
+        let frame = self.frame(reference(a.get(1).copied())?)?;
+        let positive = |v: Option<&Value>| self.length(v).and_then(|x| if x > 0.0 { Ok(x) } else { Err(format!("a conic of size {x}")) });
+        let (axes, focal) = if is(i, "HYPERBOLA") {
+            (Some((positive(conic.get(2).copied())?, positive(conic.get(3).copied())?)), 1.0)
+        } else {
+            (None, positive(a.get(2).copied())?)
+        };
+        Ok((frame, axes, focal))
+    }
+
     /// The curve of an edge between two points; `forward` when the edge runs as the curve does.
     pub fn edge_curve(&self, id: u64, from: Point3, to: Point3, forward: bool) -> Res<EdgeCurve> {
         let mut id = id;
@@ -177,15 +196,7 @@ impl Geometry<'_, '_> {
             let i = self.model.get(id)?;
             let last = |name: &str| record(i, name).unwrap_or_default();
             if is(i, "PARABOLA") || is(i, "HYPERBOLA") {
-                let conic = attributes(i, &[("REPRESENTATION_ITEM", 1), ("CONIC", 1), ("HYPERBOLA", 2)]);
-                let a = attributes(i, &[("REPRESENTATION_ITEM", 1), ("CONIC", 1), ("PARABOLA", 1)]);
-                let frame = self.frame(reference(a.get(1).copied())?)?;
-                let positive = |v: Option<&Value>| self.length(v).and_then(|x| if x > 0.0 { Ok(x) } else { Err(format!("a conic of size {x}")) });
-                let (axes, focal) = if is(i, "HYPERBOLA") {
-                    (Some((positive(conic.get(2).copied())?, positive(conic.get(3).copied())?)), 1.0)
-                } else {
-                    (None, positive(a.get(2).copied())?)
-                };
+                let (frame, axes, focal) = self.open_conic(i)?;
                 return conic_part(&frame, from, to, axes, focal).map(EdgeCurve::Cut);
             }
             // (…, curve_3d, associated_geometry, master_representation): the parameter curves are not needed.
@@ -264,7 +275,14 @@ impl Geometry<'_, '_> {
                 _ => out.push(number(Some(v))?),
             }
         }
-        if out.len() == n { Ok(out) } else { Err(format!("{} weights for {n} control points", out.len())) }
+        if out.len() != n {
+            return Err(format!("{} weights for {n} control points", out.len()));
+        }
+        let (low, high) = out.iter().fold((f64::INFINITY, 0.0f64), |(a, b), w| (a.min(*w), b.max(*w)));
+        if low * MAX_WEIGHTS < high {
+            return Err(format!("weights from {low} to {high}: a spline as uneven as that cannot be worked with"));
+        }
+        Ok(out)
     }
 
     fn spline_curve(&self, i: &Instance) -> Res<NurbsCurve> {
@@ -385,12 +403,36 @@ impl Geometry<'_, '_> {
         Err(format!("#{id} is a {}, a surface that is not read", kind(i)))
     }
 
+    /// Where a parabola or hyperbola is trimmed: at a point, or at a parameter.
+    fn conic_end(&self, conic: &Instance, trim: Option<&Value>) -> Res<Point3> {
+        let trims = list(trim)?;
+        if let Some(Value::Ref(p)) = trims.iter().find(|v| matches!(v, Value::Ref(_))) {
+            return self.point(*p);
+        }
+        let (t, (frame, axes, focal)) = (number(trims.first())?, self.open_conic(conic)?);
+        let (x, y) = match axes {
+            Some((a, b)) => (a * t.cosh(), b * t.sinh()),
+            None => (focal * t * t, 2.0 * focal * t),
+        };
+        if x.is_finite() && y.is_finite() { Ok(frame.to_world(Vec3::new(x, y, 0.0))) } else { Err("a conic trimmed out of reach".into()) }
+    }
+
     /// The curve a surface is swept from, without the edges that would trim it.
     fn swept_curve(&self, id: u64) -> Res<Curve> {
         let i = self.model.get(id)?;
         if is(i, "TRIMMED_CURVE") {
             let a = attributes(i, &[("REPRESENTATION_ITEM", 1), ("TRIMMED_CURVE", 5)]);
-            let basis = self.curve(reference(a.get(1).copied())?)?;
+            let basis = reference(a.get(1).copied())?;
+            let b = self.model.get(basis)?;
+            if is(b, "PARABOLA") || is(b, "HYPERBOLA") {
+                // These have no end: the trimmed part is all there is of the surface.
+                let (from, to) = (self.conic_end(b, a.get(2).copied())?, self.conic_end(b, a.get(3).copied())?);
+                return match self.edge_curve(basis, from, to, true)? {
+                    EdgeCurve::Cut(n) => Ok(Curve::Nurbs(n)),
+                    EdgeCurve::Whole(c) => Ok(c),
+                };
+            }
+            let basis = self.curve(basis)?;
             return if logical_sense(a.get(4).copied()) { Ok(basis) } else { reversed(basis) };
         }
         self.curve(id)

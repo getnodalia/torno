@@ -229,3 +229,80 @@ fn what_was_not_read_is_counted() {
     assert_eq!(import.unread.get("COLOUR_RGB"), Some(&2));
     assert!(!import.unread.contains_key("ADVANCED_FACE") && !import.unread.contains_key("CARTESIAN_POINT"), "{:?}", import.unread);
 }
+
+/// A prism 3 high whose section is what a curve cuts off with its chord, from `from` to `to` in the plane z = 0. The chord is a
+/// polyline, the wall the curve swept, the lid an offset of the floor.
+fn cut_off(curve: impl Fn(&mut Writer, f64) -> u64, from: [f64; 2], to: [f64; 2]) -> f64 {
+    let mut w = Writer::default();
+    let context = w.millimetres();
+    let mut vertices = Vec::new();
+    let mut edges = Vec::new();
+    for z in [0.0, 3.0] {
+        let (a, b) = ([from[0], from[1], z], [to[0], to[1], z]);
+        let (va, vb) = (w.vertex(a), w.vertex(b));
+        let c = curve(&mut w, z);
+        let arc = w.add(&format!("EDGE_CURVE('',#{va},#{vb},#{c},.T.)"));
+        let (pa, pb) = (w.point(a), w.point(b));
+        let l = w.add(&format!("POLYLINE('',(#{pa},#{pb}))"));
+        let chord = w.add(&format!("EDGE_CURVE('',#{va},#{vb},#{l},.T.)"));
+        vertices.push([(a, va), (b, vb)]);
+        edges.push((arc, chord, c));
+    }
+    let (at_a, at_b) = (w.line(vertices[0][0], vertices[1][0]), w.line(vertices[0][1], vertices[1][1]));
+    let up = w.direction([0.0, 0.0, 1.0]);
+    let up = w.add(&format!("VECTOR('',#{up},1.)"));
+    let wall = w.add(&format!("SURFACE_OF_LINEAR_EXTRUSION('',#{},#{up})", edges[0].2));
+    let floor_axes = w.axes([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let floor = w.add(&format!("PLANE('',#{floor_axes})"));
+    let lid = w.add(&format!("OFFSET_SURFACE('',#{floor},3.,.F.)"));
+    let side_axes = w.axes([from[0], from[1], 0.0], [to[1] - from[1], from[0] - to[0], 0.0], [0.0, 0.0, 1.0]);
+    let side = w.add(&format!("PLANE('',#{side_axes})"));
+    let side = w.add(&format!("RECTANGULAR_TRIMMED_SURFACE('',#{side},-9.,9.,-9.,9.,.T.,.T.)"));
+    // The curve turns with its chord on its left, seen from above, so its sweep looks outward.
+    let faces = [
+        w.face(wall, true, &[vec![(edges[0].0, true), (at_b, true), (edges[1].0, false), (at_a, false)]]),
+        w.face(side, false, &[vec![(edges[0].1, false), (at_a, true), (edges[1].1, true), (at_b, false)]]),
+        w.face(floor, false, &[vec![(edges[0].1, true), (edges[0].0, false)]]),
+        w.face(lid, true, &[vec![(edges[1].0, true), (edges[1].1, false)]]),
+    ];
+    let shell = w.add(&format!("CLOSED_SHELL('',(#{},#{},#{},#{}))", faces[0], faces[1], faces[2], faces[3]));
+    let solid = w.solid(shell);
+    let shape = w.representation(&[solid], context);
+    w.product("segment", shape);
+    let import = w.read();
+    assert_eq!(import.rejected, []);
+    assert_eq!(import.parts[0].repairs, Vec::<String>::new());
+    assert!(import.parts[0].tolerance.linear < 2.0e-6);
+    mass(&import.parts[0].brep).volume
+}
+
+#[test]
+fn every_conic() {
+    let axes = |w: &mut Writer, z: f64| w.axes([0.0, 0.0, z], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    // x = y² / 8 up to x = 2, run downwards.
+    let parabola = |w: &mut Writer, z: f64| {
+        let a = w.axes([0.0, 0.0, z], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+        let c = w.add(&format!("PARABOLA('',#{a},2.)"));
+        w.add(&format!("TRIMMED_CURVE('',#{c},(PARAMETER_VALUE(-1.)),(PARAMETER_VALUE(1.)),.T.,.PARAMETER.)"))
+    };
+    close(cut_off(parabola, [2.0, 4.0], [2.0, -4.0]), 3.0 * 8.0 / 3.0 * 4.0, 1.0e-9);
+    let (a, b) = (2.0, 1.5);
+    let hyperbola = |w: &mut Writer, z: f64| {
+        let axes = w.axes([0.0, 0.0, z], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+        let c = w.add(&format!("HYPERBOLA('',#{axes},{a:?},{b:?})"));
+        w.add(&format!("TRIMMED_CURVE('',#{c},(PARAMETER_VALUE(-1.)),(PARAMETER_VALUE(1.)),.T.,.PARAMETER.)"))
+    };
+    let (c, s) = (1.0f64.cosh(), 1.0f64.sinh());
+    close(cut_off(hyperbola, [a * c, b * s], [a * c, -b * s]), 3.0 * a * b * (c * s - 1.0), 1.0e-9);
+    let ellipse = |w: &mut Writer, z: f64| {
+        let axes = axes(w, z);
+        w.add(&format!("ELLIPSE('',#{axes},3.,2.)"))
+    };
+    close(cut_off(ellipse, [0.0, -2.0], [0.0, 2.0]), 3.0 * 3.0 * PI, 1.0e-9);
+    let trimmed = |w: &mut Writer, z: f64| {
+        let axes = axes(w, z);
+        let c = w.add(&format!("CIRCLE('',#{axes},2.)"));
+        w.add(&format!("TRIMMED_CURVE('',#{c},(PARAMETER_VALUE(-1.5707963267949)),(PARAMETER_VALUE(1.5707963267949)),.T.,.PARAMETER.)"))
+    };
+    close(cut_off(trimmed, [0.0, -2.0], [0.0, 2.0]), 3.0 * 2.0 * PI, 1.0e-9);
+}
