@@ -12,6 +12,7 @@ pub mod check;
 pub(crate) mod crossing;
 pub mod curve;
 pub mod error;
+pub mod fillet;
 pub mod imprint;
 pub mod intersect;
 pub mod mass;
@@ -32,6 +33,7 @@ pub mod tessellate;
 pub mod tol;
 pub mod topology;
 pub mod trim;
+pub(crate) mod tube;
 pub mod uv;
 
 pub use error::{BrepError, Result};

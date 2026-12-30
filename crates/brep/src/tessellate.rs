@@ -392,7 +392,11 @@ fn tessellate_face(ctx: &mut Ctx, f: FaceId) -> Result<()> {
     let mut steiner: Vec<Vec2> = Vec::new();
     if let Some(hu) = m.hu {
         let span = hi - lo;
-        let (cols, rows) = ((span.x / hu).ceil(), (span.y / m.hv).ceil());
+        let (mut cols, mut rows) = ((span.x / hu).ceil(), (span.y / m.hv).ceil());
+        // On a cylinder thinner than the tolerance the border alone is near enough.
+        if cols * rows > MAX_GRID_POINTS as f64 && matches!(surface, Surface::Cylinder(c) if 2.0 * c.radius <= ctx.chord) {
+            (cols, rows) = (0.0, 0.0);
+        }
         if cols * rows > MAX_GRID_POINTS as f64 {
             return Err(BrepError::Tessellation(format!(
                 "face {}: the chord tolerance {:e} needs more than {MAX_GRID_POINTS} interior points",

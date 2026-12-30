@@ -315,7 +315,6 @@ impl<'a> Cells<'a> {
     /// Join the boundary cycles of each cell: straight above the topmost point of each connected
     /// set of arcs is another set of them, or nothing.
     fn link(&mut self, above: usize) -> Result<()> {
-        let up = self.on.up();
         let mut parts = Sets::new(self.arcs.len());
         let mut at: BTreeMap<usize, usize> = BTreeMap::new();
         for (k, a) in self.arcs.iter().enumerate() {
@@ -325,7 +324,7 @@ impl<'a> Cells<'a> {
         }
         let mut tops: BTreeMap<usize, (f64, usize, f64)> = BTreeMap::new();
         for (k, a) in self.arcs.iter().enumerate() {
-            let (h, t) = a.span.highest(up);
+            let (h, t) = self.on.summit(&a.span);
             let top = tops.entry(parts.find(k)).or_insert((h, k, t));
             if h > top.0 {
                 *top = (h, k, t);

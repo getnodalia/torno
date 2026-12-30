@@ -56,6 +56,9 @@ fn reach(g: &Face, on: &Record, axis: (Point3, Vec3)) -> Option<Reach> {
         let (d, h) = (off(s.frame.origin), (s.frame.origin - o).dot(z));
         return Some(Reach { low: h - s.radius, high: h + s.radius, near: (d - s.radius).max(0.0), far: d + s.radius });
     }
+    if matches!(on.surface, Surface::Torus(_)) {
+        return None; // it bulges beyond its boundary
+    }
     let (mut low, mut high) = heights(g, axis)?;
     // The farthest point of a face within the hull of its boundary is on the boundary.
     let mut hull = g.rims.iter().map(|r| r.span.farthest(&off)).fold(0.0, f64::max);

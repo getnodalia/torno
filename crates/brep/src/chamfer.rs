@@ -32,7 +32,7 @@ use crate::topology::{Brep, CoedgeId, EdgeId, FaceId, VertexId};
 use std::f64::consts::{PI, TAU};
 
 /// The least sine of the angle between two faces, or between an edge and the plane it ends at.
-const LEAST_SINE: f64 = 1.0e-6;
+pub(crate) const LEAST_SINE: f64 = 1.0e-6;
 /// How finely the border of a face is cut to tell whether a point is on it (mm).
 const BORDER_CHORD: f64 = 1.0e-5;
 /// How far from the end of a wedge its line may meet the border of the face, in linear tolerances.
@@ -51,23 +51,23 @@ pub enum Setback {
 
 /// One of the two faces at an edge.
 #[derive(Debug, Clone, Copy)]
-struct Flank {
-    face: FaceId,
+pub(crate) struct Flank {
+    pub face: FaceId,
     /// Along the face, square to the edge and away from it.
-    inward: Vec3,
+    pub inward: Vec3,
     /// How far the chamfer reaches along it.
-    reach: f64,
+    pub reach: f64,
 }
 
 /// Which way an edge bends, and its faces, seen at one point of it. The reaches are zero.
-struct Bend {
-    flanks: [Flank; 2],
-    convex: bool,
+pub(crate) struct Bend {
+    pub flanks: [Flank; 2],
+    pub convex: bool,
     /// Between the two faces, on the side where it is less than half a turn.
-    angle: f64,
+    pub angle: f64,
 }
 
-enum Shape {
+pub(crate) enum Shape {
     /// From the start of the edge to its end, by its direction.
     Straight {
         ends: [VertexId; 2],
@@ -76,17 +76,17 @@ enum Shape {
     Round(Circle),
 }
 
-struct Chosen {
-    edge: EdgeId,
-    flanks: [Flank; 2],
-    convex: bool,
-    shape: Shape,
+pub(crate) struct Chosen {
+    pub edge: EdgeId,
+    pub flanks: [Flank; 2],
+    pub convex: bool,
+    pub shape: Shape,
     /// The edge itself, and for a circle all others it consists of.
-    whole: Vec<EdgeId>,
+    pub whole: Vec<EdgeId>,
 }
 
 /// The part of a face that a chamfer takes away.
-enum Strip {
+pub(crate) enum Strip {
     /// Corners in order.
     Flat([Point3; 4]),
     /// Between two circles about one centre in a plane.
@@ -142,7 +142,7 @@ pub fn chamfer(brep: &Brep, edges: &[(EdgeId, Setback)], tol: &Tolerance) -> Res
 }
 
 /// The two faces of an edge at the point of it with parameter `t`.
-fn bend(brep: &Brep, uses: &[Vec<CoedgeId>], edge: EdgeId, t: f64) -> Result<Bend> {
+pub(crate) fn bend(brep: &Brep, uses: &[Vec<CoedgeId>], edge: EdgeId, t: f64) -> Result<Bend> {
     let e = brep.edge(edge)?;
     let Some(&[first, second]) = uses.get(edge.index()).map(Vec::as_slice) else {
         return Err(BrepError::topology(format!("edge {} is not shared by two faces", edge.index())));
@@ -166,7 +166,10 @@ fn bend(brep: &Brep, uses: &[Vec<CoedgeId>], edge: EdgeId, t: f64) -> Result<Ben
     }
     let angle = angle_between(a.inward, b.inward).ok_or_else(|| BrepError::degenerate("a face without a direction at its edge"))?;
     if angle.sin() < LEAST_SINE {
-        return Err(BrepError::unsupported(format!("the faces at edge {} are tangent to each other", edge.index())));
+        return Err(BrepError::unsupported(format!(
+            "the faces at edge {} are tangent to each other: there is nothing to round or to cut off",
+            edge.index()
+        )));
     }
     Ok(Bend { flanks: [a, b], convex: normal.dot(b.inward) < 0.0, angle })
 }
@@ -226,7 +229,7 @@ fn choose(brep: &Brep, uses: &[Vec<CoedgeId>], edge: EdgeId, setback: Setback, t
 }
 
 /// The edges between two faces that make up the whole of a circle, if they do.
-fn circle_of(brep: &Brep, uses: &[Vec<CoedgeId>], c: &Circle, faces: [FaceId; 2], tol: &Tolerance) -> Result<Option<Vec<EdgeId>>> {
+pub(crate) fn circle_of(brep: &Brep, uses: &[Vec<CoedgeId>], c: &Circle, faces: [FaceId; 2], tol: &Tolerance) -> Result<Option<Vec<EdgeId>>> {
     let mut arcs = Vec::new();
     let mut turn = 0.0;
     for id in brep.edge_ids() {
@@ -258,8 +261,8 @@ fn meet(a: &Chosen, b: &Chosen) -> bool {
 }
 
 /// The plane (a point and a normal) at which the wedge of `c` stops at its end `v`.
-fn stop(brep: &Brep, uses: &[Vec<CoedgeId>], chosen: &[Chosen], c: &Chosen, v: VertexId) -> Result<(Point3, Vec3)> {
-    let refuse = || BrepError::unsupported(format!("a chamfer that ends at vertex {}, which is no corner of three planes", v.index()));
+pub(crate) fn stop(brep: &Brep, uses: &[Vec<CoedgeId>], chosen: &[Chosen], c: &Chosen, v: VertexId) -> Result<(Point3, Vec3)> {
+    let refuse = || BrepError::unsupported(format!("a chamfer or round that ends at vertex {}, which is no corner of three planes", v.index()));
     let mut others = Vec::new();
     for id in brep.edge_ids() {
         let e = brep.edge(id)?;
@@ -283,7 +286,7 @@ fn stop(brep: &Brep, uses: &[Vec<CoedgeId>], chosen: &[Chosen], c: &Chosen, v: V
         third = Some(far.face);
         let mate = chosen.iter().find(|m| m.edge == id);
         if mate.is_some() && b.convex != c.convex {
-            return Err(BrepError::unsupported(format!("chamfers of a convex and a concave edge that meet at vertex {}", v.index())));
+            return Err(BrepError::unsupported(format!("chamfers or rounds of a convex and a concave edge that meet at vertex {}", v.index())));
         }
         sides.push((own.face, id, b.convex, mate));
     }
@@ -310,7 +313,7 @@ fn mitre(brep: &Brep, a: &Chosen, b: &Chosen, shared: FaceId, corner: EdgeId, v:
     let e = brep.edge(corner)?;
     let down = brep.vertex(if e.start == v { e.end } else { e.start })?.point - at;
     let down = down.normalized().ok_or_else(|| BrepError::degenerate("an edge without a length"))?;
-    let refuse = |why: &str| BrepError::unsupported(format!("chamfers that meet at vertex {} {why}", v.index()));
+    let refuse = |why: &str| BrepError::unsupported(format!("chamfers or rounds that meet at vertex {} {why}", v.index()));
     // On the shared face, and how far down the corner the other line gets.
     let split = |c: &Chosen| -> Result<(Flank, f64)> {
         let on = c.flanks.iter().find(|f| f.face == shared).ok_or_else(|| refuse("without a common face"))?;
@@ -445,7 +448,7 @@ fn round(brep: &Brep, uses: &[Vec<CoedgeId>], c: &Chosen, circle: &Circle, tol: 
 
 /// That a line on the surface of a face lies on the face itself: `middle`, a point of it, does, and no edge of the face meets it.
 /// The line is where the surface meets `across`, as far as it is `within`.
-fn on_face(
+pub(crate) fn on_face(
     brep: &Brep,
     uses: &[Vec<CoedgeId>],
     face: FaceId,
@@ -454,7 +457,7 @@ fn on_face(
     within: &dyn Fn(Point3) -> bool,
     tol: &Tolerance,
 ) -> Result<()> {
-    let refuse = || BrepError::unsupported(format!("a chamfer that is wider than face {}, or runs into a hole in it", face.index()));
+    let refuse = || BrepError::unsupported(format!("a chamfer or round that is wider than face {}, or runs into a hole in it", face.index()));
     for l in brep.face_loops(face)? {
         for &c in &brep.loop_(l)?.coedges {
             let id = brep.coedge(c)?.edge;
@@ -484,7 +487,7 @@ fn on_face(
 }
 
 /// Whether two chamfers take or touch a common part of a face.
-fn overlap(a: &[(FaceId, Strip); 2], b: &[(FaceId, Strip); 2], tol: &Tolerance) -> bool {
+pub(crate) fn overlap(a: &[(FaceId, Strip); 2], b: &[(FaceId, Strip); 2], tol: &Tolerance) -> bool {
     a.iter().any(|(f, x)| b.iter().any(|(g, y)| f == g && !apart(x, y, tol.linear)))
 }
 

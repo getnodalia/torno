@@ -157,7 +157,7 @@ fn branches(items: Vec<Branch>) -> SurfaceIntersection {
     if items.is_empty() { SurfaceIntersection::Empty } else { SurfaceIntersection::Branches(items) }
 }
 
-fn circle(center: Point3, normal: Vec3, x_hint: Vec3, radius: f64, tangent: bool) -> Result<Branch> {
+pub(crate) fn circle(center: Point3, normal: Vec3, x_hint: Vec3, radius: f64, tangent: bool) -> Result<Branch> {
     let frame = Frame::new(center, normal, Some(x_hint)).or_else(|_| Frame::new(center, normal, None))?;
     Ok(Branch { curve: Curve::Circle(Circle::new(frame, radius)?), tangent })
 }
@@ -473,6 +473,45 @@ fn cylinder_cylinder(c: &Cylinder, d: &Cylinder, tol: &Tolerance) -> Result<Surf
     Ok(SurfaceIntersection::Branches(vec![line(foot + w * h, z1, false)?, line(foot - w * h, z1, false)?]))
 }
 
+/// The foot, on the first of two axes, of their common normal `n`, and how far both cylinders reach along that from there. `sin` is the
+/// sine of the angle between the axes.
+fn reaches(c: &Cylinder, d: &Cylinder, n: Vec3, sin: f64) -> (Point3, (f64, f64), (f64, f64)) {
+    let between = d.frame.origin - c.frame.origin;
+    let origin = c.frame.origin + c.frame.z * (between.cross(d.frame.z).dot(n) / sin);
+    let away = between.dot(n);
+    (origin, (-c.radius, c.radius), (away - d.radius, away + d.radius))
+}
+
+/// Where two cylinders that touch from inside at one point, and are not equal, touch, and the curve that they meet in, which crosses
+/// itself there. [`intersect`] refuses such a pair, because a curve like that needs a caller that knows of the crossing.
+pub(crate) fn touching_inside(a: &Surface, b: &Surface, tol: &Tolerance) -> Result<Option<(Point3, Curve)>> {
+    let (Surface::Cylinder(c), Surface::Cylinder(d)) = (a, b) else { return Ok(None) };
+    let (z1, z2) = (c.frame.z, d.frame.z);
+    let cross = z1.cross(z2);
+    let sin = cross.norm();
+    if sin < MIN_SKEW || c.radius == d.radius {
+        return Ok(None);
+    }
+    // Seen from the side where they touch, along the normal from there.
+    let up = cross / sin;
+    let (origin, one, two) = reaches(c, d, up, sin);
+    let turned = |(lo, hi): (f64, f64)| (-hi, -lo);
+    let (n, one, two) = match [(one.0 - two.0).abs() <= tol.linear, (one.1 - two.1).abs() <= tol.linear] {
+        [true, false] => (up, one, two),
+        [false, true] => (-up, turned(one), turned(two)),
+        _ => return Ok(None),
+    };
+    // As in `skew_cylinders`; turning the normal turns the sign of a root, and both signs are on the curve.
+    let (u, v) = (z2 / sin, -z1 / sin);
+    let extent = |(lo, hi): (f64, f64)| Extent { gain: 1.0, lo, hi: Some(hi) };
+    let curve = if one.1 > two.1 {
+        Quartic::eight(Axes { origin, n, u, v }, extent(one), extent(two))?
+    } else {
+        Quartic::eight(Axes { origin, n, u: v, v: u }, extent(two), extent(one))?
+    };
+    Ok(Some((curve.point(0.5 * std::f64::consts::PI), Curve::Quartic(Box::new(curve)))))
+}
+
 /// Two cylinders whose axes are not parallel.
 ///
 /// Along the common normal `n` of the axes each cylinder reaches from its axis less its radius to its axis plus its
@@ -485,11 +524,7 @@ fn skew_cylinders(c: &Cylinder, d: &Cylinder, tol: &Tolerance) -> Result<Surface
         return Err(BrepError::unsupported(format!("two cylinders with axes at an angle below {MIN_SKEW:e} rad that are not parallel")));
     }
     let n = cross / sin;
-    let between = d.frame.origin - c.frame.origin;
-    // The foot of the common normal on the first axis.
-    let origin = c.frame.origin + z1 * (between.cross(z2).dot(n) / sin);
-    let away = between.dot(n);
-    let (one, two) = ((-c.radius, c.radius), (away - d.radius, away + d.radius));
+    let (origin, one, two) = reaches(c, d, n, sin);
     let (lo, hi) = (one.0.max(two.0), one.1.min(two.1));
     if hi < lo - tol.linear {
         return Ok(SurfaceIntersection::Empty);

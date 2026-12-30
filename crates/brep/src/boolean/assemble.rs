@@ -22,8 +22,9 @@ pub(super) fn assemble(scene: &Scene, faces: &[Region], mut sheet: Sheet) -> Res
     let mut surfaces = Vec::with_capacity(faces.len());
     let mut starts = Vec::with_capacity(faces.len());
     for (f, region) in faces.iter().enumerate() {
-        let surface = seam::surface_for(&sheet, &sheet.rings(f), &scene.records[region.record])?;
-        starts.push(seam::close(&mut sheet, f, &surface, region.up, scene.tol)?);
+        let on = &scene.records[region.record];
+        let surface = seam::surface_for(&sheet, &sheet.rings(f), on)?;
+        starts.push(seam::close(&mut sheet, f, &surface, on, region.up, scene.tol)?);
         surfaces.push(surface);
     }
     let mut out = Brep::new();

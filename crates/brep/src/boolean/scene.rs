@@ -6,11 +6,12 @@ use super::record::Record;
 use super::shape::{Span, ray_hits};
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, Vec3};
-use crate::surface::Surface;
+use crate::region::FaceRegion;
+use crate::surface::{Surface, Torus};
 use crate::tol::Tolerance;
-use crate::topology::{Brep, FaceId};
+use crate::topology::{Brep, Face as Side, FaceId};
 use std::collections::HashMap;
-use std::f64::consts::TAU;
+use std::f64::consts::{PI, TAU};
 
 /// A ray that passes within this many tolerances of an edge is replaced by another; when no ray keeps the
 /// first distance (the point itself is that near a face), the next is tried.
@@ -19,6 +20,13 @@ const GRAZES: [f64; 4] = [20.0, 3.0, 0.2, 0.01];
 const RAYS: usize = 24;
 /// A point this near a face (mm) is not known to be on either side of it.
 const ON_FACE: f64 = 1.0e-10;
+
+/// A face on a torus that comes this near a pole of it, as an angle round the tube, is refused.
+const NEAR_POLE: f64 = 1.0e-3;
+/// Points of a side of a face on a torus looked at to see how far round the face goes.
+const TURNS: u32 = 32;
+/// How finely the border of a face on a torus is cut to see which side of it the face is on (mm).
+const BORDER_CHORD: f64 = 1.0e-3;
 
 /// Points, where two within the tolerance are the same point.
 #[derive(Debug)]
@@ -35,8 +43,21 @@ impl Pool {
 
     /// The number of the nearest known point within the tolerance, or of `p` as a new one.
     pub fn add(&mut self, p: Point3) -> usize {
+        if let Some(i) = self.nearest(p) {
+            return i;
+        }
+        self.points.push(p);
+        self.grid.entry(self.cell(p)).or_default().push(self.points.len() - 1);
+        self.points.len() - 1
+    }
+
+    fn cell(&self, p: Point3) -> [i64; 3] {
         let size = 4.0 * self.tol;
-        let [cx, cy, cz] = p.to_array().map(|x| (x / size).floor() as i64);
+        p.to_array().map(|x| (x / size).floor() as i64)
+    }
+
+    fn nearest(&self, p: Point3) -> Option<usize> {
+        let [cx, cy, cz] = self.cell(p);
         let mut best: Option<(f64, usize)> = None;
         for dx in -1..=1 {
             for dy in -1..=1 {
@@ -51,12 +72,12 @@ impl Pool {
                 }
             }
         }
-        if let Some((_, i)) = best {
-            return i;
-        }
-        self.points.push(p);
-        self.grid.entry([cx, cy, cz]).or_default().push(self.points.len() - 1);
-        self.points.len() - 1
+        best.map(|b| b.1)
+    }
+
+    /// Whether a point is known within the tolerance of `p`.
+    pub fn knows(&self, p: Point3) -> bool {
+        self.nearest(p).is_some()
     }
 
     pub fn len(&self) -> usize {
@@ -81,6 +102,12 @@ pub(super) struct Bounds {
 }
 
 impl Bounds {
+    /// A box without an end.
+    fn everywhere() -> Bounds {
+        let far = Vec3::new(f64::INFINITY, f64::INFINITY, f64::INFINITY);
+        Bounds { lo: -far, hi: far }
+    }
+
     pub fn of(points: impl Iterator<Item = Point3>) -> Bounds {
         let mut b = Bounds { lo: Vec3::new(f64::MAX, f64::MAX, f64::MAX), hi: Vec3::new(f64::MIN, f64::MIN, f64::MIN) };
         for p in points {
@@ -186,7 +213,55 @@ impl Face {
             }
             _ => {}
         }
-        Face { record, up, rims, bounds }
+        let mut face = Face { record, up, rims, bounds };
+        if let Surface::Torus(t) = &on.surface {
+            face.bounds = Bounds::everywhere();
+            face.bounds = face.patch(on, t);
+        }
+        face
+    }
+
+    /// The box of a face of a torus: that of the part of the torus as far round the axis and the tube as the face goes.
+    fn patch(&self, on: &Record, t: &Torus) -> Bounds {
+        let f = on.frame();
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut round: Vec<f64> = Vec::new();
+        for r in &self.rims {
+            for i in 0..=TURNS {
+                let p = r.span.point(r.span.at(f64::from(i) / f64::from(TURNS)));
+                let w = on.round_tube(t, p);
+                (low, high) = (low.min(w), high.max(w));
+                let l = f.to_local(p);
+                round.push(l.y.atan2(l.x).rem_euclid(TAU));
+            }
+        }
+        round.sort_by(f64::total_cmp);
+        let point = |u: f64, w: f64| Surface::Torus(*t).point(u, w + on.cut());
+        // Round the axis it leaves out the widest gap between points of its sides, if that is not a part of it.
+        let gaps = round.iter().zip(round.iter().cycle().skip(1)).map(|(&a, &b)| (a, (b - a).rem_euclid(TAU)));
+        let (mut start, mut turn) = (0.0, TAU);
+        if let Some((a, gap)) = gaps.max_by(|x, y| x.1.total_cmp(&y.1))
+            && gap > 0.5 / f64::from(TURNS)
+            && matches!(self.contains(on, point(a + 0.5 * gap, 0.5 * (low + high))), Ok(false))
+        {
+            (start, turn) = (a + gap, TAU - gap);
+        }
+        let within = |a: f64, start: f64, turn: f64| (a - start).rem_euclid(TAU) <= turn;
+        // Along any direction the farthest point is at an end or where the surface is square to the direction.
+        let mut points = Vec::new();
+        for axis in [Vec3::X, Vec3::Y, Vec3::Z] {
+            let side = axis.dot(f.y).atan2(axis.dot(f.x));
+            for u in [start, start + turn, side, side + PI] {
+                if u != start + turn && !within(u, start, turn) {
+                    continue;
+                }
+                let (s, c) = u.sin_cos();
+                let tube = axis.dot(f.z).atan2(axis.dot(f.x * c + f.y * s)) - on.cut();
+                points.extend([low, high].map(|w| point(u, w)));
+                points.extend([tube, tube + PI].into_iter().filter(|&w| within(w, low, high - low)).map(|w| point(u, w)));
+            }
+        }
+        Bounds::of(points.into_iter())
     }
 
     /// The distance from `p` to the nearest side.
@@ -334,6 +409,8 @@ struct RawFace {
     same_sense: bool,
     rims: Vec<Rim>,
     size: f64,
+    /// The part of the way round the tube of a torus that the face leaves free.
+    free: Option<(f64, f64)>,
 }
 
 /// Points spread along the sides of a face, or anywhere on it when it has none.
@@ -365,6 +442,9 @@ impl Scene {
             let mut up = f.same_sense;
             let index = match records.iter().position(|r| r.holds(&f.on.surface, &points, tol.linear)) {
                 Some(i) => {
+                    if let Some(free) = f.free {
+                        records[i].keep_free(free, false)?;
+                    }
                     up = up == records[i].faces_like(&f.on, points[0]);
                     i
                 }
@@ -455,10 +535,43 @@ fn ray_direction(k: usize) -> Vec3 {
     Vec3::new(r * c, r * s, z)
 }
 
+/// The part of the way round the tube of a torus that a face leaves free (where it starts and how long it is).
+fn free_of(brep: &Brep, face: &Side, t: &Torus, rims: &[Rim]) -> Result<(f64, f64)> {
+    let refuse = || BrepError::unsupported("booleans of faces that go all the way round the tube of a torus or reach its axis");
+    let mut round = Vec::new();
+    for r in rims {
+        for i in 0..=TURNS {
+            let l = t.frame.to_local(r.span.point(r.span.at(f64::from(i) / f64::from(TURNS))));
+            round.push(l.z.atan2(l.x.hypot(l.y) - t.major));
+        }
+    }
+    round.sort_by(f64::total_cmp);
+    let (Some(&low), Some(&high)) = (round.first(), round.last()) else { return Err(refuse()) };
+    let region = FaceRegion::of_face(brep, face, BORDER_CHORD)?;
+    let covered = |v: f64| region.contains(Surface::Torus(*t).point(0.0, v));
+    if let Some(pole) = t.pole() {
+        // Nothing of the torus is beyond its poles.
+        if low + pole < NEAR_POLE || pole - high < NEAR_POLE || covered(0.5 * (low - pole))? || covered(0.5 * (high + pole))? {
+            return Err(refuse());
+        }
+        return Ok((high, TAU - (high - low)));
+    }
+    let mut gaps: Vec<(f64, f64)> = round.windows(2).map(|w| (w[0], w[1] - w[0])).collect();
+    gaps.push((high, low + TAU - high));
+    gaps.sort_by(|a, b| b.1.total_cmp(&a.1));
+    // No side of the face is in a gap, so that the face covers all of it or nothing.
+    for (start, length) in gaps.into_iter().take_while(|g| g.1 > 2.0 * TAU / f64::from(TURNS)) {
+        if !covered(start + 0.5 * length)? {
+            return Ok((start, length));
+        }
+    }
+    Err(refuse())
+}
+
 fn read_faces(brep: &Brep, operand: usize, what: &str, tol: &Tolerance, pool: &mut Pool, out: &mut Vec<RawFace>) -> Result<()> {
     for f in brep.face_ids() {
-        if matches!(brep.face(f)?.surface, Surface::Torus(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_)) {
-            return Err(BrepError::unsupported(format!("{what} has a face on a torus or a surface made of revolved splines or twisted lines")));
+        if matches!(brep.face(f)?.surface, Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_)) {
+            return Err(BrepError::unsupported(format!("{what} has a face on a surface made of revolved splines or twisted lines")));
         }
     }
     if !brep.is_marked_valid(tol) {
@@ -492,9 +605,15 @@ fn read_faces(brep: &Brep, operand: usize, what: &str, tol: &Tolerance, pool: &m
             }
         }
         let reference = rims.first().map_or(Vec3::ZERO, |r| r.span.middle());
-        let on = Record::new(&face.surface, reference)?;
+        let mut on = Record::new(&face.surface, reference)?;
+        let mut free = None;
+        if let Surface::Torus(t) = &face.surface {
+            let left = free_of(brep, face, t, &rims)?;
+            on.keep_free(left, true)?;
+            free = Some(left);
+        }
         let size = Face::new(0, true, rims.clone(), &on).bounds.size();
-        out.push(RawFace { operand, id: f, on, same_sense: face.same_sense, rims, size });
+        out.push(RawFace { operand, id: f, on, same_sense: face.same_sense, rims, size, free });
     }
     Ok(())
 }

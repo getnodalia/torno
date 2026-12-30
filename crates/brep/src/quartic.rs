@@ -15,7 +15,11 @@
 //!   share. The end `x − lo = 2·half·cos²s` belongs to one surface and `hi − x = 2·half·sin²s` to the other, so the
 //!   roots are `cos s` and `sin s` times something that never vanishes: one closed curve ([`Quartic::bite`]).
 //!
-//! Neither form has a singular point: the speed is positive everywhere and all derivatives exist. Both have
+//! When the extents begin together the curve crosses itself where they do: with `x = lo + 2·half·cos²s` the factor
+//! `x − lo` belongs to both roots, which are `cos s` and `sin 2s` times something that never vanishes
+//! ([`Quartic::eight`]). It passes the crossing twice, at `s = π/2` and `3π/2`, on two smooth ways.
+//!
+//! No form has a singular point: the speed is positive everywhere and all derivatives exist. Both have
 //! period `2π`.
 
 use crate::error::{BrepError, Result};
@@ -52,6 +56,8 @@ enum Wave {
     One,
     Cos,
     Sin,
+    /// Of twice the parameter.
+    Double,
 }
 
 /// `amp · wave(s) · √((x − lo)(hi − x))`, without the factors that are not there.
@@ -85,6 +91,7 @@ impl Root {
             Wave::One => 1.0,
             Wave::Cos => s.cos(),
             Wave::Sin => s.sin(),
+            Wave::Double => (2.0 * s).sin(),
         };
         self.amp * wave * self.square(x).max(0.0).sqrt()
     }
@@ -155,6 +162,25 @@ impl Quartic {
         Quartic { axes, mid: 0.5 * (first.lo + hi), half, rate: 2.0, roots }.checked()
     }
 
+    /// The curve of two extents that begin together, the second of which ends first: a figure of eight.
+    pub(crate) fn eight(axes: Axes, first: Extent, second: Extent) -> Result<Quartic> {
+        let hi = second.hi.ok_or_else(|| BrepError::invalid("the inner extent of a figure of eight must be bounded"))?;
+        let half = 0.5 * (hi - second.lo);
+        if first.hi.is_none_or(|h| h <= hi) {
+            return Err(BrepError::degenerate("the inner extent of a figure of eight must end inside the outer one"));
+        }
+        let roots = [
+            Root { amp: (first.gain * 2.0 * half).sqrt(), wave: Wave::Cos, lo: None, hi: first.hi },
+            Root { amp: second.gain.sqrt() * half, wave: Wave::Double, lo: None, hi: None },
+        ];
+        Quartic { axes, mid: 0.5 * (second.lo + hi), half, rate: 2.0, roots }.checked()
+    }
+
+    /// The two parameters of the point where the curve crosses itself, if it does.
+    pub(crate) fn crossing(&self) -> Option<[f64; 2]> {
+        (self.roots[1].wave == Wave::Double).then_some([0.5 * PI, 1.5 * PI])
+    }
+
     fn checked(self) -> Result<Quartic> {
         let a = &self.axes;
         let numbers = [self.mid, self.half, self.roots[0].amp, self.roots[1].amp];
@@ -203,6 +229,7 @@ impl Quartic {
                 Wave::One => None,
                 Wave::Cos => Some(wave::<N>(s, 1.0, 0)),
                 Wave::Sin => Some(wave::<N>(s, 1.0, 3)),
+                Wave::Double => Some(wave::<N>(s, 2.0, 3)),
             };
             let shape = match (square.map(|q| root(&q)), swing) {
                 (Some(a), Some(b)) => times(&a, &b),
@@ -252,7 +279,15 @@ impl Quartic {
         let y = [(du * vv - dv * uv) / det, (dv * uu - du * uv) / det];
         let clamped = x.clamp(self.mid - self.half, self.mid + self.half);
         let wave = |k: usize| y[k] / (self.roots[k].amp * self.roots[k].square(clamped).max(f64::MIN_POSITIVE).sqrt());
-        let mut s = if self.rate == 1.0 { wave(0).atan2((x - self.mid) / self.half) } else { wave(1).atan2(wave(0)) };
+        let mut s = if self.rate == 1.0 {
+            wave(0).atan2((x - self.mid) / self.half)
+        } else if self.roots[1].wave == Wave::Double {
+            // The sine has the sign of the product of the roots, and its size comes from `x`.
+            let sine = (0.5 * (self.mid + self.half - clamped) / self.half).max(0.0).sqrt();
+            sine.copysign(wave(0) * wave(1)).atan2(wave(0))
+        } else {
+            wave(1).atan2(wave(0))
+        };
         for _ in 0..12 {
             let [q, d1, d2] = self.jet(s);
             let off = q - p;
@@ -338,6 +373,7 @@ mod tests {
             (Quartic::bite(AXES, near, far).unwrap(), near, far),
             (Quartic::bite(AXES, ball, far).unwrap(), ball, far),
             (Quartic::ring(AXES, tight, big, 1.0).unwrap(), tight, big),
+            (Quartic::eight(AXES, big, extent(-1.0, 1.0)).unwrap(), big, extent(-1.0, 1.0)),
         ]
     }
 
@@ -384,6 +420,16 @@ mod tests {
                 assert!(c.point(got).distance(c.point(s)) < 1.0e-12 && ((got - s).abs() < 1.0e-9 || (got - s).abs() > TAU - 1.0e-9), "{got} for {s}");
             }
         }
+    }
+
+    #[test]
+    fn a_figure_of_eight_crosses_itself_once() {
+        let c = Quartic::eight(AXES, extent(0.0, 2.0), extent(-1.0, 1.0)).unwrap();
+        let [a, b] = c.crossing().unwrap();
+        assert!(c.point(a).distance(c.point(b)) < 1.0e-15 && c.point(a).distance(AXES.origin - AXES.n * 2.0) < 1.0e-15);
+        assert!(c.jet(a)[1].normalized().unwrap().cross(c.jet(b)[1].normalized().unwrap()).norm() > 0.1);
+        assert!(curves().iter().take(5).all(|c| c.0.crossing().is_none()));
+        assert!(Quartic::eight(AXES, extent(0.0, 1.0), extent(0.0, 1.0)).is_err());
     }
 
     #[test]

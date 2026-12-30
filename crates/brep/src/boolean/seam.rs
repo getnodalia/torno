@@ -12,7 +12,7 @@ use super::sheet::{Sheet, Side};
 use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3};
-use crate::surface::{Sphere, Surface};
+use crate::surface::{Sphere, Surface, Torus};
 use crate::swept::Extrusion;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -62,6 +62,8 @@ struct Meridians {
     spline: Option<Extrusion>,
     /// Radius of a sphere.
     ball: Option<f64>,
+    /// A torus and where its tube is cut open. Its heights are angles round the tube from there.
+    tube: Option<(Torus, f64)>,
     /// `(sin, cos)` of the half angle of a cone, `(0, 1)` for a cylinder.
     slope: (f64, f64),
     tip: bool,
@@ -70,20 +72,25 @@ struct Meridians {
 }
 
 impl Meridians {
-    fn of(surface: &Surface, tol: f64) -> Option<Meridians> {
+    fn of(surface: &Surface, on: &Record, tol: f64) -> Option<Meridians> {
         let frame = *surface.frame()?;
         let mut spline = None;
+        let mut tube = None;
         let (ball, slope, tip) = match surface {
             Surface::Extrusion(e) if e.base.period().is_some() => {
                 spline = Some(Extrusion::clone(e));
                 (None, (0.0, 1.0), false)
             }
             Surface::Cylinder(_) => (None, (0.0, 1.0), false),
+            Surface::Torus(t) => {
+                tube = Some((*t, on.cut()));
+                (None, (0.0, 1.0), false)
+            }
             Surface::Cone(c) => (None, c.half_angle.sin_cos(), true),
             Surface::Sphere(s) => (Some(s.radius), (0.0, 1.0), false),
             _ => return None,
         };
-        Some(Meridians { frame, spline, ball, slope, tip, blunt: if tip { 2.0 * tol } else { 0.0 } })
+        Some(Meridians { frame, spline, ball, tube, slope, tip, blunt: if tip { 2.0 * tol } else { 0.0 } })
     }
 
     /// The meridian at a part of the way round.
@@ -121,12 +128,22 @@ impl Meridians {
 
     fn v(&self, p: Point3, side: Vec3) -> f64 {
         let d = p - self.frame.origin;
+        if let Some((t, cut)) = &self.tube {
+            return (d.dot(self.frame.z).atan2(d.dot(side) - t.major) - cut).rem_euclid(TAU);
+        }
         if self.ball.is_some() { d.dot(self.frame.z).atan2(d.dot(side)) } else { d.dot(self.frame.z) }
     }
 
     /// Up along the meridian at height `v`.
     fn upwards(&self, v: f64, side: Vec3) -> Vec3 {
-        let (s, c) = if self.ball.is_some() { (-v.sin(), v.cos()) } else { self.slope };
+        let (s, c) = if let Some((_, cut)) = &self.tube {
+            let (s, c) = (v + cut).sin_cos();
+            (-s, c)
+        } else if self.ball.is_some() {
+            (-v.sin(), v.cos())
+        } else {
+            self.slope
+        };
         self.frame.z * c + side * s
     }
 
@@ -161,6 +178,10 @@ impl Meridians {
 
     /// The seam between two places on the meridian.
     fn span(&self, side: Vec3, lo: (f64, Point3), hi: (f64, Point3)) -> Result<Span> {
+        if let Some((t, cut)) = &self.tube {
+            let frame = Frame::new(self.frame.origin + side * t.major, side.cross(self.frame.z), Some(side))?;
+            return Ok(Span { curve: Curve::Circle(Circle::new(frame, t.minor)?), t0: lo.0 + cut, t1: hi.0 + cut });
+        }
         match self.ball {
             Some(radius) => {
                 let frame = Frame::new(self.frame.origin, side.cross(self.frame.z), Some(side))?;
@@ -227,8 +248,8 @@ pub(super) fn surface_for(sheet: &Sheet, rings: &[Vec<usize>], on: &Record) -> R
 }
 
 /// Give a face the seams it needs, and return the side its outer boundary has to start with, if that matters.
-pub(super) fn close(sheet: &mut Sheet, face: usize, surface: &Surface, up: bool, tol: f64) -> Result<Option<usize>> {
-    let Some(meridians) = Meridians::of(surface, tol) else { return Ok(None) };
+pub(super) fn close(sheet: &mut Sheet, face: usize, surface: &Surface, on: &Record, up: bool, tol: f64) -> Result<Option<usize>> {
+    let Some(meridians) = Meridians::of(surface, on, tol) else { return Ok(None) };
     let rings = sheet.rings(face);
     let outward = if up { 1.0 } else { -1.0 };
     // A boundary through the tip of a cone says itself how it goes round the tip.
@@ -333,7 +354,7 @@ fn winds(sheet: &Sheet, meridians: &Meridians, rings: &[Vec<usize>]) -> bool {
 
 /// The least distance between the crossings of a meridian, and from them to the ends of the sides crossed.
 fn roominess(sheet: &Sheet, meridians: &Meridians, crossings: &[Crossing]) -> f64 {
-    let scale = meridians.ball.unwrap_or(1.0);
+    let scale = meridians.ball.or(meridians.tube.as_ref().map(|t| t.0.minor)).unwrap_or(1.0);
     let mut room = f64::INFINITY;
     for c in crossings {
         let s = &sheet.sides[c.side];

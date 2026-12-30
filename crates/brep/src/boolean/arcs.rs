@@ -9,7 +9,8 @@ use super::scene::{Border, Face, Scene};
 use super::shape::Span;
 use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
-use crate::intersect::{SurfaceIntersection, intersect};
+use crate::intersect::{Branch, SurfaceIntersection, intersect};
+use crate::math::Point3;
 use crate::surface::Surface;
 use crate::tol::Tolerance;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -119,7 +120,17 @@ fn meetings(scene: &mut Scene) -> Result<Vec<Meeting>> {
     let mut out = Vec::new();
     for ((r, s), known) in near {
         let sides: Vec<(usize, usize)> = [(0, 1), (1, 0)].into_iter().zip(known).filter(|x| x.1).map(|x| x.0).collect();
-        match intersect(&scene.records[r].surface, &scene.records[s].surface, &within)? {
+        let found = match (&scene.records[r].surface, &scene.records[s].surface) {
+            (Surface::Torus(t), other) | (other, Surface::Torus(t)) => crate::tube::meet(t, other, &within)?,
+            (one, other) => match crate::intersect::touching_inside(one, other, &within)? {
+                // The faces have a corner where the curve crosses itself, so it is cut there, or do not reach it.
+                Some((p, curve)) if scene.pool.knows(p) || !(reached(scene, r, p)? && reached(scene, s, p)?) => {
+                    SurfaceIntersection::Branches(vec![Branch { curve, tangent: false }])
+                }
+                _ => intersect(one, other, &within)?,
+            },
+        };
+        match found {
             SurfaceIntersection::Empty => {}
             // Nothing is cut there, but it is a bad place to ask what is on either side.
             SurfaceIntersection::Point(p) => {
@@ -148,8 +159,18 @@ fn meetings(scene: &mut Scene) -> Result<Vec<Meeting>> {
     Ok(out)
 }
 
+/// Whether a face on the surface `r` holds a point of the surface.
+fn reached(scene: &Scene, r: usize, p: Point3) -> Result<bool> {
+    for f in scene.operands.iter().flat_map(|o| o.faces.on(r)) {
+        if f.touches(&scene.records[r], p, scene.tol)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The points two ellipses in different planes have in common.
-fn crossing_ellipses(curves: &[Curve], tol: f64) -> Vec<crate::math::Point3> {
+fn crossing_ellipses(curves: &[Curve], tol: f64) -> Vec<Point3> {
     let [a @ Curve::Ellipse(_), Curve::Ellipse(e)] = curves else { return Vec::new() };
     let whole = |curve: &Curve| Span { curve: curve.clone(), t0: 0.0, t1: TAU };
     let (one, other) = (whole(a), whole(&Curve::Ellipse(*e)));
@@ -286,11 +307,17 @@ fn cut_branch(scene: &mut Scene, curve: &Curve, sides: [(usize, usize); 2], on: 
     let whole = Span { curve: curve.clone(), t0, t1 };
     // The point where a closed spline starts is where it ends.
     let start = matches!(curve, Curve::Nurbs(n) if n.is_closed()).then(|| curve.point(t0));
+    // The point where a curve crosses itself is on it twice.
+    let twice = if let Curve::Quartic(q) = curve { q.crossing() } else { None };
     let mut stops: Vec<(f64, usize)> = Vec::new();
     let (few, many) = if on[one][r].len() <= on[other][s].len() { (&on[one][r], &on[other][s]) } else { (&on[other][s], &on[one][r]) };
     for &i in few.iter().filter(|i| many.binary_search(i).is_ok()) {
         if start.is_some_and(|p| p.distance(scene.pool.at(i)) <= tol) {
             stops.extend([(t0, i), (t1, i)]);
+            continue;
+        }
+        if let Some(both) = twice.filter(|t| curve.point(t[0]).distance(scene.pool.at(i)) <= tol) {
+            stops.extend(both.map(|t| (t, i)));
             continue;
         }
         let (t, d) = whole.closest(scene.pool.at(i));

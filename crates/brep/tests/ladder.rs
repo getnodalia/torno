@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 05, 08 and 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 05, 07, 08 and 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
 //! the numbers of its `expected.json` (volume and area within 1e-3 relative or what the case says, bounding box within
 //! 1e-3 of its diagonal, body and face, edge and vertex counts exactly), a clean
-//! [`Brep::validate`] and a watertight mesh.
+//! [`Brep::validate`] and a watertight mesh. A case that has to be refused passes only when its last step is, for the reason that
+//! the case gives.
 //!
 //! [`PASSING`] lists the cases this kernel passes. The test fails both when one of them stops
 //! passing and when a case outside the list starts to pass, so the list only ever grows.
@@ -15,6 +16,7 @@
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
 use nodalia_brep::chamfer::{Setback, chamfer};
+use nodalia_brep::fillet::{fillet, fillet_variable, tangent_chain};
 use nodalia_brep::nurbs::NurbsCurve;
 use nodalia_brep::pattern::{self, Row};
 use nodalia_brep::profile::{Profile, Profile2, Seg};
@@ -91,12 +93,30 @@ const PASSING: &[&str] = &[
     "05-holes-and-taps/015-tapped-1-4-28-unf-blind",
     "05-holes-and-taps/016-tapped-rc-1-2-through",
     "05-holes-and-taps/017-tapped-1-4-npt-through",
+    "07-fillets/001-single-edge-r5",
+    "07-fillets/002-four-vertical-edges-r5",
+    "07-fillets/003-tangent-chain-r3",
+    "07-fillets/004-convex-and-concave-r5",
+    "07-fillets/005-variable-r5-to-r1",
+    "07-fillets/006-variable-r5-to-zero",
+    "07-fillets/007-variable-r5-to-1e-3",
+    "07-fillets/008-constant-r1e-3",
+    "07-fillets/009-corner-three-equal-r5",
+    "07-fillets/010-corner-unequal-r7-r3",
+    "07-fillets/011-chain-ending-at-corner",
+    "07-fillets/014-curved-edge-r2",
+    "07-fillets/016-corner-three-sequential-r5-r3-r7",
+    "07-fillets/017-part-rounds",
+    "07-fillets/018-corner-three-sequential-r5-r3-r2",
+    "07-fillets/020-corner-three-sequential-r5-r3-r7-partial-chain",
     "08-chamfers/001-equal-5",
     "08-chamfers/002-two-distances-5-3",
     "08-chamfers/003-distance-angle-5-30",
     "08-chamfers/004-corner-three-equal-3",
     "08-chamfers/005-corner-two-mitred-3",
     "08-chamfers/006-curved-edge-2",
+    "08-chamfers/007-chamfer-then-fillets",
+    "08-chamfers/008-part-chamfers",
     "10-patterns-and-mirrors/001-rect-pattern-holes",
     "10-patterns-and-mirrors/002-circular-pattern-holes",
     "10-patterns-and-mirrors/003-overlapping-pattern-leaves-core",
@@ -111,7 +131,8 @@ type Bodies = Result<Vec<Brep>, BrepError>;
 /// What the case's `expected.json` says.
 struct Expect {
     bodies: usize,
-    volume: f64,
+    /// Nothing where the case has no closed form.
+    volume: Option<f64>,
     /// The case's own relative tolerance on volume and area, where it has one.
     rel: f64,
     area: Option<f64>,
@@ -119,10 +140,22 @@ struct Expect {
     edges: Option<usize>,
     vertices: Option<usize>,
     bbox: Option<([f64; 3], [f64; 3])>,
+    /// What the refusal of the last step has to say, where the right answer is one.
+    refused: Option<&'static str>,
 }
 
 const fn e(bodies: usize, volume: f64) -> Expect {
-    Expect { bodies, volume, rel: 1.0e-3, area: None, faces: None, edges: None, vertices: None, bbox: None }
+    Expect { bodies, volume: Some(volume), rel: 1.0e-3, area: None, faces: None, edges: None, vertices: None, bbox: None, refused: None }
+}
+
+/// A case without a volume to compare with.
+const fn shape(bodies: usize) -> Expect {
+    Expect { volume: None, ..e(bodies, 0.0) }
+}
+
+/// A case whose last step has to be refused.
+const fn refused(why: &'static str) -> Expect {
+    Expect { refused: Some(why), ..shape(0) }
 }
 
 impl Expect {
@@ -392,6 +425,64 @@ fn round_z(count: usize) -> Result<Vec<Transform>, BrepError> {
     pattern::circular(Vec3::ZERO, Vec3::Z, count, TAU)
 }
 
+/// `part` with the edges through these points rounded, each with all it runs on into when `chain` is set, as the command does it
+/// unless it is told not to.
+fn rounded(part: &Brep, points: &[[f64; 3]], radius: f64, chain: bool) -> Result<Brep, BrepError> {
+    let mut edges: Vec<(EdgeId, f64)> = Vec::new();
+    for &p in points {
+        let picked = edge_at(part, p)?;
+        for edge in if chain { tangent_chain(part, picked)? } else { vec![picked] } {
+            if edges.iter().all(|e| e.0 != edge) {
+                edges.push((edge, radius));
+            }
+        }
+    }
+    fillet(part, &edges, &tol())
+}
+
+/// The top front edge of the stock rounded with a radius that goes from 5 at x = 0 to `to` at x = 60.
+fn tapering(to: f64) -> Bodies {
+    let part = stock()?;
+    let edge = edge_at(&part, [30.0, 0.0, 20.0])?;
+    let start = part.vertex_ids().find(|&v| part.vertex(v).is_ok_and(|v| v.point.distance(Vec3::new(0.0, 0.0, 20.0)) < 1.0e-6));
+    let start = start.ok_or_else(|| BrepError::Invalid("no vertex at the start".into()))?;
+    one(fillet_variable(&part, edge, start, 5.0, to, &tol()))
+}
+
+/// The four vertical edges of the stock rounded with 5.
+fn round_corners() -> Result<Brep, BrepError> {
+    rounded(&stock()?, &[[0.0, 0.0, 10.0], [60.0, 0.0, 10.0], [60.0, 40.0, 10.0], [0.0, 40.0, 10.0]], 5.0, true)
+}
+
+/// How a failure begins that is not the last step's.
+const EARLIER: &str = "an earlier step: ";
+
+/// Rounds of 5 and then 3 on the top edges of a corner, and one of `radius` on the edge under them.
+fn one_by_one(chain: bool, radius: f64) -> Bodies {
+    let earlier = |why: BrepError| BrepError::Invalid(format!("{EARLIER}{why}"));
+    let first = stock().and_then(|part| rounded(&part, &[[30.0, 40.0, 20.0]], 5.0, true)).map_err(earlier)?;
+    let second = rounded(&first, &[[60.0, 20.0, 20.0]], 3.0, chain).map_err(earlier)?;
+    // The recipe picks the edge nearest to (60, 40, 8): the vertical one, or a seam of the round that has taken its place.
+    let at = if chain { [57.0, 40.0, 8.0] } else { [60.0, 40.0, 8.0] };
+    let picked = edge_at(&second, at).map_err(earlier)?;
+    let edges: Vec<_> = tangent_chain(&second, picked).map_err(earlier)?.into_iter().map(|e| (e, radius)).collect();
+    one(fillet(&second, &edges, &tol()))
+}
+
+/// [`windowed`] with its three holes.
+fn holed() -> Result<Brep, BrepError> {
+    let part = cut(&windowed()?, &cyl([52.0, 22.0, -1.0], 2.5, 22.0)?)?;
+    let part = cut(&part, &cyl([15.0, 15.0, 22.0], 2.1, 9.0)?)?;
+    cut(&part, &cyl([5.0, 35.0, -1.0], 1.65, 37.0)?)
+}
+
+/// [`holed`] with rounds on its front edges, on its lug and where the boss stands on it.
+fn part_rounds() -> Result<Brep, BrepError> {
+    let part = rounded(&holed()?, &[[0.0, 0.0, 10.0], [60.0, 0.0, 10.0]], 5.0, true)?;
+    let part = rounded(&part, &[[30.0, 30.0, 35.0]], 3.0, true)?;
+    rounded(&part, &[[23.0, 15.0, 20.0]], 1.0, true)
+}
+
 fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
     vec![
         ("01-primitives/001-box", e(1, 48000.0).area(8800.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || one(stock())),
@@ -603,15 +694,72 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("05-holes-and-taps/012-crossing-tapped-holes-offset", e(1, 46_870.219_105_712), || {
             one(drill_y(&straight(&stock()?, 30.0, 20.0, 5.0, -1.0)?, 32.0, 5.0))
         }),
-        ("05-holes-and-taps/013-part-holes", e(1, 53_470.420_668_652).faces(20), || {
-            let part = cut(&windowed()?, &cyl([52.0, 22.0, -1.0], 2.5, 22.0)?)?;
-            let part = cut(&part, &cyl([15.0, 15.0, 22.0], 2.1, 9.0)?)?;
-            one(cut(&part, &cyl([5.0, 35.0, -1.0], 1.65, 37.0)?))
-        }),
+        ("05-holes-and-taps/013-part-holes", e(1, 53_470.420_668_652).faces(20), || one(holed())),
         ("05-holes-and-taps/014-tapped-1-4-20-unc-through", e(1, 47_590.570_222_74).faces(7), || through(5.1054)),
         ("05-holes-and-taps/015-tapped-1-4-28-unf-blind", e(1, 47_766.717_110_517).faces(8), || blind(5.45)),
         ("05-holes-and-taps/016-tapped-rc-1-2-through", e(1, 43_134.301_298_12).faces(7), || through(17.6)),
         ("05-holes-and-taps/017-tapped-1-4-npt-through", e(1, 46_150.819_294_189).faces(7), || through(10.85)),
+        ("07-fillets/001-single-edge-r5", e(1, 47_678.097_245_096).faces(7), || one(rounded(&stock()?, &[[30.0, 0.0, 20.0]], 5.0, true))),
+        ("07-fillets/002-four-vertical-edges-r5", e(1, 47_570.796_326_795).faces(10), || one(round_corners())),
+        ("07-fillets/003-tangent-chain-r3", e(1, 47_209.224_452_285).faces(18), || {
+            let (a, b, c) = (1.464_466_094_067_262_7, 58.535_533_905_932_74, 38.535_533_905_932_74);
+            let straight = [[30.0, 0.0, 20.0], [60.0, 20.0, 20.0], [30.0, 40.0, 20.0], [0.0, 20.0, 20.0]];
+            let points = [&straight[..], &[[a, a, 20.0], [b, a, 20.0], [b, c, 20.0], [a, c, 20.0]]].concat();
+            one(rounded(&round_corners()?, &points, 3.0, true))
+        }),
+        ("07-fillets/004-convex-and-concave-r5", e(1, 14000.0).faces(10), || {
+            let part = prism(poly(&[(0.0, 0.0), (40.0, 0.0), (40.0, 10.0), (10.0, 10.0), (10.0, 40.0), (0.0, 40.0)])?, 20.0)?.remove(0);
+            one(rounded(&part, &[[10.0, 10.0, 10.0], [0.0, 0.0, 10.0]], 5.0, true))
+        }),
+        ("07-fillets/005-variable-r5-to-r1", e(1, 47_867.141_499).faces(7).rel(1.0e-6), || tapering(1.0)),
+        ("07-fillets/006-variable-r5-to-zero", e(1, 47_892.944_026).faces(7).rel(1.0e-6), || tapering(0.0)),
+        ("07-fillets/007-variable-r5-to-1e-3", e(1, 47_892.922_513).faces(7).rel(1.0e-6), || tapering(1.0e-3)),
+        ("07-fillets/008-constant-r1e-3", e(1, 47_999.999_987_124).faces(7), || one(rounded(&stock()?, &[[30.0, 0.0, 20.0]], 1.0e-3, true))),
+        ("07-fillets/009-corner-three-equal-r5", e(1, 47_377.120_025_868).faces(10), || {
+            one(rounded(&stock()?, &[[30.0, 40.0, 20.0], [60.0, 20.0, 20.0], [60.0, 40.0, 10.0]], 5.0, true))
+        }),
+        (
+            "07-fillets/010-corner-unequal-r7-r3",
+            e(1, 47_604.384_347_169).counts(10, 22, 14).rel(1.0e-5).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            || one(rounded(&rounded(&stock()?, &[[60.0, 40.0, 10.0]], 7.0, true)?, &[[60.0, 15.0, 20.0]], 3.0, true)),
+        ),
+        (
+            "07-fillets/011-chain-ending-at-corner",
+            e(1, 47_475.479_200_978).counts(8, 17, 11).rel(1.0e-5).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            || one(rounded(&stock()?, &[[30.0, 40.0, 20.0], [60.0, 20.0, 20.0]], 5.0, true)),
+        ),
+        (
+            "07-fillets/012-variable-into-rounded-corner",
+            e(1, 47_755.125_926).counts(8, 18, 12).rel(1.0e-6).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            || Err(BrepError::Unsupported("a round with a changing radius that runs on into another round".into())),
+        ),
+        (
+            "07-fillets/013-corner-setback",
+            e(1, 47_328.434_587_888).counts(15, 36, 23).rel(0.001_193_917_032_333_4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
+            || Err(BrepError::Unsupported("a corner of rounds that is set back".into())),
+        ),
+        ("07-fillets/014-curved-edge-r2", e(1, 6_231.659_467_358).faces(4), || {
+            one(rounded(&cyl([0.0; 3], 10.0, 20.0)?, &[[10.0, 0.0, 20.0]], 2.0, true))
+        }),
+        // The case also asks for continuous curvature, which this does not grade: it must not be listed until it does.
+        ("07-fillets/015-corner-g2-patch", shape(1).faces(10).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || {
+            Err(BrepError::Unsupported("a corner of rounds with continuous curvature".into()))
+        }),
+        ("07-fillets/016-corner-three-sequential-r5-r3-r7", refused("nothing to round"), || one_by_one(true, 7.0)),
+        ("07-fillets/017-part-rounds", e(1, 53_151.022_090_693).faces(24), || one(part_rounds())),
+        ("07-fillets/018-corner-three-sequential-r5-r3-r2", refused("nothing to round"), || one_by_one(true, 2.0)),
+        // As 015.
+        ("07-fillets/019-concave-corner-g2-patch", shape(1).faces(13).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || {
+            Err(BrepError::Unsupported("a corner of rounds with continuous curvature".into()))
+        }),
+        (
+            "07-fillets/020-corner-three-sequential-r5-r3-r7-partial-chain",
+            refused("the fillet is larger than the faces beside its edges allow"),
+            || one_by_one(false, 7.0),
+        ),
+        ("07-fillets/021-corner-three-sequential-r5-r3-r2-partial-chain", shape(1).faces(11).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || {
+            one_by_one(false, 2.0)
+        }),
         ("08-chamfers/001-equal-5", e(1, 47250.0).faces(7), || one(chamfered(&stock()?, &[[30.0, 0.0, 20.0]], Setback::Equal(5.0)))),
         ("08-chamfers/002-two-distances-5-3", e(1, 47550.0).faces(7), || {
             let part = stock()?;
@@ -633,10 +781,14 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         (
             "08-chamfers/007-chamfer-then-fillets",
             e(1, 47_700.047_187_503).counts(9, 21, 14).rel(1.0e-5).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]),
-            || Err(BrepError::Unsupported("fillets".into())),
+            || {
+                let part = chamfered(&stock()?, &[[30.0, 0.0, 20.0]], Setback::Equal(3.0))?;
+                one(rounded(&part, &[[0.0, 0.0, 5.0], [60.0, 0.0, 5.0]], 2.0, true))
+            },
         ),
         ("08-chamfers/008-part-chamfers", e(1, 53_006.936_547_015).faces(26), || {
-            Err(BrepError::Unsupported("the fillets of the part that is chamfered".into()))
+            let part = chamfered(&part_rounds()?, &[[23.0, 15.0, 30.0]], Setback::Equal(1.0))?;
+            one(chamfered(&part, &[[30.0, 40.0, 35.0]], Setback::Equal(2.0)))
         }),
         ("10-patterns-and-mirrors/001-rect-pattern-holes", e(1, 22_821.902_754_904).faces(12), || {
             let rows =
@@ -705,8 +857,10 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
     if solids != want.bodies {
         return Err(format!("{solids} bodies, want {}", want.bodies));
     }
-    if !near(volume, want.volume) {
-        return Err(format!("volume {volume}, want {}", want.volume));
+    if let Some(v) = want.volume
+        && !near(volume, v)
+    {
+        return Err(format!("volume {volume}, want {v}"));
     }
     if let Some(a) = want.area
         && !near(area, a)
@@ -735,7 +889,15 @@ fn ladder_tiers() {
     let cases = cases();
     for (id, want, build) in &cases {
         let start = std::time::Instant::now();
-        let verdict = build().map_err(|x| x.to_string()).and_then(|bodies| grade(&bodies, want));
+        let verdict = match (build(), want.refused) {
+            (Err(why), Some(reason)) if !matches!(&why, BrepError::Invalid(w) if w.starts_with(EARLIER)) => {
+                let why = why.to_string();
+                if why.contains(reason) { Ok(()) } else { Err(format!("refused for another reason: {why}")) }
+            }
+            (Err(why), _) => Err(why.to_string()),
+            (Ok(_), Some(_)) => Err("not refused".into()),
+            (Ok(bodies), None) => grade(&bodies, want),
+        };
         let ms = start.elapsed().as_secs_f64() * 1000.0;
         match verdict {
             Ok(()) => {

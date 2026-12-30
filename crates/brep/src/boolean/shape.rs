@@ -340,6 +340,7 @@ impl Span {
         let slope = |t: f64| gradient(surface, self.point(t)).dot(self.curve.derivative(t));
         let n = match (&self.curve, surface) {
             (Curve::Line(_), Surface::Plane(_)) => 1,
+            (Curve::Line(_), Surface::Torus(_)) => 48,
             (Curve::Line(_), _) => 12,
             _ => ((self.t1 - self.t0) * 48.0 / TAU).ceil().clamp(8.0, 64.0) as usize,
         };
@@ -422,6 +423,7 @@ pub(crate) fn height(surface: &Surface, p: Point3) -> f64 {
             let (rho, along) = ((d - f.z * h).norm(), h * co + (d - f.z * h).norm() * s);
             if along < 0.0 { d.norm() } else { rho * co - h * s }
         }
+        Surface::Torus(t) => crate::tube::height(t, p),
         _ => f64::NAN,
     }
 }
@@ -443,6 +445,7 @@ pub(super) fn gradient(surface: &Surface, p: Point3) -> Vec3 {
             let (s, co) = c.half_angle.sin_cos();
             radial() * co - f.z * s
         }
+        Surface::Torus(t) => (d - radial() * t.major).normalized().unwrap_or(f.z),
         _ => Vec3::ZERO,
     }
 }
@@ -464,6 +467,12 @@ pub(super) fn normal_curvature(surface: &Surface, p: Point3, w: Vec3) -> f64 {
         Surface::Cylinder(c) => across(c.radius),
         Surface::Sphere(s) => -1.0 / s.radius,
         Surface::Cone(c) => across((r.norm() / c.half_angle.cos()).max(f64::MIN_POSITIVE)),
+        Surface::Torus(t) => {
+            // Round the tube, and round the axis, where only the part of the bend square to the surface counts.
+            let round = r.normalized().map_or(0.0, |e| w.dot(f.z.cross(e)));
+            let rho = r.norm().max(f64::MIN_POSITIVE);
+            -((w.norm_sq() - round * round) + round * round * (rho - t.major) / rho) / t.minor
+        }
         _ => 0.0,
     }
 }
@@ -473,6 +482,9 @@ pub(super) fn normal_curvature(surface: &Surface, p: Point3, w: Vec3) -> f64 {
 pub(super) fn ray_hits(surface: &Surface, p: Point3, d: Vec3) -> Option<Vec<f64>> {
     if let Surface::Extrusion(e) = surface {
         return ray_through(e, p, d);
+    }
+    if let Surface::Torus(t) = surface {
+        return Some(crate::tube::ray_hits(t, p, d));
     }
     let f = surface.frame()?;
     let o = p - f.origin;

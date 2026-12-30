@@ -44,11 +44,13 @@
 //!
 //! * Two surfaces whose intersection has no closed form in [`crate::intersect`] are refused as
 //!   unsupported as soon as faces on them are near each other: cylinders that touch from inside at one point and cross
-//!   elsewhere, a cone off the axis of a cylinder or sphere, a plane that cuts a cone in a parabola or
+//!   elsewhere (unless the faces have a corner there, as where a round meets another, or do not reach it), a cone off the axis of a cylinder or sphere, a plane that cuts a cone in a parabola or
 //!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis.
 //! * An extruded spline meets planes, cylinders along the extrusion and itself. A sphere, a cone, a cylinder in another
 //!   direction and another spline are refused unless they are proved to keep apart from it.
-//! * Faces on tori, revolved splines, ruled surfaces and general NURBS surfaces are refused.
+//! * Faces on a torus that do not go all the way round its tube, which rounds of circles make, meet surfaces about the torus's axis
+//!   and planes through it. Anything else near them is refused, and so are whole tubes.
+//! * Faces on revolved splines, ruled surfaces and general NURBS surfaces are refused.
 //! * An operand that does not pass [`Brep::validate`] is refused. A result of this function has passed it and is not
 //!   checked again, unless it was changed or the tolerance is another.
 //! * An empty result (nothing in common, or everything cut away) is an error, because a `Brep`

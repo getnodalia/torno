@@ -7,10 +7,10 @@
 //! where a line, circle or ellipse crosses a path has a closed form. On an extruded spline they are its rulings
 //! and the spline itself.
 
-use super::shape::{gradient, height, normal_curvature};
+use super::shape::{Span, gradient, height, normal_curvature};
 use crate::error::{BrepError, Result};
 use crate::math::{Frame, Point3, Vec3};
-use crate::surface::{Cone, Sphere, Surface};
+use crate::surface::{Cone, Sphere, Surface, Torus};
 use crate::swept::Extrusion;
 use std::f64::consts::{FRAC_PI_2, TAU};
 
@@ -22,6 +22,9 @@ const TURN: f64 = 0.7391;
 /// of one spline are farther apart.
 pub(super) const ON_RULING: f64 = 2.0e-6;
 
+/// The least part of the way round the tube of a torus that its faces have to leave free (radians).
+const LEAST_FREE: f64 = 0.05;
+
 /// A surface that holds faces of either operand.
 #[derive(Debug)]
 pub(super) struct Record {
@@ -31,13 +34,16 @@ pub(super) struct Record {
     pub original: Surface,
     frame: Frame,
     up: Vec3,
+    /// The part of the way round the tube of a torus that no face covers: where it starts and how long it is. In its middle the
+    /// tube counts as cut open, so that it has a bottom and a top.
+    free: (f64, f64),
 }
 
 impl Record {
     pub fn new(surface: &Surface, reference: Point3) -> Result<Record> {
         let frame = *surface.frame().ok_or_else(|| BrepError::unsupported("booleans of faces on NURBS surfaces"))?;
         let (s, c) = TURN.sin_cos();
-        let mut out = Record { surface: surface.clone(), original: surface.clone(), frame, up: frame.z };
+        let mut out = Record { surface: surface.clone(), original: surface.clone(), frame, up: frame.z, free: (0.0, 0.0) };
         match surface {
             Surface::Plane(_) => out.up = frame.x * c + frame.y * s,
             Surface::Sphere(b) => {
@@ -52,9 +58,58 @@ impl Record {
                 (out.original, out.up) = (out.surface.clone(), out.frame.z);
             }
             Surface::Cylinder(_) | Surface::Cone(_) | Surface::Extrusion(_) => {}
-            _ => return Err(BrepError::unsupported("booleans of faces on tori, revolved splines, twisted lines and NURBS surfaces")),
+            Surface::Torus(t) if t.major > 0.0 => {}
+            _ => {
+                return Err(BrepError::unsupported(
+                    "booleans of faces on tori without a hole or a neck, revolved splines, twisted lines and NURBS surfaces",
+                ));
+            }
         }
         Ok(out)
+    }
+
+    /// Keep a part of the way round the tube of a torus free of faces, beside what is free already unless this is the first.
+    pub fn keep_free(&mut self, free: (f64, f64), first: bool) -> Result<()> {
+        if first {
+            self.free = free;
+        } else {
+            let (start, length) = self.free;
+            // One of the two starts inside the other, if they have anything in common.
+            let (ahead, back) = ((free.0 - start).rem_euclid(TAU), (start - free.0).rem_euclid(TAU));
+            let one = (free.0, (length - ahead).min(free.1));
+            let other = (start, (free.1 - back).min(length));
+            self.free = if one.1 > other.1 { one } else { other };
+        }
+        if self.free.1 < LEAST_FREE {
+            return Err(BrepError::unsupported("booleans of faces that go all the way round the tube of a torus"));
+        }
+        Ok(())
+    }
+
+    /// Where the tube of a torus is cut open.
+    pub fn cut(&self) -> f64 {
+        self.free.0 + 0.5 * self.free.1
+    }
+
+    /// How far round its tube a point of a torus is, from where the tube is cut open.
+    pub fn round_tube(&self, t: &Torus, p: Point3) -> f64 {
+        let l = self.frame.to_local(p);
+        (l.z.atan2(l.x.hypot(l.y) - t.major) - self.cut()).rem_euclid(TAU)
+    }
+
+    /// The largest height of a curve on the surface, as far as heights are counted on it, and where it is.
+    pub fn summit(&self, span: &Span) -> (f64, f64) {
+        let Surface::Torus(t) = &self.surface else { return span.highest(self.up) };
+        // On a torus only circles round the axis and round the tube are drawn.
+        let mut best = (f64::NEG_INFINITY, span.t0);
+        for i in 0..=8 {
+            let s = span.at(f64::from(i) / 8.0);
+            let h = self.round_tube(t, span.point(s));
+            if h > best.0 {
+                best = (h, s);
+            }
+        }
+        best
     }
 
     pub fn is_plane(&self) -> bool {
@@ -87,11 +142,6 @@ impl Record {
         normal_curvature(&self.surface, p, w)
     }
 
-    /// The direction whose largest value marks the topmost point of a curve.
-    pub fn up(&self) -> Vec3 {
-        self.up
-    }
-
     /// Outwards from the axis at `p`.
     fn side(&self, p: Point3) -> Vec3 {
         let d = p - self.frame.origin;
@@ -121,7 +171,10 @@ impl Record {
         let side = self.side(q);
         let across = self.frame.z.cross(side);
         let centre = self.frame.origin + self.frame.z * d.dot(self.frame.z);
-        Path::Parallel { centre, axis: self.frame.z, side, across: across * w.dot(across).signum(), radius: d.dot(side) }
+        let radius = d.dot(side);
+        // A torus has another circle at the same height, as far on the other side of the middle of the tube.
+        let room = if let Surface::Torus(t) = &self.surface { (radius - t.major).abs() } else { f64::INFINITY };
+        Path::Parallel { centre, axis: self.frame.z, side, across: across * w.dot(across).signum(), radius, room }
     }
 
     fn straight(&self, from: Point3, dir: Vec3) -> Path<'_> {
@@ -143,6 +196,10 @@ impl Record {
             Surface::Cone(k) => {
                 let (si, co) = k.half_angle.sin_cos();
                 Path::Ruling { from: q, dir: (z * co + side * si) * sign, o, side, m, limit: if sign < 0.0 { q.distance(o) } else { f64::INFINITY } }
+            }
+            Surface::Torus(t) => {
+                let from = self.round_tube(t, q);
+                Path::Tube { o, centre: o + side * t.major, z, side, m, sign, from, cut: self.cut(), radius: t.minor }
             }
             _ => Path::Ruling { from: q, dir: z * sign, o, side, m, limit: f64::INFINITY },
         }
@@ -168,6 +225,10 @@ impl Record {
                 points.iter().all(|&p| self.height(p).abs() <= tol && (aligned(p) || tip(p)))
             }
             (Surface::Extrusion(a), Surface::Extrusion(b)) => a.is_same(b, tol),
+            (Surface::Torus(a), Surface::Torus(b)) => {
+                let turned = a.frame.z.cross(b.frame.z).norm() * (a.major + a.minor);
+                a.frame.origin.distance(b.frame.origin) + (a.major - b.major).abs() + (a.minor - b.minor).abs() + turned <= tol
+            }
             _ => false,
         }
     }
@@ -182,8 +243,10 @@ pub(super) enum Path<'a> {
     Ruling { from: Point3, dir: Vec3, o: Point3, side: Vec3, m: Vec3, limit: f64 },
     /// Along a meridian of a sphere, from latitude `from` up or down.
     Turning { o: Point3, z: Vec3, side: Vec3, m: Vec3, sign: f64, from: f64, radius: f64 },
-    /// Round the axis.
-    Parallel { centre: Point3, axis: Vec3, side: Vec3, across: Vec3, radius: f64 },
+    /// Round the tube of a torus about `centre`, from the angle `from` counted from the `cut`.
+    Tube { o: Point3, centre: Point3, z: Vec3, side: Vec3, m: Vec3, sign: f64, from: f64, cut: f64, radius: f64 },
+    /// Round the axis. What is `room` or more from the circle is not on it.
+    Parallel { centre: Point3, axis: Vec3, side: Vec3, across: Vec3, radius: f64, room: f64 },
     /// Along a ruling of an extruded spline, which the plane across the spline meets elsewhere too.
     Riser { from: Point3, dir: Vec3, normal: Vec3, m: Vec3 },
     /// Along an extruded spline at one height, from the parameter `u`; the way is counted at the spline's greatest speed.
@@ -195,7 +258,7 @@ impl Path<'_> {
     pub fn plane(&self) -> (Point3, Vec3) {
         match *self {
             Path::Straight { from, m, .. } => (from, m),
-            Path::Ruling { o, m, .. } | Path::Turning { o, m, .. } => (o, m),
+            Path::Ruling { o, m, .. } | Path::Turning { o, m, .. } | Path::Tube { o, m, .. } => (o, m),
             Path::Parallel { centre, axis, .. } => (centre, axis),
             Path::Riser { from, m, .. } => (from, m),
             Path::Following { on, from, .. } => (from, on.frame.z),
@@ -211,8 +274,16 @@ impl Path<'_> {
                 let d = p - o;
                 (d.dot(side) > 0.0).then(|| sign * (d.dot(z).atan2(d.dot(side)) - from) * radius)
             }
-            Path::Parallel { centre, side, across, radius, .. } => {
+            Path::Tube { o, centre, z, side, sign, from, cut, radius, .. } => {
                 let d = p - centre;
+                let round = (d.dot(z).atan2(d.dot(side)) - cut).rem_euclid(TAU);
+                ((p - o).dot(side) > 0.0).then_some(sign * (round - from) * radius)
+            }
+            Path::Parallel { centre, side, across, radius, room, .. } => {
+                let d = p - centre;
+                if (d.norm() - radius).abs() >= room {
+                    return None;
+                }
                 Some(d.dot(across).atan2(d.dot(side)).rem_euclid(TAU) * radius)
             }
             Path::Riser { from, dir, normal, .. } => ((p - from).dot(normal).abs() <= ON_RULING).then(|| (p - from).dot(dir)),
@@ -230,7 +301,7 @@ impl Path<'_> {
             Path::Ruling { limit, .. } => limit,
             Path::Turning { sign, from, radius, .. } => (FRAC_PI_2 - sign * from) * radius,
             Path::Parallel { radius, .. } => TAU * radius,
-            Path::Riser { .. } => f64::INFINITY,
+            Path::Riser { .. } | Path::Tube { .. } => f64::INFINITY,
             Path::Following { on, speed, .. } => on.base.period().map_or(f64::INFINITY, |period| period * speed),
         }
     }
@@ -242,6 +313,10 @@ impl Path<'_> {
             Path::Turning { o, z, side, sign, from, radius, .. } => {
                 let (s, c) = (from + sign * along / radius).sin_cos();
                 o + (side * c + z * s) * radius
+            }
+            Path::Tube { centre, z, side, sign, from, cut, radius, .. } => {
+                let (s, c) = (cut + from + sign * along / radius).sin_cos();
+                centre + (side * c + z * s) * radius
             }
             Path::Parallel { centre, side, across, radius, .. } => {
                 let (s, c) = (along / radius).sin_cos();
@@ -260,6 +335,11 @@ impl Path<'_> {
             }
             Path::Turning { o, z, side, sign, .. } => {
                 let d = p - o;
+                let (s, c) = d.dot(z).atan2(d.dot(side)).sin_cos();
+                (z * c - side * s) * sign
+            }
+            Path::Tube { centre, z, side, sign, .. } => {
+                let d = p - centre;
                 let (s, c) = d.dot(z).atan2(d.dot(side)).sin_cos();
                 (z * c - side * s) * sign
             }
