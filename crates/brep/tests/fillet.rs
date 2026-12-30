@@ -460,3 +460,130 @@ fn an_inner_corner_under_a_slanted_top_is_refused() {
     let single = rim.iter().filter(|&&e| fillet(&part, &[(e, 1.0)], &T).map(|b| volume(&b)).is_ok()).count();
     assert!(single >= 4, "{single}");
 }
+
+/// The volume of the tetrahedron over four points, positive when the fourth is ahead of the others seen counter-clockwise.
+fn det(p: &[Vec3]) -> f64 {
+    (p[1] - p[0]).cross(p[2] - p[0]).dot(p[3] - p[0]) / 6.0
+}
+
+/// A tetrahedron of random corners, with its edges by the corners they join.
+fn tetrahedron(rng: &mut Rng) -> (Vec<Vec3>, Brep, Vec<(usize, usize, EdgeId)>) {
+    let mut p: Vec<Vec3> = Vec::new();
+    while p.is_empty() || det(&p).abs() < 200.0 {
+        p = (0..4).map(|_| rng.direction() * rng.within(5.0, 30.0)).collect();
+    }
+    if det(&p) < 0.0 {
+        p.swap(0, 1);
+    }
+    let mut body = Brep::new();
+    let v: Vec<_> = p.iter().map(|&q| body.add_vertex(q).unwrap()).collect();
+    let mut edges: Vec<(usize, usize, EdgeId)> = Vec::new();
+    let mut faces = Vec::new();
+    for ring in [[0usize, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]] {
+        let mut uses = Vec::new();
+        for k in 0..3 {
+            let (i, j) = (ring[k], ring[(k + 1) % 3]);
+            if let Some(&(.., e)) = edges.iter().find(|x| (x.0, x.1) == (j, i)) {
+                uses.push((e, true));
+            } else {
+                let (line, length) = nodalia_brep::curve::Line::through(p[i], p[j]).unwrap();
+                let e = body.add_edge(nodalia_brep::curve::Curve::Line(line), 0.0, length, v[i], v[j]).unwrap();
+                edges.push((i, j, e));
+                uses.push((e, false));
+            }
+        }
+        let normal = (p[ring[1]] - p[ring[0]]).cross(p[ring[2]] - p[ring[0]]);
+        let plane = nodalia_brep::surface::Plane::new(Frame::new(p[ring[0]], normal, None).unwrap()).unwrap();
+        let l = body.add_loop(&uses).unwrap();
+        faces.push(body.add_face(Surface::Plane(plane), true, l, &[]).unwrap());
+    }
+    let shell = body.add_shell(&faces).unwrap();
+    body.add_solid(&[shell]).unwrap();
+    (p, body, edges)
+}
+
+/// The directions from the edge between the corners `i` and `j` into its two faces, square to it.
+fn beside(p: &[Vec3], i: usize, j: usize) -> ([Vec3; 2], [usize; 2]) {
+    let ahead = (p[j] - p[i]).normalized().unwrap();
+    let others: Vec<usize> = (0..4).filter(|&k| k != i && k != j).collect();
+    let into = |k: usize| ((p[k] - p[i]) - ahead * (p[k] - p[i]).dot(ahead)).normalized().unwrap();
+    ([into(others[0]), into(others[1])], [others[0], others[1]])
+}
+
+#[test]
+fn corners_of_three_planes_at_any_angles_hold_a_ball() {
+    // With every edge rounded a tetrahedron is a smaller one, of the same shape, grown by the ball.
+    let mut rng = Rng(0x7465_7462);
+    let (mut done, mut leaning) = (0, 0);
+    for _ in 0..60 {
+        let (p, body, edges) = tetrahedron(&mut rng);
+        let whole = det(&p);
+        let faces = [[0, 1, 2], [0, 1, 3], [1, 2, 3], [0, 2, 3]];
+        let area: f64 = faces.iter().map(|f| 0.5 * (p[f[1]] - p[f[0]]).cross(p[f[2]] - p[f[0]]).norm()).sum();
+        let inside = 3.0 * whole / area;
+        let r = inside * rng.within(0.05, 0.6);
+        let scale = 1.0 - r / inside;
+        let mut want = whole * scale.powi(3) + area * scale * scale * r + 4.0 / 3.0 * PI * r.powi(3);
+        for &(i, j, _) in &edges {
+            let ([a, b], _) = beside(&p, i, j);
+            want += 0.5 * r * r * scale * p[i].distance(p[j]) * (PI - a.dot(b).clamp(-1.0, 1.0).acos());
+        }
+        let all: Vec<_> = edges.iter().map(|e| (e.2, r)).collect();
+        // Level with a corner: the ball in it is ahead of it along all three edges.
+        let middle = [([1, 2, 3], 0), ([0, 2, 3], 1), ([0, 1, 3], 2), ([0, 1, 2], 3)]
+            .iter()
+            .fold(Vec3::ZERO, |sum, (f, k)| sum + p[*k] * (0.5 * (p[f[1]] - p[f[0]]).cross(p[f[2]] - p[f[0]]).norm() / area));
+        let level = edges.iter().all(|&(i, j, _)| (middle - p[i]).dot(p[j] - p[i]) > 0.0 && (middle - p[j]).dot(p[i] - p[j]) > 0.0);
+        match fillet(&body, &all, &T) {
+            Ok(got) => {
+                let v = volume(&got);
+                assert!((v - want).abs() < 1e-8 * whole, "{p:?} {r}: {v}, want {want}");
+                assert_eq!((got.face_count(), round_faces(&got)), (14, (6, 0, 4)));
+                done += 1;
+            }
+            Err(e) => {
+                assert!(!level && e.to_string().contains("leans over"), "{p:?} {r}: {e}");
+                leaning += 1;
+            }
+        }
+    }
+    assert!(done >= 20 && leaning > 0, "{done} {leaning}");
+}
+
+#[test]
+fn one_round_ends_at_planes_at_any_slant() {
+    // The volume between two planes over a section is its area times the length at its centroid.
+    let mut rng = Rng(0x736c_616e);
+    let mut done = 0;
+    for _ in 0..80 {
+        let (p, body, edges) = tetrahedron(&mut rng);
+        let (i, j, edge) = edges[rng.below(6) as usize];
+        let ([a, b], others) = beside(&p, i, j);
+        let ahead = (p[j] - p[i]).normalized().unwrap();
+        let angle = a.dot(b).clamp(-1.0, 1.0).acos();
+        let height = |k: usize| (p[k] - p[i]).cross(ahead).norm();
+        let reach = height(others[0]).min(height(others[1])) * rng.within(0.05, 0.9);
+        let r = reach * (0.5 * angle).tan();
+        let (middle, turn) = ((a + b).normalized().unwrap(), PI - angle);
+        let centre = middle * (r / (0.5 * angle).sin());
+        let (kite, sector) = (reach * r, 0.5 * r * r * turn);
+        let moment = ((a + b) * reach + centre * 2.0) * (kite / 6.0) - (centre - middle * (4.0 * r * (0.5 * turn).sin() / (3.0 * turn))) * sector;
+        let g = p[i] + moment / (kite - sector);
+        let until = |corner: usize| {
+            let n = (p[others[0]] - p[corner]).cross(p[others[1]] - p[corner]);
+            (p[corner] - g).dot(n) / ahead.dot(n)
+        };
+        let want = det(&p) - (kite - sector) * (until(j) - until(i));
+        // A ball that is wide against the length of the edge meets the third faces first, which is refused.
+        match fillet(&body, &[(edge, r)], &T) {
+            Ok(got) => {
+                let v = volume(&got);
+                assert!((v - want).abs() < 1e-8 * det(&p), "{p:?} {r}: {v}, want {want}");
+                assert_eq!((got.face_count(), got.vertex_count()), (5, 6));
+                done += 1;
+            }
+            Err(e) => assert!(matches!(e, BrepError::Unsupported(_)), "{e}"),
+        }
+    }
+    assert!(done > 60, "{done}");
+}

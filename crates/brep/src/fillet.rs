@@ -10,7 +10,8 @@
 //! What happens at the end of a chain depends on the corner of three planes there:
 //!
 //! * the wedge stops at the plane of the third face. Two rounded edges that meet there make a mitre by themselves;
-//! * when all three edges are rounded, with one radius, the ball stops in the corner, and a piece of a sphere fills it;
+//! * when all three edges are rounded, with one radius, the ball stops in the corner, and a piece of a sphere fills it (refused when the
+//!   corner leans over so far that the ball never gets level with it);
 //! * when the third edge bends the other way than two rounded ones, both stop at the plane of their mitre;
 //! * when the edge runs on without a corner into an arc that is not rounded, the tube goes straight on until it is out of the
 //!   material.
@@ -663,8 +664,13 @@ fn ball_corner(brep: &Brep, all: &[Run], v: VertexId) -> Result<Wedge> {
         // The edge between the faces i and i + 1.
         let pair = [faces[i].0, faces[(i + 1) % 3].0];
         let run = runs.iter().find(|r| pair.iter().all(|f| r.faces.contains(f))).ok_or_else(refuse)?;
-        let d = run.direction(0);
-        let foot = at + d * (centre - at).dot(d);
+        let d = if run.ends[0] == v { run.direction(0) } else { -run.direction(1) };
+        let along = (centre - at).dot(d);
+        // In a corner that leans over far enough the ball never gets level with it.
+        if along <= END_SLACK * Tolerance::DEFAULT.linear {
+            return Err(BrepError::unsupported(format!("three rounds in the corner at vertex {}, which leans over too far", v.index())));
+        }
+        let foot = at + d * along;
         feet.push((foot, out.add_vertex(foot)?));
     }
     let straight = |out: &mut Brep, a: (Point3, VertexId), b: (Point3, VertexId)| -> Result<EdgeId> {
