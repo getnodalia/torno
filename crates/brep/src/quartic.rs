@@ -167,6 +167,12 @@ impl Quartic {
         Ok(self)
     }
 
+    /// The curve in another place, with the same parameters.
+    pub(crate) fn moved(&self, by: &crate::math::Transform) -> Quartic {
+        let a = &self.axes;
+        Quartic { axes: Axes { origin: by.point(a.origin), n: by.vector(a.n), u: by.vector(a.u), v: by.vector(a.v) }, ..*self }
+    }
+
     /// The period of the parametrisation.
     pub fn period(&self) -> f64 {
         TAU

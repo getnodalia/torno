@@ -343,6 +343,15 @@ impl NurbsSurface {
         Ok(NurbsSurface { degree_u, degree_v, knots_u, knots_v, nu, nv, points, weights, domain_u, domain_v })
     }
 
+    /// The surface in another place, with the same parameters.
+    pub fn moved(&self, by: &crate::math::Transform) -> Result<NurbsSurface> {
+        let points: Vec<Point3> = self.points.iter().map(|&p| by.point(p)).collect();
+        if points.iter().any(|p| !p.is_finite()) {
+            return Err(BrepError::non_finite("NURBS surface: control point"));
+        }
+        Ok(NurbsSurface { points, ..self.clone() })
+    }
+
     pub fn domain_u(&self) -> (f64, f64) {
         self.domain_u
     }

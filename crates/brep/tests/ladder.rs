@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Tiers 01 to 05 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
+//! Tiers 01 to 05 and 10 of Torno's kernel ladder (`tests/kernel-cases/ladder/`), built with this
 //! crate alone: the scoreboard for replacing the current kernel.
 //!
 //! Each case builds the same geometry as its `recipe.json` and is graded as the ladder grades it:
@@ -15,9 +15,10 @@
 
 use nodalia_brep::boolean::{BooleanOp, boolean};
 use nodalia_brep::nurbs::NurbsCurve;
+use nodalia_brep::pattern::{self, Row};
 use nodalia_brep::profile::{Profile, Profile2, Seg};
 use nodalia_brep::topology::Brep;
-use nodalia_brep::{BrepError, Frame, Tolerance, Vec2, Vec3, build, mass, tessellate};
+use nodalia_brep::{BrepError, Frame, Tolerance, Transform, Vec2, Vec3, build, mass, tessellate};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
@@ -89,6 +90,13 @@ const PASSING: &[&str] = &[
     "05-holes-and-taps/015-tapped-1-4-28-unf-blind",
     "05-holes-and-taps/016-tapped-rc-1-2-through",
     "05-holes-and-taps/017-tapped-1-4-npt-through",
+    "10-patterns-and-mirrors/001-rect-pattern-holes",
+    "10-patterns-and-mirrors/002-circular-pattern-holes",
+    "10-patterns-and-mirrors/003-overlapping-pattern-leaves-core",
+    "10-patterns-and-mirrors/004-mirror-body-joined",
+    "10-patterns-and-mirrors/005-mirror-feature",
+    "10-patterns-and-mirrors/006-circular-pattern-counterbores",
+    "10-patterns-and-mirrors/007-pattern-bodies",
 ];
 
 type Bodies = Result<Vec<Brep>, BrepError>;
@@ -342,6 +350,21 @@ fn drill_y(base: &Brep, x: f64, d: f64) -> Result<Brep, BrepError> {
     cut(base, &build::cylinder(&frame, 0.5 * d, 42.0, &tol())?)
 }
 
+/// The mirror image in the plane x = 30.
+fn mirror_at_30() -> Result<Transform, BrepError> {
+    Transform::mirror(Vec3::new(30.0, 0.0, 0.0), Vec3::X)
+}
+
+/// `part` less `tool` in each place.
+fn cut_each(part: &Brep, tool: &Brep, places: Result<Vec<Transform>, BrepError>) -> Bodies {
+    one(pattern::apply(part, tool, BooleanOp::Difference, &places?, &tol()))
+}
+
+/// `count` places round Z.
+fn round_z(count: usize) -> Result<Vec<Transform>, BrepError> {
+    pattern::circular(Vec3::ZERO, Vec3::Z, count, TAU)
+}
+
 fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
     vec![
         ("01-primitives/001-box", e(1, 48000.0).area(8800.0).box_like().bbox([0.0, 0.0, 0.0], [60.0, 40.0, 20.0]), || one(stock())),
@@ -562,6 +585,35 @@ fn cases() -> Vec<(&'static str, Expect, fn() -> Bodies)> {
         ("05-holes-and-taps/015-tapped-1-4-28-unf-blind", e(1, 47_766.717_110_517).faces(8), || blind(5.45)),
         ("05-holes-and-taps/016-tapped-rc-1-2-through", e(1, 43_134.301_298_12).faces(7), || through(17.6)),
         ("05-holes-and-taps/017-tapped-1-4-npt-through", e(1, 46_150.819_294_189).faces(7), || through(10.85)),
+        ("10-patterns-and-mirrors/001-rect-pattern-holes", e(1, 22_821.902_754_904).faces(12), || {
+            let rows =
+                pattern::rectangular(Row { direction: Vec3::X, count: 3, spacing: 20.0 }, Some(Row { direction: Vec3::Y, count: 2, spacing: 20.0 }));
+            cut_each(&boxed([0.0; 3], 60.0, 40.0, 10.0)?, &cyl([10.0, 10.0, -1.0], 2.5, 12.0)?, rows)
+        }),
+        ("10-patterns-and-mirrors/002-circular-pattern-holes", e(1, 26_012.387_171_723).faces(11), || {
+            cut_each(&cyl([0.0; 3], 30.0, 10.0)?, &cyl([20.0, 0.0, -1.0], 3.0, 12.0)?, round_z(8))
+        }),
+        ("10-patterns-and-mirrors/003-overlapping-pattern-leaves-core", e(2, 9_195.867_287_979), || {
+            cut_each(&cyl([0.0; 3], 20.0, 10.0)?, &cyl([6.0, 0.0, -1.0], 5.0, 12.0)?, round_z(6))
+        }),
+        ("10-patterns-and-mirrors/004-mirror-body-joined", e(1, 44_858.407_346_41).faces(8), || {
+            let half = straight(&boxed([0.0; 3], 30.0, 40.0, 20.0)?, 20.0, 20.0, 10.0, -1.0)?;
+            one(join(&half, &half.moved(&mirror_at_30()?)?))
+        }),
+        ("10-patterns-and-mirrors/005-mirror-feature", e(1, 44_858.407_346_41).faces(8), || {
+            cut_each(&stock()?, &cyl([20.0, 20.0, -1.0], 5.0, 22.0)?, Ok(vec![Transform::IDENTITY, mirror_at_30()?]))
+        }),
+        ("10-patterns-and-mirrors/006-circular-pattern-counterbores", e(1, 26_304.555_288_507).faces(21), || {
+            let section = poly(&[(0.0, 0.0), (4.5, 0.0), (4.5, 4.0), (2.5, 4.0), (2.5, 12.0), (0.0, 12.0)])?;
+            let tool = build::revolve(&section, &Frame::new(Vec3::new(20.0, 0.0, 11.0), -Vec3::Z, None)?, &tol())?;
+            cut_each(&cyl([0.0; 3], 30.0, 10.0)?, &tool, round_z(6))
+        }),
+        ("10-patterns-and-mirrors/007-pattern-bodies", e(4, 1_130.973_355_292).faces(12), || {
+            pattern::copies(&cyl([0.0; 3], 3.0, 10.0)?, &pattern::rectangular(Row { direction: Vec3::X, count: 4, spacing: 10.0 }, None)?)
+        }),
+        ("10-patterns-and-mirrors/008-part-vents", e(1, 15_355.301_474_157).rel(1.0e-4).bbox([0.0, 0.0, 0.0], [60.0, 40.0, 35.0]), || {
+            Err(BrepError::Unsupported("the shell of a part with fillets that the vents are cut in".into()))
+        }),
     ]
 }
 
@@ -625,7 +677,7 @@ fn grade(bodies: &[Brep], want: &Expect) -> Result<(), String> {
 }
 
 #[test]
-fn ladder_tiers_01_to_05() {
+fn ladder_tiers() {
     let mut passed = Vec::new();
     let cases = cases();
     for (id, want, build) in &cases {
