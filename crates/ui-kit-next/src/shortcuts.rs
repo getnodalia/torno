@@ -165,6 +165,7 @@ impl SearchBox {
         let mut child = ui.new_child(builder.layout(egui::Layout::left_to_right(egui::Align::Center)));
         child.set_clip_rect(area.intersect(child.clip_rect()));
         let mut edit = TextEdit::singleline(value).id(self.id).char_limit(limit).desired_width(area.width()).frame(egui::Frame::NONE);
+        edit = crate::fields::text_input(edit).margin(egui::Margin::ZERO).min_size(vec2(0.0, area.height()));
         if !hint.is_empty() {
             edit = edit.hint_text(torno_ui_text::tr_label(hint));
         }

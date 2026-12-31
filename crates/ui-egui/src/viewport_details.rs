@@ -328,12 +328,26 @@ pub(crate) fn legacy_legends(app: &SolveApp, ui: &mut egui::Ui, viewport: egui::
     }
 }
 
-fn legacy_legend(_app: &SolveApp, ui: &mut egui::Ui, free: egui::Rect, id: &str, description: &Details) -> Option<egui::Rect> {
+/// A legend's width until it has been drawn once.
+const LEGEND_WIDTH: f32 = 280.0;
+
+fn legacy_legend(app: &SolveApp, ui: &mut egui::Ui, free: egui::Rect, id: &str, description: &Details) -> Option<egui::Rect> {
     if description.key.is_empty() {
         return None;
     }
     let t = torno_theme::Tokens::get();
     let container = crate::ui_kit::Container::new(ui.ctx(), crate::ui_kit::Surface::ViewportStatus);
+    // Where it would run into the row of 3D controls along the bottom, it rests on them.
+    let width = ui.ctx().memory(|memory| memory.area_rect(egui::Id::unique(id))).map_or(LEGEND_WIDTH, |rect| rect.width());
+    let mut free = free;
+    if let Some(bar) = app.viewport.layout.as_ref().map(|layout| layout.navigation)
+        && bar.is_positive()
+        && bar.width() >= bar.height()
+        && bar.center().y > free.center().y
+        && egui::Rangef::new(free.left(), free.left() + t.space_12 + width + t.space_8).intersects(bar.x_range())
+    {
+        free.max.y = (bar.top() + t.space_12 - t.space_8).clamp(free.top(), free.bottom());
+    }
     let result = container
         .area(egui::Id::unique(id))
         .order(egui::Order::Background)

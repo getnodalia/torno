@@ -424,7 +424,10 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
         )
     });
     let field_size = egui::lerp(closed.size()..=vec2(width, t.control_height + t.space_12), progress);
-    let pos = pos2(closed.right() - field_size.x, closed.top());
+    // It opens about its own middle, which is the title bar's, and stays on screen.
+    let left = screen.left() + t.space_4;
+    let x = (closed.center().x - field_size.x / 2.0).clamp(left, (screen.right() - t.space_4 - field_size.x).max(left));
+    let pos = pos2(if progress > 0.0 { x } else { closed.left() }, closed.top());
     let height = (screen.bottom() - pos.y - field_size.y - t.space_8).max(t.space_24 * 4.0);
     let mut query = if open {
         bounded(&app.sbox.text)
@@ -1123,13 +1126,13 @@ mod tests {
     }
 
     #[test]
-    fn ribbon_field_is_one_editor_and_interpolates_with_anchored_right_edge() {
+    fn ribbon_field_is_one_editor_and_opens_about_its_middle() {
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
         h.frames(3);
         let closed = crate::scenario::rect_of("ribbon:search").unwrap();
-        // The closed field is the NDL title bar's search slot: 200 x 28.
-        assert_eq!(closed.size(), vec2(200.0, 28.0));
+        // The closed field is the NDL title bar's centred search: 360 x 30.
+        assert_eq!(closed.size(), vec2(360.0, 30.0));
         h.call("ui.palette", json!({}));
         h.frame();
         let middle = crate::scenario::rect_of("ribbon:search").unwrap();
@@ -1138,13 +1141,13 @@ mod tests {
         let width_fraction = (middle.width() - closed.width()) / (520.0 - closed.width());
         let height_fraction = (middle.height() - closed.height()) / (40.0 - closed.height());
         assert!((width_fraction - height_fraction).abs() < 0.001);
-        assert_eq!(middle.right(), closed.right());
+        assert!((middle.center().x - closed.center().x).abs() < 0.6);
         let unfolding = crate::scenario::rect_of("ribbon:search_popup").unwrap();
         assert!((unfolding.top() - middle.bottom() - egui::emath::GuiRounding::round_ui(Tokens::get().space_6 * width_fraction)).abs() < 0.001);
         h.frames(10);
         let field = crate::scenario::rect_of("ribbon:search").unwrap();
         assert_eq!(field.size(), vec2(520.0, 40.0));
-        assert_eq!(field.right(), closed.right());
+        assert!((field.center().x - closed.center().x).abs() < 0.6);
         assert_eq!(Some(field), crate::scenario::rect_of("shortcut:search"));
         assert_eq!(Some(field), crate::scenario::rect_of("palette:search"));
         let sheet = crate::scenario::rect_of("ribbon:search_popup").unwrap();
@@ -1176,7 +1179,7 @@ mod tests {
         let shrinking = crate::scenario::rect_of("ribbon:search").unwrap();
         assert!(shrinking.width() > closed.width() && shrinking.width() < field.width());
         assert!(shrinking.height() > closed.height() && shrinking.height() < 40.0);
-        assert_eq!(shrinking.right(), closed.right());
+        assert!((shrinking.center().x - closed.center().x).abs() < 0.6);
         h.frames(10);
         assert_eq!(crate::scenario::rect_of("ribbon:search").unwrap(), closed);
         h.step(&json!({"click":{"handle":"ribbon:search"}})).unwrap();
@@ -1218,7 +1221,7 @@ mod tests {
         assert!(h.app.ui.palette_open);
         let field = crate::scenario::rect_of("ribbon:search").unwrap();
         assert_eq!(field.size(), vec2(520.0, 40.0));
-        assert_eq!(field.right(), closed.right());
+        assert!((field.center().x - closed.center().x).abs() < 0.6);
         h.step(&json!({"click":[10,600]})).unwrap();
         h.frames(2);
         assert!(!h.app.ui.palette_open);

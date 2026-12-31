@@ -7,13 +7,18 @@ use torno_ui_registry::{publish_count, publish_handle, publish_rect, publish_tar
 
 use crate::{style, type_face, widget};
 
-pub struct Selection {
+#[derive(Clone, Copy, Default)]
+pub struct Selection<'a> {
     /// It is the one that takes picks now.
     pub active: bool,
     pub filled: bool,
+    /// How many controls its caller draws over its right end, such as clear and list.
+    pub controls: u8,
+    /// What it says when the whole text has no room, such as the count alone.
+    pub short: Option<&'a str>,
 }
 
-pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response {
+pub fn selection_field(ui: &mut Ui, text: &str, options: Selection<'_>) -> Response {
     let t = Tokens::get();
     let width = widget::available(ui).min(ui.spacing().text_edit_width);
     let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height), Sense::click());
@@ -35,9 +40,12 @@ pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response 
         let fill = if response.hovered() { widget::mix(fill, t.hover, 0.5) } else { fill };
         ui.painter().rect(rect, radius, fill, edge, StrokeKind::Inside);
         widget::focus_ring(ui.painter(), rect, radius, &response, &t);
-        let free = if options.filled { t.space_24 } else { t.space_8 };
+        let free = if options.controls == 0 { t.space_8 } else { f32::from(options.controls) * t.space_24 };
         let room = crate::dimension(rect.width() - t.form_inset - free);
-        let galley = widget::line(ui, shown, type_face::medium(t.font_label), ink, room);
+        let mut galley = widget::line(ui, shown, type_face::medium(t.font_label), ink, room);
+        if let Some(short) = options.short.filter(|_| galley.elided) {
+            galley = widget::line(ui, short, type_face::medium(t.font_label), ink, room);
+        }
         let at = pos2(rect.left() + t.form_inset, rect.center().y - galley.size().y / 2.0);
         ui.painter().galley(at, galley, ink);
     }

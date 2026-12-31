@@ -63,8 +63,9 @@ pub(crate) fn measured(app: &SolveApp, ctx: &egui::Context, content: Rect) -> Ba
         let (size, at) = (bar.rect.size(), bar.rect.center());
         let size = torno_engine::panels::Size { width: size.x, height: size.y };
         let at = torno_engine::panels::Point { x: at.x, y: at.y };
-        // A column beside a panel keeps the distance it has from the view's edge, if there is room.
-        let apart = if bar.edge.is_side() { ui_kit::NAV_EDGE - 1.0 } else { t.space_4 };
+        // A column beside a panel keeps the distance it has from the view's edge, if there is room;
+        // a row keeps the one there is between panels.
+        let apart = if bar.edge.is_side() { ui_kit::NAV_EDGE - 1.0 } else { ui_kit::SHELL_GAP };
         let free = region.place_footprint(size, at, apart).or_else(|| region.place_footprint(size, at, t.space_4))?;
         Some(bar.moved_to(crate::panel_runtime::egui_rect(free).min))
     };

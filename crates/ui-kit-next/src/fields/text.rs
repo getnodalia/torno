@@ -6,6 +6,7 @@ use torno_theme::{TabAccent, Tokens};
 
 use super::{expressions, name_widget, words};
 use crate::metrics::translated_label;
+use crate::preferences::page_card;
 use crate::{BackingTooltipExt as _, settings_search, style, text_menu, value_focus, widget};
 
 /// Applies standard single-line input alignment, horizontal inset, and control height to `edit`.
@@ -130,13 +131,13 @@ pub(crate) fn text_box(ui: &mut Ui, value: &mut String, mut look: Look<'_>) -> T
         TextEdit::singleline(value).align(Align2::LEFT_CENTER).clip_text(true)
     };
     let width = if ui.is_sizing_pass() { crate::dimension(look.width).min(t.form_label_width) } else { crate::dimension(look.width) };
-    // The width asked for is the box's own: its inset is inside it.
     edit = edit
         .id(id)
         .font(look.font.clone())
         .desired_width(width)
-        .frame(Frame::NONE)
-        .margin(Margin::symmetric(inset, padding))
+        // The margin goes in the frame: a field given a frame of its own ignores `margin`. The
+        // width counts it.
+        .frame(Frame::NONE.inner_margin(Margin::symmetric(inset, padding)))
         .min_size(vec2(0.0, look.height))
         .password(look.password);
     if let Some(limit) = look.limit {
@@ -225,7 +226,7 @@ fn paint_ground(ui: &Ui, slot: egui::layers::ShapeIdx, response: &Response, look
 }
 
 fn full(ui: &Ui) -> f32 {
-    widget::available(ui)
+    page_card::field_room(ui)
 }
 
 /// A monospace field for a value or an expression.

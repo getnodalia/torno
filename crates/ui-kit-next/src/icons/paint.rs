@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Puts icons on the screen: Nodalia Design's line icons for the names it has, else the host's
-//! drawings, rasterised and cached as textures.
+//! Puts icons on the screen: Nodalia Design's system icons for the interface, its drafting icons for
+//! the 2D sketch, else the host's drawings, rasterised and cached as textures.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -31,8 +31,15 @@ fn design_name(name: &str) -> Option<&str> {
         "suppress" => "eye-off",
         "bug_report" => "flag",
         "dots" => "more-horizontal",
+        "edit" | "rename" => "pencil",
+        "sketch_cancel" => "close",
+        "canvas" => "image",
+        "params" => "parameters",
+        "configuration_table" => "table",
+        "agent_chat" => "comment",
         "home" | "save" | "undo" | "redo" | "help" | "settings" | "close" | "plus" | "folder" | "zoom" | "pan" | "orbit" | "fit" | "grid"
-        | "moon" | "stop" | "send" | "shield" => name,
+        | "moon" | "stop" | "send" | "shield" | "search" | "copy" | "paste" | "cut" | "delete" | "new" | "open" | "filter" | "star" | "refresh"
+        | "play" => name,
         _ => name.strip_prefix("ndl:")?,
     })
 }
@@ -43,8 +50,131 @@ struct Mirror {
     down: bool,
 }
 
-/// Paints `name` as a Nodalia Design icon in `ink`, if it is one.
-fn paint_design(p: &Painter, r: Rect, name: &str, ink: Color32, mirror: Mirror) -> bool {
+/// The 2D sketch: drawing and constraint tools, drawn with the drafting icons Forja uses. The set's
+/// own drawings are solids, for the tools that make them.
+fn drafting_name(name: &str) -> Option<&str> {
+    Some(match name {
+        "airfoil" => "airfoil",
+        "arc3" => "arc-3-points",
+        "arc_center" => "arc-center",
+        "arc_slot" => "slot-arc",
+        "arc_slot_center" => "slot-arc-center",
+        "arc_tangent" => "arc-tangent",
+        "auto_constrain" => "constraint-auto",
+        "blend" => "blend",
+        "c_coincident" => "coincident",
+        "c_collinear" => "collinear",
+        "c_concentric" => "concentric",
+        "c_equal" => "equal",
+        "c_fix" | "ground" => "fix",
+        "c_hv" => "horizontal-vertical",
+        "c_midpoint" => "midpoint",
+        "c_parallel" => "parallel",
+        "c_perpendicular" => "perpendicular",
+        "c_polygon" => "polygon-constraint",
+        "c_smooth" => "smooth",
+        "c_symmetry" => "symmetric",
+        "c_tangent" => "tangent",
+        "centerline" => "centerline",
+        "chain" => "polyline",
+        "circle" => "circle",
+        "circle2" => "circle-2-points",
+        "circle3" => "circle-3-points",
+        "circle_tt" => "circle-tangent-radius",
+        "circle_ttt" => "circle-tangent",
+        "conic" => "conic",
+        "constrainer" => "sketch-constrained",
+        "construction" => "construction",
+        "construction_line" => "construction-line",
+        "construction_line_angle" => "construction-line-angle",
+        "construction_line_bisector" => "construction-line-bisector",
+        "construction_line_horizontal" => "construction-line-horizontal",
+        "construction_line_parallel" => "construction-line-parallel",
+        "construction_line_perpendicular" => "construction-line-perpendicular",
+        "construction_line_tangent_at" => "construction-line-tangent",
+        "construction_line_tangent_external" => "construction-line-tangent-external",
+        "construction_line_tangent_two" => "construction-line-tangent-two",
+        "construction_line_vertical" => "construction-line-vertical",
+        "dimension" => "dimension",
+        "dxf" | "sketch_dxf" => "file-dxf",
+        "ellipse" => "ellipse",
+        "equation_curve" => "curve-equation",
+        "extend" => "extend",
+        "finish" => "sketch-finish",
+        "finish_edit" => "sketch-return",
+        "fit_section" => "spline-section",
+        "include" => "include",
+        "infinite" => "x-line",
+        "intersect" => "intersect",
+        "intersection_curve" => "surface-intersection",
+        "iso_curve" => "surface-curve",
+        "line" => "line",
+        "line_mid" => "line-midpoint",
+        "offset" => "offset",
+        "offset_symmetric" => "offset-symmetric",
+        "offset_two_sides" => "offset-two-sides",
+        "point" => "point",
+        "polygon" => "polygon",
+        "polygon_circumscribed" => "polygon-circumscribed",
+        "polygon_edge" => "polygon-edge",
+        "project" => "project",
+        "project_surface" => "surface-project",
+        "rect" => "rectangle",
+        "rect3" => "rectangle-3-points",
+        "rect_center" => "rectangle-center",
+        "rect_rounded" => "rectangle-rounded",
+        "sketch" => "sketch",
+        "break" | "sketch_break" => "break",
+        "sketch_chamfer" => "chamfer",
+        "sketch_chamfer_angle" => "chamfer-angle",
+        "sketch_chamfer_two_distances" => "chamfer-two-distances",
+        "sketch_circ_pattern" => "array-polar",
+        "sketch_fillet" => "fillet",
+        "sketch_mirror" => "mirror",
+        "sketch_move" => "move",
+        "sketch_rect_pattern" => "array",
+        "sketch_report" => "sketch-report",
+        "sketch_scale" => "scale",
+        "sketch_text" | "text" => "text",
+        "slot" => "slot",
+        "slot_center" => "slot-center",
+        "slot_overall" => "slot-overall",
+        "snap" => "object-snap",
+        "spline" => "spline",
+        "spline_cv" => "spline-control-points",
+        "spun" => "spun-profile",
+        "svg" => "file-svg",
+        "trace" => "trace",
+        "trim" => "trim",
+        _ => return None,
+    })
+}
+
+/// Paints `name` as a drafting icon, if it is one: in colour, or in `one_ink` alone.
+fn paint_drafting(p: &Painter, r: Rect, name: &str, dark: bool, one_ink: Option<Color32>, opacity: f32) -> bool {
+    use nodalia_theme::icons::drafting::{Role, Roles, get, paint};
+    let Some(icon) = drafting_name(name).and_then(get) else { return false };
+    let roles = if let Some(ink) = one_ink {
+        Roles(Role::ALL.map(|role| match role {
+            Role::Halo => Color32::TRANSPARENT,
+            Role::OldFill | Role::MadeFill | Role::PickFill => ink.gamma_multiply(0.2),
+            _ => ink,
+        }))
+    } else {
+        let palette = if dark { &nodalia_theme::DARK } else { &nodalia_theme::LIGHT };
+        let ground = torno_theme::ndl::c(palette.surface_panel);
+        let gold = torno_theme::ndl::module_gold(dark);
+        Roles::new(dark, gold, ground.lerp_to_gamma(gold, 0.22), ground)
+    };
+    let side = r.width().min(r.height());
+    let mut faded = p.clone();
+    faded.multiply_opacity(opacity);
+    paint(&faded, Rect::from_center_size(r.center(), vec2(side, side)), icon, &roles)
+}
+
+/// Paints `name` as one of Nodalia's system icons, if it is one: in `ink`, with its node in
+/// `accent` (the same colour as `ink` for a single one).
+fn paint_design(p: &Painter, r: Rect, name: &str, ink: Color32, accent: Color32, mirror: Mirror) -> bool {
     let Some(mapped) = design_name(name) else { return false };
     let mapped = match mapped {
         "chevron-down" if mirror.down => "chevron-up",
@@ -54,7 +184,46 @@ fn paint_design(p: &Painter, r: Rect, name: &str, ink: Color32, mirror: Mirror) 
     let Some(icon) = nodalia_theme::icons::get(mapped) else { return false };
     let side = r.width().min(r.height());
     let square = Rect::from_center_size(r.center(), vec2(side, side));
-    nodalia_theme::icons::paint(p, square, icon, nodalia_theme::icons::Style::regular(ink))
+    nodalia_theme::icons::suite::paint_tool(p, square, icon, ink, accent)
+}
+
+/// A workspace's own drawing: Nodalia Design's unboxed module pieces, one of them in the accent.
+fn module_name(name: &str) -> Option<&str> {
+    Some(match name {
+        "ws_design" => "module-model",
+        "ws_render" => "module-render",
+        "ws_animate" => "module-animate",
+        "ws_drawing" => "module-drawing",
+        _ => name.strip_prefix("ndl:").filter(|n| n.starts_with("module-"))?,
+    })
+}
+
+/// Whether `name` is drawn by Nodalia Design, not by Torno's own set.
+pub fn is_design(name: &str) -> bool {
+    module_name(name).is_some_and(|n| nodalia_theme::icons::suite::get(n).is_some())
+        || drafting_name(name).is_some_and(|n| nodalia_theme::icons::drafting::get(n).is_some())
+        || design_name(name).is_some_and(|n| nodalia_theme::icons::get(n).is_some())
+}
+
+/// Paints `name` when Nodalia Design draws it, in the colours of the interface.
+fn paint_nodalia(p: &Painter, r: Rect, name: &str, dark: bool, opacity: f32) -> bool {
+    let ink = design_ink(dark).gamma_multiply(opacity);
+    paint_module(p, r, name, dark, None, opacity)
+        || paint_drafting(p, r, name, dark, None, opacity)
+        || paint_design(p, r, name, ink, torno_theme::ndl::module_gold(dark), Mirror::default())
+}
+
+/// Paints `name` as a workspace drawing, if it is one: in colour, or in `one_ink` alone.
+fn paint_module(p: &Painter, r: Rect, name: &str, dark: bool, one_ink: Option<Color32>, opacity: f32) -> bool {
+    use nodalia_theme::icons::suite;
+    let Some(drawing) = module_name(name).and_then(suite::get) else { return false };
+    let side = r.width().min(r.height());
+    let square = Rect::from_center_size(r.center(), vec2(side, side));
+    let mut faded = p.clone();
+    faded.multiply_opacity(opacity);
+    let (ink, accent) = one_ink.map_or_else(|| (design_ink(dark), torno_theme::ndl::module_gold(dark)), |ink| (ink, ink));
+    suite::paint_color_drawing(&faded, square, drawing, ink, accent);
+    true
 }
 
 fn design_ink(dark: bool) -> Color32 {
@@ -177,7 +346,7 @@ pub fn paint_icon(p: &Painter, r: Rect, name: &str, opacity: f32) {
 pub fn paint_on(p: &Painter, r: Rect, name: &str, dark: Option<bool>, opacity: f32) {
     let dark = dark.unwrap_or_else(|| dark_mode(p));
     let opacity = fade(opacity);
-    if paint_design(p, r, name, design_ink(dark).gamma_multiply(opacity), Mirror::default()) {
+    if paint_nodalia(p, r, name, dark, opacity) {
         return;
     }
     let set = installed();
@@ -191,7 +360,8 @@ pub fn paint_on(p: &Painter, r: Rect, name: &str, dark: Option<bool>, opacity: f
 pub fn paint_app_bar(p: &Painter, r: Rect, name: &str, opacity: f32) {
     let ink = Tokens::get().app_bar_text;
     let opacity = fade(opacity);
-    if paint_design(p, r, name, ink.gamma_multiply(opacity), Mirror::default()) {
+    let faded = ink.gamma_multiply(opacity);
+    if paint_design(p, r, name, faded, faded, Mirror::default()) {
         return;
     }
     let set = installed();
@@ -203,11 +373,15 @@ pub fn paint_app_bar(p: &Painter, r: Rect, name: &str, opacity: f32) {
 }
 
 fn paint_silhouette(p: &Painter, r: Rect, name: &str, ink: Color32, mirror: Mirror) {
-    if paint_design(p, r, name, ink, mirror) {
+    let dark = dark_mode(p);
+    if paint_module(p, r, name, dark, Some(ink), 1.0)
+        || paint_drafting(p, r, name, dark, Some(ink), 1.0)
+        || paint_design(p, r, name, ink, ink, mirror)
+    {
         return;
     }
     let set = installed();
-    let found = set.resolve(if name == "sketch" { "select_sketch" } else { name });
+    let found = set.resolve(name);
     let look = Look::themed(false, None, torno_theme::ColorVision::Off);
     paint_picture(p, r, set, Draw { master: found.master, look, finish: Finish::Silhouette, tint: ink, mirror });
 }
@@ -229,7 +403,7 @@ pub fn paint_ink_mirrored(p: &Painter, r: Rect, name: &str, ink: Color32) {
 pub fn paint_accented(p: &Painter, r: Rect, name: &str, accent: Option<&str>, opacity: f32) {
     let dark = dark_mode(p);
     let opacity = fade(opacity);
-    if paint_design(p, r, name, design_ink(dark).gamma_multiply(opacity), Mirror::default()) {
+    if paint_nodalia(p, r, name, dark, opacity) {
         return;
     }
     let set = installed();
@@ -244,7 +418,8 @@ pub fn paint_accented(p: &Painter, r: Rect, name: &str, accent: Option<&str>, op
 pub fn paint_danger(p: &Painter, r: Rect, name: &str, opacity: f32) {
     let dark = dark_mode(p);
     let opacity = fade(opacity);
-    if paint_design(p, r, name, Tokens::get().error.gamma_multiply(opacity), Mirror::default()) {
+    let red = Tokens::get().error.gamma_multiply(opacity);
+    if paint_design(p, r, name, red, red, Mirror::default()) {
         return;
     }
     let set = installed();
@@ -252,4 +427,30 @@ pub fn paint_danger(p: &Painter, r: Rect, name: &str, opacity: f32) {
     let look = Look::themed(dark, set.accent_index(set.data().danger_accent), torno_theme::vision());
     let tint = Tokens::get().file_image_tint.gamma_multiply(opacity);
     paint_picture(p, r, set, Draw { master: found.master, look, finish: Finish::Tinted, tint, mirror: Mirror::default() });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_drafting_icon_exists() {
+        let source = include_str!("paint.rs");
+        let table = source.split("fn drafting_name").nth(1).and_then(|s| s.split("_ => return None").next()).expect("the table");
+        let names: Vec<&str> = table.lines().filter_map(|l| l.split_once("=> \"")?.1.split_once('"').map(|(n, _)| n)).collect();
+        assert!(names.len() > 80, "{}", names.len());
+        for name in names {
+            assert!(nodalia_theme::icons::drafting::get(name).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_sketch_tool_is_never_a_solid_and_a_3d_tool_always_is() {
+        for name in ["line", "rect", "c_parallel", "trim", "sketch", "construction_line_angle", "dimension"] {
+            assert!(is_design(name), "{name}");
+        }
+        for name in ["extrude", "fillet", "surface_trim", "surface_extend", "pattern_rect", "move", "scale", "text_3d"] {
+            assert!(!is_design(name), "{name}");
+        }
+    }
 }

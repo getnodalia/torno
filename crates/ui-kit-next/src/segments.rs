@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! One value of a few, side by side on one track.
 
-use egui::{Color32, Id, Painter, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Color32, Id, Painter, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_handle, publish_rect, publish_target};
 
 use crate::icons::{paint_icon, paint_ink};
+use crate::preferences::page_card;
 use crate::widget::{self, held};
 use crate::{BackingTooltipExt as _, catalog, fields, fits_steadily, row_height, settings_search, style, type_face};
 
@@ -76,6 +77,37 @@ fn pill(ui: &Ui, rect: Rect, response: &Response, chosen: bool, workspace_accent
     if response.enabled() { ink } else { t.form_dim }
 }
 
+/// Paints one part of a settings card's track and returns the ink for what goes on it.
+fn part(ui: &Ui, rect: Rect, response: &Response, chosen: bool, first: bool, last: bool) -> Color32 {
+    let t = Tokens::get();
+    let painter = ui.painter();
+    let round = style::control_radius(&t);
+    let radius = egui::CornerRadius {
+        nw: if first { round.nw } else { 0 },
+        sw: if first { round.sw } else { 0 },
+        ne: if last { round.ne } else { 0 },
+        se: if last { round.se } else { 0 },
+    };
+    let line = Stroke::new(style::LINE, t.border);
+    let (fill, ink) = chosen_look(&t, false);
+    if chosen {
+        painter.rect(rect, radius, fill, line, StrokeKind::Inside);
+    } else if response.enabled() && (response.hovered() || held(ui, response)) {
+        painter.rect(rect, radius, widget::mix(t.dialog_body, t.form_ink, 0.05), line, StrokeKind::Inside);
+    }
+    if !first {
+        painter.vline(painter.round_to_pixel_center(rect.left()), rect.y_range(), line);
+    }
+    widget::focus_ring(painter, rect, radius, response, &t);
+    if !response.enabled() {
+        t.form_dim
+    } else if chosen {
+        ink
+    } else {
+        t.form_ink
+    }
+}
+
 /// One value of `options`. Returns whether a segment was clicked, with `selected` set to it.
 pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Segments<'_>) -> bool {
     let t = Tokens::get();
@@ -127,7 +159,8 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
         }
     }
 
-    let widths: Vec<f32> = if config.intrinsic {
+    let in_card = page_card::inside(ui) && config.states.is_empty() && !config.workspace_accent;
+    let widths: Vec<f32> = if config.intrinsic || (in_card && !config.proportional) {
         let share = if total > room && total > 0.0 { room / total } else { 1.0 };
         wanted.iter().map(|w| w * share).collect()
     } else if config.proportional || (may_list && widest * count > room) {
@@ -144,7 +177,10 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
 
     let (track, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let visible = ui.is_visible();
-    if visible {
+    if visible && in_card {
+        // The settings' segments: one outlined track, the chosen part filled from edge to edge.
+        ui.painter().rect_stroke(track, style::control_radius(&t), Stroke::new(style::LINE, t.border), StrokeKind::Inside);
+    } else if visible {
         ui.painter().rect_filled(track, style::control_radius(&t), style::surface(&t));
     }
     let mut clicked = false;
@@ -166,14 +202,19 @@ pub fn segmented(ui: &mut Ui, selected: &mut usize, options: &[&str], config: Se
         }
         let mut cut = false;
         if visible {
-            let ink = pill(ui, rect, &response, chosen, config.workspace_accent);
+            let ink = if in_card {
+                part(ui, rect, &response, chosen, i == 0, i + 1 == options.len())
+            } else {
+                pill(ui, rect, &response, chosen, config.workspace_accent)
+            };
             let content = rect.shrink2(vec2(gap.min(share / 4.0), 0.0));
             if let Some(glyph) = config.glyphs {
                 glyph(ui.painter(), content, i, ink);
             } else {
                 let icon = icon_of(i);
                 let icon_room = icon.map_or(0.0, |_| style::ICON + style::ICON_GAP);
-                let galley = widget::line(ui, word, font.clone(), ink, (content.width() - icon_room).max(0.0));
+                let face = if in_card && chosen { measure.clone() } else { font.clone() };
+                let galley = widget::line(ui, word, face, ink, (content.width() - icon_room).max(0.0));
                 cut = galley.elided;
                 let mut words = content;
                 if let Some(name) = icon {

@@ -64,7 +64,7 @@ pub fn remember_matched(ui: &mut Ui, label: &str, hint: Option<&str>, rect: Rect
         let shows_all = s.frame.as_ref().is_some_and(super::Frame::shows_everything);
         let (cursor, moved) = (s.nav.cursor, s.nav.moved);
         let frame = s.frame.as_mut()?;
-        if !frame.counting() {
+        if !frame.counting() || frame.owned > 0 {
             return None;
         }
         let matched = shows_all || words::label(&frame.needle, label) || hint.is_some_and(|h| words::label(&frame.needle, h));
@@ -140,6 +140,7 @@ pub fn follow(ui: &Ui, label: &str, rect: Rect) {
         }
         let scroll = s.reveal_scrolls > 0;
         s.reveal_scrolls = s.reveal_scrolls.saturating_sub(1);
+        s.reveal_marks = s.reveal_marks.wrapping_add(1);
         Some((reveal.prefix.clone(), scroll, reveal.until - now()))
     });
     if let Some((prefix, scroll, left)) = marked {

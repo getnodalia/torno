@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Docked and floating feature command cards and tool palettes.
 
-use egui::{Align2, Context, Frame, Id, IdSalt, Margin, Order, Pos2, Rect, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
+use egui::{Align2, Context, Frame, Id, IdSalt, Margin, Order, Pos2, Rect, ScrollArea, Ui, UiBuilder, Vec2, pos2, vec2};
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_count, publish_handle, publish_rect};
 
@@ -276,9 +276,9 @@ impl<'a> Panel<'a> {
                 Some(top)
             } else {
                 if let Some(flag) = collapsed.as_deref_mut() {
-                    collapsible_header(ui, heading.icon, heading.title, flag, || closed = true);
+                    collapsible_header(ui, heading.title, flag, || closed = true);
                 } else {
-                    header(ui, heading.icon, heading.title, || closed = true);
+                    header(ui, heading.title, || closed = true);
                 }
                 None
             };
@@ -322,20 +322,28 @@ impl<'a> Panel<'a> {
             let action = if let Some(ref mut top) = top_actions {
                 top.finish(ui, heading.icon, heading.title, &state, effective_valid)
             } else {
+                if state.busy {
+                    // Beside the close button, so the answers keep their places while it turns.
+                    let side = t.space_16;
+                    let right = band.right() - t.space_8 - t.form_close_size - t.space_4;
+                    let place = Rect::from_center_size(pos2(right - side / 2.0, band.center().y), vec2(side, side));
+                    publish_rect("dialog:footer:spinner", place);
+                    spinner(ui, place, &state);
+                }
                 let frame_corners = self.positioned_frame(ui.ctx()).corner_radius;
                 footer_with_left(
                     ui,
                     self.ok,
                     self.cancel,
                     effective_valid,
-                    Footer { apply: heading.apply_label, status: state.text.as_deref(), corners: Some(frame_corners), ..Footer::default() },
-                    |ui| {
-                        if state.busy {
-                            let (place, _) = ui.allocate_exact_size(vec2(t.space_16, ui.available_height()), Sense::hover());
-                            publish_rect("dialog:footer:spinner", place);
-                            spinner(ui, place, &state);
-                        }
+                    Footer {
+                        apply: heading.apply_label,
+                        status: state.text.as_deref(),
+                        corners: Some(frame_corners),
+                        wide: true,
+                        ..Footer::default()
                     },
+                    |_| {},
                 )
             };
 

@@ -13840,7 +13840,12 @@ fn production_sole_content_tracks_real_tree_folds_and_stops_at_column_capacity()
     let browser = frame.layout.sections.iter().find(|card| card.instance == id("browser")).unwrap();
     let history = frame.layout.sections.iter().find(|card| card.instance == id("history")).unwrap();
     let available = history.outer.origin.y - frame.layout.metrics.gap - browser.outer.origin.y;
-    assert!((browser.outer.size.height - available).abs() < 1.0, "long content is capped above Bottom History and its gap");
+    // Parameters shares the column: both end above the History.
+    let below =
+        |name: &str| frame.layout.sections.iter().find(|card| card.instance == id(name)).map(|card| card.outer.origin.y + card.outer.size.height);
+    let end = history.outer.origin.y - frame.layout.metrics.gap;
+    assert!(browser.outer.size.height <= available + 1.0, "long content is capped above Bottom History and its gap");
+    assert!(below("parameters").is_none_or(|bottom| bottom <= end + 1.0), "Parameters is capped above Bottom History and its gap");
 }
 
 #[test]

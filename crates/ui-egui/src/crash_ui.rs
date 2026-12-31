@@ -112,7 +112,9 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
                                 ui.spacing_mut().item_spacing.y = torno_theme::Tokens::get().space_6;
                                 ui.add_space(torno_theme::Tokens::get().space_10);
                                 ui_kit::report_header(ui, kind_label(&r.kind), r.count, &report_time(r), &title, |ui| {
-                                    if ui_kit::bin_button(ui, torno_ui_text::tr("ui.delete")).clicked() {
+                                    let bin = ui_kit::bin_button(ui, torno_ui_text::tr("ui.delete"));
+                                    crate::scenario::publish_target("dialog:button::Delete", bin.rect);
+                                    if bin.clicked() {
                                         delete = Some(Some(r.id.clone()));
                                     }
                                     ui_kit::icon_label_button(ui, torno_ui_text::tr("crash.copy_path"), "copy", true, false)
@@ -328,11 +330,11 @@ mod tests {
                 assert!((badge.height() - 18.0).abs() < 0.5);
                 assert!(crate::scenario::rect_of("prefs:page_body").unwrap().contains_rect(badge));
                 let t = torno_theme::Tokens::get();
-                let fill = if count == 0 { t.dialog_footer } else { t.pref_note_fill };
-                assert!(
-                    h.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == badge && rect.fill == fill)),
-                    "{theme}: count tone reflects reports waiting"
-                );
+                let fill = h.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.rect == badge => Some(rect.fill),
+                    _ => None,
+                });
+                assert_eq!(fill.expect("the badge has a ground") == t.control_fill, count == 0, "{theme}: count tone reflects reports waiting");
                 let buttons: Vec<_> = h
                     .output
                     .accesskit_update
@@ -344,7 +346,7 @@ mod tests {
                     .collect();
                 assert_eq!(buttons.len(), 1);
                 assert!(!buttons[0].1.is_disabled(), "opening reports stays available even at zero");
-                h.step(&json!({"click":{"handle":"prefs:cancel"}})).unwrap();
+                h.call("ui.prefs", json!({"button":"cancel"}));
             }
         };
         assert_general_count(&mut h, 1);
@@ -381,7 +383,7 @@ mod tests {
         h.step(&json!({"click":{"handle":"dialog:button::Delete"}})).unwrap();
         h.frames(3);
         assert!(h.app.crashes.reports.is_empty());
-        assert!(crate::scenario::rect_of("dialog:note:none").is_some());
+        assert!(crate::scenario::rect_of("dialog:empty:none").is_some());
         assert!(crate::scenario::rect_of("dialog:note:note").is_some());
         h.step(&json!({"click":{"handle":"dialog:button::Delete all"}})).unwrap();
         assert!(h.app.crashes.reports.is_empty());

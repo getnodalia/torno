@@ -411,11 +411,11 @@ pub fn items(app: &SolveApp, target: &Target) -> Vec<Item> {
                         .key(if rendering { "current" } else { "" })
                         .on(crate::render_workspace::entry_open(app)),
                 ];
-            for (w, icon) in [("Animation", "ws_animate"), ("Simulation", "iso_analysis")] {
+            for (w, icon) in [("Animation", "ws_animate"), ("Simulation", "ndl:module-simulate")] {
                 v.push(act("ui.workspace", w, icon).key("coming later").on(false));
             }
             v.push(
-                act("ui.workspace.manufacture", "Manufacture", "measure")
+                act("ui.workspace.manufacture", "Manufacture", "ndl:module-manufacture")
                     .with(json!({"workspace":"manufacture"}))
                     .key(if manufacturing { "current" } else { "" })
                     .on(app.session.active_sketch.is_none() && app.tool.is_none() && app.dialog.is_none() && !app.file_load.busy()),
@@ -2635,7 +2635,8 @@ pub fn describe(app: &SolveApp) -> Value {
         items
             .into_iter()
             .map(|mut item| {
-                let placeholder = !item.icon.is_empty() && crate::icon_svg::resolve(&item.icon).placeholder;
+                let placeholder =
+                    !item.icon.is_empty() && !crate::ui_kit::icons::is_design(&item.icon) && crate::icon_svg::resolve(&item.icon).placeholder;
                 let children = describe_items(std::mem::take(&mut item.children));
                 let mut value = json!(item);
                 value["placeholder"] = json!(placeholder);

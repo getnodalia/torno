@@ -3489,7 +3489,15 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
                 };
                 let selected_text = text.text().strip_prefix("↖ ").unwrap_or_else(|| text.text());
                 let prompt = if !filled && inp.label == "Edges" { tr("Select edges") } else { selected_text };
-                let chip = crate::ui_kit::selection_field(ui, prompt, crate::ui_kit::Selection { active, filled });
+                let clearable = !inp.items.is_empty() || stored_reference.is_some();
+                let count = inp.multi.then(|| (if i == 0 { shell_count.unwrap_or(inp.items.len()) } else { inp.items.len() }).to_string());
+                let options = crate::ui_kit::Selection {
+                    active,
+                    filled,
+                    controls: if clearable { 1 + u8::from(inp.multi) } else { 0 },
+                    short: count.as_deref().filter(|_| !inp.items.is_empty()),
+                };
+                let chip = crate::ui_kit::selection_field(ui, prompt, options);
                 if matches!(d.kind, Kind::Shell { .. }) && i == 0 {
                     chip.widget_info(|| {
                         let mut info = egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tr(inp.label));
@@ -3523,7 +3531,7 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
                     activate = Some(i);
                     surrender_keyboard_focus(ui);
                 }
-                if !inp.items.is_empty() || stored_reference.is_some() {
+                if clearable {
                     let rect = egui::Rect::from_center_size(
                         egui::pos2(chip_rect.right() - t.space_24 / 2.0, chip_rect.center().y),
                         vec2(t.space_24, t.space_24),
@@ -4226,6 +4234,28 @@ pub(crate) fn corner_confirms(d: &Dialog) -> bool {
 /// Show the active dialog (if any), docked flush to an edge of the viewport just below the axis
 /// view, sized to its content. The right edge is its place, except while a sketch is open: the
 /// Sketch Palette keeps the right there, and the dialog takes the left so both stay on screen.
+/// A title written in capitals as a sentence: "PRESS PULL" as "Press pull". Words that are names
+/// in capitals (DXF, STL) keep theirs, and a title that is not in capitals is left as it is.
+fn sentence_case(title: &str) -> String {
+    const NAMES: [&str; 8] = ["3D", "2D", "DXF", "DWG", "SVG", "STL", "3MF", "NACA"];
+    if title.chars().any(char::is_lowercase) {
+        return title.to_owned();
+    }
+    let mut first = true;
+    let words = title.split(' ').map(|word| {
+        if NAMES.contains(&word) {
+            return word.to_owned();
+        }
+        let lower = word.to_lowercase();
+        if !std::mem::take(&mut first) {
+            return lower;
+        }
+        let mut chars = lower.chars();
+        chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
 pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let escape_routed_here = !crate::viewport_status::enabled(app) || app.escape_owner.is_none_or(|owner| owner == crate::EscapeOwner::Dialog);
     // A click in the view's corner is for the dialog open this frame, or for none.
@@ -4314,8 +4344,11 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
     let mut value_fields = Vec::new();
 
     let raw_title = title_of(&d);
-    let heading =
-        if d.editing.is_some() { torno_ui_text::format("dialog.edit_title", &[("title", tr(raw_title))]) } else { tr(raw_title).to_string() };
+    // The command's own name where it has one: the titles are written in capitals.
+    let named =
+        dense::command(&d.kind).and_then(torno_engine::find_command).filter(|_| !press_pull_extrude(&d)).map(|spec| tr(spec.label).to_owned());
+    let name = named.unwrap_or_else(|| sentence_case(tr(raw_title)));
+    let heading = if d.editing.is_some() { torno_ui_text::format("dialog.edit_title", &[("title", &name)]) } else { name };
     let frame = crate::ui_kit::Panel::feature_frame(ctx, app.ui.layout, side);
     // OK is offered once the inputs make a feature.
     let has_ok = !matches!(d.kind, Kind::Sketch | Kind::Measure { .. });

@@ -8797,7 +8797,8 @@ fn overlays(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
     }
     loose_end_markers(sk, &ss.ends, &ss.plane, painter, proj, &v);
     // Sketch status, unless the status bar shows it (#7243).
-    if let Some(r) = app.viewport.layout.as_ref().map(|l| l.content).filter(|_| !crate::status_bar::shown(app)) {
+    if let Some(r) = app.viewport.layout.as_ref().map(|l| l.content).filter(|_| !crate::status_bar::shown(app) && !crate::status_bar::in_history(app))
+    {
         let status = if !ss.report.shown_ok() {
             torno_ui_text::tr("sketch.status_conflict").to_string()
         } else if !crate::sketch_palette::has_geometry(sk) {
@@ -10515,7 +10516,9 @@ mod tests {
             );
             assert!(profile[profile.len() - 1] < 0.98, "{samples} samples: the plate darkens beside the block: {:.4}", profile[profile.len() - 1]);
             assert!(clear.iter().all(|v| (v - 1.0).abs() < 0.004), "{samples} samples: the plate is clear beyond the radius: {clear:?}");
-            assert!(step < 0.005, "{samples} samples: no copies of the block's outline: a step of {step:.4} between neighbouring columns");
+            // A step of one level of an 8-bit picture is no outline, however dark the plate.
+            let level = 1.1 / (lum(&off, from, y0) / 3.0).max(1.0);
+            assert!(step < level.max(0.005), "{samples} samples: no copies of the block's outline: a step of {step:.4} between neighbouring columns");
             beside.push(profile[profile.len() - 1]);
             pictures.push(on.clone());
         }

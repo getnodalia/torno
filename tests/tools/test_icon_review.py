@@ -112,7 +112,7 @@ class IconReviewTest(unittest.TestCase):
             for name in ('environment_map', 'new', 'draft', 'bounding_solid', 'extend'):
                 (design / f'svg/model/{name}.svg').write_text(clipped)
             with (design / 'aliases.toml').open('a') as aliases:
-                aliases.write('surface_env={master="environment_map",accent="surface"}\n')
+                aliases.write('surface_env={master="environment_map",accent="surface"}\nsketch_extend={master="extend",accent="sketch"}\n')
             page = get('/')
             fragments = re.findall(r'<svg\b.*?</svg>', page, re.S)
             seen = set()
@@ -135,7 +135,7 @@ class IconReviewTest(unittest.TestCase):
             self.assertIn('review-environment_map-off-dark-full-disc-env', page)
             def card(icon): return page.split('data-id="' + icon + '"', 1)[1].split('<div class="meta">', 1)[0]
             self.assertIn('stroke="var(--icon-palette-roles-active-3-', card('bounding_solid'))
-            self.assertIn('stroke="var(--icon-palette-accents-sketch-active-3-', card('extend'))
+            self.assertIn('stroke="var(--icon-palette-accents-sketch-active-3-', card('sketch_extend'))
             self.assertIn('stroke="var(--icon-palette-roles-guide-', card('draft'))
 
     def test_live_palette_tokens_save_only_display_colours_and_reject_stale_or_invalid_changes(self):
@@ -226,19 +226,19 @@ class IconReviewTest(unittest.TestCase):
             for name in ('line', 'c_fix'):
                 (design / f'svg/model/{name}.svg').write_text(art, encoding='utf-8')
             with (design / 'aliases.toml').open('a') as aliases:
-                aliases.write('ground="c_fix"\nsurface_line={master="line",accent="surface"}\n')
+                aliases.write('ground="c_fix"\nsurface_line={master="line",accent="surface"}\nsketch_line={master="line",accent="sketch"}\n')
             state, accepted = get('/api/review'), (design / 'review.json').read_bytes()
             def card(page, icon):
                 return page.split('data-id="' + icon + '"', 1)[1].split('<div class="meta">', 1)[0]
             page = get('/')
-            self.assertIn(colours['accents']['sketch']['active-3']['light'], card(page, 'line'))
-            self.assertIn(colours['variants']['red-green']['sketch']['active-3']['dark'], card(page, 'line'),
+            self.assertIn(colours['accents']['sketch']['active-3']['light'], card(page, 'sketch_line'))
+            self.assertIn(colours['variants']['red-green']['sketch']['active-3']['dark'], card(page, 'sketch_line'),
                           'red/green vision shares the application ramp')
             self.assertIn(colours['accents']['constraint']['active-3']['light'], card(page, 'c_fix'))
             self.assertIn(colours['roles']['active-3']['light'], card(page, 'ground'),
                           'a shared master does not transfer its meaning to an alias')
             self.assertIn(colours['accents']['surface']['active-3']['light'], card(page, 'surface_line'),
-                          'explicit alias accent wins over the Sketch master')
+                          'an alias takes the accent it names')
             def set_light(section, colour):
                 lines, current = palette.read_text(encoding='utf-8').splitlines(), ''
                 for index, line in enumerate(lines):
@@ -252,7 +252,7 @@ class IconReviewTest(unittest.TestCase):
             replacement = '#123456' if colours['accents']['sketch']['active-3']['light'] != '#123456' else '#654321'
             set_light('accents.sketch.active-3', replacement)
             self.assertNotEqual(state['rev'], get('/api/review')['rev'])
-            self.assertIn(replacement, card(get('/'), 'line'), 'a running server reads the updated palette')
+            self.assertIn(replacement, card(get('/'), 'sketch_line'), 'a running server reads the updated palette')
             base = '#345678' if colours['roles']['active-3']['light'] != '#345678' else '#876543'
             set_light('roles.active-3', base)
             self.assertIn(base, card(get('/'), 'ground'), 'source identifiers survive changing the base display palette too')

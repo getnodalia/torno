@@ -104,6 +104,7 @@ fn run_prefs(ctx: &egui::Context, host: &mut DemoHost, events: Vec<Event>) {
         },
         sidebar_footer: None,
         above_page: None,
+        live: None,
     };
     let _ = raw_frame(ctx, input, |ui| {
         let _ = prefs_window::show(ui.ctx(), host, PAGES, &options, |_| {});

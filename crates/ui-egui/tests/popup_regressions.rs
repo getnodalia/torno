@@ -136,8 +136,8 @@ fn crash_card_has_no_horizontal_bar_but_long_reports_still_scroll_vertically() {
                 if long {
                     // A divider separates reports only; it is a full-width hairline.
                     let divider = divider.unwrap();
-                    let frame = scenario::rect_of("dialog:list:reports").unwrap();
-                    // The list has no outline, so the line reaches both its edges.
+                    let frame = scenario::rect_of("dialog:list:reports:viewport").unwrap();
+                    // The line reaches both edges of what the list shows.
                     assert!((divider.left() - frame.left()).abs() <= 1.0 / ppp);
                     assert!((frame.right() - divider.right()).abs() <= 1.0 / ppp);
                     assert_eq!(divider.height(), 1.0);

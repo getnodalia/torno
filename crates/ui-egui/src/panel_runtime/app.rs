@@ -1209,6 +1209,8 @@ pub(crate) fn tick_app(app: &mut crate::SolveApp, ctx: &egui::Context) {
             integration.last_error = Some(reason);
         }
     }
+    crate::params_panel::refresh(app);
+    crate::ui_kit::set_panel_chrome_on_hover(ctx, app.preferences.panel_chrome_on_hover);
     if let Err(reason) = super::production::drain_production_actions(app)
         .and_then(|()| super::production::sync_production_visibility(app))
         .and_then(|()| super::production::refresh_production(app))
@@ -1218,7 +1220,8 @@ pub(crate) fn tick_app(app: &mut crate::SolveApp, ctx: &egui::Context) {
     }
     let direction = crate::i18n::panel_direction(&app.preferences.language);
     // The Browser's search field takes its title's place while it is open (#1634).
-    let browser_header = crate::browser_search::bar_shown(app).then(crate::browser_search::header_min_width);
+    let browser_header = crate::browser_search::header_shown(app).then(crate::browser_search::header_min_width);
+    let browser_magnifier = browser_header.is_none() && !crate::browser_search::pinned(app);
     if let Some(integration) = &mut app.panel_runtime {
         let frame = ctx.cumulative_frame_nr();
         if integration.last_tick_frame == Some(frame) {
@@ -1232,7 +1235,7 @@ pub(crate) fn tick_app(app: &mut crate::SolveApp, ctx: &egui::Context) {
             host.set_header_action_visible(InstanceId("history".into()), ControlId("play".into()), app.preferences.history_play_button);
             host.set_header_content(InstanceId("browser".into()), browser_header);
             // The open search box holds the magnifier.
-            host.set_header_action_visible(InstanceId("browser".into()), ControlId("magnifier".into()), browser_header.is_none());
+            host.set_header_action_visible(InstanceId("browser".into()), ControlId("magnifier".into()), browser_magnifier);
             host.set_live_drag(app.preferences.live_panel_drag_preview);
         }
         let result = (|| {
@@ -1386,6 +1389,7 @@ impl crate::SolveApp {
                     if let Some(host) = &mut integration.host {
                         host.note_egui_context(ui.ctx(), force_opaque);
                         host.set_gap(gap)?;
+                        host.set_actions_last(self.preferences.panel_chrome_on_hover)?;
                     }
                     integration.prepare_host_in_domain(&self.session, logical_rect(render_domain), logical_rect(placement), &chrome)
                 })();

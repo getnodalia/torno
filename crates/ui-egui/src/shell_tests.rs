@@ -1210,12 +1210,16 @@ fn both_modes_keep_their_geometry_and_fit_clear_of_covered_rects() {
         }
         let projection = crate::viewport::projection(&h.app, viewport);
         for point in [solidcore_record::Vec3::ZERO, solidcore_record::Vec3::new(40.0, 30.0, 20.0)] {
-            assert!(layout.drawable.contains(projection.to_screen(point).unwrap()));
+            // Fit follows the free contour, which reaches past the plain rectangle beside the 3D bar.
+            let at = projection.to_screen(point).unwrap();
+            assert!(viewport.contains(at) && !covered(&h.app, at) && !layout.navigation.contains(at), "{mode:?}: {at:?} {layout:?}");
         }
         h.app.start("solid.extrude");
         h.settle();
         if mode == LayoutMode::Floating {
-            assert!(h.app.viewport.dialog_rect.unwrap().top() >= h.app.viewport.layout.as_ref().unwrap().axis_view.bottom());
+            // The dialog opens at the top, in line with the panels, and the compass moves aside.
+            let (dialog, compass) = (h.app.viewport.dialog_rect.unwrap(), h.app.viewport.layout.as_ref().unwrap().axis_view);
+            assert!(!dialog.intersect(compass).is_positive(), "{dialog:?} {compass:?}");
         }
     }
 }
@@ -1321,10 +1325,16 @@ fn short_sketch_options_paints_and_scrolls_inside_the_viewport() {
             }
             let look = crate::scenario::handle_at("sketch_palette:look_at").unwrap();
             assert!(viewport.contains(look), "footer must be reachable: {style:?}, height={height}, {look:?}");
+            // In the shortest window the footer and Finish don't fit together: back up to it.
             let finish = crate::scenario::handle_at("sketch_palette:finish").unwrap();
-            assert!(viewport.contains(finish));
+            if !painted.contains(finish) {
+                h.call("ui.scroll", json!({"x":painted.center().x,"y":painted.center().y,"delta":1200}));
+                h.frames(20);
+            }
+            let finish = crate::scenario::handle_at("sketch_palette:finish").unwrap();
+            assert!(painted.contains(finish), "Finish must be reachable: height={height}, {finish:?} in {painted:?}");
             h.call("ui.click", json!({"x":finish.x,"y":finish.y}));
-            assert!(h.app.session.active_sketch.is_none(), "Finish Sketch must work after scrolling");
+            assert!(h.app.session.active_sketch.is_none(), "Finish Sketch must work after scrolling: height={height}, {finish:?}");
         }
     }
 }
@@ -1510,6 +1520,7 @@ fn tool_sheet_dropdowns_and_preferences_still_open_above_the_sheet() {
     for layout in ["floating", "compact"] {
         let mut h = Harness::new();
         h.app.home.open = false;
+        h.app.preferences.prefs_answer_buttons = true;
         h.call("ui.resize", json!({"width":1400,"height":900}));
         h.call("ui.set", json!({"layout":layout}));
         h.app.start("solid.extrude");
@@ -1763,6 +1774,7 @@ fn status_bar_spans_the_window_below_history_in_both_layouts_and_is_covered() {
 fn viewport_sketch_status_distinguishes_empty_and_constrained_geometry() {
     for mode in [LayoutMode::Docked, LayoutMode::Floating] {
         let mut h = Harness::new();
+        h.app.preferences.history_status = false; // the readings go back to the view's corner
         h.call("ui.set", json!({"layout":mode}));
         let corner = |h: &Harness| painted_texts(h).into_iter().filter(|t| t.starts_with("Sketch1 — ")).collect::<Vec<_>>();
         h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
@@ -1790,6 +1802,7 @@ fn viewport_sketch_status_distinguishes_empty_and_constrained_geometry() {
 fn status_bar_names_what_is_edited_and_the_sketch_state_and_replaces_the_views_corner_text() {
     use crate::status_bar::SketchState;
     let mut h = Harness::new();
+    h.app.preferences.history_status = false;
     let corner = |h: &Harness| painted_texts(h).into_iter().filter(|t| t.starts_with("Sketch1 — ")).collect::<Vec<_>>();
     h.app.run("sketch.create", json!({"plane":"XY"})).unwrap();
     h.settle();

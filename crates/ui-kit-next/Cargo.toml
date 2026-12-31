@@ -39,3 +39,16 @@ image = { workspace = true }
 # The blur is drawn on a real device (lavapipe on a machine without a GPU).
 pollster = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan"] }
+
+# These use the crate's own test helpers.
+[[test]]
+name = "spec_panel_cards"
+required-features = ["test-support"]
+
+[[test]]
+name = "spec_prefs_window"
+required-features = ["test-support"]
+
+[[test]]
+name = "spec_slider"
+required-features = ["test-support"]

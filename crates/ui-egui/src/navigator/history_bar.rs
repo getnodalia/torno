@@ -331,120 +331,133 @@ pub fn strip(ui: &mut Ui, bar: &Bar<'_>, bar_rect: Rect, rect: Rect, scroll: imp
     let mut scope = ui.new_child(UiBuilder::new().max_rect(rect));
     scope.style_mut().always_scroll_the_only_direction = true;
 
-    ScrollArea::horizontal()
-        .id_salt(scroll)
-        .auto_shrink([false, false])
-        .show(&mut scope, |ui| {
-            let drag_key = ui.scope_id().with("history_drag");
-            let initial_drag: Option<Drag> = ui.data(|d| d.get_temp(drag_key));
+    let seen_key = scope.scope_id().with("history_end_seen");
+    let mut area = ScrollArea::horizontal().id_salt(scroll).auto_shrink([false, false]);
+    // Readings that appear beside the strip take room from its right: a strip that showed its end
+    // still does, so the marker and the last steps stay in reach.
+    if let Some((width, offset)) = scope.data(|d| d.get_temp::<(f32, f32)>(seen_key))
+        && rect.width() < width - 0.5
+    {
+        area = area.horizontal_scroll_offset(offset + width - rect.width());
+    }
 
-            let painter = ui.painter().clone();
-            let base_line_slot = painter.add(Shape::Noop);
-            let active_line_slot = painter.add(Shape::Noop);
+    let out = area.show(&mut scope, |ui| {
+        let drag_key = ui.scope_id().with("history_drag");
+        let initial_drag: Option<Drag> = ui.data(|d| d.get_temp(drag_key));
 
-            let start = ui.max_rect().left();
-            let mut ctx = Strip {
-                ui,
-                painter,
-                bar,
-                bar_rect,
-                x: start,
-                slots: SlotTrack::new(start, bar.marker),
-                trays: Vec::new(),
-                drag: initial_drag,
-                actions: Vec::new(),
-                hovered: None,
-                edit: None,
-                quiet: None,
-            };
+        let painter = ui.painter().clone();
+        let base_line_slot = painter.add(Shape::Noop);
+        let active_line_slot = painter.add(Shape::Noop);
 
-            contents.entries(&mut ctx);
-            while !ctx.trays.is_empty() {
-                ctx.end_tray();
+        let start = ui.max_rect().left();
+        let mut ctx = Strip {
+            ui,
+            painter,
+            bar,
+            bar_rect,
+            x: start,
+            slots: SlotTrack::new(start, bar.marker),
+            trays: Vec::new(),
+            drag: initial_drag,
+            actions: Vec::new(),
+            hovered: None,
+            edit: None,
+            quiet: None,
+        };
+
+        contents.entries(&mut ctx);
+        while !ctx.trays.is_empty() {
+            ctx.end_tray();
+        }
+
+        let end = ctx.x;
+        ctx.slots.end = end;
+        if bar.marker >= bar.steps && ctx.slots.marker_rect.is_none() {
+            ctx.slots.marker_rect = Some(marker_rect_at(bar_rect, end));
+        }
+
+        let Strip { ui, painter, slots, mut drag, mut actions, hovered, edit, .. } = ctx;
+
+        let drawn_end = contents.trailing(ui, &painter, end, bar_rect);
+        let reach = if bar.marker >= bar.steps
+            && let Some(marker) = slots.marker_rect
+        {
+            drawn_end.max(marker.right() + GRAB_PAD)
+        } else {
+            drawn_end
+        };
+        ui.allocate_exact_size(vec2((reach - start).max(0.0), bar_rect.height()), Sense::hover());
+
+        if let Some(marker) = slots.marker_rect {
+            let line_y = history_knob(marker, false).y;
+            let border_color = Ink::get().control_border;
+            painter.set(
+                base_line_slot,
+                Shape::line_segment([pos2(start, line_y), pos2(end.max(marker.right()), line_y)], Stroke::new(2.0, border_color)),
+            );
+            painter.set(
+                active_line_slot,
+                Shape::line_segment([pos2(start, line_y), pos2(marker.center().x, line_y)], Stroke::new(2.0, bar.accent.color)),
+            );
+
+            torno_ui_registry::publish_rect(bar.handles.marker, marker);
+            let grab = ui.interact(marker.expand2(vec2(GRAB_PAD, 0.0)), ui.scope_id().with("history_marker"), Sense::drag());
+            if grab.drag_started() {
+                drag = Some(Drag::Marker);
             }
-
-            let end = ctx.x;
-            ctx.slots.end = end;
-            if bar.marker >= bar.steps && ctx.slots.marker_rect.is_none() {
-                ctx.slots.marker_rect = Some(marker_rect_at(bar_rect, end));
+            if grab.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
             }
+            history_marker(&painter, marker, false, bar.accent);
+            grab.backing_on_hover_text(bar.marker_tip);
+        }
 
-            let Strip { ui, painter, slots, mut drag, mut actions, hovered, edit, .. } = ctx;
-
-            let drawn_end = contents.trailing(ui, &painter, end, bar_rect);
-            let reach = if bar.marker >= bar.steps
-                && let Some(marker) = slots.marker_rect
-            {
-                drawn_end.max(marker.right() + GRAB_PAD)
-            } else {
-                drawn_end
-            };
-            ui.allocate_exact_size(vec2((reach - start).max(0.0), bar_rect.height()), Sense::hover());
-
-            if let Some(marker) = slots.marker_rect {
-                let line_y = history_knob(marker, false).y;
-                let border_color = Ink::get().control_border;
-                painter.set(
-                    base_line_slot,
-                    Shape::line_segment([pos2(start, line_y), pos2(end.max(marker.right()), line_y)], Stroke::new(2.0, border_color)),
-                );
-                painter.set(
-                    active_line_slot,
-                    Shape::line_segment([pos2(start, line_y), pos2(marker.center().x, line_y)], Stroke::new(2.0, bar.accent.color)),
-                );
-
-                torno_ui_registry::publish_rect(bar.handles.marker, marker);
-                let grab = ui.interact(marker.expand2(vec2(GRAB_PAD, 0.0)), ui.scope_id().with("history_marker"), Sense::drag());
-                if grab.drag_started() {
-                    drag = Some(Drag::Marker);
-                }
-                if grab.hovered() {
-                    ui.ctx().set_cursor_icon(CursorIcon::Grab);
-                }
-                history_marker(&painter, marker, false, bar.accent);
-                grab.backing_on_hover_text(bar.marker_tip);
-            }
-
-            if let Some(active_drag) = drag {
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-                let (hover_pos, released) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_released()));
-                if let Some(pointer) = hover_pos {
-                    let slot = slots.nearest(pointer.x);
-                    let before = slots.before_marker(slot, pointer.x);
-                    if released {
-                        match active_drag {
-                            Drag::Marker => actions.push(Action::Seek { slot, before }),
-                            Drag::Step(step) => actions.push(Action::Reorder { step, slot, before }),
-                        }
-                    } else if !(active_drag == Drag::Marker && slot == bar.marker) {
-                        let drop_x = slots.drop_x(pointer.x).max(start + 2.0);
-                        let drop_rect = Rect::from_min_max(
-                            pos2(drop_x, bar_rect.top() + HISTORY_CHIP_TOP),
-                            pos2(drop_x, bar_rect.top() + HISTORY_CHIP_TOP + HISTORY_CHIP),
-                        );
-                        let color = if active_drag == Drag::Marker { bar.accent.color } else { bar.drag_accent.color };
-                        history_drop_bar(&painter, drop_rect, false, color);
-                    }
-                }
+        if let Some(active_drag) = drag {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+            let (hover_pos, released) = ui.input(|i| (i.pointer.hover_pos(), i.pointer.any_released()));
+            if let Some(pointer) = hover_pos {
+                let slot = slots.nearest(pointer.x);
+                let before = slots.before_marker(slot, pointer.x);
                 if released {
-                    drag = None;
+                    match active_drag {
+                        Drag::Marker => actions.push(Action::Seek { slot, before }),
+                        Drag::Step(step) => actions.push(Action::Reorder { step, slot, before }),
+                    }
+                } else if !(active_drag == Drag::Marker && slot == bar.marker) {
+                    let drop_x = slots.drop_x(pointer.x).max(start + 2.0);
+                    let drop_rect = Rect::from_min_max(
+                        pos2(drop_x, bar_rect.top() + HISTORY_CHIP_TOP),
+                        pos2(drop_x, bar_rect.top() + HISTORY_CHIP_TOP + HISTORY_CHIP),
+                    );
+                    let color = if active_drag == Drag::Marker { bar.accent.color } else { bar.drag_accent.color };
+                    history_drop_bar(&painter, drop_rect, false, color);
                 }
             }
-
-            if let Some(step) = edit {
-                actions.push(Action::Edit(step));
+            if released {
+                drag = None;
             }
+        }
 
-            match drag {
-                Some(active) => {
-                    ui.data_mut(|d| d.insert_temp(drag_key, active));
-                }
-                None => ui.data_mut(|d| d.remove::<Drag>(drag_key)),
+        if let Some(step) = edit {
+            actions.push(Action::Edit(step));
+        }
+
+        match drag {
+            Some(active) => {
+                ui.data_mut(|d| d.insert_temp(drag_key, active));
             }
+            None => ui.data_mut(|d| d.remove::<Drag>(drag_key)),
+        }
 
-            StripOut { actions, hovered }
-        })
-        .inner
+        StripOut { actions, hovered }
+    });
+    let (shown, offset) = (out.inner_rect.width(), out.state.clamped_offset().x);
+    if out.content_size.x > shown && offset + shown >= out.content_size.x - 1.0 {
+        ui.data_mut(|d| d.insert_temp(seen_key, (rect.width(), offset)));
+    } else {
+        ui.data_mut(|d| d.remove::<(f32, f32)>(seen_key));
+    }
+    out.inner
 }
 
 #[cfg(test)]

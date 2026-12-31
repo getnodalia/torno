@@ -1078,8 +1078,8 @@ preference_settings! {
     legacy {
         timeline_left: bool = false;
         timeline_left_width: f32 = 130.0;
-        // The history floats over the model as an island; off, it docks as a strip along the bottom.
-        history_island: bool = true;
+        // The history docks as a strip along the bottom; on, it floats over the model as an island.
+        history_island: bool = false;
         timeline_under_browser: bool = false;
         timeline_collapsed: bool = false;
         browser_share: f32 = DEFAULT_BROWSER_SHARE;
@@ -1096,6 +1096,8 @@ preference_settings! {
     }
     /// Show Home on an ordinary empty launch and after closing the last design.
     show_home_on_startup: bool = true, PAGE_GENERAL;
+    /// Home lists the recent designs as rows instead of cards with their picture (chosen on Home).
+    home_recent_rows: bool = false;
     /// Show the loading banner while the app gets ready; off keeps the plain starting page.
     show_loading_banner: bool = true, PAGE_GENERAL;
     /// Seconds the loading banner stays at least, one of "0", "1", "2", "3" or "5".
@@ -1169,6 +1171,9 @@ preference_settings! {
     /// C for Cancel (#9841). Off by default: typing does nothing to the buttons, as before.
     /// A letter that fits two buttons does nothing, and a focused text field keeps the keystroke.
     dialog_first_letter_buttons: bool = false, PAGE_GENERAL => check_id("prefs.dialog_first_letter_buttons");
+    /// Preferences keeps each change as it is made and says so in its footer. On, the window is
+    /// answered with OK, Cancel and Apply, as before.
+    prefs_answer_buttons: bool = false, PAGE_GENERAL => check_id_help("prefs.answer_buttons", "prefs.answer_buttons_help");
     /// How far a trackpad or touch scroll can pull a list past its ends before it springs back.
     /// Off, the default, is a small bounce; on is the large stretch of egui's rubber band, which is
     /// what lists did before the small bounce.
@@ -1568,6 +1573,15 @@ preference_settings! {
     /// Compact history: the browser lists each component's features in history order with the
     /// marker, and neither timeline is shown.
     history_in_browser: bool = false, PAGE_LAYOUT;
+    /// The Browser's search field stays above the tree; off, the header's magnifier opens it.
+    browser_search_bar: bool = true, PAGE_LAYOUT;
+    /// The design's own parameters and favourites in a panel under the Browser.
+    parameters_panel: bool = true, PAGE_LAYOUT;
+    /// What is selected, the grid and the units at the right end of the docked History, while
+    /// the status bar is off.
+    history_status: bool = true, PAGE_LAYOUT;
+    /// A panel's grip, menu and fold control wait for the pointer to come to its header.
+    panel_chrome_on_hover: bool = true, PAGE_LAYOUT;
     /// Drawing sheet strip placement; independent of Design's feature history.
     drawing_sheet_dock: String = "top".into(), PAGE_LAYOUT;
     /// Drawing properties use the same left/right, resizable panel pattern as Assistant.
@@ -1727,7 +1741,7 @@ preference_settings! {
     /// The files a design names (linked designs, font files) may be on any network location, for
     /// organisations that keep their designs on file servers. Off (the default): only on the
     /// servers in `network_hosts`, or one the user allows when asked (`network_prompt`).
-    network_locations: bool = false, PAGE_GENERAL => check_tr("prefs.network_locations");
+    network_locations: bool = false, PAGE_GENERAL;
     /// The servers the files a design names may be on ("Always allow this server").
     network_hosts: Vec<String> = Vec::new(), PAGE_GENERAL;
     /// What a middle-button double-click in the view does: `home`, `fit` or `off`.
@@ -3298,6 +3312,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             crate::policy::note(app, ui, "prefs:managed");
             panel_restore_banner(app, ui, &Tokens::get());
         }),
+        live: (!app.preferences.prefs_answer_buttons)
+            .then(|| prefs_window::Live { note: torno_ui_text::tr("prefs.live_note"), undo: torno_ui_text::tr("prefs.live_undo") }),
     };
     prefs_window::show(ctx, app, WINDOW_PAGES, &options, |app| {
         // Former page names remain usable as scenario handles.
@@ -5674,9 +5690,10 @@ mod tests {
             h.call("ui.resize", json!({"width":width,"height":1100}));
             h.call("ui.prefs", json!({"open":"Layout"}));
             h.frames(20);
-            let body = crate::scenario::rect_of("prefs:page_body").unwrap();
             for (key, label) in checks {
                 let label = torno_ui_text::tr(label);
+                super::reveal_preference(&mut h, &format!("prefs:{key}"));
+                let body = crate::scenario::rect_of("prefs:page_body").unwrap();
                 let check = crate::scenario::rect_of(&format!("prefs:{key}")).unwrap();
                 assert!(check.left() >= body.left() - 0.5 && check.right() <= body.right() + 0.5, "{key} at {width}: {check:?} outside {body:?}");
                 let mut text_found = false;
@@ -5732,7 +5749,7 @@ mod tests {
                 let dropdown = crate::scenario::rect_of(&format!("dialog:segments:{label}")).is_none();
                 if !dropdown {
                     let control = crate::scenario::rect_of(&format!("dialog:control:{label}")).unwrap();
-                    assert!((row.width() - control.width()).abs() < 0.5, "{key} fills its property column at {width}");
+                    assert!(control.expand(0.5).contains_rect(row), "{key} stays in its property row at {width}: {control:?} {row:?}");
                 }
                 if dropdown {
                     // Standard Segments fall back to the kit dropdown when their labels cannot fit.
@@ -5822,7 +5839,8 @@ mod tests {
                 if slot.is_some() {
                     let card = crate::scenario::rect_of("prefs:navbar:inspector").unwrap();
                     assert!(
-                        (card.left() - body.left()).abs() < 0.5 && (card.right() - body.right()).abs() < 0.5,
+                        (0.0..=32.0).contains(&(card.left() - body.left()))
+                            && ((card.left() - body.left()) - (body.right() - card.right())).abs() < 0.5,
                         "{slot:?} at {width}: {card:?} vs {body:?}"
                     );
                 } else {
@@ -5873,7 +5891,7 @@ mod tests {
             h.app.home.open = false;
             h.call("ui.resize", json!({"width":width,"height":1100}));
             for (page, sections, rows) in [
-                ("Appearance", &["theme", "scale", "colour_vision"][..], &["dialog:divider:scale_font", "dialog:row:Font"][..]),
+                ("Appearance", &["theme", "scale", "colour_vision"][..], &["dialog:row:Font"][..]),
                 ("Layout", &["layout", "navigation_bar"][..], &["prefs:navbar:stage"][..]),
             ] {
                 h.call("ui.prefs", json!({"open":page}));
@@ -5893,7 +5911,9 @@ mod tests {
                     }
                     for key in rows {
                         let row = crate::scenario::rect_of(key).unwrap();
-                        assert!((row.right() - body.right()).abs() < 0.5, "{key} at {width}: {row:?} vs {body:?}");
+                        // Rows sit inside their section's card, the same distance from both edges.
+                        let (left, right) = (row.left() - body.left(), body.right() - row.right());
+                        assert!((0.0..=32.0).contains(&left) && (left - right).abs() < 0.5, "{key} at {width}: {row:?} vs {body:?}");
                     }
                     h.call("ui.scroll", json!({"x":body.center().x,"y":body.center().y,"delta":-600}));
                     h.frames(20);
@@ -6542,7 +6562,9 @@ mod tests {
     #[test]
     fn closing_preferences_with_the_restore_question_up_does_not_leave_it_armed() {
         let mut h = changed_3d_mouse_settings(Some("hid 046d:c62b"));
-        let before = h.app.preferences.clone();
+        h.app.preferences.prefs_answer_buttons = true;
+        // Cancel takes back all that changed since Preferences opened, these buttons too.
+        let before = Prefs { prefs_answer_buttons: false, ..h.app.preferences.clone() };
         scroll_to_and_click(&mut h, "dialog:button::Restore defaults");
         assert!(h.app.space_mouse.restore_pending);
         h.step(&serde_json::json!({"click": {"handle": "dialog:cancel"}})).unwrap();
@@ -7238,6 +7260,7 @@ mod tests {
             let applied = h.app.preferences.clone();
             let mut restarted = SolveApp::new(Default::default(), Default::default());
             restarted.load_prefs(&h.app.prefs());
+            restarted.preferences.history_island = applied.history_island; // read from old files, never saved
             assert_eq!(restarted.preferences, applied);
             assert!(restarted.ui.tool_cursor);
             h.call("ui.prefs", json!({"button":"defaults"}));
@@ -7536,6 +7559,7 @@ mod tests {
         let mut h = crate::scenario::Harness::new();
         h.app.preferences.language = "en".into();
         h.app.home.open = false;
+        h.app.ui.tab = "SURFACE".into(); // Model's ribbon has a Section button of its own
         for page in 0..PAGES.len() {
             open_at(&mut h.app, page);
             h.frames(4);
@@ -8275,7 +8299,7 @@ mod tests {
                     let section = crate::scenario::rect_of(&format!("prefs:section:{key}")).unwrap();
                     assert!(section.left() >= page.left() - 1.0 && section.right() <= page.right() + 1.0);
                     if let Some(bottom) = previous {
-                        assert!((section.top() - bottom - 38.0).abs() <= 1.0, "{base} width={screen}: {key}");
+                        assert!((section.top() - bottom - 26.0).abs() <= 1.0, "{base} width={screen}: {key} {}", section.top() - bottom);
                     }
                     previous = Some(crate::scenario::rect_of(&format!("prefs:section:{key}:body")).unwrap().bottom());
                 }
@@ -8569,13 +8593,17 @@ mod tests {
                     let out = h.call("ui.prefs", json!({"theme_import":file,"open":"Interface","language":language}));
                     assert!(out["error"].is_null(), "{out}");
                     h.frames(3);
+                    super::reveal_preference(&mut h, "prefs:theme_option_cell:edges");
                     let rect = |name: &str| crate::scenario::rect_of(name).unwrap();
                     let parent = rect("prefs:theme_option:shadow");
                     let child = rect("prefs:theme_option:softness");
                     let composite = rect("prefs:theme_option_cell:shadow");
                     let neighbour = rect("prefs:theme_option_cell:edges");
                     let body = rect("prefs:page_body").expand(1.0);
-                    assert!(body.contains_rect(composite) && body.contains_rect(neighbour), "{base} {language} width={width}");
+                    assert!(
+                        body.contains_rect(composite) && body.contains_rect(neighbour),
+                        "{base} {language} width={width}: {body:?} {composite:?} {neighbour:?}"
+                    );
                     assert!(composite.contains_rect(parent) && composite.contains_rect(child));
                     assert!(!composite.intersects(neighbour));
                     if width == 1600 {
@@ -9084,6 +9112,7 @@ mod tests {
             let applied = Snapshot::take(&h.app);
             let mut reloaded = SolveApp::new(Default::default(), Default::default());
             reloaded.load_prefs(&h.app.prefs());
+            reloaded.preferences.history_island = h.app.preferences.history_island; // read from old files, never saved
             assert_eq!(reloaded.preferences, h.app.preferences, "card and tile values survive the existing saved representation");
 
             h.call("ui.prefs", json!({"button":"defaults"}));
@@ -9706,6 +9735,7 @@ mod tests {
         let body = egui::Id::unique("sc_prefs").with("collapsing");
         let folded = |h: &crate::scenario::Harness| CollapsingState::load(&h.ctx, body).is_some_and(|s| !s.is_open());
         let mut h = crate::scenario::Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.call("ui.prefs", json!({"open":"Interface"}));
         super::reveal_preference(&mut h, "prefs:ui_font");
         let combo = crate::scenario::handle_at("prefs:ui_font").unwrap();
@@ -9732,6 +9762,7 @@ mod tests {
     fn appearance_popups_own_escape_restore_focus_and_leave_cancel_to_the_next_escape() {
         for font in [true, false] {
             let mut h = crate::scenario::Harness::new();
+            h.app.preferences.prefs_answer_buttons = true;
             h.app.home.open = false;
             h.call("ui.resize", json!({"width":1600,"height":1100}));
             h.call("ui.prefs", json!({"language":"en","theme":"dark"}));
@@ -10103,6 +10134,7 @@ mod tests {
         for theme in ["light", "dark"] {
             for width in [1468, 480] {
                 let mut h = crate::scenario::Harness::new();
+                h.app.preferences.prefs_answer_buttons = true;
                 h.app.home.open = false;
                 h.call("ui.resize", json!({"width":width, "height":1100}));
                 let configured = h.call(
@@ -10153,19 +10185,24 @@ mod tests {
                 super::reveal_preference(&mut h, "dialog:widget:Interface language");
                 let body = crate::scenario::rect_of("prefs:page_body").unwrap();
                 let language = painted(&h, "Interface language");
-                assert!((language.left() - body.left()).abs() < 0.75);
-                assert!((crate::scenario::rect_of("dialog:control:Interface language").unwrap().left() - body.left() - 164.0).abs() < 0.5);
+                // The rows sit inside their section's card.
+                let inset = language.left() - body.left();
+                assert!((0.0..=32.0).contains(&inset), "{inset}");
+                // Its list ends the row at the right, as every control of the card does.
+                let list = crate::scenario::rect_of("dialog:control:Interface language").unwrap();
+                assert!(list.left() > language.right() && (body.right() - list.right() - inset).abs() <= 2.0, "{list:?} {body:?}");
                 super::reveal_preference(&mut h, "prefs:autosave_minutes");
                 let autosave = painted(&h, "Autosave every");
                 let autosave_help = crate::scenario::rect_of("dialog:row_help:Autosave every").unwrap();
-                assert!((autosave.left() - body.left()).abs() < 0.75, "the painted autosave label shares the language label's left edge");
+                assert!((autosave.left() - language.left()).abs() < 0.75, "the painted autosave label shares the language label's left edge");
                 assert!((autosave_help.left() - autosave.right() - 4.0).abs() < 1.0, "help follows the actual text, not the whole label column");
-                assert!((crate::scenario::rect_of("prefs:autosave_minutes").unwrap().left() - body.left() - 164.0).abs() < 0.5);
+                let minutes = crate::scenario::rect_of("prefs:autosave_minutes").unwrap();
+                assert!(minutes.left() > autosave_help.right() && minutes.right() <= list.right() + 1.0, "{minutes:?} {list:?}");
                 super::reveal_preference(&mut h, "prefs:autosave_timeline");
                 let timeline = crate::scenario::rect_of("prefs:autosave_timeline").unwrap();
-                let autosave_control = crate::scenario::rect_of("prefs:autosave_minutes").unwrap();
-                assert!((timeline.left() - autosave_control.left()).abs() < 0.5);
-                assert!((timeline.width() - 260.0_f32.min(body.right() - autosave_control.left())).abs() < 0.5);
+                // It belongs to the row above, so it starts under that row's name.
+                assert!((timeline.left() - language.left()).abs() < 1.0, "{timeline:?} {language:?}");
+                assert!((timeline.width() - 260.0_f32.min(list.right() - timeline.left())).abs() < 1.0, "{timeline:?}");
                 assert!(body.contains_rect(timeline));
                 super::reveal_preference(&mut h, "prefs:max_step_file_mb");
                 super::reveal_preference(&mut h, "dialog:row:Largest file to open");
@@ -10181,7 +10218,7 @@ mod tests {
                 let design_caption = painted(&h, "Design");
                 let largest = painted(&h, "Largest file to open");
                 assert!((step_caption.left() - field.left()).abs() < 0.75 && (design_caption.left() - design.left()).abs() < 0.75);
-                assert!((largest.left() - body.left()).abs() < 0.75);
+                assert!((largest.left() - language.left()).abs() < 0.75);
                 assert!((largest.top() - step_caption.top() - 6.0).abs() <= 1.0, "the left label stays in its top-aligned 28 px cell");
                 assert!(step_group.width() >= 90.0 && step_group.width() < 130.0, "{theme}: the subgroup follows its field, unit and caption");
                 if width == 1468 {
@@ -10227,9 +10264,10 @@ mod tests {
                 super::reveal_preference(&mut h, "prefs:print_face_highlight");
                 let highlight = painted(&h, "Print face highlight");
                 let highlight_help = crate::scenario::rect_of("dialog:row_help:Print face highlight").unwrap();
-                assert!((highlight.left() - body.left()).abs() < 0.75, "the painted highlight label shares the language/autosave left edge");
+                assert!((highlight.left() - language.left()).abs() < 0.75, "the painted highlight label shares the language/autosave left edge");
                 assert!((highlight_help.left() - highlight.right() - 4.0).abs() < 1.0);
-                assert!((crate::scenario::rect_of("prefs:print_face_highlight").unwrap().left() - body.left() - 164.0).abs() < 0.5);
+                let slider = crate::scenario::rect_of("prefs:print_face_highlight").unwrap();
+                assert!(slider.left() > highlight_help.right() && slider.right() <= list.right() + 1.0, "{slider:?} {list:?}");
                 let track = crate::scenario::rect_of("dialog:slider_track:Print face highlight").unwrap();
                 // The published rectangle includes the circular handle's endpoint insets.
                 let input_range = track.x_range().shrink(track.height() / 2.5);
@@ -10255,6 +10293,7 @@ mod tests {
     fn general_autosave_rows_apply_cancel_and_defaults_keep_the_effective_interval() {
         use std::time::Duration;
         let mut h = crate::scenario::Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.app.home.open = false;
         h.step(&json!({"autosave":true})).unwrap();
         h.app.autosave_minutes = 7.0;
@@ -10270,7 +10309,9 @@ mod tests {
         let number = crate::scenario::rect_of("prefs:autosave_minutes").unwrap();
         let timeline = crate::scenario::rect_of("prefs:autosave_timeline").unwrap();
         assert!((timeline.width() - 260.0).abs() < 0.5, "the timeline stays bounded in the control column");
-        assert!((timeline.left() - number.left()).abs() < 0.5);
+        // The number ends the row at the right; the picture goes under its words, from the card's left.
+        let label = h.widget("Autosave every").unwrap();
+        assert!(f64::from(timeline.left()) < label[0] && timeline.right() < number.left(), "{timeline:?} {number:?} {label:?}");
         assert!(timeline.top() >= number.bottom());
         assert!(crate::scenario::rect_of("prefs:page_body").unwrap().contains_rect(timeline));
         h.step(&json!({"click":{"handle":"prefs:autosave_minutes"}, "double":true})).unwrap();
@@ -10296,6 +10337,9 @@ mod tests {
         assert!(h.widget(h.app.tr("prefs.restore_page_defaults")).is_some(), "the translated Preferences caption is visible");
         assert!(h.widget(h.app.tr("ui.restore_defaults")).is_none(), "the generic caption is absent from Preferences");
         h.step(&json!({"widget":"Restore page defaults"})).unwrap();
+        assert!(!h.app.preferences.prefs_answer_buttons, "Preferences apply at once by default");
+        h.app.preferences.prefs_answer_buttons = true;
+        h.frames(2);
         assert_eq!(h.app.autosave_minutes, 5.0);
         assert_eq!(h.app.autosave.as_ref().unwrap().interval, Duration::from_secs(300));
         assert_eq!(h.app.preferences.language, torno_ui_text::SYSTEM);
@@ -10674,6 +10718,7 @@ mod tests {
     #[test]
     fn panel_save_popover_requires_explicit_replace_and_owns_the_first_escape() {
         let mut h = crate::scenario::Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.app.home.open = false;
         h.call("ui.resize", json!({"width":1600,"height":1100}));
         h.call("ui.panel_fixture", json!({"preset":"docks","remember":true}));
@@ -11234,6 +11279,7 @@ mod tests {
         let steps = steps.as_array().unwrap();
         let transition = steps.iter().position(|step| step["params"]["history_sketches"] == "under_feature").unwrap();
         let mut h = crate::scenario::Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         for step in steps.iter().take(transition) {
             h.step(step).unwrap();
         }
@@ -11372,6 +11418,7 @@ mod tests {
     fn navigation_dropdown_escape_retains_live_edits_then_cancels_the_snapshot() {
         for theme in ["light", "dark"] {
             let mut h = crate::scenario::Harness::new();
+            h.app.preferences.prefs_answer_buttons = true;
             h.app.home.open = false;
             h.call("ui.resize", json!({"width":1600,"height":1100}));
             h.call("ui.prefs", json!({"language":"en","theme":theme}));
@@ -12563,6 +12610,7 @@ mod tests {
     #[test]
     fn apply_is_enabled_only_while_something_changed() {
         let mut app = SolveApp::new(torno_engine::Session::default(), Default::default());
+        app.preferences.prefs_answer_buttons = true;
         let ctx = crate::fonts::test_context();
         let input = || egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0))),
@@ -13347,6 +13395,7 @@ mod graphics_preset_tests {
     fn graphics_style_popup_owns_escape_and_leaves_snapshot_cancel_to_the_next_escape() {
         for theme in ["light", "dark"] {
             let mut h = crate::scenario::Harness::new();
+            h.app.preferences.prefs_answer_buttons = true;
             h.app.home.open = false;
             h.call("ui.resize", json!({"width":1600,"height":1100}));
             h.call("ui.prefs", json!({"language":"en","theme":theme}));
@@ -14090,7 +14139,9 @@ mod settings_search_tests {
                     .collect();
                 assert_eq!(controls.len(), 1, "{identity} must have one real searchable control");
                 let node = &controls[0].1;
-                assert_eq!(node.numeric_value(), Some(value), "{identity} exposes its actual setting value");
+                // The value as it reads (0.2), not the bits of the f32 that holds it.
+                let read = node.numeric_value().expect("the control has a value");
+                assert!((read - value).abs() < 1e-6, "{identity} exposes its actual setting value: {read} for {value}");
                 let bounds = node.bounds().unwrap();
                 assert!(field.contains(egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)));
             }
@@ -14654,6 +14705,7 @@ mod kit_use_tests {
         for dark in [false, true] {
             torno_theme::set_dark(dark);
             let mut h = crate::scenario::Harness::new();
+            h.app.preferences.prefs_answer_buttons = true;
             h.app.preferences.theme = if dark { "dark" } else { "light" }.into();
             h.app.home.open = false;
             for (index, page) in crate::prefs::PAGES.iter().enumerate() {

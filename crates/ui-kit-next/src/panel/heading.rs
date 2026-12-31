@@ -54,7 +54,7 @@ impl Band {
     fn title(&self, mark: Mark<'_>) -> Rect {
         let t = Tokens::get();
         let left = match mark {
-            Mark::Bare => self.rect.left() + t.space_16,
+            Mark::Bare => self.rect.left() + t.space_12,
             Mark::Icon(_) => self.tile().right() + t.space_10,
         };
         Rect::from_x_y_ranges(left.min(self.right)..=self.right, self.rect.y_range())
@@ -149,20 +149,21 @@ pub(super) fn heading(
     let title_rect = band.title(mark);
     paint_text(ui, title_rect, title, type_face::semibold(t.font_heading), t.form_ink, false);
     title_label(ui, title_rect, title);
+    t.secondary_hline(ui.painter(), band.rect.x_range(), band.rect.bottom() - 0.5, t.border);
 
     closed
 }
 
-/// Renders a standard panel heading with an icon tile, title, and close button.
-pub fn header(ui: &mut Ui, icon: &str, title: &str, on_close: impl FnOnce()) {
-    if heading(ui, Mark::Icon(icon), title, true, None, None) {
+/// Renders a standard panel heading: the title, as every panel's is, and a close button.
+pub fn header(ui: &mut Ui, title: &str, on_close: impl FnOnce()) {
+    if heading(ui, Mark::Bare, title, true, None, None) {
         on_close();
     }
 }
 
-/// Renders a collapsible panel heading with an icon tile, title, fold chevron, and close button.
-pub fn collapsible_header(ui: &mut Ui, icon: &str, title: &str, collapsed: &mut bool, on_close: impl FnOnce()) {
-    if heading(ui, Mark::Icon(icon), title, true, Some(collapsed), None) {
+/// Renders a collapsible panel heading with a title, fold chevron, and close button.
+pub fn collapsible_header(ui: &mut Ui, title: &str, collapsed: &mut bool, on_close: impl FnOnce()) {
+    if heading(ui, Mark::Bare, title, true, Some(collapsed), None) {
         on_close();
     }
 }

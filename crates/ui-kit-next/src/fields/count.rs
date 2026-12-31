@@ -169,7 +169,10 @@ pub fn whole_number_field<T: Numeric>(ui: &mut Ui, value: &mut T, range: std::op
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = t.space_2;
-        let width = crate::dimension(widget::available(ui) - arrows_width(&t) - t.space_2);
+        let mut width = crate::dimension(widget::available(ui) - arrows_width(&t) - t.space_2);
+        if crate::preferences::page_card::inside(ui) {
+            width = width.min(ui.spacing().interact_size.x.max(2.0 * t.space_24));
+        }
         let id = ui.next_auto_id();
         let mut changed = false;
         if ui.memory(|memory| memory.has_focus(id)) {

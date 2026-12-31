@@ -52,7 +52,7 @@ fn painted(h: &mut Harness) -> BTreeSet<String> {
     texts
 }
 
-/// Names the design holds (its own name, features, bodies, components, occurrences), and the
+/// Names the design holds (its own name, features, bodies, components, occurrences, parameters), and the
 /// keyboard shortcuts' key names. They are shown as typed or as printed on the key in every
 /// language, even when one matches a label ("Boss", "Holes", the Delete key).
 fn design_names(app: &SolveApp) -> BTreeSet<String> {
@@ -61,6 +61,7 @@ fn design_names(app: &SolveApp) -> BTreeSet<String> {
     names.extend(doc.features.iter().map(|f| f.name.clone()));
     names.extend(doc.components.iter().map(|c| c.name.clone()));
     names.extend(doc.occurrences.iter().map(|o| o.name.clone()));
+    names.extend(doc.params.iter().map(|p| p.name.clone()));
     names.extend(app.session.model.state().bodies.iter().map(|b| b.name.clone()));
     names.extend(torno_engine::command_specs().iter().filter_map(|c| crate::keymap::effective(app, c.id)));
     names

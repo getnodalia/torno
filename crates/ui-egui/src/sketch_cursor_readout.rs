@@ -71,13 +71,14 @@ pub(crate) fn idle_point(app: &SolveApp, proj: &Proj, pointer: Pos2) -> Option<V
 pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, at: Option<Pos2>) {
     let Some(at) = at else { return };
     let Some(p) = idle_point(app, proj, at) else { return };
-    let rect = painter.text(
-        at + crate::tool_cursor::READOUT,
-        egui::Align2::LEFT_TOP,
-        text(app, p),
-        egui::FontId::proportional(torno_theme::Tokens::get().font_small),
-        torno_theme::Tokens::view().text_dim,
-    );
+    let ink = torno_theme::Tokens::view().text_dim;
+    let galley = painter.layout_no_wrap(text(app, p), egui::FontId::proportional(torno_theme::Tokens::get().font_small), ink);
+    let mut rect = egui::Rect::from_min_size(at + crate::tool_cursor::READOUT, galley.size());
+    // Beside a panel or the window's edge it goes to the pointer's other side, to stay whole.
+    if rect.right() > painter.clip_rect().right() || crate::shell::covered(app, rect.right_center()) {
+        rect = egui::Rect::from_min_size(egui::pos2(at.x - crate::tool_cursor::READOUT.x / 2.0 - rect.width(), rect.top()), rect.size());
+    }
+    painter.galley(rect.min, galley, ink);
     crate::scenario::publish_rect("viewport:cursor_readout", rect);
 }
 
@@ -157,6 +158,21 @@ mod tests {
         h.frames(2);
         assert!(rect_of("viewport:cursor_readout").is_none(), "one readout at a time");
         assert!(rect_of("viewport:readout").is_some(), "the tool's readout is drawn");
+    }
+
+    #[test]
+    fn beside_a_panel_the_readout_goes_to_the_other_side_of_the_pointer() {
+        let (mut h, at) = idle_sketch();
+        let view = h.app.viewport.rect.unwrap();
+        let mut edge = at;
+        while edge.x < view.right() && !crate::shell::covered(&h.app, edge) {
+            edge.x += 1.0;
+        }
+        let pointer = egui::pos2(edge.x - 30.0, at.y);
+        h.step(&json!({"move": [pointer.x, pointer.y]})).unwrap();
+        h.frames(2);
+        let readout = rect_of("viewport:cursor_readout").expect("the readout shows beside the panel");
+        assert!(readout.right() < pointer.x && readout.top() > pointer.y, "{readout:?} at {pointer:?}, edge {}", edge.x);
     }
 
     /// Over a sketch point the readout gives the point's exact place, also with sketch points

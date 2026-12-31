@@ -28,19 +28,23 @@ pub use torno_ui_kit::ribbon_paint::{dropdown_arrow, galley_at, text};
 
 pub const COLLAPSED_WIDTH: f32 = 72.0;
 pub const PANEL_GAP: f32 = 1.0;
-pub const GROUP_HEIGHT: f32 = 86.0;
-pub const BUTTON_HEIGHT: f32 = 60.0;
+pub const GROUP_HEIGHT: f32 = 95.0;
+pub const BUTTON_HEIGHT: f32 = 66.0;
 pub const ICON_BUTTON_HEIGHT: f32 = 36.0;
-pub const ICON_GROUP_HEIGHT: f32 = 62.0;
+pub const ICON_GROUP_HEIGHT: f32 = 66.0;
 
 pub const BUTTON_GAP: f32 = 6.0;
 pub const BUTTON_MIN_WIDTH: f32 = 54.0;
 pub const BUTTON_MAX_WIDTH: f32 = 81.0;
 /// Where a label breaks into two lines; only a single word that is longer widens its button past it.
 pub const BUTTON_WRAP_WIDTH: f32 = 76.0;
-pub const BUTTON_LABEL_PADDING: f32 = 10.0;
-pub const BUTTON_LABEL_TOP: f32 = 32.0;
+pub const BUTTON_LABEL_PADDING: f32 = 8.0;
+/// What a family's button takes beside its label, for the arrow of its menu.
+pub const SPLIT_ROOM: f32 = 12.0;
+pub const BUTTON_LABEL_TOP: f32 = 35.0;
 pub const BUTTON_LABEL_BOTTOM: f32 = 2.0;
+/// The room between the tab row and the buttons.
+pub const BUTTON_TOP: f32 = 5.0;
 pub const SECTION_HEIGHT: f32 = 20.0;
 pub const MORE_ROOM: f32 = 40.0;
 
@@ -77,6 +81,8 @@ struct Palette {
     text_dim: Color32,
     hover: Color32,
     border: Color32,
+    /// Between groups: quieter than a control's outline.
+    divider: Color32,
     panel: Color32,
     toolbar: Color32,
     accent: Color32,
@@ -99,6 +105,7 @@ impl Palette {
             text_dim: ndl_color(p.text_secondary),
             hover: ndl_color(p.control_bg_hover),
             border: ndl_color(p.border_default),
+            divider: ndl_color(p.border_subtle),
             panel: ndl_color(p.surface_panel),
             toolbar: ndl_color(p.surface_raised),
             accent: ndl_color(p.accent_default),
@@ -568,6 +575,19 @@ pub fn button_width(painter: &Painter, label: &str) -> f32 {
     (widest.ceil() + BUTTON_LABEL_PADDING).clamp(BUTTON_MIN_WIDTH, BUTTON_MAX_WIDTH)
 }
 
+/// A labelled button's size: as wide as its label, which a crowded ribbon never cuts. The groups
+/// at the end fold into their menus instead.
+pub fn labelled(painter: &Painter, label: &str) -> ButtonSize {
+    let width = button_width(painter, label);
+    ButtonSize { width, min_width: width }
+}
+
+/// [`labelled`] with the arrow of a family's menu beside the label.
+pub fn labelled_split(painter: &Painter, label: &str) -> ButtonSize {
+    let width = (label_width(painter, label).ceil() + BUTTON_LABEL_PADDING).max(BUTTON_MIN_WIDTH - SPLIT_ROOM) + SPLIT_ROOM;
+    ButtonSize { width, min_width: width }
+}
+
 /// Lays out a centered 1–2 line button caption in regular weight.
 pub fn button_galley(painter: &Painter, label: &str, width: f32, color: Color32) -> Arc<Galley> {
     button_galley_weight(painter, label, width, color, false)
@@ -593,6 +613,15 @@ pub fn button_galley_weight(painter: &Painter, label: &str, width: f32, color: C
 /// Vertical top coordinate for a button label of `height` inside button bounds `whole`.
 pub fn label_top(whole: Rect, height: f32) -> f32 {
     (whole.top() + BUTTON_LABEL_TOP).min(whole.bottom() - BUTTON_LABEL_BOTTOM - height)
+}
+
+/// The command in use: the accent's wash with the accent along the bottom edge, following the
+/// button's corners.
+pub fn running_shape(rect: Rect, accent: &TabAccent) -> Shape {
+    let t = Palette::current();
+    let corner = CornerRadius::same(t.radius_sm + 2);
+    let face = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - 2.0));
+    Shape::Vec(vec![Shape::rect_filled(rect, corner, accent.color), Shape::rect_filled(face, corner, t.toolbar.blend(accent.soft))])
 }
 
 /// Paints a command-search reveal ring (and optional soft fill) around `rect`.
@@ -717,7 +746,7 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
 
         if is_exit && exit_right {
             px = rect.right() - exit_width;
-            painter.vline(px, top..=(rect.bottom() - 1.0), Stroke::new(THIN_STROKE, t.border));
+            painter.vline(px, top..=rect.bottom(), Stroke::new(THIN_STROKE, t.divider));
         }
 
         let drawn = if collapsed { 0 } else { plan.shown.min(plan.widths.len()) };
@@ -728,14 +757,14 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
         let bx = px + 4.0 + inset;
 
         let free_x = bx + buttons_width + BUTTON_GAP;
-        let free = Rect::from_min_size(pos2(free_x, top + 2.0), vec2((px + width - 4.0 - free_x).max(0.0), button_height));
+        let free = Rect::from_min_size(pos2(free_x, top + BUTTON_TOP), vec2((px + width - 4.0 - free_x).max(0.0), button_height));
         let fresp = ui.interact(free, ui.scope_id().with(("panel_free", group.key)), if collapsed { Sense::click() } else { Sense::hover() });
         let collapsed_hovered = collapsed && fresp.hovered();
 
         let mut slots = Vec::with_capacity(drawn);
         let mut slot_x = bx;
         for &w in drawn_widths {
-            slots.push(Rect::from_min_size(pos2(slot_x, top + 2.0), vec2(w, button_height)));
+            slots.push(Rect::from_min_size(pos2(slot_x, top + BUTTON_TOP), vec2(w, button_height)));
             slot_x += w + BUTTON_GAP;
         }
 
@@ -759,13 +788,13 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
         let mut button_x = bx;
         let visible_buttons = drawn.min(group.buttons.len());
         for (bi, (b, &button_w)) in group.buttons.iter().zip(drawn_widths.iter()).take(visible_buttons).enumerate() {
-            let whole = Rect::from_min_size(pos2(button_x, top + 2.0), vec2(button_w, button_height));
+            let whole = Rect::from_min_size(pos2(button_x, top + BUTTON_TOP), vec2(button_w, button_height));
             button_x += button_w + BUTTON_GAP;
 
             let mut br = whole;
             if b.split.is_some() {
                 if row.labels {
-                    br.max.y = whole.top() + 32.0;
+                    br.max.y = whole.top() + 34.0;
                 } else {
                     br.max.x -= 14.0;
                 }
@@ -788,7 +817,9 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
             let split_id = b.split.map(|s| ui.scope_id().with(("family", s.key)));
             let split_open = split_id.is_some_and(|id| egui::Popup::is_id_open(ui.ctx(), id.with("popup")));
 
-            let neutral = if !b.exit && (resp.is_pointer_button_down_on() || b.pressed || split_open) {
+            let neutral = if !b.exit && b.pressed {
+                running_shape(whole, &row.accent)
+            } else if !b.exit && (resp.is_pointer_button_down_on() || split_open) {
                 Shape::rect_filled(whole, CornerRadius::same(t.radius_sm), row.accent.soft)
             } else if resp.hovered() && b.enabled {
                 Shape::rect_filled(whole, CornerRadius::same(t.radius_sm), t.hover)
@@ -806,8 +837,8 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
                 publish_rect(h.reveal, whole);
             }
 
-            let side = if is_exit { 30.0 } else { 26.0 };
-            let icon_y = whole.top() + if row.labels { 16.0 } else { button_height * 0.5 };
+            let side = if is_exit { 30.0 } else { 28.0 };
+            let icon_y = whole.top() + if row.labels { 17.0 } else { button_height * 0.5 };
             let icon_rect = Rect::from_center_size(pos2(br.center().x, icon_y), vec2(side, side));
             let icon_opacity = if b.enabled && !b.planned { 1.0 } else { 0.35 };
             icons::paint_icon(&painter, icon_rect, b.icon, icon_opacity);
@@ -830,7 +861,7 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
                 deferred = Some(Deferred { response: resp.clone(), painter: painter.clone(), rect: whole, background, label_slot, neutral });
             } else if let (Some(split), Some(sid)) = (b.split, split_id) {
                 let ar = if row.labels {
-                    Rect::from_min_max(pos2(whole.left(), whole.top() + 30.0), pos2(whole.right(), whole.top() + 48.0))
+                    Rect::from_min_max(pos2(whole.left(), whole.top() + 33.0), pos2(whole.right(), whole.top() + 52.0))
                 } else {
                     Rect::from_min_max(pos2(br.right(), whole.top()), whole.right_bottom())
                 };
@@ -840,7 +871,7 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
                     painter.rect_filled(ar, t.radius_sm, t.hover);
                 }
                 if row.labels {
-                    let title_y = whole.top() + 39.0;
+                    let title_y = whole.top() + 42.0;
                     let galley = button_galley(&painter, split.title, ar.width() - 16.0, t.text);
                     painter.galley(pos2(ar.center().x - 4.0, title_y - galley.size().y * 0.5), galley, t.text);
                     dropdown_arrow(&painter, pos2(ar.right() - 6.0, title_y + 0.5), t.text_dim);
@@ -864,14 +895,14 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
 
         if show_cells {
             let divider_ink = t.toolbar.lerp_to_gamma(t.border, 0.5);
-            painter.vline(button_x - 1.5, (top + 8.0)..=(top + button_height.min(46.0)), Stroke::new(THIN_STROKE, divider_ink));
+            painter.vline(button_x - 1.5, (top + 10.0)..=(top + button_height.min(52.0)), Stroke::new(THIN_STROKE, divider_ink));
 
             let dark = torno_theme::is_dark();
             let vision = torno_theme::vision();
             for (ci, c) in group.cells.iter().enumerate() {
                 let (column, line) = gallery_cell_coords(row.labels, ci);
                 let cell = Rect::from_min_size(
-                    pos2(button_x + column as f32 * GALLERY_CELL_STRIDE, top + 6.0 + line as f32 * GALLERY_ROW_STRIDE),
+                    pos2(button_x + column as f32 * GALLERY_CELL_STRIDE, top + 9.0 + line as f32 * GALLERY_ROW_STRIDE),
                     vec2(GALLERY_CELL_W, GALLERY_CELL_H),
                 );
                 let resp = ui.interact(cell, ui.scope_id().with(("cmd", c.id)), Sense::click_and_drag());
@@ -1004,13 +1035,17 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
         });
 
         px += width;
-        painter.vline(px, (top + 4.0)..=(top + group_height - 3.0), Stroke::new(THIN_STROKE, t.border));
+        // Between groups only: the last one ends at the island's own edge, and an exit group held
+        // at the right draws its own line.
+        if gi + 1 < group_count && !(exit_right && gi + 2 == group_count) {
+            painter.vline(px, top..=(top + group_height), Stroke::new(THIN_STROKE, t.divider));
+        }
         px += PANEL_GAP;
     }
 
     if !overflow.is_empty() {
         let more_x = px.min(rect.right() - exit_width - MORE_ROOM);
-        let at = Rect::from_min_size(pos2(more_x, top + 4.0), vec2(MORE_BUTTON_WIDTH, button_height));
+        let at = Rect::from_min_size(pos2(more_x, top + BUTTON_TOP), vec2(MORE_BUTTON_WIDTH, button_height));
         let _ = ui.scope_builder(UiBuilder::new().max_rect(at), |more_ui| {
             let resp = Menu::button(more_ui, "\u{00BB}", |menu_ui| {
                 for &gi in &overflow {
@@ -1633,17 +1668,7 @@ pub fn paint_deferred(ui: &Ui, items: Vec<(Deferred, DeferredLook)>, namespace: 
             t.text
         };
 
-        let neutral = if look.running {
-            Shape::Rect(egui::epaint::RectShape::new(
-                paint.rect,
-                CornerRadius::same(t.radius_sm),
-                look.accent.soft,
-                Stroke::new(THIN_STROKE, look.accent.color),
-                StrokeKind::Inside,
-            ))
-        } else {
-            paint.neutral
-        };
+        let neutral = if look.running { running_shape(paint.rect, &look.accent) } else { paint.neutral };
 
         let background = if look.selected {
             pressed_count += 1;

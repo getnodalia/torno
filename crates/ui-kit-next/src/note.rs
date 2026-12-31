@@ -92,9 +92,17 @@ pub fn text(ui: &mut Ui, text: &str, style: Text<'_>) -> Response {
             }
             let words = RichText::new(text).size(t.font_small).color(t.form_dim);
             let words = if matches!(style, Text::MonoNote(_)) { words.monospace() } else { words };
-            ui.add_space(t.space_4);
+            // In a card a note is right under the row it explains.
+            let in_card = crate::preferences::page_card::across(ui).is_some();
+            if in_card {
+                crate::preferences::page_card::follow_row(ui);
+            } else {
+                ui.add_space(t.space_4);
+            }
             let response = paragraph(ui, words);
-            ui.add_space(t.space_4);
+            if !in_card {
+                ui.add_space(t.space_4);
+            }
             if ui.is_visible() {
                 publish_rect(&format!("dialog:note:{key}"), response.rect);
             }

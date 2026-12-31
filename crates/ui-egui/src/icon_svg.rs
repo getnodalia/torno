@@ -53,7 +53,8 @@ mod tests {
             } else if matches!(c.id, "sketch.construction" | "sketch.centerline") || c.id.starts_with("sketch.construction_line") {
                 Some("construction")
             } else if c.id.starts_with("sketch.") && matches!(c.panel, "CREATE" | "MODIFY" | "PATTERN" | "FINISH SKETCH") {
-                Some("sketch")
+                // Sketch tools wear the app's own accent, like the modelling ones.
+                None
             } else if c.id == "file.save_mesh" {
                 Some("mesh")
             } else {

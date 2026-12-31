@@ -183,7 +183,9 @@ fn orbit(app: &mut SolveApp, ui: &mut egui::Ui) {
                 if !crate::ui_kit::settings_search::texts_hit(ui, &[label]) {
                     for option in &orbits {
                         if let Some(rect) = crate::scenario::rect_of(&format!("dialog:{label}:{option}")) {
-                            crate::ui_kit::settings_search::remember(ui, option, rect);
+                            if crate::ui_kit::settings_search::texts_hit(ui, &[option]) {
+                                crate::ui_kit::settings_search::remember(ui, option, rect);
+                            }
                             crate::ui_kit::settings_search::follow(ui, option, rect);
                         }
                     }

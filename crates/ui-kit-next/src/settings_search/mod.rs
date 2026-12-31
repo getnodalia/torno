@@ -9,7 +9,7 @@ pub use keys::{
     NavHit, Reveal, follow, force_scroll, key_sink, nav, note_key_sink, remember, remember_matched, reveal_for, set_cursor, set_force_scroll,
     set_key_sink_prev, set_reveal, shift_key_sink, store_nav,
 };
-pub use words::matches_text;
+pub use words::{matches_text, set_former_names};
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -56,6 +56,8 @@ struct Frame {
     force: u32,
     passthrough: u32,
     heading_open: bool,
+    /// Inside a card that is a result as a whole.
+    owned: u32,
     redo: bool,
     /// Inside [`run_hidden`].
     hidden: u32,
@@ -105,6 +107,8 @@ struct State {
     nav: keys::Nav,
     reveal: Option<Reveal>,
     reveal_scrolls: u8,
+    /// How many times an opened result was marked.
+    reveal_marks: u64,
     force_scroll: bool,
     sink_now: bool,
     sink_before: bool,
@@ -168,6 +172,12 @@ pub fn nav_len(ui: &Ui) -> usize {
 
 pub fn shows_all(ui: &Ui) -> bool {
     open(ui.ctx(), |f| f.shows_everything())
+}
+
+/// How many times an opened result was marked: a row whose own control was marked is not marked
+/// over it.
+pub(crate) fn reveal_marks(ui: &Ui) -> u64 {
+    state(ui.ctx(), |s| s.reveal_marks)
 }
 
 /// Whether notes and figures should be left out.
@@ -283,6 +293,15 @@ pub fn push_force(ui: &Ui) {
 
 pub fn pop_force(ui: &Ui) {
     open(ui.ctx(), |f| f.force = f.force.saturating_sub(1));
+}
+
+/// The card that follows is one result: nothing in it is a stop of its own.
+pub fn push_owned(ui: &Ui) {
+    open(ui.ctx(), |f| f.owned = f.owned.saturating_add(1));
+}
+
+pub fn pop_owned(ui: &Ui) {
+    open(ui.ctx(), |f| f.owned = f.owned.saturating_sub(1));
 }
 
 /// A setting with several controls of its own.

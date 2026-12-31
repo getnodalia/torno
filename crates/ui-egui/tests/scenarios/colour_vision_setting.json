@@ -1,5 +1,6 @@
 [
   {"note": "Colour vision lives on Appearance: choices apply immediately; Cancel restores them, OK keeps them, and Appearance defaults reset them. Use English for exact captions. Page scrolling preserves the fixed window width."},
+  {"call": "ui.prefs", "params": {"prefs_answer_buttons": true}},
   {"call": "ui.prefs", "params": {"language": "en"}},
   {"click": {"handle": "appbar:file"}},
   {"widget": "Preferences…"},

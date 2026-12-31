@@ -45,6 +45,8 @@ arboard = { version = "3.6", default-features = false, features = ["image-data"]
 muda = { version = "0.21.2", default-features = false }
 
 [dev-dependencies]
+# The facade's own tests re-export the kit's fixtures.
+torno-ui-kit-next = { workspace = true, features = ["test-support"] }
 image = { workspace = true }
 # The gallery's coverage test reads the kit's sources.
 syn = { workspace = true }

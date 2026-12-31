@@ -1745,7 +1745,7 @@ fn toolbar_pins_removes_reorders_and_keeps_its_layout() {
     assert_eq!(ids(&app, "CREATE"), create);
 }
 
-/// The Construct panel's default buttons are Plane, Axis and Point (#11340). The old layout, Offset
+/// The Construct panel's default buttons are Plane and Axis; Point is in the menu (#11340). The old layout, Offset
 /// Plane alone, stays one pin and three removals away, and is kept with the `toolbar` preference.
 #[test]
 fn the_old_construct_layout_is_kept_with_the_toolbar_preference() {
@@ -1757,9 +1757,9 @@ fn the_old_construct_layout_is_kept_with_the_toolbar_preference() {
         let (_, cmds, n) = lists.iter().find(|(p, ..)| *p == "CONSTRUCT").unwrap();
         tc::buttons(app, "MODEL", "CONSTRUCT", cmds, *n).iter().map(|c| c.id).collect()
     };
-    assert_eq!(ids(&app), vec!["construct.plane", "construct.axis", "construct.point"]);
+    assert_eq!(ids(&app), vec!["construct.plane", "construct.axis"]);
     act(&mut app, &Target::ToolbarCommand { id: "construct.plane.offset".into() }, "Pin to Toolbar");
-    for id in ["construct.plane", "construct.axis", "construct.point"] {
+    for id in ["construct.plane", "construct.axis"] {
         act(&mut app, &Target::ToolbarCommand { id: id.into() }, "Remove from Toolbar");
     }
     assert_eq!(ids(&app), vec!["construct.plane.offset"]);
@@ -2078,7 +2078,9 @@ fn every_context_target_has_identified_icon_rows_including_submenus() {
             let planned = row.id == "ui.workspace" && row.shortcut == "coming later";
             assert!(structural || planned || !row.icon.is_empty(), "missing menu icon: {row:?}");
             if !row.icon.is_empty() {
-                assert!(!crate::icon_svg::resolve(&row.icon).placeholder, "placeholder: {}", row.icon);
+                // A workspace's own drawing comes from Nodalia Design.
+                let module = row.icon.strip_prefix("ndl:").is_some_and(|name| nodalia_theme::icons::suite::get(name).is_some());
+                assert!(module || !crate::icon_svg::resolve(&row.icon).placeholder, "placeholder: {}", row.icon);
             }
             check(&row.children);
         }

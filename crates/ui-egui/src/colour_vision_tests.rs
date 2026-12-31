@@ -858,6 +858,7 @@ fn each_mode_changes_only_its_table() {
         "form_success",
         "form_success_fill",
         "joint_axis",
+        "preview_add",
         "preview_cut",
         "sketch",
         "sketch_accent",
@@ -866,6 +867,7 @@ fn each_mode_changes_only_its_table() {
         "sketch_locked",
         "sketch_point_free",
         "sketch_soft",
+        "timeline_item_error",
     ];
     const BLUE_YELLOW_LIGHT: &[&str] = &[
         "construction_plane",
@@ -874,6 +876,7 @@ fn each_mode_changes_only_its_table() {
         "box_window",
         "construction_geom",
         "glyph_text",
+        "preview_add",
         "preview_new",
         "preview_sketch",
         "sel_face",
@@ -882,6 +885,7 @@ fn each_mode_changes_only_its_table() {
         "sketch_lost",
     ];
     const BLUE_YELLOW_DARK: &[&str] = &[
+        "accent_soft",
         "construction_plane",
         "origin_plane",
         "origin_plane_edge",
@@ -891,6 +895,7 @@ fn each_mode_changes_only_its_table() {
         "figure_conflict",
         "glyph_text",
         "joint_manipulator",
+        "preview_add",
         "preview_cut",
         "preview_new",
         "preview_sketch",

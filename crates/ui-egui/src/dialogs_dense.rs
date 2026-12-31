@@ -5,6 +5,9 @@ use crate::ui_kit;
 use crate::ui_kit::{choice_row, expr_row, expr_row_positive, hint_row, hint_row_positive};
 use torno_engine::kernel::Continuity;
 
+#[path = "dialogs_extrude.rs"]
+mod extrude;
+
 /// The command whose icon and label head a dialog of `kind`, when it has one.
 pub(super) fn command(kind: &Kind) -> Option<&'static str> {
     match kind {
@@ -426,6 +429,8 @@ pub(super) fn rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: 
         crate::dialogs_move::type_row(app, d, ui);
         let n = d.inputs.len();
         input_rows_range(d, ui, &app.session, app.preferences.origin_plane_names, 1..n);
+    } else if matches!(d.kind, Kind::Extrude { .. }) {
+        enter |= extrude::rows(app, d, ui);
     } else {
         input_rows(d, ui, &app.session, app.preferences.origin_plane_names);
     }
@@ -485,137 +490,8 @@ pub(super) fn rows(app: &mut SolveApp, ctx: &egui::Context, d: &mut Dialog, ui: 
         Kind::EditParam { name, expr } => {
             enter |= ui_kit::row(ui, name, |ui| ui_kit::focused_field(ui, expr));
         }
-        Kind::Extrude {
-            distance,
-            direction,
-            operation,
-            auto_op,
-            smart,
-            distance2,
-            taper,
-            taper_present,
-            to_offset,
-            start,
-            offset_start,
-            all,
-            thin,
-            wall,
-            wall_side,
-            wall2,
-        } => {
-            form_row(ui, "Direction", |ui| {
-                // One Side, Two Sides, Symmetric (a flip is a negative distance).
-                let order = [0usize, TWO_SIDES, 2];
-                let reversed = *direction == 1 || *direction == TWO_SIDES_REVERSED;
-                let shown = match *direction {
-                    1 => 0,
-                    TWO_SIDES_REVERSED => TWO_SIDES,
-                    d => d,
-                };
-                let mut pos = order.iter().position(|o| *o == shown).unwrap_or(0);
-                ui_kit::dropdown_with_keyboard_close(ui, "ex_dir", &mut pos, &["One Side", "Two Sides", "Symmetric"]);
-                if pos != order.iter().position(|o| *o == shown).unwrap_or(0) {
-                    *direction = match (order.get(pos).copied().unwrap_or(0), reversed) {
-                        (0, true) => 1,
-                        (TWO_SIDES, true) => TWO_SIDES_REVERSED,
-                        (d, _) => d,
-                    };
-                    // Selecting Symmetric applies the current total-distance semantics.
-                    d.extra.insert("convention".into(), json!(torno_engine::doc::ExtrudeConvention::TotalDistance));
-                    // An explicit direction ends the automatic choices (#1257).
-                    smart.manual_dir = true;
-                    *auto_op = false;
-                }
-            });
-            let cur = if to_object_on(&d.inputs) { 1 } else { usize::from(*all) * 2 };
-            let mut ext = cur;
-            form_row(ui, "Extent Type", |ui| {
-                combo(ui, "ex_ext", &["Distance", "To Object", "All"], &mut ext);
-                *all = ext == 2;
-                set_to_object(&mut d.inputs, &mut d.active, ext == 1);
-            });
-            if ext == 0 {
-                enter |= expr_row(ui, "Distance", distance);
-            }
-            if ext == 1 {
-                enter |= expr_row(ui, "To Offset", to_offset);
-            }
-            if two_sided(*direction) {
-                enter |= expr_row(ui, "Distance 2", distance2);
-            }
-            // A choice made by hand sticks, the shown one included (#6901): Extrude's own choice
-            // stops before the next frame makes it.
-            if crate::op_auto::op_row(ui, "ex_op", operation) {
-                *auto_op = false;
-                // Cutting air does nothing: Cut points into the body unless the direction was set (#18243).
-                smart.point_cut = crate::dialogs::OPS.get(*operation) == Some(&"cut") && !smart.manual_dir;
-            }
-            // Join and Cut take their bodies in Target Bodies. A body picked there is a
-            // choice by hand, so Extrude's automatic operation stops changing it.
-            set_extrude_targets(&mut d.inputs, &mut d.active, &mut d.extra, *operation);
-            if d.inputs.iter().any(|i| i.label == EXTRUDE_TARGETS && !i.items.is_empty()) {
-                *auto_op = false;
-            }
-            ui_kit::section(ui, "extrude_options", "Options", true, |ui| {
-                let was_thin = *thin;
-                let was_direction = *direction;
-                let mut reverse = *direction == 1 || *direction == TWO_SIDES_REVERSED;
-                if *direction < 2 || two_sided(*direction) {
-                    ui_kit::checkbox_grid(ui, &mut [("Thin Extrude", thin), ("Reverse Direction", &mut reverse)], 2);
-                    *direction = match (two_sided(*direction), reverse) {
-                        (true, true) => TWO_SIDES_REVERSED,
-                        (true, false) => TWO_SIDES,
-                        (false, r) => usize::from(r),
-                    };
-                    if *direction != was_direction {
-                        smart.manual_dir = true;
-                        *auto_op = false;
-                    }
-                } else {
-                    ui_kit::checkbox_grid(ui, &mut [("Thin Extrude", thin)], 2);
-                }
-                if *thin != was_thin {
-                    set_thin(&mut d.inputs, *thin);
-                }
-                if *thin {
-                    choice_row(ui, "Wall Location", "ex_wall", wall_side, &WALL_LABELS);
-                    enter |= expr_row_positive(ui, "Wall Thickness", wall);
-                    if *wall_side == 3 {
-                        enter |= expr_row_positive(ui, "Thickness Outside", wall2);
-                    }
-                }
-            });
-            let advanced = *offset_start || object_on(&d.inputs, FROM_OBJECT) || *taper_present;
-            ui_kit::section(ui, "extrude_advanced", "Advanced", advanced, |ui| {
-                let old = if object_on(&d.inputs, FROM_OBJECT) { 2 } else { usize::from(*offset_start) };
-                let mut st = old;
-                form_row(ui, "Start", |ui| {
-                    combo(ui, "ex_start", &["Profile Plane", "Offset", "From Object"], &mut st);
-                    if st != old {
-                        *offset_start = st == 1;
-                        set_object(&mut d.inputs, &mut d.active, FROM_OBJECT, st == 2);
-                        if st == 1 && start.is_empty() {
-                            *start = length_default(&app.session, "5");
-                        }
-                        if st == 0 {
-                            start.clear();
-                        }
-                    }
-                });
-                if st != 0 {
-                    enter |= expr_row(ui, "Offset", start);
-                }
-                if *direction < 2 {
-                    form_row(ui, "Taper Angle", |ui| {
-                        let before = taper.clone();
-                        enter |= field(ui, taper);
-                        if *taper != before {
-                            *taper_present = !taper.trim().is_empty();
-                        }
-                    });
-                }
-            });
-        }
+        // Its picks, extent and result are one form, drawn above.
+        Kind::Extrude { .. } => {}
         Kind::Fillet { radius, chamfer, chain, ctype, distance2, angle, flip, setback } => {
             if *chamfer {
                 choice_row(ui, "Chamfer Type", "ch_type", ctype, &CHAMFER_TYPES);

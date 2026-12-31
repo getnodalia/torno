@@ -275,7 +275,7 @@ mod fields {
                 ui.set_width(280.0);
                 scope(ui, |ui| {
                     row(ui, "Profiles", |ui| {
-                        selection_field(ui, "1 selected", Selection { active, filled });
+                        selection_field(ui, "1 selected", Selection { active, filled, ..Default::default() });
                     });
                 });
             });

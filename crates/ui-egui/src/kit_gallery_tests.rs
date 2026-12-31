@@ -280,12 +280,12 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             ("danger", "extrude", "", "MODEL", Some("constraint"), 20),
             ("info", "extrude", "", "MODEL", None, 20),
             ("warning", "status_warning", "", "MODEL", Some("construction"), 20),
-            ("danger", "delete", "", "MODEL", Some("constraint"), 20),
-            ("danger_menu", "delete", "", "MODEL", Some("constraint"), 16),
+            ("danger", "delete_face", "", "MODEL", Some("constraint"), 20),
+            ("danger_menu", "delete_face", "", "MODEL", Some("constraint"), 16),
             ("info", "surface_extrude", "", "MODEL", None, 20),
         ];
         for (tab, ramp) in [
-            ("SKETCH", Some("sketch")),
+            ("SKETCH", None),
             ("SURFACE", Some("surface")),
             ("MESH", Some("mesh")),
             ("FORM", Some("form")),
@@ -299,7 +299,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             }
         }
         for (kind, ramp) in [
-            ("Sketch", Some("sketch")),
+            ("Sketch", None),
             ("SurfaceExtrudeFeature", Some("surface")),
             ("MeshFeature", Some("mesh")),
             ("FormFeature", Some("form")),
@@ -391,7 +391,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
                 crate::icon_svg::render(doc, look, side as u32)
             }
             .unwrap();
-            if icon == "delete" {
+            if icon == "delete_face" {
                 assert!(colours.len() >= 3, "{surface}, dark={dark}: preserve the lid, faces and outline colours");
                 let dominant = colours.iter().max_by_key(|colour| image.pixels.iter().filter(|pixel| *pixel == *colour).count()).unwrap();
                 assert!(
@@ -428,7 +428,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             }
             output.textures_delta.clear();
         }
-        for (group, count) in [("confirm", 3), ("radial", 5), ("radial_hover", 5), ("history_names", 5), ("history_icons", 5)] {
+        for (group, count) in [("confirm", 3), ("radial", 4), ("radial_hover", 4), ("history_names", 4), ("history_icons", 4)] {
             assert_eq!(dominant_accents[group].len(), count, "{group}, dark={dark}: dominant accent pixels must differ across mappings");
         }
     }
@@ -504,7 +504,8 @@ fn command_search_ribbon_transition_clips_content_in_both_themes() {
             };
             if frame == 12 {
                 assert_eq!(field.size(), vec2(520.0, 40.0));
-                assert_eq!(field.right(), closed.right());
+                // It opens about its own middle, which is the title bar's.
+                assert!((field.center().x - closed.center().x).abs() < 0.6);
             } else if frame == 25 {
                 assert_eq!(field, closed);
             }

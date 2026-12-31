@@ -17,9 +17,9 @@
     "button:solid.sphere",
     "button:solid.torus",
     "button:solid.coil",
-    "button:solid.loft",
+    "button:plastic.boss",
     "button:solid.rib",
-    "button:solid.sweep",
+    "button:plastic.rest",
     "button:solid.pipe",
     "button:solid.thread"
    ]
@@ -117,7 +117,7 @@
    "y": 60,
    "target": {
     "type": "toolbar_command",
-    "id": "solid.loft"
+    "id": "plastic.boss"
    }
   }
  },
@@ -151,7 +151,7 @@
    "y": 60,
    "target": {
     "type": "toolbar_command",
-    "id": "solid.sweep"
+    "id": "plastic.rest"
    }
   }
  },
@@ -203,9 +203,9 @@
     "button:solid.sphere",
     "button:solid.torus",
     "button:solid.coil",
-    "button:solid.loft",
+    "button:plastic.boss",
     "button:solid.rib",
-    "button:solid.sweep",
+    "button:plastic.rest",
     "button:solid.pipe",
     "button:solid.thread"
    ],
@@ -216,9 +216,9 @@
     "button:solid.sphere",
     "button:solid.torus",
     "button:solid.coil",
-    "button:solid.loft",
+    "button:plastic.boss",
     "button:solid.rib",
-    "button:solid.sweep",
+    "button:plastic.rest",
     "button:solid.pipe",
     "button:solid.thread"
    ],
@@ -263,9 +263,9 @@
     "dropdown:solid.sphere",
     "dropdown:solid.torus",
     "dropdown:solid.coil",
-    "dropdown:solid.loft",
+    "dropdown:plastic.boss",
     "dropdown:solid.rib",
-    "dropdown:solid.sweep",
+    "dropdown:plastic.rest",
     "dropdown:solid.pipe",
     "dropdown:solid.thread"
    ]
@@ -282,9 +282,9 @@
     "dropdown:solid.sphere",
     "dropdown:solid.torus",
     "dropdown:solid.coil",
-    "dropdown:solid.loft",
+    "dropdown:plastic.boss",
     "dropdown:solid.rib",
-    "dropdown:solid.sweep",
+    "dropdown:plastic.rest",
     "dropdown:solid.pipe",
     "dropdown:solid.thread"
    ]
@@ -310,9 +310,9 @@
     "button:solid.sphere",
     "button:solid.torus",
     "button:solid.coil",
-    "button:solid.loft",
+    "button:plastic.boss",
     "button:solid.rib",
-    "button:solid.sweep",
+    "button:plastic.rest",
     "button:solid.pipe",
     "button:solid.thread"
    ],
@@ -337,9 +337,9 @@
     "toolbar:solid.sphere",
     "toolbar:solid.torus",
     "toolbar:solid.coil",
-    "toolbar:solid.loft",
+    "toolbar:plastic.boss",
     "toolbar:solid.rib",
-    "toolbar:solid.sweep",
+    "toolbar:plastic.rest",
     "toolbar:solid.pipe",
     "toolbar:solid.thread"
    ]
@@ -369,9 +369,9 @@
     "button:solid.sphere",
     "button:solid.torus",
     "button:solid.coil",
-    "button:solid.loft",
+    "button:plastic.boss",
     "button:solid.rib",
-    "button:solid.sweep",
+    "button:plastic.rest",
     "button:solid.pipe",
     "button:solid.thread"
    ],
@@ -405,9 +405,9 @@
     "button:solid.sphere",
     "button:solid.torus",
     "button:solid.coil",
-    "button:solid.loft",
+    "button:plastic.boss",
     "button:solid.rib",
-    "button:solid.sweep",
+    "button:plastic.rest",
     "button:solid.pipe",
     "button:solid.thread"
    ],
