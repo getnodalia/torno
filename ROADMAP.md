@@ -48,7 +48,7 @@ reaches the app only when that branch merges. They are rough, not a promise.
 ## Next
 
 - **[Surfacing](https://github.com/tangency-labs/solidcraft/milestone/16)**: next, 6 of 14 pieces done. Patch, trim, blend and match exist; the rest of the surface toolset is planned.
-- **Manufacturing (CAM)**: experimental. 2.5D milling, drilling, 3D roughing and finishing of a body, and outside turning write G-code with a simulation; nothing has been run on a machine yet. What is missing is listed in [docs/industrial-parity.md](docs/industrial-parity.md).
+- **Manufacturing (CAM)**: experimental. 2.5D milling, drilling, 3D roughing and finishing of a body, and turning with boring write G-code with a simulation; nothing has been run on a machine yet. What is missing is listed in [docs/industrial-parity.md](docs/industrial-parity.md).
 
 Features are not tied to a release or a date. Work lands in the daily releases as it is finished.
 Anything without a milestone, such as bug fixes, is not a feature and is not listed here.

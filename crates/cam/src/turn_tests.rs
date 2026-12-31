@@ -4,8 +4,8 @@
 use std::f64::consts::PI;
 
 use crate::{
-    Bar, CamError, Move, Thread, TurnCut, TurnStep, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline, turn_part, turn_rough,
-    turn_simulation, turn_thread,
+    Bar, Bore, CamError, Move, Thread, TurnCut, TurnStep, TurnTool, Turning, bore_simulation, hollow_simulation, post_turn, turn_bore_finish,
+    turn_bore_outline, turn_bore_rough, turn_face, turn_finish, turn_outline, turn_part, turn_rough, turn_simulation, turn_thread,
 };
 
 /// A shaft of 20 mm for 20 mm, then 40 mm to 40 mm back; `[z, radius]`.
@@ -274,4 +274,132 @@ fn a_thread_that_cannot_be_cut_is_refused_with_the_reason() {
     // A thread that starts behind a wider front would cut that front too.
     let neck = [[0.0, 15.0], [-5.0, 15.0], [-5.0, 10.0], [-30.0, 10.0]];
     assert!(refuse(Thread { from: -8.0, to: -20.0, ..M20 }, &neck).contains("front"));
+}
+
+/// A 40 mm long part of 40 mm diameter, and a 24 mm bore 25 mm deep from a 16 mm drilled hole.
+const SLEEVE: [[f64; 2]; 2] = [[0.0, 20.0], [-40.0, 20.0]];
+const BLIND: Bore<'static> = Bore { drilled: 16.0, room: 12.0, profile: &[[0.0, 12.0], [-25.0, 12.0]] };
+
+fn tips(t: &Turning) -> Vec<[f64; 2]> {
+    t.path.moves.iter().map(|m| [m.end()[2], m.end()[0]]).collect()
+}
+
+#[test]
+fn a_blind_bore_takes_off_the_ring_and_stays_off_its_wall_and_bottom() {
+    for nose in [0.0, 0.8] {
+        let t = tool(nose);
+        let rough = turn_bore_rough(&t, &cut(), &BAR, &SLEEVE, &BLIND).unwrap();
+        let finish = turn_bore_finish(&t, &cut(), &BAR, &SLEEVE, &BLIND).unwrap();
+        for path in [&rough, &finish] {
+            assert!(tips(path).iter().all(|p| p[1] <= 12.0 + 1e-6 && p[0] >= -25.0 - 1e-6), "nose {nose}: {:?}", tips(path));
+            // It leaves along the axis from inside the hole, in front of the face.
+            let last = path.path.moves.last().unwrap();
+            assert!(matches!(last, Move::Rapid(_)) && last.end()[0] < 8.0 && last.end()[2] > 1.0, "{last:?}");
+        }
+        let report = bore_simulation(&BAR, &SLEEVE, &BLIND, &[(&rough.path, nose), (&finish.path, nose)]).unwrap();
+        let by_hand = PI * (144.0 - 64.0) * 25.0;
+        // The face stock is facing's to count.
+        assert!(near(report.removed_mm3, by_hand, by_hand * 0.01), "removed {} for {by_hand}, nose {nose}", report.removed_mm3);
+        assert!(report.gouge <= 0.01, "gouge {} with nose {nose}", report.gouge);
+        assert_eq!(report.rapids_in_material, 0, "nose {nose}");
+        assert!(report.residual <= nose + 0.06, "left {} with nose {nose}", report.residual);
+        assert_eq!(finish.left_mm3, 0.0);
+    }
+}
+
+#[test]
+fn boring_roughs_outward_by_at_most_the_depth_and_leaves_the_allowance() {
+    let t = tool(0.8);
+    let rough = turn_bore_rough(&t, &cut(), &BAR, &SLEEVE, &BLIND).unwrap();
+    // From 8 to 11.7 in two passes of 1.85.
+    // The long cuts along the axis.
+    let mut radii: Vec<f64> = rough
+        .path
+        .moves
+        .windows(2)
+        .filter(|w| matches!(w[1], Move::Feed(..)) && near(w[0].end()[0], w[1].end()[0], 1e-9) && w[0].end()[2] - w[1].end()[2] > 20.0)
+        .map(|w| w[1].end()[0])
+        .collect();
+    radii.sort_by(f64::total_cmp);
+    radii.dedup_by(|a, b| near(*a, *b, 1e-6));
+    assert_eq!(radii.len(), 2, "{radii:?}");
+    assert!(near(radii[0], 9.85, 1e-6) && near(radii[1], 11.7, 1e-6), "{radii:?}");
+    let report = bore_simulation(&BAR, &SLEEVE, &BLIND, &[(&rough.path, 0.8)]).unwrap();
+    assert!(report.residual >= 0.29 && report.gouge <= 0.01 && report.rapids_in_material == 0, "{report:?}");
+}
+
+#[test]
+fn a_through_bore_goes_out_behind_the_part() {
+    let through = Bore { profile: &[[0.0, 12.0], [-40.0, 12.0]], ..BLIND };
+    let finish = turn_bore_finish(&tool(0.8), &cut(), &BAR, &SLEEVE, &through).unwrap();
+    assert!(tips(&finish).iter().any(|p| near(p[0], -40.8, 1e-6) && near(p[1], 12.0, 1e-6)), "{:?}", tips(&finish));
+}
+
+#[test]
+fn a_stepped_bore_is_followed_and_an_inside_groove_is_left_and_said() {
+    let stepped = Bore { profile: &[[0.0, 15.0], [-10.0, 15.0], [-10.0, 12.0], [-30.0, 12.0]], ..BLIND };
+    let t = tool(0.8);
+    let rough = turn_bore_rough(&t, &cut(), &BAR, &SLEEVE, &stepped).unwrap();
+    let finish = turn_bore_finish(&t, &cut(), &BAR, &SLEEVE, &stepped).unwrap();
+    let report = bore_simulation(&BAR, &SLEEVE, &stepped, &[(&rough.path, 0.8), (&finish.path, 0.8)]).unwrap();
+    assert!(report.gouge <= 0.01 && report.residual <= 0.86 && report.rapids_in_material == 0, "{report:?}");
+    // A groove 1 mm deep on the radius from 10 to 15 mm in cannot be reached from the front.
+    let grooved = Bore { profile: &[[0.0, 12.0], [-10.0, 12.0], [-10.0, 13.0], [-15.0, 13.0], [-15.0, 12.0], [-30.0, 12.0]], ..BLIND };
+    let finish = turn_bore_finish(&t, &cut(), &BAR, &SLEEVE, &grooved).unwrap();
+    assert!(near(finish.left_mm3, PI * (169.0 - 144.0) * 5.0, 1.0), "{}", finish.left_mm3);
+    assert!(tips(&finish).iter().all(|p| p[1] <= 12.0 + 1e-6));
+}
+
+#[test]
+fn the_bore_is_written_in_diameters_inside_the_hole() {
+    let t = TurnTool { number: 5, ..tool(0.8) };
+    let finish = turn_bore_finish(&t, &cut(), &BAR, &SLEEVE, &BLIND).unwrap();
+    let code = post_turn("sleeve", &[TurnStep { tool: &t, path: &finish.path, threading: false }]).unwrap();
+    assert!(code.contains("T0505") && code.contains("G1 X24") && !code.contains("X-"), "{code}");
+}
+
+#[test]
+fn a_bore_that_cannot_be_cut_is_refused_with_the_reason() {
+    let why = |bore: Bore| turn_bore_finish(&tool(0.8), &cut(), &BAR, &SLEEVE, &bore).unwrap_err().to_string();
+    assert!(why(Bore { room: 15.5, ..BLIND }).contains("boring bar"));
+    assert!(why(Bore { drilled: f64::NAN, ..BLIND }).contains("drilled"));
+    assert!(why(Bore { drilled: 26.0, ..BLIND }).contains("drilled hole is wider"));
+    assert!(why(Bore { profile: &[[0.0, 20.0], [-25.0, 20.0]], ..BLIND }).contains("breaks"));
+    assert!(why(Bore { profile: &[[0.0, 12.0], [-45.0, 12.0]], ..BLIND }).contains("longer than the part"));
+    assert!(why(Bore { profile: &[[0.0, 12.0]], ..BLIND }).contains("two points"));
+    assert!(why(Bore { profile: &[[0.0, f64::INFINITY], [-5.0, 12.0]], ..BLIND }).contains("number"));
+    assert!(matches!(turn_bore_rough(&tool(0.8), &TurnCut { depth: 1e-9, ..cut() }, &BAR, &SLEEVE, &BLIND), Err(CamError::TooLarge(_))));
+}
+
+#[test]
+fn the_bore_of_a_drawn_section_is_its_lower_side_down_to_the_drilled_hole() {
+    // A sleeve from x 0 to 40: bore of radius 12 for 25 mm, solid behind it.
+    let ring = [[15.0, 12.0], [40.0, 12.0], [40.0, 20.0], [0.0, 20.0], [0.0, 0.0], [15.0, 0.0]];
+    assert_eq!(turn_bore_outline(&ring, 8.0).unwrap(), vec![[0.0, 12.0], [-25.0, 12.0], [-25.0, 8.0]]);
+    let through = [[0.0, 12.0], [40.0, 12.0], [40.0, 20.0], [0.0, 20.0]];
+    assert_eq!(turn_bore_outline(&through, 8.0).unwrap(), vec![[0.0, 12.0], [-40.0, 12.0]]);
+    assert!(turn_bore_outline(&through, 13.0).unwrap_err().to_string().contains("no bore"));
+}
+
+#[test]
+fn the_bore_simulation_sees_a_tool_that_goes_too_far() {
+    let deeper = Bore { profile: &[[0.0, 13.0], [-30.0, 13.0]], ..BLIND };
+    let finish = turn_bore_finish(&tool(0.8), &cut(), &BAR, &SLEEVE, &deeper).unwrap();
+    let report = bore_simulation(&BAR, &SLEEVE, &BLIND, &[(&finish.path, 0.8)]).unwrap();
+    // 1 mm into the wall, and 5 mm below the bottom where only the drilled hole may be.
+    assert!(near(report.gouge, 5.0, 0.05), "{report:?}");
+}
+
+#[test]
+fn a_hollow_part_counts_each_bit_of_stock_once() {
+    let t = tool(0.8);
+    let outside =
+        [turn_face(&t, &cut(), &BAR).unwrap(), turn_rough(&t, &cut(), &BAR, &SLEEVE).unwrap(), turn_finish(&t, &cut(), &BAR, &SLEEVE).unwrap()];
+    let inside = [turn_bore_rough(&t, &cut(), &BAR, &SLEEVE, &BLIND).unwrap(), turn_bore_finish(&t, &cut(), &BAR, &SLEEVE, &BLIND).unwrap()];
+    let borrowed: [Vec<_>; 2] = [outside.iter().map(|p| (&p.path, 0.8)).collect(), inside.iter().map(|p| (&p.path, 0.8)).collect()];
+    let report = hollow_simulation(&BAR, &SLEEVE, &BLIND, &borrowed[0], &borrowed[1]).unwrap();
+    // The face without the hole, the 5 mm skin of the bar, and the ring bored out of the part.
+    let by_hand = PI * ((625.0 - 64.0) * 1.0 + 225.0 * 40.0 + 80.0 * 25.0);
+    assert!(near(report.removed_mm3, by_hand, by_hand * 0.003), "removed {} for {by_hand}", report.removed_mm3);
+    assert!(report.gouge <= 0.01 && report.rapids_in_material == 0, "{report:?}");
 }

@@ -113,3 +113,61 @@ fn a_thread_needs_its_numbers_and_its_own_station() {
     p["thread"]["diameter"] = json!(16.0);
     assert!(call(&mut s, p).unwrap_err().contains("profile"));
 }
+
+fn sleeve() -> Value {
+    json!({"bar": {"diameter": 50.0}, "profile": [[0.0, 40.0], [-40.0, 40.0]], "tool": {"feed": 0.2, "rpm": 1200},
+        "bore": {"drilled": 16.0, "profile": [[0.0, 24.0], [-25.0, 24.0]]}, "bore_tool": {"min_diameter": 12.0, "nose": 0.4}})
+}
+
+#[test]
+fn a_bore_is_turned_with_its_own_tool_from_the_drilled_hole() {
+    let mut s = Session::new(torno_doc::Document::new("Untitled"));
+    let out = call(&mut s, sleeve()).unwrap();
+    let names: Vec<&str> = out["operations"].as_array().unwrap().iter().filter_map(|o| o["name"].as_str()).collect();
+    assert_eq!(names, ["face", "rough", "bore_rough", "finish", "bore_finish"]);
+    let gcode = out["gcode"].as_str().unwrap();
+    assert!(gcode.contains("T0505") && gcode.contains("X24 Z-"), "{gcode}");
+    assert_eq!(out["bore"], json!({"profile": [[0.0, 24.0], [-25.0, 24.0]], "drilled": 16.0}));
+    assert_eq!(out["simulation"]["rapid_in_material"], 0);
+    assert!(out["simulation"]["gouge_mm"].as_f64().unwrap() <= 0.01);
+    // The face and the 24 mm bore from a 16 mm hole, and the 40 mm skin from the 50 mm bar.
+    let by_hand = std::f64::consts::PI * ((625.0 - 64.0) * 1.0 + 80.0 * 25.0 + 225.0 * 40.0);
+    let removed = out["simulation"]["removed_mm3"].as_f64().unwrap();
+    assert!((removed - by_hand).abs() <= by_hand * 0.01, "{removed} for {by_hand}");
+}
+
+#[test]
+fn what_a_bore_needs_is_asked_for_by_name() {
+    let mut s = Session::new(torno_doc::Document::new("Untitled"));
+    let mut p = sleeve();
+    p.as_object_mut().unwrap().remove("bore_tool");
+    assert!(call(&mut s, p).unwrap_err().contains("bore_tool"));
+    let mut p = shaft();
+    p["operations"] = json!(["bore_finish"]);
+    assert!(call(&mut s, p).unwrap_err().contains("`bore`"));
+    let mut p = sleeve();
+    p["bore_tool"]["number"] = json!(1);
+    assert!(call(&mut s, p).unwrap_err().contains("own turret station"));
+    let mut p = sleeve();
+    p["operations"] = json!(["finish"]);
+    assert!(call(&mut s, p).unwrap_err().contains("bore"));
+    let mut p = sleeve();
+    p["bore"].as_object_mut().unwrap().remove("profile");
+    assert!(call(&mut s, p).unwrap_err().contains("profile"));
+}
+
+#[test]
+fn a_hollow_half_section_gives_the_outside_and_the_bore() {
+    let mut s = Session::new(torno_doc::Document::new("Untitled"));
+    s.execute("sketch.create", &json!({"plane": "xy", "name": "Half"})).unwrap();
+    let section = [[0, 8], [15, 8], [15, 12], [40, 12], [40, 20], [0, 20]];
+    s.execute("sketch.line", &json!({"points": section, "closed": true})).unwrap();
+    s.execute("sketch.finish", &json!({})).unwrap();
+    let mut p = sleeve();
+    p.as_object_mut().unwrap().remove("profile");
+    p["sketch"] = json!("Half");
+    p["bore"].as_object_mut().unwrap().remove("profile");
+    let out = call(&mut s, p).unwrap();
+    assert_eq!(out["profile"], json!([[0.0, 40.0], [-40.0, 40.0]]));
+    assert_eq!(out["bore"]["profile"], json!([[0.0, 24.0], [-25.0, 24.0], [-25.0, 16.0]]));
+}
