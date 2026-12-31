@@ -183,6 +183,9 @@ fn dark_red_green(t: &mut Tokens) {
 }
 
 fn dark_blue_yellow(t: &mut Tokens) {
+    // A deeper gold in the wash, so a chosen timeline row stays apart from its neighbours and its
+    // text keeps its contrast.
+    t.accent_soft = mix(t.accent_soft, ndl_colour!(Light, Torno, accent_default), 6);
     t.sketch = ndl_colour!(Dark, Vortia, accent_pressed);
     t.sketch_point_free = t.sketch;
     t.sketch_locked = ndl_colour!(Dark, Brujula, accent_hover);

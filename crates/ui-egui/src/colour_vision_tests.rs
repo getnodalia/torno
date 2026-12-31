@@ -885,6 +885,7 @@ fn each_mode_changes_only_its_table() {
         "sketch_lost",
     ];
     const BLUE_YELLOW_DARK: &[&str] = &[
+        "accent_soft",
         "construction_plane",
         "origin_plane",
         "origin_plane_edge",
