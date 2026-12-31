@@ -2,13 +2,12 @@
 //! Responsive File / Start page shell built on Nodalia Design's engineering and office islands.
 
 mod recovery;
-mod samples;
 mod sections;
 
 use std::borrow::Cow;
 
-use egui::{CursorIcon, Frame, Key, Margin, Modifiers, Response, RichText, ScrollArea, Stroke, StrokeKind, TextureId, Ui, Vec2};
-use nodalia_theme::{engineering as eng, office};
+use egui::{CursorIcon, Frame, Key, Margin, Modifiers, Painter, Rect, Response, ScrollArea, Stroke, StrokeKind, TextureId, Ui};
+use nodalia_theme::engineering::{self as eng, home};
 use torno_theme::{Tokens, ndl};
 use torno_ui_registry::{publish_handle, publish_rect};
 
@@ -17,31 +16,22 @@ use crate::{BackingTooltipExt as _, Container, Icon, Menu, MenuItem, Surface, Te
 /// Borrowed or owned display text passed by the host.
 pub type Label<'a> = Cow<'a, str>;
 
-/// Shared height of a start-action card in points.
-pub const CARD_HEIGHT: f32 = eng::START_CARD.y;
-
 /// Breakpoint below which the two-island layout folds the rail into a top dropdown.
 const TWO_ISLANDS: f32 = 640.0;
+const NARROW_PAD: i8 = 14;
+const CARD_RADIUS: f32 = eng::layout::ISLAND_RADIUS;
 
 /// Full plain-data description of a File / Start screen rendered by [`show`].
 pub struct Page<'a, A> {
     pub id: &'a str,
     pub name: Label<'a>,
     pub interactive: bool,
-    pub header: Option<Header<'a>>,
     pub back: Option<Back<'a, A>>,
     pub rail: Vec<RailItem<'a, A>>,
     pub title: Label<'a>,
     pub hint: Label<'a>,
     pub error: Option<Label<'a>>,
     pub body: Body<'a, A>,
-}
-
-/// Optional branded app header shown at the top of the start section.
-pub struct Header<'a> {
-    pub icon: Option<TextureId>,
-    pub app: Label<'a>,
-    pub caption: Label<'a>,
 }
 
 /// Back-to-document action shown at the top of the rail and triggered by Escape.
@@ -53,10 +43,21 @@ pub struct Back<'a, A> {
     pub escape: bool,
 }
 
-/// One entry or separator in the start page's navigation rail.
+/// One line of the start page's navigation rail. What follows the last separator sits at its foot.
 pub enum RailItem<'a, A> {
     Entry(RailEntry<'a, A>),
+    /// The name of the rows after it.
+    Heading(Label<'a>),
+    App(RailApp<'a, A>),
     Separator,
+}
+
+/// Another app that can be opened from the rail, with its own icon.
+pub struct RailApp<'a, A> {
+    pub id: Label<'a>,
+    pub name: Label<'a>,
+    pub icon: Option<TextureId>,
+    pub chosen: A,
 }
 
 /// Interactive section button inside the navigation rail or narrow dropdown.
@@ -77,16 +78,42 @@ pub enum Body<'a, A> {
     Reviews(Reviews<'a, A>),
 }
 
-/// Start section body combining optional recovery banner, new-document tiles, recents, and samples.
+/// Start section body: an optional recovery banner, what can be started, recents, samples and the
+/// files of the other apps.
 pub struct Start<'a, A> {
     pub banner: Option<Banner<'a, A>>,
     pub actions_title: Label<'a>,
+    /// Chosen beside the title: the units of what is started.
+    pub actions_choice: Option<Choice<'a, A>>,
     pub actions: Tiles<'a, A>,
     pub recent_title: Label<'a>,
+    pub recent_choice: Option<Choice<'a, A>>,
+    /// Recents as rows instead of cards with their picture.
+    pub recent_rows: bool,
     pub recent_empty: Label<'a>,
     pub recent: Vec<Recent<'a, A>>,
     pub samples_title: Label<'a>,
     pub samples: Vec<Sample<'a, A>>,
+    pub files_title: Label<'a>,
+    pub files: Vec<File<'a, A>>,
+}
+
+/// Exclusive choices in words at the end of a title's row.
+pub struct Choice<'a, A> {
+    /// The id of the chosen one.
+    pub current: Label<'a>,
+    /// `(id, words, value)` of each; the ids are the handles published.
+    pub options: Vec<(Label<'a>, Label<'a>, A)>,
+}
+
+/// A file of another app.
+pub struct File<'a, A> {
+    pub app: Option<TextureId>,
+    pub name: Label<'a>,
+    pub place: Label<'a>,
+    pub when: Label<'a>,
+    pub note: Label<'a>,
+    pub chosen: A,
 }
 
 /// Wrapping grid of action tiles.
@@ -94,7 +121,7 @@ pub struct Tiles<'a, A> {
     pub tiles: Vec<Tile<'a, A>>,
 }
 
-/// Single action tile card (e.g. New Metric, New Inches, Export format).
+/// Single action tile card (e.g. a new part, an export format).
 pub struct Tile<'a, A> {
     pub id: Label<'a>,
     pub icon: &'a str,
@@ -116,11 +143,13 @@ pub struct Banner<'a, A> {
 /// Recent document row with optional thumbnail, security tooltip, and right-click menu.
 pub struct Recent<'a, A> {
     pub title: Label<'a>,
+    /// What its card says under the name; a row has a column for each part.
+    pub detail: Label<'a>,
     pub path: Label<'a>,
     pub when: Label<'a>,
     pub kind: Label<'a>,
     pub security: Option<Label<'a>>,
-    pub thumbnail: Option<(TextureId, Vec2)>,
+    pub thumbnail: Option<TextureId>,
     pub thumbnail_failed: bool,
     pub chosen: A,
     pub menu: Vec<MenuEntry<'a, A>>,
@@ -138,7 +167,7 @@ pub struct Sample<'a, A> {
     pub title: Label<'a>,
     pub description: Label<'a>,
     pub icon: &'a str,
-    pub thumbnail: Option<(TextureId, Vec2)>,
+    pub thumbnail: Option<TextureId>,
     pub chosen: A,
 }
 
@@ -159,7 +188,6 @@ pub struct Review<'a, A> {
 struct Kit<'a> {
     pub id: &'a str,
     pub look: eng::Look,
-    pub home: office::Look,
 }
 
 impl Kit<'_> {
@@ -182,8 +210,7 @@ impl Kit<'_> {
 /// Renders the full File / Start page and returns the host value of whichever action was chosen.
 pub fn show<A>(ui: &mut Ui, page: Page<'_, A>) -> Option<A> {
     let look = eng::Look::new(ndl::palette(torno_theme::is_dark()));
-    let home = eng::home_look(&look);
-    let kit = Kit { id: page.id, look, home };
+    let kit = Kit { id: page.id, look };
     let window = Container::new(ui.ctx(), Surface::Viewport);
     let frame = window.edge_frame(Tokens::get().file_background);
     let interactive = page.interactive;
@@ -195,7 +222,7 @@ fn layout<A>(ui: &mut Ui, kit: &Kit<'_>, page: Page<'_, A>) -> Option<A> {
     let whole = ui.available_rect_before_wrap();
     publish_rect(&format!("{}:page", kit.id), whole);
 
-    let Page { interactive, header, back, rail, title, hint, error, body, name, .. } = page;
+    let Page { interactive, back, rail, title, hint, error, body, name, .. } = page;
 
     if interactive
         && back.as_ref().is_some_and(|b| b.escape)
@@ -206,49 +233,23 @@ fn layout<A>(ui: &mut Ui, kit: &Kit<'_>, page: Page<'_, A>) -> Option<A> {
     }
 
     let mut section_choice = None;
+    let content = |ui: &mut Ui| section_choice = draw_page_content(ui, kit, &title, &hint, error.as_deref(), body);
     let navigation_choice = if whole.width() < TWO_ISLANDS {
         let nav = sections::drop_down(ui, kit, &name, back, rail);
-        let p = &kit.look.palette;
-        let gap = office::GAP as i8;
-        let island_frame = Frame::NONE
-            .fill(ndl::c(p.surface_panel))
-            .corner_radius(16)
-            .outer_margin(Margin { left: gap, right: gap, top: 0, bottom: gap })
-            .inner_margin(Margin::symmetric(18, 0));
-        Container::show_backing(ui, island_frame, |ui| {
-            ScrollArea::vertical().id_salt("home_narrow").auto_shrink([false, false]).show(ui, |ui| {
-                ui.add_space(18.0);
-                section_choice = draw_page_content(ui, kit, header, &title, &hint, error.as_deref(), body);
-                ui.add_space(6.0);
-            });
+        let margin = Margin { left: NARROW_PAD, right: NARROW_PAD, top: 6, bottom: NARROW_PAD };
+        ScrollArea::vertical().id_salt("home_narrow").auto_shrink([false, false]).show(ui, |ui| {
+            Frame::NONE.inner_margin(margin).show(ui, content);
         });
         nav
     } else {
-        sections::island(ui, kit, back, rail, |ui| {
-            section_choice = draw_page_content(ui, kit, header, &title, &hint, error.as_deref(), body);
-        })
+        sections::island(ui, kit, back, rail, content)
     };
 
     section_choice.or(navigation_choice)
 }
 
-fn draw_page_content<A>(
-    ui: &mut Ui,
-    kit: &Kit<'_>,
-    header: Option<Header<'_>>,
-    title: &str,
-    hint: &str,
-    error: Option<&str>,
-    body: Body<'_, A>,
-) -> Option<A> {
-    if let Some(h) = header {
-        eng::home_header(ui, &kit.look, h.icon, &h.app, &h.caption);
-    } else {
-        ui.label(RichText::new(title).font(eng::page_title()).color(ndl::c(kit.look.palette.text_primary)));
-        ui.add_space(4.0);
-        office::hint(ui, &kit.home, hint);
-        ui.add_space(22.0);
-    }
+fn draw_page_content<A>(ui: &mut Ui, kit: &Kit<'_>, title: &str, hint: &str, error: Option<&str>, body: Body<'_, A>) -> Option<A> {
+    home::greeting(ui, &kit.look, title, hint);
 
     if let Some(message) = error {
         crate::text(ui, message, Text::Error(&format!("{}_status", kit.id)));
@@ -256,73 +257,134 @@ fn draw_page_content<A>(
     }
 
     match body {
-        Body::Start(start) => {
-            let Start { banner, actions_title, actions, recent_title, recent_empty, recent, samples_title, samples } = *start;
-            let restored = banner.and_then(|b| {
-                let picked = recovery::banner(ui, kit, b);
-                ui.add_space(22.0);
-                picked
-            });
-            let begun = office::section(ui, &kit.home, &actions_title, |ui| draw_tiles(ui, kit, actions));
-            let reopened = office::section(ui, &kit.home, &recent_title, |ui| draw_recent(ui, kit, &recent_empty, recent));
-            let sampled = office::section(ui, &kit.home, &samples_title, |ui| samples::show(ui, kit, samples));
-            restored.or(begun).or(reopened).or(sampled)
-        }
+        Body::Start(start) => draw_start(ui, kit, *start),
         Body::Tiles(tiles) => draw_tiles(ui, kit, tiles),
         Body::Reviews(reviews) => recovery::reviews(ui, kit, reviews),
     }
 }
 
+fn draw_start<A>(ui: &mut Ui, kit: &Kit<'_>, start: Start<'_, A>) -> Option<A> {
+    let look = &kit.look;
+    let Start { banner, actions, recent, samples, files, .. } = start;
+    let mut picked = banner.and_then(|b| {
+        let picked = recovery::banner(ui, kit, b);
+        ui.add_space(22.0);
+        picked
+    });
+
+    let mut switched = None;
+    let begun =
+        home::section(ui, look, &start.actions_title, |ui| switched = draw_choice(ui, kit, start.actions_choice), |ui| draw_tiles(ui, kit, actions));
+    picked = picked.or(switched).or(begun);
+
+    let mut switched = None;
+    let reopened = home::section(
+        ui,
+        look,
+        &start.recent_title,
+        |ui| switched = draw_choice(ui, kit, start.recent_choice),
+        |ui| draw_recent(ui, kit, &start.recent_empty, start.recent_rows, recent),
+    );
+    picked = picked.or(switched).or(reopened);
+
+    if !files.is_empty() {
+        let opened = home::section(ui, look, &start.files_title, |_| (), |ui| draw_files(ui, kit, files));
+        picked = picked.or(opened);
+    }
+    if !samples.is_empty() {
+        let sampled = home::section(ui, look, &start.samples_title, |_| (), |ui| draw_samples(ui, kit, samples));
+        picked = picked.or(sampled);
+    }
+    picked
+}
+
+fn draw_choice<A>(ui: &mut Ui, kit: &Kit<'_>, choice: Option<Choice<'_, A>>) -> Option<A> {
+    let Choice { current, options } = choice?;
+    let words: Vec<(&str, &str)> = options.iter().map(|(id, text, _)| (id.as_ref(), text.as_ref())).collect();
+    let picked = home::switch(ui, &kit.look, &current, &words, |id, response| kit.publish(id, response, 6.0))?.to_owned();
+    options.into_iter().find(|(id, ..)| *id == picked).map(|(.., chosen)| chosen)
+}
+
 fn draw_tiles<A>(ui: &mut Ui, kit: &Kit<'_>, tiles: Tiles<'_, A>) -> Option<A> {
-    let faces: Vec<eng::StartCard<'_>> =
-        tiles.tiles.iter().map(|t| eng::StartCard { icon: t.icon, name: t.title.as_ref(), detail: t.hint.as_ref() }).collect();
-    let picked = eng::start_cards_with(ui, &kit.look, &faces, |index, response| {
+    let art: Vec<_> = tiles.tiles.iter().map(|t| |painter: &Painter, rect: Rect| Icon::Kit(t.icon).paint(painter, rect, 1.0)).collect();
+    let faces: Vec<home::Start<'_>> =
+        tiles.tiles.iter().zip(&art).map(|(t, art)| home::Start { art, name: t.title.as_ref(), detail: t.hint.as_ref() }).collect();
+    let picked = home::starts(ui, &kit.look, &faces, |index, response| {
         if let Some(tile) = tiles.tiles.get(index) {
-            kit.publish(&tile.id, response, 14.0);
+            kit.publish(&tile.id, response, CARD_RADIUS);
         }
     });
     picked.and_then(|index| tiles.tiles.into_iter().nth(index).map(|t| t.chosen))
 }
 
-fn draw_recent<A>(ui: &mut Ui, kit: &Kit<'_>, empty: &str, recent: Vec<Recent<'_, A>>) -> Option<A> {
-    let folders: Vec<String> =
-        recent.iter().map(|row| if row.kind.is_empty() { row.path.as_ref().to_owned() } else { format!("{} · {}", row.path, row.kind) }).collect();
-    let faces: Vec<eng::RecentDocument<'_>> = recent
-        .iter()
-        .zip(folders.iter())
-        .map(|(row, folder)| eng::RecentDocument {
-            name: row.title.as_ref(),
-            folder: folder.as_str(),
-            when: row.when.as_ref(),
-            icon: if row.thumbnail_failed { "error" } else { "cube" },
-            thumbnail: row.thumbnail.map(|(tex, _)| tex),
-        })
-        .collect();
-
+fn draw_recent<A>(ui: &mut Ui, kit: &Kit<'_>, empty: &str, rows: bool, recent: Vec<Recent<'_, A>>) -> Option<A> {
+    if recent.is_empty() {
+        crate::text(ui, empty, Text::Hint(&format!("{}_empty", kit.id)));
+        return None;
+    }
     let mut menu_choice: Option<(usize, usize)> = None;
-    let opened = eng::recent_documents_with(ui, &kit.look, &faces, empty, |index, response| {
-        kit.publish(&format!("{}:recent:{index}", kit.id), response, 12.0);
-        if let Some(row) = recent.get(index) {
-            if let Some(signer) = row.security.as_deref() {
-                response.clone().backing_on_hover_text(signer);
-            }
-            if !row.menu.is_empty() {
-                Menu::context(response, |ui| {
-                    for (entry_idx, choice) in row.menu.iter().enumerate() {
-                        if MenuItem::new(&choice.label, &choice.label, choice.icon).show(ui).clicked() {
-                            menu_choice = Some((index, entry_idx));
-                            ui.close();
-                        }
-                    }
-                });
-            }
+    let on_item = |index: usize, response: &Response| {
+        kit.publish(&format!("{}:recent:{index}", kit.id), response, CARD_RADIUS);
+        let Some(row) = recent.get(index) else { return };
+        if let Some(signer) = row.security.as_deref() {
+            response.clone().backing_on_hover_text(signer);
         }
-    });
+        if !row.menu.is_empty() {
+            Menu::context(response, |ui| {
+                for (entry_idx, choice) in row.menu.iter().enumerate() {
+                    if MenuItem::new(&choice.label, &choice.label, choice.icon).show(ui).clicked() {
+                        menu_choice = Some((index, entry_idx));
+                        ui.close();
+                    }
+                }
+            });
+        }
+    };
+    let opened = if rows {
+        let faces: Vec<home::File<'_>> = recent
+            .iter()
+            .map(|row| home::File { app: row.thumbnail, name: &row.title, place: &row.path, when: &row.when, note: &row.kind })
+            .collect();
+        home::files(ui, &kit.look, &faces, on_item)
+    } else {
+        let faces: Vec<home::Document<'_>> = recent
+            .iter()
+            .map(|row| home::Document {
+                name: &row.title,
+                detail: &row.detail,
+                picture: row.thumbnail,
+                icon: if row.thumbnail_failed { "error" } else { "cube" },
+                app: None,
+            })
+            .collect();
+        home::documents(ui, &kit.look, &faces, on_item)
+    };
 
     if let Some((row_idx, entry_idx)) = menu_choice {
         return recent.into_iter().nth(row_idx).and_then(|row| row.menu.into_iter().nth(entry_idx).map(|e| e.chosen));
     }
     opened.and_then(|index| recent.into_iter().nth(index).map(|row| row.chosen))
+}
+
+fn draw_samples<A>(ui: &mut Ui, kit: &Kit<'_>, samples: Vec<Sample<'_, A>>) -> Option<A> {
+    let faces: Vec<home::Document<'_>> = samples
+        .iter()
+        .map(|s| home::Document { name: &s.title, detail: &s.description, picture: s.thumbnail, icon: s.icon, app: None })
+        .collect();
+    let picked = home::documents(ui, &kit.look, &faces, |index, response| {
+        kit.publish(&format!("{}:sample:{index}", kit.id), response, CARD_RADIUS);
+        if let Some(sample) = samples.get(index) {
+            response.clone().backing_on_hover_text(sample.description.as_ref());
+        }
+    });
+    picked.and_then(|index| samples.into_iter().nth(index).map(|s| s.chosen))
+}
+
+fn draw_files<A>(ui: &mut Ui, kit: &Kit<'_>, files: Vec<File<'_, A>>) -> Option<A> {
+    let faces: Vec<home::File<'_>> =
+        files.iter().map(|f| home::File { app: f.app, name: &f.name, place: &f.place, when: &f.when, note: &f.note }).collect();
+    let picked = home::files(ui, &kit.look, &faces, |index, response| kit.publish(&format!("{}:file:{index}", kit.id), response, 7.0));
+    picked.and_then(|index| files.into_iter().nth(index).map(|f| f.chosen))
 }
 
 #[cfg(test)]
@@ -351,6 +413,7 @@ mod tests {
             |name: &'static str| Tile { id: name.into(), icon: "new", title: name.into(), hint: "Millimetres".into(), chosen: name.to_owned() };
         let row = |index: usize| Recent {
             title: format!("plate-{index}.torno").into(),
+            detail: "Yesterday · ~/Designs".into(),
             path: "~/Designs".into(),
             when: "Yesterday".into(),
             kind: "Torno".into(),

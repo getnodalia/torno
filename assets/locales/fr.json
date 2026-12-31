@@ -1865,7 +1865,7 @@
   "home.new_mm_hint": "Millimètres · ouvre l’espace Conception",
   "home.open": "Ouvrir…",
   "home.open_hint": "Une conception .torno ({shortcut})",
-  "home.open_now": "Ouvrir maintenant",
+  "home.open_now": "Actuellement ouvert",
   "home.opened_days_ago": "Il y a {count} j",
   "home.opened_hours_ago": "Il y a {count} h",
   "home.opened_just_now": "À l’instant",

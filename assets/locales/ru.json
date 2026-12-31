@@ -1779,7 +1779,7 @@
   "home.new_mm_hint": "Миллиметры · откроется в рабочей области «Проектирование»",
   "home.open": "Открыть…",
   "home.open_hint": "Проект .torno ({shortcut})",
-  "home.open_now": "Открыть сейчас",
+  "home.open_now": "Сейчас открыт",
   "home.opened_days_ago": "{count} дн. назад",
   "home.opened_hours_ago": "{count} ч назад",
   "home.opened_just_now": "Только что",

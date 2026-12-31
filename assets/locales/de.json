@@ -2029,7 +2029,7 @@
   "home.new_mm_hint": "Millimeter · öffnet sich im Arbeitsbereich Entwurf",
   "home.open": "Öffnen…",
   "home.open_hint": "Ein .torno-Entwurf ({shortcut})",
-  "home.open_now": "Jetzt öffnen",
+  "home.open_now": "Jetzt geöffnet",
   "home.opened_days_ago": "Vor {count} Tagen",
   "home.opened_hours_ago": "Vor {count} Std.",
   "home.opened_just_now": "Gerade eben",

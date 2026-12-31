@@ -3,7 +3,6 @@
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
-use nodalia_theme::office;
 use torno_theme::{Tokens, ndl};
 use torno_ui_registry::{publish_handle, publish_rect};
 
@@ -159,7 +158,7 @@ pub(super) fn banner<A>(ui: &mut Ui, kit: &Kit<'_>, banner: Banner<'_, A>) -> Op
 
 pub(super) fn reviews<A>(ui: &mut Ui, kit: &Kit<'_>, reviews: Reviews<'_, A>) -> Option<A> {
     if reviews.items.is_empty() {
-        office::hint(ui, &kit.home, &reviews.empty);
+        crate::text(ui, &reviews.empty, crate::Text::Hint(&format!("{}_empty", kit.id)));
         return None;
     }
 

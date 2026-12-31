@@ -1785,7 +1785,7 @@
   "home.new_mm_hint": "Милиметри · отвара се у Дизајну",
   "home.open": "Отвори…",
   "home.open_hint": "Дизајн .solidcraft ({shortcut})",
-  "home.open_now": "Отвори сада",
+  "home.open_now": "Тренутно отворено",
   "home.opened_days_ago": "пре {count} дана",
   "home.opened_hours_ago": "пре {count} h",
   "home.opened_just_now": "Управо сада",

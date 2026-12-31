@@ -2082,7 +2082,7 @@
   "home.new_mm_hint": "Milimetri · atveras Modelēšanā",
   "home.open": "Atvērt…",
   "home.open_hint": ".torno modelis ({shortcut})",
-  "home.open_now": "Atvērt tagad",
+  "home.open_now": "Pašlaik atvērts",
   "home.opened_days_ago": "pirms {count} d.",
   "home.opened_hours_ago": "pirms {count} h",
   "home.opened_just_now": "Tikko",

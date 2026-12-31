@@ -2,6 +2,9 @@
 //! picture of the design rendered from it. Shown on launch without a file and from the house
 //! button or the first document tab; selecting a design returns to its view.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod suite;
+
 use std::collections::HashMap;
 
 use egui::Color32;
@@ -92,6 +95,11 @@ pub struct HomeState {
     /// What each recent design's provenance says (read without verifying): absent means not read
     /// yet, `Some(None)` unsigned, `Some(Some(summary))` signed.
     signed: HashMap<String, Option<torno_engine::io::ProvenanceSummary>>,
+    /// The units the "New" cards start in, when chosen on the page: the preferred ones otherwise.
+    units: Option<&'static str>,
+    /// The other apps of the suite and their files.
+    #[cfg(not(target_arch = "wasm32"))]
+    suite: suite::Suite,
     /// Bumped when a path's recent entry changes: an answer from an older presence/provenance
     /// request for the same path must not overwrite the newer one after a save.
     generation: HashMap<String, u64>,
@@ -132,6 +140,9 @@ impl HomeState {
     pub fn show(&mut self, _rev: u64) {
         self.open = true;
         self.section = Section::Start;
+        self.units = None;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.suite.ask_again();
         // Returning from another document cancels an earlier, unfinished sample selection.
         self.wanted = None;
     }
@@ -141,7 +152,10 @@ impl HomeState {
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_string());
         self.recent.truncate(MAX_RECENT);
-        self.opened_at.insert(path.to_string(), web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+        let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        self.opened_at.insert(path.to_string(), now);
+        #[cfg(not(target_arch = "wasm32"))]
+        suite::note(path, now);
         self.opened_at.retain(|p, _| self.recent.contains(p));
         self.thumbs.remove(path);
         // A save can change what it says and whether it is there: ask again.
@@ -768,10 +782,32 @@ enum Section {
     Export,
 }
 
+/// What a "New" card starts.
+#[derive(Clone, Copy, PartialEq)]
+enum Begin {
+    Part,
+    Assembly,
+    SheetMetal,
+    /// Of the open design, or of a new one when there is none.
+    Drawing,
+    Manufacture,
+}
+
 enum FileAction {
     Back,
     Section(Section),
-    New(&'static str),
+    /// A design in the preferred units.
+    New,
+    Begin(Begin),
+    /// The units the "New" cards start in.
+    Units(&'static str),
+    /// Recent designs as rows (true) or as cards.
+    RecentRows(bool),
+    /// The other app at this index of the suite's.
+    #[cfg(not(target_arch = "wasm32"))]
+    SuiteApp(usize),
+    #[cfg(not(target_arch = "wasm32"))]
+    SuiteFile(usize),
     Open,
     Import,
     Save,
@@ -867,15 +903,12 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             want(&mut app.home, path);
         }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    app.home.suite.poll(ui.ctx());
     let page = start_page::Page {
         id: "home",
         name: app.tr("ui.start_page").into(),
         interactive,
-        header: (app.home.section == Section::Start).then(|| start_page::Header {
-            icon: crate::toolbar::app_mark_texture(ui.ctx(), 52.0),
-            app: "Torno".into(),
-            caption: torno_ui_text::format("help.version", &[("version", env!("CARGO_PKG_VERSION"))]).into(),
-        }),
         back: Some(start_page::Back {
             template: app.tr("home.back").into(),
             document: open_design_name(&app.preferences.language, &app.session.doc.name).into(),
@@ -884,22 +917,22 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             // The File view handles Escape above, after its own windows and questions.
             escape: false,
         }),
-        rail: rail(app),
+        rail: rail(app, ui.ctx()),
         title: match app.home.section {
-            Section::Start => app.tr_label("Start").into(),
+            Section::Start => app.tr(greeting(local_hour())).into(),
             Section::Recovery => app.tr_label("Recover").into(),
             Section::Export => app.tr("home.export").into(),
         },
         hint: app
             .tr(match app.home.section {
-                Section::Start => "home.start_hint",
+                Section::Start => "home.begin_hint",
                 Section::Recovery => "home.recovery_hint",
                 Section::Export => "home.export_hint",
             })
             .into(),
         error: app.status.as_ref().filter(|(_, _, error)| *error).map(|(message, _, _)| message.as_str().into()),
         body: match app.home.section {
-            Section::Start => start_page::Body::Start(Box::new(start_body(app))),
+            Section::Start => start_page::Body::Start(Box::new(start_body(app, ui.ctx()))),
             Section::Recovery => start_page::Body::Reviews(recovery_body(app)),
             Section::Export => start_page::Body::Tiles(export_tiles(app)),
         },
@@ -909,14 +942,31 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     }
 }
 
+/// The hour of the day where the person is.
+fn local_hour() -> i8 {
+    #[cfg(not(target_arch = "wasm32"))]
+    let hour = jiff::ZonedDateTime::now().hour();
+    #[cfg(target_arch = "wasm32")]
+    let hour = i8::try_from(js_sys::Date::new_0().get_hours()).unwrap_or(12);
+    hour
+}
+
+fn greeting(hour: i8) -> &'static str {
+    match hour {
+        5..12 => "home.good_morning",
+        12..20 => "home.good_afternoon",
+        _ => "home.good_evening",
+    }
+}
+
 /// The open design as its tab names it: the default name in the person's language.
 fn open_design_name(language: &str, name: &str) -> String {
     use crate::i18n::LocaleNames as _;
     torno_ui_text::Locale::for_language(language).given_name(name)
 }
 
-/// Torno's rail: Start, New, Open, Recover; the design's own entries; the app's.
-fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
+/// Torno's rail: Start, New, Open, Recover; the design's own entries; the suite's other apps; the app's.
+fn rail<'a>(app: &'a SolveApp, ctx: &egui::Context) -> Vec<start_page::RailItem<'a, FileAction>> {
     let busy = app.file_picker_busy();
     let design = !crate::documents::active_is_blank(app);
     let primary = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
@@ -927,8 +977,8 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
         format!("{} ({})", app.tr_label("Recover"), app.recoverable.len()).into()
     };
     let nav: [(&str, &str, start_page::Label<'_>, String, Option<Section>, bool, FileAction); 12] = [
-        ("home:start", "home", app.tr_label("Start").into(), String::new(), Some(Section::Start), true, FileAction::Section(Section::Start)),
-        ("home:new", "new", app.tr_label("New").into(), format!("{primary}N"), None, true, FileAction::New("preferred")),
+        ("home:start", "home", app.tr("home.home").into(), String::new(), Some(Section::Start), true, FileAction::Section(Section::Start)),
+        ("home:new", "new", app.tr_label("New").into(), format!("{primary}N"), None, true, FileAction::New),
         ("home:open", "open", app.tr("ui.open").into(), format!("{primary}O"), None, true, FileAction::Open),
         ("home:recover", "history", recover, String::new(), Some(Section::Recovery), true, FileAction::Section(Section::Recovery)),
         ("home:save", "save", app.tr("ui.save").into(), format!("{primary}S"), None, design, FileAction::Save),
@@ -943,6 +993,18 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
     let mut rail = Vec::with_capacity(nav.len() + 2 + crate::links::LINKS.len() + 1);
     for (index, (id, icon, label, shortcut, section, enabled, chosen)) in nav.into_iter().enumerate() {
         if index == 4 || index == 8 {
+            #[cfg(not(target_arch = "wasm32"))]
+            if index == 8 && !app.home.suite.apps.is_empty() {
+                rail.push(start_page::RailItem::Heading(app.tr("home.engineering").into()));
+                for (index, (other, _)) in app.home.suite.apps.iter().enumerate() {
+                    rail.push(start_page::RailItem::App(start_page::RailApp {
+                        id: format!("home:app:{}", other.id).into(),
+                        name: other.name.into(),
+                        icon: suite::icon(ctx, *other, 19.0),
+                        chosen: FileAction::SuiteApp(index),
+                    }));
+                }
+            }
             rail.push(start_page::RailItem::Separator);
         }
         rail.push(start_page::RailItem::Entry(start_page::RailEntry {
@@ -976,7 +1038,9 @@ fn rail(app: &SolveApp) -> Vec<start_page::RailItem<'_, FileAction>> {
     rail
 }
 
-fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
+fn start_body<'a>(app: &'a SolveApp, ctx: &egui::Context) -> start_page::Start<'a, FileAction> {
+    #[cfg(target_arch = "wasm32")]
+    let _ = ctx;
     let banner = app.recoverable.first().map(|entry| {
         let filename = entry
             .path
@@ -994,17 +1058,39 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
             discard: single.then(|| (app.tr_label("Discard").into(), FileAction::Recovery(0, false))),
         }
     });
-    let shortcut = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
-    let open_hint = torno_ui_text::format("home.open_hint", &[("shortcut", shortcut)]);
-    let tiles = [
-        ("home:new_mm", "new", app.tr("home.new_mm"), start_page::Label::from(app.tr("home.new_mm_hint")), FileAction::New("mm")),
-        ("home:new_inches", "new", app.tr("home.new_inches"), app.tr("home.new_inches_hint").into(), FileAction::New("in")),
-        ("home:open_tile", "open", app.tr("home.open"), open_hint.into(), FileAction::Open),
-        ("home:import", "import", app.tr("home.import"), app.tr("home.import_hint").into(), FileAction::Import),
-    ]
-    .into_iter()
-    .map(|(id, icon, title, hint, chosen)| start_page::Tile { id: id.into(), icon, title: title.into(), hint, chosen })
-    .collect();
+    let mut tiles = vec![
+        ("home:part", "ndl:module-model", app.tr("home.part"), app.tr("home.part_hint"), FileAction::Begin(Begin::Part)),
+        ("home:assembly", "component", app.tr("home.assembly"), app.tr("home.assembly_hint"), FileAction::Begin(Begin::Assembly)),
+        ("home:drawing", "ndl:module-drawing", app.tr("home.drawing"), app.tr("home.drawing_hint"), FileAction::Begin(Begin::Drawing)),
+        ("home:sheet_metal", "flange", app.tr("ui.tab_sheet_metal"), app.tr("home.sheet_metal_hint"), FileAction::Begin(Begin::SheetMetal)),
+        ("home:manufacture", "ndl:module-manufacture", app.tr("ui.manufacture"), app.tr("home.manufacture_hint"), FileAction::Begin(Begin::Manufacture)),
+        ("home:import", "import", app.tr("home.import"), "STEP, IGES, STL", FileAction::Import),
+    ];
+    if !crate::drawing_workspace::enabled(app) {
+        tiles.retain(|(id, ..)| *id != "home:drawing");
+    }
+    let tiles = tiles
+        .into_iter()
+        .map(|(id, icon, title, hint, chosen)| start_page::Tile { id: id.into(), icon, title: title.into(), hint: hint.into(), chosen })
+        .collect();
+    let units = new_units(app);
+    let units = start_page::Choice {
+        current: unit_id(units).into(),
+        // Millimetres and inches, and what the person prefers when it is neither.
+        options: crate::prefs::UNITS
+            .iter()
+            .filter(|unit| matches!(**unit, "mm" | "in") || **unit == app.preferences.default_units)
+            .map(|unit| (unit_id(unit).into(), (*unit).into(), FileAction::Units(unit)))
+            .collect(),
+    };
+    let rows = app.preferences.home_recent_rows;
+    let view = start_page::Choice {
+        current: if rows { "home:recent_list" } else { "home:recent_grid" }.into(),
+        options: vec![
+            ("home:recent_grid".into(), app.tr("render.library_grid").into(), FileAction::RecentRows(false)),
+            ("home:recent_list".into(), app.tr("render.library_list").into(), FileAction::RecentRows(true)),
+        ],
+    };
     let recent = app.home.recent.iter().enumerate().map(|(index, path)| recent_entry(app, index, path)).collect();
     let samples = torno_engine::sample::samples()
         .iter()
@@ -1020,13 +1106,48 @@ fn start_body(app: &SolveApp) -> start_page::Start<'_, FileAction> {
     start_page::Start {
         banner,
         actions_title: app.tr_label("New").into(),
+        actions_choice: Some(units),
         actions: start_page::Tiles { tiles },
         recent_title: app.tr("home.recent").into(),
+        recent_choice: (!app.home.recent.is_empty()).then_some(view),
+        recent_rows: rows,
         recent_empty: app.tr("home.recent_empty").into(),
         recent,
         samples_title: app.tr("home.samples").into(),
         samples,
+        files_title: app.tr("home.suite_files").into(),
+        #[cfg(not(target_arch = "wasm32"))]
+        files: suite_files(app, ctx),
+        #[cfg(target_arch = "wasm32")]
+        files: Vec::new(),
     }
+}
+
+/// The units the "New" cards start in.
+fn new_units(app: &SolveApp) -> &str {
+    app.home.units.unwrap_or(&app.preferences.default_units)
+}
+
+fn unit_id(unit: &str) -> String {
+    format!("home:units:{unit}")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn suite_files<'a>(app: &'a SolveApp, ctx: &egui::Context) -> Vec<start_page::File<'a, FileAction>> {
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let suite = &app.home.suite;
+    let face = |(index, file): (usize, &'a suite::File)| {
+        let owner = suite.app_of(file)?;
+        Some(start_page::File {
+            app: suite::icon(ctx, owner, 19.0),
+            name: file.path.file_name()?.to_string_lossy(),
+            place: file.path.parent().map(|folder| friendly_path(&folder.to_string_lossy())).unwrap_or_default().into(),
+            when: recent_time_at(app, file.at, now).into(),
+            note: owner.name.into(),
+            chosen: FileAction::SuiteFile(index),
+        })
+    };
+    suite.files.iter().enumerate().filter_map(face).collect()
 }
 
 fn recent_entry<'a>(app: &'a SolveApp, index: usize, path: &'a str) -> start_page::Recent<'a, FileAction> {
@@ -1043,6 +1164,8 @@ fn recent_entry<'a>(app: &'a SolveApp, index: usize, path: &'a str) -> start_pag
     } else {
         friendly_path(path).into()
     };
+    let own = path.starts_with("/disk/") || path.starts_with("/opfs/");
+    let folder = std::path::Path::new(path).parent().filter(|_| !missing && !own).map(|folder| friendly_path(&folder.to_string_lossy()));
     let mut menu = vec![start_page::MenuEntry {
         label: app.tr_label("Remove from list").into(),
         icon: "delete".into(),
@@ -1056,9 +1179,15 @@ fn recent_entry<'a>(app: &'a SolveApp, index: usize, path: &'a str) -> start_pag
         });
     }
     let mut kind = recent_kind(app, path);
+    // A card says when and where; that it is a design, only when it is not.
+    let mut detail = vec![when.clone(), folder.unwrap_or_else(|| shown_path.to_string())];
+    if kind != app.tr("home.design_workspace") {
+        detail.push(kind.clone());
+    }
     let mut security = None;
     if let Some(Some(summary)) = app.home.signed.get(path) {
         kind = format!("{kind} · {}", app.tr("home.signed"));
+        detail.push(app.tr("home.signed").to_string());
         let trusted = summary
             .fingerprint
             .as_deref()
@@ -1071,6 +1200,7 @@ fn recent_entry<'a>(app: &'a SolveApp, index: usize, path: &'a str) -> start_pag
     }
     start_page::Recent {
         title,
+        detail: detail.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" · ").into(),
         path: shown_path,
         when: when.into(),
         kind: kind.into(),
@@ -1084,8 +1214,8 @@ fn recent_entry<'a>(app: &'a SolveApp, index: usize, path: &'a str) -> start_pag
     }
 }
 
-fn texture(texture: Option<&egui::TextureHandle>) -> Option<(egui::TextureId, egui::Vec2)> {
-    texture.map(|texture| (texture.id(), texture.size_vec2()))
+fn texture(texture: Option<&egui::TextureHandle>) -> Option<egui::TextureId> {
+    texture.map(egui::TextureHandle::id)
 }
 
 /// Abbreviate only an actual home-directory ancestor; the source path is kept for actions.
@@ -1202,6 +1332,38 @@ fn export_tiles(app: &SolveApp) -> start_page::Tiles<'_, FileAction> {
     start_page::Tiles { tiles }
 }
 
+/// Start what a "New" card stands for, on the tab or in the workspace where its work is done.
+fn begin(app: &mut SolveApp, what: Begin) {
+    let of_the_open_design = matches!(what, Begin::Drawing | Begin::Manufacture) && !crate::documents::active_is_blank(app);
+    if of_the_open_design {
+        app.home.open = false;
+    } else {
+        let units = new_units(app).to_owned();
+        crate::documents::new_design(app);
+        // The new design's tab could not open, or a file is being picked.
+        if app.home.open || !crate::documents::active_is_blank(app) {
+            return;
+        }
+        crate::prefs::apply_new_design_units(app, &units);
+    }
+    let tab = |app: &mut SolveApp, tab: &str| {
+        if crate::workspace::visible_tabs(app).contains(&tab) {
+            app.ui.tab = tab.into();
+        }
+        Ok(())
+    };
+    let entered = match what {
+        Begin::Part => crate::workspace::enter(app, "design"),
+        Begin::Assembly => crate::workspace::enter(app, "design").and_then(|()| tab(app, "ASSEMBLE")),
+        Begin::SheetMetal => crate::workspace::enter(app, "design").and_then(|()| tab(app, "SHEET METAL")),
+        Begin::Drawing => crate::workspace::enter(app, "drawing"),
+        Begin::Manufacture => crate::workspace::enter(app, "manufacture"),
+    };
+    if let Err(error) = entered {
+        app.set_status(error, true);
+    }
+}
+
 fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
     match action {
         FileAction::Back => app.home.open = false,
@@ -1214,10 +1376,20 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
                 }
             }
         }
-        FileAction::New(units) => {
-            crate::documents::new_design(app);
-            if units != "preferred" && !app.home.open && crate::documents::active_is_blank(app) {
-                crate::prefs::apply_new_design_units(app, units);
+        FileAction::New => crate::documents::new_design(app),
+        FileAction::Begin(what) => begin(app, what),
+        FileAction::Units(units) => app.home.units = Some(units),
+        FileAction::RecentRows(rows) => app.preferences.home_recent_rows = rows,
+        #[cfg(not(target_arch = "wasm32"))]
+        FileAction::SuiteApp(index) => {
+            if let Err(error) = app.home.suite.open(index) {
+                app.set_status(error, true);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        FileAction::SuiteFile(index) => {
+            if let Err(error) = app.home.suite.open_file(index) {
+                app.set_status(error, true);
             }
         }
         FileAction::Open => app.pick_open(|app, path| {
