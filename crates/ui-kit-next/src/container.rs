@@ -18,8 +18,8 @@ use egui::containers::menu::SubMenu;
 use egui::epaint::{Shadow, Shape};
 use egui::layers::ShapeIdx;
 use egui::{
-    Align2, CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Order, Painter, Panel, Pos2, Rect, Stroke, StrokeKind, Ui,
-    WidgetText, vec2,
+    Align, Align2, CentralPanel, Color32, Context, CornerRadius, Frame, Id, InnerResponse, Layout, Order, Painter, Panel, Pos2, Rect, Stroke,
+    StrokeKind, Ui, WidgetText, vec2,
 };
 use torno_theme::{BorderRole, Tokens};
 
@@ -380,14 +380,31 @@ impl Container {
     fn navigation_body<R>(self, ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
         let t = Tokens::get();
         let frame = self.dress(Frame::new().fill(t.dialog_body).inner_margin(t.space_6), Side::Left);
-        Self::show_backing(ui, frame, |ui| Self::navigation_contents(ui, add).inner).inner
+        Self::show_backing(ui, frame, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = nodalia_theme::space::XS;
+                add(ui)
+            })
+            .inner
+        })
+        .inner
     }
 
-    /// One row of navigation controls.
+    /// A navigation card drawn where the host's `ui` stands, for contents of any height.
+    ///
+    /// The contents run left to right and see all the room the host gave, so a scrolled card
+    /// inside is as tall as what it holds. The response covers the card.
     pub fn navigation_contents<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = nodalia_theme::space::XS;
-            add(ui)
+        let t = Tokens::get();
+        let host = Container::new(ui.ctx(), Surface::Navigation);
+        let frame = host.dress(Frame::new().fill(t.dialog_body).inner_margin(t.space_6), Side::Left);
+        Self::show_backing(ui, frame, |ui| {
+            let room = ui.available_size();
+            ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::TOP), |ui| {
+                ui.spacing_mut().item_spacing.x = nodalia_theme::space::XS;
+                add(ui)
+            })
+            .inner
         })
     }
 

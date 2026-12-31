@@ -64,7 +64,10 @@ pub fn wide_cell_editor(ui: &mut Ui, id: Id, value: &mut String, hint: &str, inv
         let enter = ui.input(|i| i.key_pressed(Key::Enter) && (i.modifiers.is_none() || i.modifiers.shift_only()));
         let mut out = None;
         let clip = ui.clip_rect();
-        value_hosts::float_box(ui.ctx(), id.with("wide"), pos2(start.x.max(clip.left()), start.y), |ui| {
+        // The text, not the box around it, starts where the cell does.
+        let edge = egui::Frame::popup(ui.style()).total_margin();
+        let at = pos2(start.x.max(clip.left()) - edge.left, start.y - edge.top);
+        value_hosts::float_box(ui.ctx(), id.with("wide"), at, |ui| {
             ui.set_width(crate::dimension(room - 2.0 * t.space_8));
             let mut edit =
                 TextEdit::multiline(value).id(id).font(font.clone()).desired_rows(1).desired_width(f32::INFINITY).frame(Frame::NONE).return_key(None);

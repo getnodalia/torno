@@ -25,7 +25,8 @@ fn icon_at(ui: &mut Ui, rect: Rect, icon: &str, label: &str, look: Look, ink: Op
         return settings_search::hidden_response(ui);
     }
     let t = Tokens::get();
-    let id = ui.scope_id().with(("icon-button", icon, label));
+    // The host can hand the keyboard to the button of the next label by naming this id.
+    let id = ui.make_persistent_id(("icon_button", icon, label));
     let response = hand(ui.interact(rect, id, Sense::click()));
     if response.clicked() {
         response.request_focus();

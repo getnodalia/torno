@@ -162,7 +162,8 @@ fn paint_block_label_column(ui: &mut Ui, origin: egui::Pos2, width: f32, label: 
     let ink = if page_card::inside(ui) { tokens.form_ink } else { tokens.dialog_label };
     let label_galley = widget::wrapped(&col_ui, translated_label, FontId::proportional(tokens.font_label), ink, width);
     let label_height = label_galley.size().y.max(row_height());
-    let (label_rect, _) = col_ui.allocate_exact_size(vec2(width, label_height), egui::Sense::hover());
+    let (label_rect, heading) = col_ui.allocate_exact_size(vec2(width, label_height), egui::Sense::hover());
+    heading.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, col_ui.is_enabled(), translated_label));
     if col_ui.is_rect_visible(label_rect) {
         widget::paint_left(col_ui.painter(), label_rect, label_galley, ink);
     }

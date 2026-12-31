@@ -238,6 +238,7 @@ pub fn progress_action(ui: &mut Ui, key: &str, name: &str, status: &str, fractio
         widget::paint_centred(ui.painter(), button, galley, ink);
     }
     if ui.is_visible() {
+        publish_rect(&format!("dialog:progress:{key}"), row);
         publish_rect(&format!("{key}:name"), name_rect);
         publish_rect(&format!("{key}:cancel"), button);
         publish_count(&format!("{key}:name:cut"), f64::from(u8::from(cut)));

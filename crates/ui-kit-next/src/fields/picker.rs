@@ -236,7 +236,7 @@ fn line_row(ui: &mut Ui, p: &SearchPicker<'_>, state: &mut State, line: &Line<'_
     }
 }
 
-fn contents(ui: &mut Ui, p: &SearchPicker<'_>, trigger: &Response, state_id: Id, state: &mut State) -> Option<Picked> {
+fn contents(ui: &mut Ui, p: &SearchPicker<'_>, trigger: &Response, state: &mut State) -> Option<Picked> {
     let t = Tokens::get();
     if state.size.is_none() {
         let rows = lines(p, state).len();
@@ -244,7 +244,8 @@ fn contents(ui: &mut Ui, p: &SearchPicker<'_>, trigger: &Response, state_id: Id,
     }
     let size = state.size.unwrap_or_default();
     ui.set_width(size.x);
-    let search = state_id.with("search");
+    // Named after the host's own id, so the host can tell the box has the keyboard.
+    let search = Id::unique(p.id).with("search");
     let found = searching(ui, search, &mut state.filter, p.hint, size.x, Ground::Input, Some(SEARCH_LIMIT));
     if !state.focused {
         found.request_focus();
@@ -297,11 +298,12 @@ pub fn search_picker(ui: &mut Ui, p: SearchPicker<'_>) -> InnerResponse<Option<P
         publish_target(p.handles, response.rect);
         publish_handle(p.handles, response.rect.center());
     }
-    let popup = box_id.with("list");
+    // The list is the box's popup, so a host can find it from the box's response.
+    let popup = response.id.with("popup");
     let state_id = box_id.with("state");
     let mut state: State = ui.data(|d| d.get_temp(state_id)).unwrap_or_default();
     let menu = Menu { behaviour: PopupCloseBehavior::CloseOnClickOutside, ..Menu::panel(popup) };
-    let picked = value_hosts::menu(&response, menu, |ui| contents(ui, &p, &response, state_id, &mut state)).flatten();
+    let picked = value_hosts::menu(&response, menu, |ui| contents(ui, &p, &response, &mut state)).flatten();
     if value_hosts::is_open(ui.ctx(), popup) {
         ui.data_mut(|d| d.insert_temp(state_id, state));
     } else {

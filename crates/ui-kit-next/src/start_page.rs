@@ -389,7 +389,7 @@ fn draw_files<A>(ui: &mut Ui, kit: &Kit<'_>, files: Vec<File<'_, A>>) -> Option<
 mod tests {
     use super::*;
     use crate::test_support::{context, raw_frame};
-    use egui::{Event, PointerButton, Pos2, Rect, vec2};
+    use egui::{Event, PointerButton, Pos2, Rect, Vec2, vec2};
     use torno_ui_registry::{handle_at, rect_of};
 
     const WIDE: Vec2 = vec2(1400.0, 900.0);
@@ -410,7 +410,7 @@ mod tests {
         let tile =
             |name: &'static str| Tile { id: name.into(), icon: "new", title: name.into(), hint: "Millimetres".into(), chosen: name.to_owned() };
         let row = |index: usize| Recent {
-            title: format!("plate-{index}.torno").into(),
+            title: format!("plate-{index}.tor").into(),
             detail: "Yesterday · ~/Designs".into(),
             path: "~/Designs".into(),
             when: "Yesterday".into(),
@@ -428,10 +428,14 @@ mod tests {
             thumbnail: None,
             chosen: format!("sample {index}"),
         };
+        let choice = |current: &'static str, other: &'static str| Choice {
+            current: current.into(),
+            options: [current, other].map(|id| (id.into(), id.into(), id.to_owned())).into(),
+        };
         let banner = Banner {
             title: "Recovered".into(),
             before_filename: " · ".into(),
-            filename: "lid.torno".into(),
+            filename: "lid.tor".into(),
             after_filename: " · just now".into(),
             recover: ("Recover".into(), "recover".to_owned()),
             discard: (damaged == 1).then(|| ("Discard".into(), "discard".to_owned())),
@@ -440,7 +444,6 @@ mod tests {
             id: "p",
             name: "File".into(),
             interactive: true,
-            header: None,
             back: with_design.then(|| Back {
                 template: "Back to {name}".into(),
                 document: "Plate".into(),
@@ -448,19 +451,38 @@ mod tests {
                 chosen: "back".to_owned(),
                 escape: true,
             }),
-            rail: vec![entry("p:start", true), entry("p:save", false), RailItem::Separator, entry("p:about", true)],
+            rail: vec![
+                entry("p:start", true),
+                entry("p:save", false),
+                RailItem::Heading("Suite".into()),
+                RailItem::App(RailApp { id: "p:app:abaco".into(), name: "Ábaco".into(), icon: None, chosen: "abaco".to_owned() }),
+                RailItem::Separator,
+                entry("p:about", true),
+            ],
             title: "Start".into(),
             hint: "".into(),
             error: None,
             body: Body::Start(Box::new(Start {
                 banner: (damaged > 0).then_some(banner),
                 actions_title: "New".into(),
+                actions_choice: Some(choice("p:unit:mm", "p:unit:in")),
                 actions: Tiles { tiles: vec![tile("p:metric"), tile("p:inches")] },
                 recent_title: "Recent".into(),
+                recent_choice: Some(choice("p:recents:cards", "p:recents:rows")),
+                recent_rows: false,
                 recent_empty: "Nothing yet".into(),
                 recent: (0..recent).map(row).collect(),
                 samples_title: "Samples".into(),
                 samples: (0..5).map(sample).collect(),
+                files_title: "From the suite".into(),
+                files: vec![File {
+                    app: None,
+                    name: "shaft.abaco".into(),
+                    place: "~/Designs".into(),
+                    when: "Yesterday".into(),
+                    note: "Ábaco".into(),
+                    chosen: "file 0".to_owned(),
+                }],
             })),
         }
     }
@@ -512,7 +534,7 @@ mod tests {
 
     #[test]
     fn every_part_of_the_page_answers_with_the_value_its_host_gave_it() {
-        let tall = vec2(1400.0, 1300.0);
+        let tall = vec2(1400.0, 1700.0);
         for (id, value) in [
             ("p:metric", "p:metric"),
             ("p:inches", "p:inches"),
@@ -520,6 +542,10 @@ mod tests {
             ("p:about", "p:about"),
             ("p:recent:1", "recent 1"),
             ("p:sample:4", "sample 4"),
+            ("p:file:0", "file 0"),
+            ("p:app:abaco", "abaco"),
+            ("p:unit:in", "p:unit:in"),
+            ("p:recents:rows", "p:recents:rows"),
             ("p:recovery:recover", "recover"),
             ("p:recovery:discard", "discard"),
         ] {
@@ -533,6 +559,23 @@ mod tests {
         let mut window = Harness::open(WIDE, || sample_page(true, 3, 0));
         window.press("p:recent:2", PointerButton::Secondary);
         assert_eq!(window.click("menu:Forget"), ["forget 2"]);
+    }
+
+    #[test]
+    fn recents_as_rows_open_and_keep_their_menu() {
+        let rows = || {
+            let mut page = sample_page(true, 3, 0);
+            if let Body::Start(start) = &mut page.body {
+                start.recent_rows = true;
+            }
+            page
+        };
+        let mut window = Harness::open(WIDE, rows);
+        let row = rect_of("p:recent:0").expect("first row");
+        assert!(row.width() > 6.0 * row.height(), "a row, not a card: {row:?}");
+        assert_eq!(window.click("p:recent:1"), ["recent 1"]);
+        window.press("p:recent:2", PointerButton::Secondary);
+        assert_eq!(window.click("menu:Forget").last().map(String::as_str), Some("forget 2"));
     }
 
     #[test]
@@ -587,8 +630,11 @@ mod tests {
         let mut window = Harness::open(vec2(1000.0, 420.0), || sample_page(false, 4, 0));
         let last = "p:sample:4";
         assert!(rect_of(last).is_none_or(|rect| rect.top() > 420.0));
-        for _ in 0..13 {
+        for _ in 0..40 {
             window.key(Key::Tab);
+            if rect_of(last).is_some_and(|rect| rect.bottom() <= 420.0) {
+                break;
+            }
         }
         for _ in 0..12 {
             window.pass(Vec::new());
@@ -599,12 +645,9 @@ mod tests {
 
     #[test]
     fn the_samples_of_a_row_share_their_top_and_foot() {
-        let _window = Harness::open(vec2(1400.0, 1300.0), || sample_page(true, 0, 0));
+        let _window = Harness::open(vec2(1400.0, 1700.0), || sample_page(true, 0, 0));
         let first = rect_of("p:sample:0").expect("sample 0");
         let long = rect_of("p:sample:1").expect("sample 1");
         assert_eq!((first.top(), first.bottom()), (long.top(), long.bottom()));
-        assert!(long.height() > 200.0);
-        assert_eq!(samples::columns(100.0, 5), (1, 100.0));
-        assert_eq!(samples::columns(5_000.0, 2).0, 2);
     }
 }

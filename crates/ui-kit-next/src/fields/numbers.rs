@@ -280,7 +280,10 @@ pub fn bounded_length_field(ui: &mut Ui, value: &mut f64, units: &str, decimals:
 /// An angle in degrees. It keeps showing exactly what was set, even if the owner stores it in
 /// another unit and hands back a number that differs in the last places.
 pub fn angle_field(ui: &mut Ui, value: &mut f64) -> Response {
-    let width = column_width(ui);
+    // Side by side with other controls (its own line inside a row) it takes only what it needs.
+    let own = ui.stack().tags().get_downcast::<widget::RowTag>(widget::ROW_TAG).is_some();
+    let beside = !own && ui.layout().is_horizontal();
+    let width = if beside { column_width(ui).min(2.0 * ui.spacing().interact_size.x) } else { column_width(ui) };
     let key = ui.next_auto_id().with("angle");
     let kept: Option<f64> = ui.data(|d| d.get_temp(key));
     let mut shown = match kept {

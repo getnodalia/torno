@@ -50,5 +50,6 @@ pub fn focus_ring(t: &Tokens) -> Stroke {
 
 /// Cards and tracks: a fill a step off the panel.
 pub fn surface(t: &Tokens) -> Color32 {
-    t.control_fill
+    // A theme may give controls the panel's own colour: step toward the ink so they still stand out.
+    if t.control_fill == t.panel { crate::widget::mix(t.control_fill, t.form_ink, 0.06) } else { t.control_fill }
 }

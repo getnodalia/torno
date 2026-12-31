@@ -43,7 +43,7 @@ impl<'a> View<'a> {
     }
 
     fn focus_id(&self) -> Id {
-        self.state_id.with("focus")
+        self.state_id.with("keyboard")
     }
 
     pub(super) fn kind<S: GridSource>(&self, source: &S, src: usize, col: usize) -> Option<CellKind> {

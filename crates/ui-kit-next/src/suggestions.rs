@@ -68,7 +68,8 @@ pub fn popup_list(ctx: &Context, id: Id, anchor: Rect, selected: Option<usize>, 
                     clicked = Some(i);
                 }
                 if chosen && moved {
-                    response.scroll_to_me(None);
+                    // At once: a key that moves the choice should show it, not glide to it.
+                    response.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
                 }
                 if !ui.is_rect_visible(rect) {
                     continue;

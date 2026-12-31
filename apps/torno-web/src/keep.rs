@@ -2,7 +2,7 @@
 //!
 //! With Preferences › General › "Keep unsaved work in this browser instead of asking when the tab
 //! closes" on, each open design with unsaved changes has a copy in the browser's private storage:
-//! `keep-<id>.torno` (the design) and `keep-<id>.json` (its name, its file and when it last
+//! `keep-<id>.tor` (the design) and `keep-<id>.json` (its name, its file and when it last
 //! changed). The copy is written shortly after each change ([`due`]) and again when the page is
 //! hidden, so it is already current when the tab closes; the page then doesn't ask through the
 //! browser's "leave site?" box ([`asks_before_unload`]). A design that is saved, closed or
@@ -302,17 +302,9 @@ mod tests {
         assert_eq!(page_of(&id), Some(page.as_str()));
         assert_eq!(parse_name(&design_file(&id)), Some((id.as_str(), Part::Design)));
         assert_eq!(parse_name(&meta_file(&id)), Some((id.as_str(), Part::Meta)));
-        for other in [
-            "part.sc",
-            "recovery.sc",
-            "recovery.torno",
-            "recovery.json",
-            "keep-.torno",
-            "keep-x.torno",
-            "keep-a/b-1.torno",
-            "keep-a-1.step",
-            "keep-a-1torno",
-        ] {
+        for other in
+            ["part.sc", "recovery.sc", "recovery.tor", "recovery.json", "keep-.tor", "keep-x.tor", "keep-a/b-1.tor", "keep-a-1.step", "keep-a-1torno"]
+        {
             assert_eq!(parse_name(other), None, "{other}");
         }
         // A copy an earlier release stored under a legacy extension is still one.

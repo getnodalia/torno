@@ -230,7 +230,7 @@ fn button(ui: &mut Ui, id: Id, rect: Rect, words: &str, selected: bool) -> Respo
 }
 
 /// The sample, the format choice and the copy button.
-fn format_line(ui: &mut Ui, id: Id, rgb: Rgb, alpha: u8, format: &mut Format) {
+fn format_line(ui: &mut Ui, id: Id, rgb: Rgb, alpha: u8, code: &str, format: &mut Format) {
     let t = Tokens::get();
     let (line, _) = ui.allocate_exact_size(vec2(widget::available(ui), t.control_height), Sense::hover());
     let sample = Rect::from_min_size(line.min, vec2(t.control_height, t.control_height));
@@ -261,7 +261,9 @@ fn format_line(ui: &mut Ui, id: Id, rgb: Rgb, alpha: u8, format: &mut Format) {
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, words));
     publish_both(ui, "color:copy", copy);
     if response.clicked() {
-        ui.ctx().copy_text(copied(rgb, alpha, *format));
+        // A code that stands for this colour is copied as it was typed.
+        let typed = *format == Format::Hex && parse_hex(code).is_some_and(|(typed, _)| typed == rgb);
+        ui.ctx().copy_text(if typed { code.trim().to_owned() } else { copied(rgb, alpha, *format) });
     }
     response.on_backed_text(words);
 }
@@ -420,7 +422,7 @@ pub(super) fn picker(ui: &mut Ui, id: Id, rgb: &mut Rgb, mut opacity: Option<&mu
         let mut hsv = memory.hsv;
         let mut turned = square(ui, &mut hsv);
         turned |= hue_strip(ui, &mut hsv);
-        format_line(ui, id, *rgb, alpha, &mut format);
+        format_line(ui, id, *rgb, alpha, &memory.code, &mut format);
 
         match format {
             Format::Hex => {

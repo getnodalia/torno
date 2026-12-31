@@ -140,8 +140,10 @@ fn step_enabled(enabled: &[bool], current: Option<usize>, forward: bool) -> Opti
 }
 
 /// Renders menu contents inside the standard menu frame.
+/// The whole menu, frame included, is [`LIST_W`] wide: owners place it by that width.
 pub fn menu_frame<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    Menu::show_frame(ui, Menu::frame(), add).inner
+    let edge = Menu::frame().total_margin().sum().x;
+    Menu::show(ui, LIST_W - edge, add)
 }
 
 /// Draws an enabled menu row with a label and icon.

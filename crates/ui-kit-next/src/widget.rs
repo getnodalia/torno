@@ -65,7 +65,8 @@ pub(crate) fn left_out(ui: &mut Ui, texts: &[&str]) -> bool {
 
 /// Makes a control that stands on its own an arrow-key stop of the search results.
 pub(crate) fn remember(ui: &mut Ui, label: &str, rect: Rect) {
-    if row_tag(ui).is_none_or(|tag| tag.kind == RowKind::Block) {
+    // In a row with no label of its own each control is what a search finds.
+    if row_tag(ui).is_none_or(|tag| matches!(tag.kind, RowKind::Block | RowKind::Unlabelled)) {
         if settings_search::querying(ui) {
             settings_search::remember(ui, label, rect);
         }

@@ -104,7 +104,10 @@ pub fn mixed_color_field(ui: &mut Ui, rgb: &mut Rgb, opacity: Option<&mut f64>, 
         if let Some(note) = mixed.filter(|note| !note.is_empty()) {
             let t = Tokens::get();
             let words = egui::RichText::new(torno_ui_text::tr_label(note)).size(t.font_small).color(t.form_dim);
-            ui.add(egui::Label::new(words).wrap());
+            let shown = ui.add(egui::Label::new(words).wrap());
+            if ui.is_visible() {
+                torno_ui_registry::publish_rect("dialog:note:color:mixed", shown.rect);
+            }
         }
         response
     })
