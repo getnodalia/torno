@@ -3751,7 +3751,7 @@ dependencies = [
 [[package]]
 name = "nodalia-arco"
 version = "1.320.0"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=087497eede3bbe1823c0efadb5ca12f3078095a2#087497eede3bbe1823c0efadb5ca12f3078095a2"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=952cdd13be9c55edb514462e9e7af94e80194e6e#952cdd13be9c55edb514462e9e7af94e80194e6e"
 
 [[package]]
 name = "nodalia-brep"
@@ -3833,7 +3833,7 @@ dependencies = [
 [[package]]
 name = "nodalia-suite"
 version = "0.1.0"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=087497eede3bbe1823c0efadb5ca12f3078095a2#087497eede3bbe1823c0efadb5ca12f3078095a2"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=952cdd13be9c55edb514462e9e7af94e80194e6e#952cdd13be9c55edb514462e9e7af94e80194e6e"
 dependencies = [
  "serde",
  "serde_json",
@@ -3842,7 +3842,7 @@ dependencies = [
 [[package]]
 name = "nodalia-theme"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=087497eede3bbe1823c0efadb5ca12f3078095a2#087497eede3bbe1823c0efadb5ca12f3078095a2"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=952cdd13be9c55edb514462e9e7af94e80194e6e#952cdd13be9c55edb514462e9e7af94e80194e6e"
 dependencies = [
  "egui",
  "nodalia-arco",

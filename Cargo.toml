@@ -75,11 +75,11 @@ torno-testkit = { path = "crates/testkit" }
 # The Nodalia Design Language: its tokens, the egui style built from them and its icons
 # (getnodalia/nodalia-design, MIT).
 nodalia-caption = { git = "https://github.com/getnodalia/nodalia-design", rev = "000fba1a5442f962e57dbd81fa456542a847516a" }
-nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "087497eede3bbe1823c0efadb5ca12f3078095a2", features = ["egui", "engineering"] }
+nodalia-theme = { git = "https://github.com/getnodalia/nodalia-design", rev = "952cdd13be9c55edb514462e9e7af94e80194e6e", features = ["egui", "engineering"] }
 # The other Engineering apps installed here and the files each opened last, for Home.
-nodalia-suite = { git = "https://github.com/getnodalia/nodalia-design", rev = "087497eede3bbe1823c0efadb5ca12f3078095a2" }
+nodalia-suite = { git = "https://github.com/getnodalia/nodalia-design", rev = "952cdd13be9c55edb514462e9e7af94e80194e6e" }
 # Nodalia Arco Técnica and Mono, the suite's own typefaces: font bytes and nothing else.
-nodalia-arco = { git = "https://github.com/getnodalia/nodalia-design", rev = "087497eede3bbe1823c0efadb5ca12f3078095a2" }
+nodalia-arco = { git = "https://github.com/getnodalia/nodalia-design", rev = "952cdd13be9c55edb514462e9e7af94e80194e6e" }
 # The loading banner every Nodalia app shares, and the eframe wrapper that shows it.
 nodalia-app-icon = { git = "https://github.com/getnodalia/nodalia-design", rev = "39bd314b7a2cb09b6634251e7f200e9ddbad7ec3", features = ["egui"] }
 nodalia-splash = { git = "https://github.com/getnodalia/nodalia-design", rev = "b015b4a21a26275705ae4d8d24bdbe20ecb3936d", features = ["jpeg"] }
