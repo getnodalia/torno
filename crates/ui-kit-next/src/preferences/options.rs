@@ -186,16 +186,9 @@ fn switch(ui: &mut Ui, label: &str, on: &mut bool) {
     if response.clicked() {
         *on = !*on;
     }
-    let track = Rect::from_center_size(rect.center(), vec2(rect.width(), t.space_16 + t.space_2));
-    let track_fill = if *on { t.form_primary_fill } else { t.control_border };
-    ui.painter().rect_filled(track, t.radius_xl, track_fill);
-
-    let knob_x = if *on { track.right() - (t.space_8 + t.space_2) } else { track.left() + (t.space_8 + t.space_2) };
-    let knob_fill = if *on { t.on_accent } else { t.form_ink };
-    ui.painter().circle_filled(pos2(knob_x, track.center().y), t.space_6, knob_fill);
-
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect, t.control_radius, Stroke::new(t.space_2, t.form_primary), StrokeKind::Inside);
+    if ui.is_rect_visible(rect) {
+        let track = Rect::from_center_size(rect.center(), crate::checks::switch_size(&t));
+        crate::checks::paint_switch(ui, track, &response, *on, false);
     }
 
     let enabled = ui.is_enabled();

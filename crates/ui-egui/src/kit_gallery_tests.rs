@@ -504,7 +504,8 @@ fn command_search_ribbon_transition_clips_content_in_both_themes() {
             };
             if frame == 12 {
                 assert_eq!(field.size(), vec2(520.0, 40.0));
-                assert_eq!(field.right(), closed.right());
+                // It opens about its own middle, which is the title bar's.
+                assert!((field.center().x - closed.center().x).abs() < 0.6);
             } else if frame == 25 {
                 assert_eq!(field, closed);
             }
