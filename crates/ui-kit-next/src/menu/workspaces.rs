@@ -36,6 +36,12 @@ fn row_height(item: &Item) -> f32 {
     if item.enabled || item.shortcut == CURRENT { ROW } else { PLANNED_ROW }
 }
 
+/// The tabs message `id`, each name translated by itself: a language without the message still
+/// has the names of the tabs.
+fn tab_names(id: &str) -> String {
+    torno_ui_text::tr(id).split('·').map(|name| torno_ui_text::tr_label(name.trim()).to_string()).collect::<Vec<_>>().join(" · ")
+}
+
 fn row(ui: &mut Ui, item: &Item, look: Option<WorkspaceStyle>, lit: bool) -> bool {
     let t = Tokens::get();
     let current = item.shortcut == CURRENT;
@@ -89,7 +95,7 @@ fn row(ui: &mut Ui, item: &Item, look: Option<WorkspaceStyle>, lit: bool) -> boo
                 lines.push((widget::line(ui, torno_ui_text::tr(look.description), small.clone(), t.form_dim, room), t.form_dim));
             }
             if let Some(tabs) = look.tabs.filter(|_| !planned) {
-                lines.push((widget::line(ui, torno_ui_text::tr(tabs), small, t.form_dim, room), t.form_dim));
+                lines.push((widget::line(ui, &tab_names(tabs), small, t.form_dim, room), t.form_dim));
             }
         }
         let tall: f32 = lines.iter().map(|(galley, _)| galley.size().y).sum();

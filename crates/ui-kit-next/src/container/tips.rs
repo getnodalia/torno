@@ -127,6 +127,11 @@ impl Container {
         const OTHERS: &[RectAlign] = &[RectAlign::LEFT_START, RectAlign::BOTTOM_START, RectAlign::TOP_START];
         let mut tip = if response.enabled() { Tooltip::for_enabled(response) } else { Tooltip::for_disabled(response) };
         tip.popup = tip.popup.align(RectAlign::RIGHT_START).align_alternatives(OTHERS).gap(BESIDE_GAP);
+        // A widget that takes most of the window, like the model view, has no side to hang from.
+        let window = response.ctx.content_rect().size();
+        if response.rect.width() > window.x / 2.0 && response.rect.height() > window.y / 2.0 {
+            tip = tip.at_pointer();
+        }
         if let Some(shown) = Self::show_tooltip(response.id, tip, add) {
             publish_target("kit:tooltip", shown.response.rect);
         }
