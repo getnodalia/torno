@@ -77,6 +77,20 @@ fn a_thread_adds_its_tool_and_a_wrong_one_says_why() {
 }
 
 #[test]
+fn a_bore_adds_the_boring_bar_and_a_wrong_one_says_why() {
+    let mut h = opened();
+    h.app.turn_panel.as_mut().unwrap().fields.bore = true;
+    settle(&mut h);
+    let v = shown(&h).as_ref().unwrap();
+    assert!(v["gcode"].as_str().unwrap().contains("T0505"));
+    assert_eq!(v["bore"]["profile"], json!([[0.0, 14.0], [-15.0, 14.0]]));
+    assert_eq!(v["simulation"]["rapid_in_material"], 0);
+    h.app.turn_panel.as_mut().unwrap().fields.bore_diameter = "20".into();
+    settle(&mut h);
+    assert!(shown(&h).as_ref().unwrap_err().contains("breaks"));
+}
+
+#[test]
 fn a_sketch_of_the_half_section_can_be_chosen() {
     let mut h = opened();
     h.app.session.execute("sketch.create", &json!({"plane": "xy", "name": "Half"})).unwrap();
@@ -105,6 +119,7 @@ fn evidence_screenshots_of_turning() {
         h.app.turn_panel.as_mut().unwrap().fields.profile = "0,16; -2,20; -18,20; -18,30; -30,30; -30,24; -36,24; -36,30; -44,42; -60,42".into();
         h.app.turn_panel.as_mut().unwrap().fields.thread = true;
         h.app.turn_panel.as_mut().unwrap().fields.thread_length = "14".into();
+        h.app.turn_panel.as_mut().unwrap().fields.bore = true;
         settle(&mut h);
         h.ctx = egui::Context::default();
         crate::fonts::setup_bundled_fonts(&h.ctx);
