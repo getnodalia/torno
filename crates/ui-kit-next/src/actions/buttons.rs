@@ -279,11 +279,7 @@ pub fn wide_primary_button(ui: &mut Ui, label: &str) -> Response {
         return settings_search::hidden_response(ui);
     }
     let t = Tokens::get();
-    let margin = egui::Margin::symmetric(t.space_10 as i8, t.space_6 as i8);
-    egui::Frame::NONE
-        .inner_margin(margin)
-        .show(ui, |ui| wide(ui, label, torno_ui_text::tr_label(label), Tone::Primary, t.form_button_height, true))
-        .inner
+    footer_margin().show(ui, |ui| wide(ui, label, torno_ui_text::tr_label(label), Tone::Primary, t.form_button_height, true)).inner
 }
 
 /// One button of a row of equal ones; `key` names it in handles.
@@ -341,8 +337,14 @@ fn equal_row<const N: usize>(ui: &mut Ui, key: &str, states: [bool; N], buttons:
 
 /// Two buttons sharing the width, each on or off.
 pub fn button_pair(ui: &mut Ui, key: &str, states: [bool; 2], buttons: [PairButton<'_>; 2]) -> (bool, bool) {
-    let [a, b] = equal_row(ui, key, states, buttons);
+    // The same margin as a wide button, so the two line up when stacked.
+    let [a, b] = footer_margin().show(ui, |ui| equal_row(ui, key, states, buttons)).inner;
     (a, b)
+}
+
+fn footer_margin() -> egui::Frame {
+    let t = Tokens::get();
+    egui::Frame::NONE.inner_margin(egui::Margin::symmetric(t.space_10 as i8, t.space_6 as i8))
 }
 
 /// Buttons sharing the width of a card, none of them on.

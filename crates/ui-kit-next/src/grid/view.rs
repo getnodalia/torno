@@ -399,7 +399,7 @@ impl<'a> View<'a> {
         let name = format!("{words}, {key}");
         let text = source.text(src, col).into_owned();
 
-        let mut drawn = None;
+        let drawn;
         if editing {
             drawn = Some(self.editor(ui, source, state, (at, src, col), &kind, &name));
         } else {
@@ -438,7 +438,9 @@ impl<'a> View<'a> {
                 }
                 CellKind::Custom => drawn = source.draw(ui, src, col),
                 CellKind::Text | CellKind::Number { .. } | CellKind::Expression | CellKind::ReadOnly => {
-                    if visible {
+                    // The source may take over how the cell looks.
+                    drawn = source.draw(ui, src, col);
+                    if visible && drawn.is_none() {
                         if kind.typed() && enabled && response.hovered() {
                             ui.painter().rect_filled(rect.shrink(style::LINE), radius, t.input_fill());
                         }
@@ -454,6 +456,25 @@ impl<'a> View<'a> {
                         ui.painter().galley(pos2(left, inner.center().y - galley.size().y / 2.0), galley, ink);
                     }
                 }
+            }
+        }
+
+        // A widget the source drew lies over the cell and takes its clicks: they open it too.
+        if let Some(own) = drawn.as_ref()
+            && enabled
+            && !editing
+            && kind.typed()
+        {
+            let click = own.interact_pointer_pos().map(|pos| pos.x - rect.left());
+            let opened = if own.double_clicked() {
+                self.begin(source, state, (at, col), false, None, usize::MAX)
+            } else {
+                column.edit_on_click && own.clicked() && !shift && self.begin(source, state, (at, col), false, click, usize::MAX)
+            };
+            if opened {
+                self.holds = true;
+                state.drag = false;
+                ui.ctx().request_repaint();
             }
         }
 

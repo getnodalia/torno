@@ -93,6 +93,7 @@ pub(super) fn read<S: Host>(ctx: &Context, host: &mut S, field_id: Id, prefix: &
 /// Renders the header search field, moves caret to the end after type-to-search, and syncs reveal state.
 pub(super) fn heading<S: Host>(ui: &mut Ui, host: &mut S, field_id: Id, hint: &str, prefix: &str) {
     let ctx = ui.ctx().clone();
+    crate::actions::settings_window_shown(ui);
     let typed = read(&ctx, host, field_id, prefix);
     let field = crate::preferences_search_field(ui, field_id, &mut host.window().filter, hint, prefix);
     publish_handle(&format!("{prefix}:search"), field.rect.center());

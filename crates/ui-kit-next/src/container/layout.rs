@@ -89,7 +89,8 @@ pub(super) fn remember_canvas(layer: LayerId) {
     });
 }
 
-/// Whether `layer` was made by a canvas area: the wheel over it goes to the view.
+/// Whether `layer` was made by a canvas area: the wheel over it goes to the view. The layer's
+/// id decides, so an area its owner moves to another order still counts.
 pub fn is_canvas(layer: LayerId) -> bool {
-    CANVASES.with(|list| list.borrow().contains(&layer))
+    CANVASES.with(|list| list.borrow().iter().any(|l| l.id == layer.id))
 }
