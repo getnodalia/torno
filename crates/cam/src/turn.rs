@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Turning on the outside of a bar: facing, roughing by passes along the axis, a finishing pass
-//! along the profile, an ISO metric thread, parting off, a simulation of what is left and the
-//! lathe's G-code.
+//! Turning a bar: facing, roughing by passes along the axis and a finishing pass along the profile
+//! outside and, from a drilled hole, inside, an external ISO metric thread, parting off, a
+//! simulation of what is left and the lathe's G-code.
 //!
 //! The axis is Z, `z = 0` is the part's finished front face and the chuck is toward `-z`. A
 //! profile is the part's outline as `[z, radius]` points from the front to the back. In a
 //! [`Toolpath`] a point is `[radius, 0, z]` of the tool's tip (the corner its nose would have if
 //! it were sharp), and every feed is mm/min.
 //!
-//! Limits, stated plainly: the tool cuts toward the chuck from outside, so it follows only what
-//! rises from the front to the back: a groove or an undercut is left and its volume reported
-//! ([`Turning::left_mm3`]). No boring or constant surface speed, and the insert's flank angles
-//! are not checked. Threads are external, single start, fed straight in. Nothing has run on a
-//! real lathe.
+//! Limits, stated plainly: the tools cut toward the chuck, so outside they follow only what
+//! rises from the front to the back and inside only what narrows: a groove or an undercut is left
+//! and its volume reported ([`Turning::left_mm3`]). The drilled hole is taken to reach the bore's
+//! bottom, and a long boring bar's deflection is not checked. No constant surface speed, and the
+//! insert's flank angles are not checked. Threads are external, single start, fed straight in.
+//! Nothing has run on a real lathe.
 
 use std::f64::consts::PI;
 use std::fmt::Write as _;
@@ -104,6 +105,17 @@ pub struct TurnReport {
     pub rapids_in_material: u64,
 }
 
+/// A bore to be turned from a drilled hole.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bore<'a> {
+    /// Diameter of the hole already drilled, mm, at least as deep as the bore.
+    pub drilled: f64,
+    /// The smallest hole the boring bar enters, mm in diameter.
+    pub room: f64,
+    /// `[z, radius]` from the front face toward the chuck.
+    pub profile: &'a [[f64; 2]],
+}
+
 /// Most points of a profile.
 pub const MAX_PROFILE: usize = 2000;
 /// Largest radius and length of a turned part, mm.
@@ -118,6 +130,11 @@ const EDGE: f64 = 10.0;
 /// Step of the simulation along the axis, mm, and the most steps it takes.
 const CELL: f64 = 0.05;
 const MAX_CELLS: usize = 200_000;
+/// Inside a hole the geometry is that of outside turning seen in a mirror, at this height less
+/// the radius.
+const MIRROR: f64 = 2.0 * MAX_RADIUS;
+/// How far inside the drilled hole the boring bar travels, mm on the radius.
+const INSIDE_CLEAR: f64 = 0.5;
 
 fn positive(v: f64, most: f64) -> bool {
     v.is_finite() && v > 0.0 && v <= most
@@ -326,36 +343,194 @@ fn nose_path(env: &[[f64; 2]], r: f64, from: f64, to: f64) -> Vec<[f64; 2]> {
     out
 }
 
-/// Where a pass with a nose of radius `r` starts and ends along Z, for the centre of the nose. It
-/// ends over the back face, so the round nose leaves the last diameter whole.
-fn ends(env: &[[f64; 2]], cut: &TurnCut, bar: &Bar, r: f64) -> (f64, f64) {
-    let back = env.last().map_or(0.0, |p| p[0]);
-    (bar.face + cut.clearance + r, back)
+/// One side of the stock being turned. Heights are radii outside and `MIRROR - radius` inside a
+/// hole, so that in both the tool comes from above.
+struct Work {
+    /// The profile as the tool can follow it, in heights.
+    env: Vec<[f64; 2]>,
+    inside: bool,
+    /// The surface of the stock before cutting.
+    stock: f64,
+    /// Where the tool travels clear of it.
+    clear: f64,
+    /// Whether the bore has a bottom the nose must not go past.
+    bottom: bool,
 }
 
-/// Feeds along the nose path grown by `allowance`, from clear of the face to the back, then
-/// leaves the bar.
-fn follow(path: &mut Toolpath, tool: &TurnTool, cut: &TurnCut, bar: &Bar, env: &[[f64; 2]], allowance: f64) {
-    let grown = tool.nose + allowance;
-    let (from, to) = ends(env, cut, bar, tool.nose);
-    let points = nose_path(env, grown, from, to);
-    let out = bar.radius() + cut.clearance;
-    let tip = |p: [f64; 2]| [p[1] - tool.nose, 0.0, p[0] - tool.nose];
-    let Some(&first) = points.first() else { return };
-    let start = tip(first);
-    path.rapid([out, 0.0, start[2]]);
-    path.feed(start, tool.per_minute());
-    for &p in points.iter().skip(1) {
-        path.feed(tip(p), tool.per_minute());
+impl Work {
+    fn outside(cut: &TurnCut, bar: &Bar, profile: &[[f64; 2]]) -> Self {
+        Self { env: envelope(profile), inside: false, stock: bar.radius(), clear: bar.radius() + cut.clearance, bottom: false }
     }
-    let end = path.moves.last().map_or(start, Move::end);
-    path.feed([out, 0.0, end[2]], tool.per_minute());
+
+    fn inside(bore: &Bore, profile: &[[f64; 2]], bottom: bool) -> Self {
+        let hole = bore.drilled / 2.0;
+        Self { env: envelope(&mirrored(profile)), inside: true, stock: MIRROR - hole, clear: MIRROR - (hole - INSIDE_CLEAR), bottom }
+    }
+
+    fn radius(&self, height: f64) -> f64 {
+        if self.inside { MIRROR - height } else { height }
+    }
+
+    /// Where a pass starts and ends along Z, for the centre of the nose grown to `grown`. It ends
+    /// over the back face, so the round nose leaves the last diameter whole, or short of a
+    /// bore's bottom.
+    fn ends(&self, tool: &TurnTool, cut: &TurnCut, bar: &Bar, grown: f64) -> (f64, f64) {
+        let back = self.env.last().map_or(0.0, |p| p[0]);
+        (bar.face + cut.clearance + tool.nose, if self.bottom { back + grown } else { back })
+    }
+
+    /// Feeds along the nose path grown by `allowance`, from clear of the face to the back, then
+    /// leaves the stock.
+    fn follow(&self, path: &mut Toolpath, tool: &TurnTool, cut: &TurnCut, bar: &Bar, allowance: f64) {
+        let grown = tool.nose + allowance;
+        let (from, to) = self.ends(tool, cut, bar, grown);
+        let points = nose_path(&self.env, grown, from, to);
+        let out = self.radius(self.clear);
+        let tip = |p: [f64; 2]| [self.radius(p[1] - tool.nose), 0.0, p[0] - tool.nose];
+        let Some(&first) = points.first() else { return };
+        let start = tip(first);
+        path.rapid([out, 0.0, start[2]]);
+        path.feed(start, tool.per_minute());
+        for &p in points.iter().skip(1) {
+            path.feed(tip(p), tool.per_minute());
+        }
+        let end = path.moves.last().map_or(start, Move::end);
+        path.feed([out, 0.0, end[2]], tool.per_minute());
+        if self.inside {
+            // Out of the hole along its axis before the turret goes anywhere.
+            path.rapid([out, 0.0, start[2]]);
+        }
+    }
+
+    /// Passes along the axis, each at most the depth of cut further, stopping short of the
+    /// profile by the allowance, and one pass along the profile to take off their steps.
+    fn rough(&self, tool: &TurnTool, cut: &TurnCut, bar: &Bar) -> Result<Toolpath, CamError> {
+        let grown = tool.nose + cut.allowance;
+        let (from, to) = self.ends(tool, cut, bar, grown);
+        // The height of the front of the part, with what the finishing pass takes.
+        let lowest = self.env.first().map_or(0.0, |p| p[1]) + cut.allowance;
+        let total = self.stock - lowest;
+        let mut path = Toolpath::default();
+        if total > 1e-9 {
+            let n = cut.passes(total)?;
+            for i in 1..=n {
+                let surface = self.stock - total * i as f64 / n as f64;
+                let height = surface + tool.nose;
+                // The height the profile asks for only grows toward the chuck: find where it
+                // passes this pass.
+                let reaches = |z: f64| resting(&self.env, grown, z) <= height + 1e-9;
+                let stop = if reaches(to) {
+                    to
+                } else {
+                    let (mut lo, mut hi) = (to, from);
+                    for _ in 0..60 {
+                        let mid = f64::midpoint(lo, hi);
+                        if reaches(mid) { hi = mid } else { lo = mid }
+                    }
+                    hi
+                };
+                let start = from - tool.nose;
+                let end = stop - tool.nose;
+                if end >= start - 1e-9 {
+                    continue;
+                }
+                let (at, off) = (self.radius(surface), self.radius(surface + 0.5));
+                if path.moves.is_empty() {
+                    // Come in from clear of the stock, wherever the turret was.
+                    path.rapid([self.radius(self.clear), 0.0, start]);
+                }
+                path.rapid([at, 0.0, start]);
+                path.feed([at, 0.0, end], tool.per_minute());
+                // Out at 45 degrees, clear of the wall just cut.
+                path.feed([off, 0.0, end + 0.5], tool.per_minute());
+                path.rapid([off, 0.0, start]);
+            }
+        }
+        self.follow(&mut path, tool, cut, bar, cut.allowance);
+        check_moves(path.moves.len() as f64)?;
+        Ok(path)
+    }
+}
+
+fn mirrored(profile: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    profile.iter().map(|&[z, r]| [z, MIRROR - r]).collect()
+}
+
+/// The profile's radius at `z`, behind its front face; none beyond its ends.
+fn radius_at(profile: &[[f64; 2]], z: f64) -> Option<f64> {
+    profile.windows(2).find(|w| z <= w[0][0] && z > w[1][0]).map(|w| w[0][1] + (w[1][1] - w[0][1]) * (w[0][0] - z) / (w[0][0] - w[1][0]))
+}
+
+/// The bore as it is cut, with the face of its bottom when the part goes on behind it, and
+/// whether it has that bottom.
+fn check_bore(bar: &Bar, part: &[[f64; 2]], bore: &Bore) -> Result<(Vec<[f64; 2]>, bool), CamError> {
+    check_profile(bar, part)?;
+    let Bore { drilled, room, profile } = *bore;
+    if !(positive(drilled, 2.0 * MAX_RADIUS) && drilled < bar.diameter) {
+        return Err(invalid("The drilled hole must be above 0 and thinner than the bar."));
+    }
+    if !(positive(room, 2.0 * MAX_RADIUS) && drilled >= room + 2.0 * INSIDE_CLEAR) {
+        return Err(invalid("The drilled hole must be at least 1 mm wider than the smallest hole the boring bar enters."));
+    }
+    check_profile(bar, profile)?;
+    let hole = drilled / 2.0;
+    if profile.iter().any(|p| p[1] < hole - 1e-9) {
+        return Err(invalid("The drilled hole is wider than the bore."));
+    }
+    let (back, behind) = (profile.last().map_or(0.0, |p| p[0]), part.last().map_or(0.0, |p| p[0]));
+    if back < behind - 1e-9 {
+        return Err(invalid("The bore is longer than the part."));
+    }
+    // Both are straight between their corners, so just each side of every corner is enough.
+    for &[z, _] in profile.iter().chain(part) {
+        for z in [z - 1e-7, z + 1e-7] {
+            if z > back
+                && z <= 0.0
+                && let (Some(inner), Some(outer)) = (radius_at(profile, z), radius_at(part, z))
+                && inner >= outer - 1e-9
+            {
+                return Err(invalid("The bore breaks through the side of the part."));
+            }
+        }
+    }
+    let bottom = back > behind + 1e-6;
+    let mut cut = profile.to_vec();
+    if bottom && cut.last().is_some_and(|p| p[1] > hole + 1e-9) {
+        cut.push([back, hole]);
+    }
+    Ok((cut, bottom))
 }
 
 /// The profile to turn from a closed outline drawn as a half section: the drawing's x is the
 /// part's axis, with the front at its greatest, and its y the radius. It is the outline's upper
 /// side, so a bore drawn inside it does not count.
 pub fn turn_outline(ring: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, CamError> {
+    side_of(ring, true)
+}
+
+/// The bore of a half section drawn the same way: the outline's lower side from the front, down to
+/// the drilled hole.
+pub fn turn_bore_outline(ring: &[[f64; 2]], drilled_radius: f64) -> Result<Vec<[f64; 2]>, CamError> {
+    let mut out: Vec<[f64; 2]> = Vec::new();
+    for [z, r] in side_of(ring, false)? {
+        if r > drilled_radius + 1e-7 {
+            out.push([z, r]);
+            continue;
+        }
+        // Where the side meets the hole the bore ends.
+        if let Some(&[z0, r0]) = out.last() {
+            out.push([z0 + (z - z0) * (r0 - drilled_radius) / (r0 - r), drilled_radius]);
+        }
+        break;
+    }
+    if out.len() < 2 {
+        return Err(invalid("The section has no bore wider than the drilled hole."));
+    }
+    Ok(out)
+}
+
+/// The upper or lower side of a half section, `[z, radius]` from its front.
+fn side_of(ring: &[[f64; 2]], upper: bool) -> Result<Vec<[f64; 2]>, CamError> {
     if ring.len() > MAX_PROFILE {
         return Err(CamError::TooLarge(format!("A profile takes at most {MAX_PROFILE} points.")));
     }
@@ -373,15 +548,14 @@ pub fn turn_outline(ring: &[[f64; 2]]) -> Result<Vec<[f64; 2]>, CamError> {
     for w in at.windows(2) {
         let (ahead, behind) = (w[0], w[1]);
         let middle = f64::midpoint(ahead, behind);
-        // Between two neighbouring corners the same side of the outline is uppermost.
+        // Between two neighbouring corners the same side of the outline is outermost.
         let height = |side: &([f64; 2], [f64; 2]), x: f64| {
             let (p, q) = *side;
             p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0])
         };
-        let top = sides
-            .iter()
-            .filter(|(p, q)| p[0].min(q[0]) < middle && p[0].max(q[0]) > middle)
-            .max_by(|a, b| height(a, middle).total_cmp(&height(b, middle)));
+        let crossing = sides.iter().filter(|(p, q)| p[0].min(q[0]) < middle && p[0].max(q[0]) > middle);
+        let order = |a: &&([f64; 2], [f64; 2]), b: &&([f64; 2], [f64; 2])| height(a, middle).total_cmp(&height(b, middle));
+        let top = if upper { crossing.max_by(order) } else { crossing.min_by(order) };
         let Some(top) = top else { return Err(invalid("The outline is not closed.")) };
         for x in [ahead, behind] {
             let point = [x - front, height(top, x).max(0.0)];
@@ -423,50 +597,8 @@ pub fn turn_rough(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2]
     tool.check()?;
     cut.check()?;
     check_profile(bar, profile)?;
-    let env = envelope(profile);
-    let grown = tool.nose + cut.allowance;
-    let (from, to) = ends(&env, cut, bar, tool.nose);
-    // The radius of the front of the part, with what the finishing pass takes.
-    let lowest = env.first().map_or(0.0, |p| p[1]) + cut.allowance;
-    let total = bar.radius() - lowest;
-    let mut path = Toolpath::default();
-    if total > 1e-9 {
-        let n = cut.passes(total)?;
-        for i in 1..=n {
-            let radius = bar.radius() - total * i as f64 / n as f64;
-            let height = radius + tool.nose;
-            // The height the profile asks for only grows toward the chuck: find where it passes
-            // this pass.
-            let reaches = |z: f64| resting(&env, grown, z) <= height + 1e-9;
-            let stop = if reaches(to) {
-                to
-            } else {
-                let (mut lo, mut hi) = (to, from);
-                for _ in 0..60 {
-                    let mid = f64::midpoint(lo, hi);
-                    if reaches(mid) { hi = mid } else { lo = mid }
-                }
-                hi
-            };
-            let start = from - tool.nose;
-            let end = stop - tool.nose;
-            if end >= start - 1e-9 {
-                continue;
-            }
-            if path.moves.is_empty() {
-                // Come in from outside the bar, wherever the turret was.
-                path.rapid([bar.radius() + cut.clearance, 0.0, start]);
-            }
-            path.rapid([radius, 0.0, start]);
-            path.feed([radius, 0.0, end], tool.per_minute());
-            // Out at 45 degrees, clear of the wall just cut.
-            path.feed([radius + 0.5, 0.0, end + 0.5], tool.per_minute());
-            path.rapid([radius + 0.5, 0.0, start]);
-        }
-    }
-    follow(&mut path, tool, cut, bar, &env, cut.allowance);
-    check_moves(path.moves.len() as f64)?;
-    Ok(Turning { path, left_mm3: unreachable_volume(profile, &env) })
+    let path = Work::outside(cut, bar, profile).rough(tool, cut, bar)?;
+    Ok(Turning { path, left_mm3: unreachable_volume(profile, &envelope(profile)) })
 }
 
 /// One pass along the profile with the nose touching it.
@@ -474,11 +606,39 @@ pub fn turn_finish(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2
     tool.check()?;
     cut.check()?;
     check_profile(bar, profile)?;
-    let env = envelope(profile);
     let mut path = Toolpath::default();
-    follow(&mut path, tool, cut, bar, &env, 0.0);
+    Work::outside(cut, bar, profile).follow(&mut path, tool, cut, bar, 0.0);
     check_moves(path.moves.len() as f64)?;
-    Ok(Turning { path, left_mm3: unreachable_volume(profile, &env) })
+    Ok(Turning { path, left_mm3: unreachable_volume(profile, &envelope(profile)) })
+}
+
+/// Volume of the inside grooves a bore's passes cannot reach.
+fn left_in_bore(work: &Work, profile: &[[f64; 2]]) -> f64 {
+    let reached: Vec<[f64; 2]> = work.env.iter().map(|&[z, h]| [z, work.radius(h)]).collect();
+    unreachable_volume(&reached, profile)
+}
+
+/// Passes along the axis from the drilled hole outward, as [`turn_rough`] does from the bar
+/// inward.
+pub fn turn_bore_rough(tool: &TurnTool, cut: &TurnCut, bar: &Bar, part: &[[f64; 2]], bore: &Bore) -> Result<Turning, CamError> {
+    tool.check()?;
+    cut.check()?;
+    let (profile, bottom) = check_bore(bar, part, bore)?;
+    let work = Work::inside(bore, &profile, bottom);
+    let path = work.rough(tool, cut, bar)?;
+    Ok(Turning { path, left_mm3: left_in_bore(&work, &profile) })
+}
+
+/// One pass along the bore with the nose touching it.
+pub fn turn_bore_finish(tool: &TurnTool, cut: &TurnCut, bar: &Bar, part: &[[f64; 2]], bore: &Bore) -> Result<Turning, CamError> {
+    tool.check()?;
+    cut.check()?;
+    let (profile, bottom) = check_bore(bar, part, bore)?;
+    let work = Work::inside(bore, &profile, bottom);
+    let mut path = Toolpath::default();
+    work.follow(&mut path, tool, cut, bar, 0.0);
+    check_moves(path.moves.len() as f64)?;
+    Ok(Turning { path, left_mm3: left_in_bore(&work, &profile) })
 }
 
 /// The profile's greatest radius strictly between two positions.
@@ -576,78 +736,138 @@ pub fn turn_part(tool: &TurnTool, cut: &TurnCut, bar: &Bar, profile: &[[f64; 2]]
 /// parting pass is only checked for rapids. A thread's path does not belong here: the tool's
 /// shape would read its groove as a cut into the part.
 pub fn turn_simulation(bar: &Bar, profile: &[[f64; 2]], paths: &[(&Toolpath, f64)]) -> Result<TurnReport, CamError> {
+    outside_simulation(bar, profile, 0.0, paths)
+}
+
+/// Outside paths over a bar with a hole of radius `hole` down its middle.
+fn outside_simulation(bar: &Bar, profile: &[[f64; 2]], hole: f64, paths: &[(&Toolpath, f64)]) -> Result<TurnReport, CamError> {
     check_profile(bar, profile)?;
     let back = profile.last().map_or(0.0, |p| p[0]);
-    let length = bar.face - back;
-    let cells = ((length / CELL).ceil().max(1.0)).min(MAX_CELLS as f64) as usize;
-    let dz = length / cells as f64;
-    let at = |i: usize| back + (i as f64 + 0.5) * dz;
-    let part = |z: f64| -> f64 {
-        if z > 0.0 {
-            return 0.0;
-        }
-        profile
-            .windows(2)
-            .filter(|w| z <= w[0][0] && z > w[1][0])
-            .map(|w| w[0][1] + (w[1][1] - w[0][1]) * (w[0][0] - z) / (w[0][0] - w[1][0]))
-            .next()
-            .unwrap_or(0.0)
-    };
-    let mut left = vec![bar.radius(); cells];
-    let mut rapids = 0u64;
-    let mut removed = 0.0;
-    let mut work = 0.0;
-    for &(path, nose) in paths {
-        let nose = nose.clamp(0.0, 10.0);
-        let mut from: Option<[f64; 3]> = None;
-        for m in &path.moves {
-            let to = m.end();
-            let Some(a) = from.replace(to) else { continue };
-            let rapid = matches!(m, Move::Rapid(_));
-            let span = (to[2] - a[2]).hypot(to[0] - a[0]);
-            let steps = (span / (dz / 2.0)).ceil().max(1.0);
-            work += steps * ((nose + EDGE) / dz + 1.0);
-            if !(work <= 2e8) {
-                return Err(CamError::TooLarge("The turning simulation would take too long.".to_string()));
-            }
-            let mut inside = false;
-            for s in 0..=(steps as usize) {
-                let t = s as f64 / steps;
-                // The centre of the nose.
-                let (x, z) = (a[0] + (to[0] - a[0]) * t + nose, a[2] + (to[2] - a[2]) * t + nose);
-                // The cells under the nose and the edge behind it.
-                let first = ((z - nose - back) / dz - 0.5).ceil().max(0.0) as usize;
-                let last = ((z - nose + EDGE - back) / dz - 0.5).floor();
-                if last < 0.0 {
-                    continue;
+    let part = |z: f64| if z > 0.0 { 0.0 } else { radius_at(profile, z).unwrap_or(0.0) };
+    Sweep {
+        back,
+        front: bar.face,
+        stock: bar.radius(),
+        centre: |x, nose| x + nose,
+        volume: |from: f64, to: f64, _| PI * (from.max(hole).powi(2) - to.max(hole).powi(2)),
+    }
+    .run(paths, part, |_, _| true)
+}
+
+/// Both sides of a hollow part: what [`turn_simulation`] finds of the outside paths over the
+/// drilled bar, with what [`bore_simulation`] finds of the bore's.
+pub fn hollow_simulation(
+    bar: &Bar,
+    part: &[[f64; 2]],
+    bore: &Bore,
+    outside: &[(&Toolpath, f64)],
+    inside: &[(&Toolpath, f64)],
+) -> Result<TurnReport, CamError> {
+    let inner = bore_simulation(bar, part, bore, inside)?;
+    let outer = outside_simulation(bar, part, bore.drilled / 2.0, outside)?;
+    Ok(TurnReport {
+        removed_mm3: outer.removed_mm3 + inner.removed_mm3,
+        gouge: outer.gouge.max(inner.gouge),
+        residual: outer.residual.max(inner.residual),
+        rapids_in_material: outer.rapids_in_material + inner.rapids_in_material,
+    })
+}
+
+/// The same for a bore's paths: the stock is the part with its drilled hole, and the boring bar is
+/// everything nearer the axis than its nose and edge. The face stock is facing's to remove, so it
+/// is neither counted nor compared.
+pub fn bore_simulation(bar: &Bar, part: &[[f64; 2]], bore: &Bore, paths: &[(&Toolpath, f64)]) -> Result<TurnReport, CamError> {
+    let (profile, _) = check_bore(bar, part, bore)?;
+    let hole = bore.drilled / 2.0;
+    let wanted = |z: f64| MIRROR - radius_at(&profile, z.min(0.0)).unwrap_or(hole);
+    Sweep {
+        back: part.last().map_or(0.0, |p| p[0]),
+        front: bar.face,
+        stock: MIRROR - hole,
+        centre: |x, nose| MIRROR - (x - nose),
+        volume: |from: f64, to: f64, z: f64| if z > 0.0 { 0.0 } else { PI * ((MIRROR - to).powi(2) - (MIRROR - from).powi(2)) },
+    }
+    .run(paths, wanted, |z, dz| z < -dz)
+}
+
+/// The stock of a simulation as heights along Z, lowered by the passes of a tool.
+struct Sweep<C, V> {
+    back: f64,
+    front: f64,
+    /// Its height before cutting.
+    stock: f64,
+    /// The height of the nose's centre when its tip is at a radius.
+    centre: C,
+    /// Volume of a millimetre of length at `z` lowered from one height to another.
+    volume: V,
+}
+
+impl<C: Fn(f64, f64) -> f64, V: Fn(f64, f64, f64) -> f64> Sweep<C, V> {
+    fn run(&self, paths: &[(&Toolpath, f64)], part: impl Fn(f64) -> f64, compared: impl Fn(f64, f64) -> bool) -> Result<TurnReport, CamError> {
+        let back = self.back;
+        let length = self.front - back;
+        let cells = ((length / CELL).ceil().max(1.0)).min(MAX_CELLS as f64) as usize;
+        let dz = length / cells as f64;
+        let at = |i: usize| back + (i as f64 + 0.5) * dz;
+        let mut left = vec![self.stock; cells];
+        let mut rapids = 0u64;
+        let mut removed = 0.0;
+        let mut work = 0.0;
+        for &(path, nose) in paths {
+            let nose = nose.clamp(0.0, 10.0);
+            let mut from: Option<[f64; 3]> = None;
+            for m in &path.moves {
+                let to = m.end();
+                let Some(a) = from.replace(to) else { continue };
+                let rapid = matches!(m, Move::Rapid(_));
+                let span = (to[2] - a[2]).hypot(to[0] - a[0]);
+                let steps = (span / (dz / 2.0)).ceil().max(1.0);
+                work += steps * ((nose + EDGE) / dz + 1.0);
+                if !(work <= 2e8) {
+                    return Err(CamError::TooLarge("The turning simulation would take too long.".to_string()));
                 }
-                for i in first..=(last as usize).min(cells.saturating_sub(1)) {
-                    let off = (at(i) - z).min(0.0);
-                    let h = (x - (nose * nose - off * off).max(0.0).sqrt()).max(0.0);
-                    let Some(r) = left.get_mut(i) else { continue };
-                    if h < *r - 1e-6 {
-                        inside = true;
-                        removed += PI * (*r * *r - h * h) * dz;
-                        *r = h;
+                let mut inside = false;
+                for s in 0..=(steps as usize) {
+                    let t = s as f64 / steps;
+                    // The centre of the nose.
+                    let (x, z) = ((self.centre)(a[0] + (to[0] - a[0]) * t, nose), a[2] + (to[2] - a[2]) * t + nose);
+                    // The cells under the nose and the edge behind it.
+                    let first = ((z - nose - back) / dz - 0.5).ceil().max(0.0) as usize;
+                    let last = ((z - nose + EDGE - back) / dz - 0.5).floor();
+                    if last < 0.0 {
+                        continue;
+                    }
+                    for i in first..=(last as usize).min(cells.saturating_sub(1)) {
+                        let off = (at(i) - z).min(0.0);
+                        let h = (x - (nose * nose - off * off).max(0.0).sqrt()).max(0.0);
+                        let Some(r) = left.get_mut(i) else { continue };
+                        if h < *r - 1e-6 {
+                            inside = true;
+                            removed += (self.volume)(*r, h, at(i)) * dz;
+                            *r = h;
+                        }
                     }
                 }
-            }
-            if rapid && inside {
-                rapids += 1;
+                if rapid && inside {
+                    rapids += 1;
+                }
             }
         }
+        let mut gouge = 0.0f64;
+        let mut residual = 0.0f64;
+        for (i, r) in left.iter().enumerate() {
+            let z = at(i);
+            if !compared(z, dz) {
+                continue;
+            }
+            // A cell astride a shoulder is compared with the lower side for gouges and the higher
+            // one for what is left, so the step itself counts as neither.
+            let (p0, p1, p) = (part(z - dz), part(z + dz), part(z));
+            gouge = gouge.max(p0.min(p1).min(p) - r);
+            residual = residual.max(r - p0.max(p1).max(p));
+        }
+        Ok(TurnReport { removed_mm3: removed, gouge: if gouge < 1e-3 { 0.0 } else { gouge }, residual, rapids_in_material: rapids })
     }
-    let mut gouge = 0.0f64;
-    let mut residual = 0.0f64;
-    for (i, r) in left.iter().enumerate() {
-        let z = at(i);
-        // A cell astride a shoulder is compared with the lower side for gouges and the higher one
-        // for what is left, so the step itself counts as neither.
-        let (p0, p1, p) = (part(z - dz), part(z + dz), part(z));
-        gouge = gouge.max(p0.min(p1).min(p) - r);
-        residual = residual.max(r - p0.max(p1).max(p));
-    }
-    Ok(TurnReport { removed_mm3: removed, gouge: if gouge < 1e-3 { 0.0 } else { gouge }, residual, rapids_in_material: rapids })
 }
 
 /// The lathe's program for the operations in order: diameters for X, feed per turn, constant
