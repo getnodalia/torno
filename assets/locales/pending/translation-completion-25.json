@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Изберете ориентация, след което щракнете върху листа, за да поставите основния изглед.",
     "ui.drawing_placement.projected": "Движете се около основния изглед и щраквайте, за да поставите проекционни изгледи. Натиснете Esc или Завърши, когато приключите.",
     "perf.gpu_time": "Време на GPU",
-    "settings.cadmpeg_import": "Чети FreeCAD и Rhino файлове с cadmpeg направо в B-rep вместо през STEP четеца на Torno",
-    "prefs.cadmpeg_import": "Импортирай с cadmpeg",
     "cmd.drawing_revise": "Издай ревизия",
     "ui.drawing_panel.after_sheet": "След листа",
     "ui.drawing_panel.aligned": "Подравнено към родителския",

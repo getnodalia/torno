@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Pilih orientasi, lalu klik lembar untuk menempatkan tampilan dasar.",
     "ui.drawing_placement.projected": "Bergeraklah di sekitar tampilan dasar dan klik untuk menempatkan tampilan proyeksi. Tekan Esc atau Selesai bila sudah.",
     "perf.gpu_time": "Waktu GPU",
-    "settings.cadmpeg_import": "Baca berkas FreeCAD dan Rhino dengan cadmpeg langsung ke B-rep, bukan melalui pembaca STEP Torno",
-    "prefs.cadmpeg_import": "Impor dengan cadmpeg",
     "cmd.drawing_revise": "Terbitkan Revisi",
     "ui.drawing_panel.after_sheet": "Setelah lembar",
     "ui.drawing_panel.aligned": "Sejajar dengan induk",

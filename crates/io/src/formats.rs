@@ -49,8 +49,8 @@ pub struct ImportSpec {
     /// Options offered at import time; each `param` is a parameter of `doc.open` and of the
     /// matching `file.insert_*` command.
     pub options: &'static [OptionSpec],
-    /// Read through cadmpeg (FreeCAD `.FCStd`, Rhino `.3dm`). Every current host builds it;
-    /// `native = false` leaves these rows out for a host that cannot.
+    /// Read by the FreeCAD `.FCStd` or Rhino `.3dm` reader. Every current host builds them;
+    /// `native = false` leaves these rows out for a host that does not.
     pub native_only: bool,
 }
 
@@ -393,7 +393,7 @@ pub fn import_for_path(path: &str) -> Option<&'static FormatSpec> {
     FORMATS.iter().find(|f| f.import.is_some() && f.extensions.contains(&ext.as_str()))
 }
 
-/// The importing rows, without the cadmpeg ones when `native` is false.
+/// The importing rows, without the FreeCAD and Rhino ones when `native` is false.
 pub fn importable(native: bool) -> impl Iterator<Item = &'static FormatSpec> {
     FORMATS.iter().filter(move |f| f.import.as_ref().is_some_and(|i| native || !i.native_only))
 }
@@ -557,10 +557,10 @@ mod tests {
         assert!(for_path("nodot").is_none());
     }
 
-    /// cadmpeg is pure Rust now, so the browser build offers its rows too; `native = false`
-    /// stays for a host that cannot build it.
+    /// The browser build offers the FreeCAD and Rhino rows too; `native = false` stays for a host
+    /// that does not.
     #[test]
-    fn a_host_without_cadmpeg_leaves_its_rows_out() {
+    fn a_host_without_the_cad_readers_leaves_its_rows_out() {
         assert!(importable(true).any(|f| f.id == "fcstd"));
         assert!(open_extensions(true).contains(&"fcstd"));
         assert!(open_extensions(true).contains(&"3dm"));

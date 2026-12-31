@@ -861,8 +861,6 @@
     "ui.drawing_placement.base": "Kies een oriëntatie en klik dan op het blad om de basisweergave te plaatsen.",
     "ui.drawing_placement.projected": "Beweeg rond de basisweergave en klik om geprojecteerde weergaven te plaatsen. Druk op Esc of Voltooien als je klaar bent.",
     "perf.gpu_time": "GPU-tijd",
-    "settings.cadmpeg_import": "FreeCAD- en Rhino-bestanden met cadmpeg rechtstreeks als B-rep lezen, in plaats van via de STEP-lezer van Torno",
-    "prefs.cadmpeg_import": "Importeren met cadmpeg",
     "cmd.drawing_revise": "Revisie uitgeven",
     "ui.drawing_panel.after_sheet": "Na blad",
     "ui.drawing_panel.aligned": "Uitgelijnd met het bovenliggende",

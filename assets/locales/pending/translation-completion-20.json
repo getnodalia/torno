@@ -862,8 +862,6 @@
     "ui.drawing_placement.base": "Velg en orientering, og klikk deretter på arket for å plassere basisvisningen.",
     "ui.drawing_placement.projected": "Beveg deg rundt basisvisningen og klikk for å plassere projiserte visninger. Trykk Esc eller Fullfør når du er ferdig.",
     "perf.gpu_time": "GPU-tid",
-    "settings.cadmpeg_import": "Les FreeCAD- og Rhino-filer med cadmpeg rett til B-rep, i stedet for gjennom Tornos STEP-leser",
-    "prefs.cadmpeg_import": "Importer med cadmpeg",
     "cmd.drawing_revise": "Utsted revisjon",
     "ui.drawing_panel.after_sheet": "Etter ark",
     "ui.drawing_panel.aligned": "Justert etter overordnet",

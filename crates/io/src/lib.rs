@@ -9,6 +9,8 @@
 #![forbid(unsafe_code)]
 
 mod airfoil;
+mod cad_import;
+pub use cad_import::{NATIVE_CAD_EXTS, detects_freecad, is_freecad_path, is_native_cad_path, native_cad_system, native_cad_to_step};
 pub mod catalog;
 mod design;
 pub mod design_lock;
@@ -17,6 +19,8 @@ mod dxf;
 mod dxf_out;
 mod excellon;
 pub mod formats;
+mod freecad_history;
+pub use freecad_history::{NativeDesign, native_cad_design};
 mod gerber;
 mod gerber_area;
 mod gerber_set;
@@ -36,10 +40,6 @@ pub mod library_files;
 pub mod limits;
 #[cfg(test)]
 mod mutate;
-mod native_cad;
-pub use native_cad::{
-    NATIVE_CAD_EXTS, NativeDesign, detects_freecad, is_freecad_path, is_native_cad_path, native_cad_design, native_cad_records, native_cad_to_step,
-};
 pub mod paper;
 mod pat;
 mod ply;
@@ -159,7 +159,7 @@ pub type Result<T> = std::result::Result<T, IoError>;
 pub const MAX_STEP_BYTES: usize = 512 << 20;
 
 /// Is this a CAD file read as an Import base feature: STEP (`.step` / `.stp`), IGES
-/// (`.igs` / `.iges`) or a format read through cadmpeg ([`is_native_cad_path`]), any case?
+/// (`.igs` / `.iges`), FreeCAD or Rhino ([`is_native_cad_path`]), any case?
 pub fn is_step_path(path: &str) -> bool {
     std::path::Path::new(path)
         .extension()
@@ -326,44 +326,11 @@ pub fn step_import_feature(bytes: &[u8], file: &str) -> Result<StepFeature> {
     step_import_feature_named(bytes, file, StepNames::default())
 }
 
-/// Which reader turns a file's solids into Torno's bodies.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StepReader {
-    /// Torno's own STEP reader (solidcore's), which keeps the STEP text. A FreeCAD or Rhino
-    /// file is decoded by cadmpeg and restated as STEP by cadmpeg's STEP writer first, as before
-    /// the records route.
-    #[default]
-    Torno,
-    /// cadmpeg's neutral model read straight into B-rep records, with no STEP text in between:
-    /// a FreeCAD or Rhino file's solids. The Preferences switch "Import with cadmpeg" (off by
-    /// default) chooses it in the window.
-    Cadmpeg,
-}
-
-impl StepReader {
-    /// `torno` or `cadmpeg` (any case); `None` for anything else.
-    pub fn parse(s: &str) -> Option<StepReader> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "torno" => Some(StepReader::Torno),
-            "cadmpeg" => Some(StepReader::Cadmpeg),
-            _ => None,
-        }
-    }
-}
-
 /// [`step_import_feature`], with the bodies named after `names`.
 pub fn step_import_feature_named(bytes: &[u8], file: &str, names: StepNames) -> Result<StepFeature> {
-    step_import_feature_read(bytes, file, names, StepReader::Torno)
-}
-
-/// [`step_import_feature_named`], a FreeCAD or Rhino file read by `reader`.
-pub fn step_import_feature_read(bytes: &[u8], file: &str, names: StepNames, reader: StepReader) -> Result<StepFeature> {
     let _span = torno_profile::span("import", "step_import_feature_named");
     limits::check(limits::Kind::Step, bytes.len() as u64).map_err(IoError::Invalid)?;
-    if reader == StepReader::Cadmpeg && is_native_cad_path(file) {
-        return records_import_feature(native_cad_records(bytes, file).map_err(IoError::Invalid)?, file, names);
-    }
-    // STEP is 7-bit text with escapes; tolerate stray 8-bit bytes. IGES and the cadmpeg formats
+    // STEP is 7-bit text with escapes; tolerate stray 8-bit bytes. IGES, FreeCAD and Rhino files
     // are restated as STEP (the feature keeps that STEP text).
     let (text, iges_warnings) = if is_native_cad_path(file) {
         native_cad_to_step(bytes, file).map_err(IoError::Invalid)?
@@ -382,10 +349,6 @@ pub fn step_import_feature_read(bytes: &[u8], file: &str, names: StepNames, read
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "Import".into());
     let body_names: Vec<String> = imp.bodies.iter().map(|b| body_name(b, names)).collect();
-    // A FreeCAD body's hidden intermediate shapes are not built (unless nothing else is).
-    let hidden = native_cad::hidden_items(file, bytes, &text);
-    let skip: Vec<u64> = imp.bodies.iter().zip(0u64..).filter(|(b, _)| hidden.contains(&b.source_item)).map(|(_, i)| i).collect();
-    let skip = if skip.len() == imp.bodies.len() { Vec::new() } else { skip };
     // A body the STEP file itself marks invisible is still built, and starts hidden.
     let invisible: Vec<bool> = imp.bodies.iter().map(|b| b.hidden).collect();
     // The root product's name; else the only body's name; else the file name.
@@ -399,56 +362,8 @@ pub fn step_import_feature_read(bytes: &[u8], file: &str, names: StepNames, read
         name,
         body_names,
         invisible,
-        kind: torno_doc::FeatureKind::Import { file: file_name, step: text.into(), components: imp.tree.clone(), skip, records: None },
+        kind: torno_doc::FeatureKind::Import { file: file_name, step: text.into(), components: imp.tree.clone(), skip: Vec::new(), records: None },
         warnings: iges_warnings.into_iter().chain(imp.warnings.iter().cloned()).collect(),
-        import: imp,
-    })
-}
-
-/// A FreeCAD or Rhino file read with [`StepReader::Cadmpeg`] into an Import feature that keeps
-/// the B-rep records cadmpeg's neutral model was read into (no STEP text). A FreeCAD body's hidden
-/// intermediate shapes (each pad and pocket, the tool shapes, sketch faces, which FreeCAD shows
-/// only through its body's own shape) are not built, unless nothing else is; a Rhino file's
-/// hidden objects are its user's own choice, so they are built and start hidden. The format is
-/// the one cadmpeg detects in the contents, not the file's name.
-fn records_import_feature(read: (torno_kernel::ImportRecords, Vec<String>, bool), file: &str, names: StepNames) -> Result<StepFeature> {
-    let (records, decode_warnings, freecad) = read;
-    let text = torno_kernel::records_text(&records)?;
-    design::check_step_importable(&text)?;
-    let imp = torno_kernel::records_import_shared(&records)?;
-    // Not one body made of the records: no feature, as a STEP file with no solids is refused.
-    if imp.bodies.is_empty() {
-        let why = imp.warnings.last().map(|w| format!(" ({w})")).unwrap_or_default();
-        return Err(IoError::Invalid(format!("{file}: no bodies could be made of this file{why}")));
-    }
-    let stem = std::path::Path::new(file)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Import".into());
-    let body_names: Vec<String> = imp.bodies.iter().map(|b| body_name(b, names)).collect();
-    let skip: Vec<u64> = if freecad { imp.bodies.iter().zip(0u64..).filter(|(b, _)| b.hidden).map(|(_, i)| i).collect() } else { Vec::new() };
-    let skip = if skip.len() == imp.bodies.len() { Vec::new() } else { skip };
-    let invisible: Vec<bool> = imp.bodies.iter().map(|b| b.hidden).collect();
-    // As a STEP import's: the root product's name; else the only body's name; else the file name.
-    let name = match (imp.tree.as_slice(), body_names.as_slice()) {
-        ([root], _) if !generic_name(&root.name) => root.name.clone(),
-        (_, [only]) if !generic_name(only) => only.clone(),
-        _ => stem,
-    };
-    let file_name = std::path::Path::new(file).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| file.to_string());
-    Ok(StepFeature {
-        name,
-        body_names,
-        invisible,
-        kind: torno_doc::FeatureKind::Import {
-            file: file_name,
-            step: "".into(),
-            components: imp.tree.clone(),
-            skip,
-            records: Some(std::sync::Arc::new(records)),
-        },
-        warnings: decode_warnings.into_iter().chain(imp.warnings.iter().cloned()).collect(),
         import: imp,
     })
 }

@@ -63,8 +63,6 @@ solidcore-record = { path = "solidcore/crates/solidcore-record" }
 solidcore-ops = { path = "solidcore/crates/solidcore-ops" }
 # STEP import and export (vendored with solidcore): the Part 21 parser is solidcore-record's.
 solidcore-step = { path = "solidcore/crates/solidcore-step" }
-# CADIR (cadmpeg's neutral CAD model) read into B-rep records, as the STEP reader assembles them.
-solidcore-cadir = { path = "solidcore/crates/solidcore-cadir" }
 # Geometry made drawable (solidcore's layers §3): the one mesher, Torno's, moved into the
 # subtree (RFC 0003, item 1.1), with the display mesh and its levels of detail, the types
 # Torno's meshes are. Vendored with solidcore, in the same subtree.
@@ -128,8 +126,7 @@ sysinfo = { version = "0.40.1", default-features = false, features = ["system"] 
 zip = { version = "9", default-features = false, features = ["deflate"] }
 quick-xml = "0.41"
 # STEP text in a legacy encoding (GBK, Shift_JIS, …) instead of Part 21 escapes (#2344): detect
-# and decode it. Both MIT OR Apache-2.0 (encoding_rs adds BSD-3-Clause data); encoding_rs is
-# already in the tree through cadmpeg-codec-step.
+# and decode it. Both MIT OR Apache-2.0 (encoding_rs adds BSD-3-Clause data).
 chardetng = "0.1"
 encoding_rs = "0.8"
 # glTF 2.0 import (MIT OR Apache-2.0): the document model and GLB container only; buffers are
@@ -138,14 +135,6 @@ gltf = { version = "1.4", default-features = false, features = ["names"] }
 # The computer's name in a design's "open elsewhere" lock file (MIT OR Apache-2.0; already in the
 # tree through x11rb).
 gethostname = "1"
-
-# FreeCAD and Rhino import (Apache-2.0, pure Rust; native and browser builds).
-# Pinned: its IR and codec APIs change between minor versions. Open formats only: no default
-# features, so cadmpeg's codecs for commercial formats (f3d, sldprt, inventor, catia, creo, nx)
-# and its ShapeManager/ACIS `sat` codec are not compiled in. `step` is the writer we restate through.
-cadmpeg-core = "=0.6.7"
-cadmpeg-ir = "=0.6.7"
-cadmpeg-registry = { version = "=0.6.7", default-features = false, features = ["fcstd", "rhino", "step"] }
 
 # fonts (sketch text outlines; MIT OR Apache-2.0, pure Rust)
 ttf-parser = { version = "0.25", default-features = false, features = ["std", "variable-fonts"] }

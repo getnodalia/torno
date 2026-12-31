@@ -1428,10 +1428,6 @@ preference_settings! {
     /// A FreeCAD file opens or inserts as its sketches and features, rebuilt; off brings in only
     /// its solids as one Import feature, as before.
     freecad_history: bool = true, PAGE_GENERAL => check_id("settings.freecad_history");
-    /// Import with cadmpeg: a FreeCAD or Rhino file's solids are read from cadmpeg's model straight
-    /// into B-rep records, instead of restated as STEP by cadmpeg's STEP writer and read by
-    /// Torno's own STEP reader. Off (the default) keeps that STEP route, as before.
-    cadmpeg_import: bool = false, PAGE_GENERAL => check_id("settings.cadmpeg_import");
     /// Explicit assembly Move uses joint handles; off keeps the previous Move panel.
     assembly_move_handles: bool = true, PAGE_TOOLS => check_id("joint_move.use_handles");
     /// Degrees per step near the assembly Move ring.
@@ -5289,6 +5285,8 @@ mod tests {
             ("geometry_kernel", json!("solidcore")),
             ("metric_tap_drill_major_less_pitch", json!(true)),
             ("surface_extrude_symmetric_per_side", json!(true)),
+            ("cadmpeg_import", json!(true)),
+            ("cadmpeg_import", json!(false)),
         ] {
             let saved = json!({"length_decimals": 4, removed: value});
             let p = serde_json::from_value::<super::Prefs>(saved.clone()).unwrap();
@@ -5296,6 +5294,10 @@ mod tests {
             assert_eq!(super::lenient(&saved).length_decimals, 4, "{removed}");
             assert!(serde_json::to_value(&p).unwrap().get(removed).is_none(), "{removed} is not written back");
         }
+        // A command that sets one is told there is no such preference.
+        let mut app = SolveApp::new(Default::default(), Default::default());
+        let error = super::set(&mut app, &json!({"cadmpeg_import": true})).unwrap_err();
+        assert_eq!(error, "unknown preference `cadmpeg_import`");
     }
 
     /// #10254: the invert toggle is off by default, persists, and the Navigation page's

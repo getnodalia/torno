@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Valitse suunta ja napsauta sitten arkkia sijoittaaksesi perusnäkymän.",
     "ui.drawing_placement.projected": "Liiku perusnäkymän ympärillä ja napsauta sijoittaaksesi projisoidut näkymät. Paina Esc tai Valmis, kun olet valmis.",
     "perf.gpu_time": "GPU-aika",
-    "settings.cadmpeg_import": "Lue FreeCAD- ja Rhino-tiedostot cadmpegilla suoraan B-repiksi Tornon STEP-lukijan sijaan",
-    "prefs.cadmpeg_import": "Tuo cadmpegilla",
     "cmd.drawing_revise": "Julkaise versio",
     "ui.drawing_panel.after_sheet": "Arkin jälkeen",
     "ui.drawing_panel.aligned": "Kohdistettu ylänäkymään",

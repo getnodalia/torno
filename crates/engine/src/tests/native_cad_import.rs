@@ -1,4 +1,4 @@
-//! FreeCAD and Rhino files (read through cadmpeg) go the same way as STEP files: a new rigid
+//! FreeCAD and Rhino files go the same way as STEP files: a new rigid
 //! component named after the file (#1426), with the `up` and `names` options (#1312). A FreeCAD
 //! file's feature history is rebuilt as features in that component unless `history: solids`.
 
@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 use super::run;
 use crate::*;
 
-const BLOCK_FCSTD: &[u8] = include_bytes!("../../../io/src/native_cad/fixtures/block.FCStd");
-const BLOCK_3DM: &[u8] = include_bytes!("../../../io/src/native_cad/fixtures/block.3dm");
-const BRACKET_FCSTD: &[u8] = include_bytes!("../../../io/src/native_cad/fixtures/bracket.FCStd");
+const BLOCK_FCSTD: &[u8] = include_bytes!("../../../io/tests/fixtures/native_cad/block.FCStd");
+const BLOCK_3DM: &[u8] = include_bytes!("../../../io/tests/fixtures/native_cad/block.3dm");
+const BRACKET_FCSTD: &[u8] = include_bytes!("../../../io/tests/fixtures/native_cad/bracket.FCStd");
 
 /// `bytes` saved as `name` in a fresh temp directory.
 fn file(tag: &str, name: &str, bytes: &[u8]) -> (std::path::PathBuf, String) {
@@ -49,8 +49,8 @@ fn freecad_and_rhino_files_come_in_as_a_component_named_after_the_file() {
         assert_eq!(s.doc.feature(feature).unwrap().kind.type_name(), "BaseFeature", "{name}");
         assert_eq!(s.doc.feature(feature).unwrap().component, r["component"].as_u64().unwrap(), "{name}");
         assert!((volume(&mut s) - (6000.0 + 125.0)).abs() < 1e-6, "{name}");
-        // Rhino keeps the object's name; cadmpeg leaves FreeCAD's label out, so it is the file's.
-        assert!(body_names(&s).iter().any(|n| n == "Block" || n == "block"), "{name}: {:?}", body_names(&s));
+        // The body is named as the FreeCAD label or the Rhino object.
+        assert!(body_names(&s).iter().any(|n| n == "Block"), "{name}: {:?}", body_names(&s));
         assert_eq!(s.active_component, 0, "{name}: the active component is unchanged");
 
         // As written the block spans 10 × 20 × 30; up: y stands it up, (x, y, z) → (x, -z, y).
@@ -197,27 +197,26 @@ fn a_rebuilt_history_that_cannot_be_inserted_falls_back_to_solids() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `reader` chooses how a FreeCAD or Rhino file's solids are read: by default (`torno`)
-/// cadmpeg's STEP writer restates them and the Import feature keeps that STEP text, as before the
-/// records route; `cadmpeg` reads cadmpeg's model straight into records, with no STEP text. Both
-/// bring the same block, through `file.insert_step` and `doc.open`; another word is refused.
+/// `reader` once chose a reader: its two words are still taken and change nothing, and another is
+/// refused. The reply names the program the file came from.
 #[test]
-fn the_reader_option_chooses_the_step_route_or_the_records() {
-    for (tag, name, bytes) in [("rdfc", "block.FCStd", BLOCK_FCSTD), ("rdrh", "block.3dm", BLOCK_3DM)] {
+fn the_reader_option_is_ignored_and_the_system_is_the_files() {
+    for (tag, name, bytes, system) in [("rdfc", "block.FCStd", BLOCK_FCSTD, "FreeCAD"), ("rdrh", "block.3dm", BLOCK_3DM, "Rhino")] {
         let (dir, path) = file(tag, name, bytes);
-        for (reader, records) in [(None, false), (Some("torno"), false), (Some(" CADMPEG "), true)] {
+        for reader in [None, Some("torno"), Some(" CADMPEG ")] {
             for cmd in ["file.insert_step", "doc.open"] {
                 let mut s = Session::default();
                 let mut p = json!({"path": path, "history": "solids"});
                 if let Some(reader) = reader {
                     p["reader"] = json!(reader);
                 }
-                run(&mut s, cmd, p);
+                let r = run(&mut s, cmd, p);
+                assert_eq!(r["system"], system, "{name} {cmd} reader={reader:?}: {r}");
                 let import = s.doc.features.iter().find_map(|f| match &f.kind {
                     crate::doc::FeatureKind::Import { step, records, .. } => Some((step.is_empty(), records.is_some())),
                     _ => None,
                 });
-                assert_eq!(import, Some((records, records)), "{name} {cmd} reader={reader:?}");
+                assert_eq!(import, Some((false, false)), "{name} {cmd} reader={reader:?}");
                 assert!((volume(&mut s) - 6000.0).abs() < 1e-6, "{name} {cmd} reader={reader:?}");
             }
         }

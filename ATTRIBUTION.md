@@ -219,8 +219,6 @@ Editable drawing code, native projects and shipped exports are collected under `
 | crates/look/themes/akari.json | Torno contributors (Kai Evans) | original Torno theme file mapping Torno's UI colours to the Akari palette (light) of the Okibi design system by Kai Evans (https://kaievns.github.io/okibi-akiri-design-system-spec/) | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | assets/styles/web/loading-logo.svg | Torno contributors | Web loading screen: the Torno app icon (assets/icons/app/linux/exports/hicolor/512x512/apps/dev.danielmiguelt.Torno.png, as vectors) fading in; original animation | MIT OR Apache-2.0 |
 | assets/styles/web/loading.css | Torno contributors | Original Torno resource data or drawing code, collected without redesign | MIT OR Apache-2.0 |
-| crates/io/src/native_cad/fixtures/block.FCStd | Torno contributors | original 10 × 20 × 30 mm test box saved by FreeCAD 1.1.4 run as an external program (`make_block_fcstd.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
-| crates/io/src/native_cad/fixtures/block.3dm | Torno contributors | original 10 × 20 × 30 mm test box written with McNeel's MIT-licensed rhino3dm Python package (`make_block_3dm.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/look/icons/design/aliases.toml | Torno contributors | icon ids that share a master, original Torno data | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | crates/look/icons/design/palette.toml | Torno contributors | icon colour roles (light and dark) and accents, original Torno data | SolidCraft Brand and Interface Licence (LICENSE-BRAND) |
 | crates/look/icons/design/svg/flat/bug_report.svg | Nodalia contributors | single-colour interface icon master (64 grid), drawn from the Nodalia Design icon set (https://github.com/danielmigueltejedor/nodalia-design, packages/icons) by tools/author/import_ndl_flat.py | MIT |
@@ -772,16 +770,6 @@ crates/engine/src/tests/gltf_import.rs); no third-party models are committed.
 
 Linked as a crate; no code from it is copied into Torno. Its licence text and NOTICE go
 into THIRD-PARTY-LICENSES.txt when `main` regenerates it.
-
-## FreeCAD and Rhino import library
-
-FreeCAD `.FCStd` and Rhino `.3dm` files are read with [cadmpeg](https://github.com/cadmpeg/cadmpeg)
-0.6.7 (Apache-2.0), linked as the crates `cadmpeg-core`, `cadmpeg-ir`, `cadmpeg-registry`,
-`cadmpeg-container`, `cadmpeg-codec-freecad`, `cadmpeg-codec-rhino` and `cadmpeg-codec-step`
-in native and browser builds (`crates/io/src/native_cad.rs`). Only those open-format codecs are built: no
-default features, so cadmpeg's codecs for commercial CAD formats and its ShapeManager/ACIS
-codec are not compiled in. Its licence text is in THIRD-PARTY-LICENSES.txt; no code from it is
-copied into Torno.
 
 ## Recovered contributions
 

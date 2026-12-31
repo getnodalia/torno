@@ -41,10 +41,12 @@ serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }
 chardetng = { workspace = true }
 encoding_rs = { workspace = true }
-# FreeCAD and Rhino import (pure Rust, so the browser build has it too).
-cadmpeg-core = { workspace = true }
-cadmpeg-ir = { workspace = true }
-cadmpeg-registry = { workspace = true }
+# FreeCAD and Rhino import: our own readers, restated as STEP (src/cad_import.rs), and a FreeCAD
+# file's history rebuilt as features (src/freecad_history).
+nodalia-brep = { path = "../brep" }
+nodalia-step = { path = "../step" }
+nodalia-fcstd = { path = "../fcstd" }
+nodalia-3dm = { path = "../rhino" }
 # Sheet PNGs (src/paper/png.rs).
 png = { workspace = true }
 tiny-skia = { workspace = true }
@@ -57,8 +59,6 @@ nodalia-pline = { path = "../pline" }
 # Sheet PDFs (src/paper/pdf.rs).
 pdf-writer = { workspace = true }
 flate2 = { workspace = true }
-# Its neutral model read into B-rep records (src/native_cad.rs, `cadir_records`).
-solidcore-cadir = { workspace = true }
 
 # The model cache's key (build.rs).
 [build-dependencies]
