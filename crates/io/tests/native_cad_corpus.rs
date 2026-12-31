@@ -5,7 +5,17 @@
 use std::fmt::Write as _;
 
 fn esc(s: &str) -> String {
-    s.chars().map(|c| if c == '"' || c == '\\' { format!("\\{c}") } else if c.is_control() { " ".into() } else { c.to_string() }).collect()
+    s.chars()
+        .map(|c| {
+            if c == '"' || c == '\\' {
+                format!("\\{c}")
+            } else if c.is_control() {
+                " ".into()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 fn line(path: &std::path::Path) -> String {
@@ -46,7 +56,8 @@ fn line(path: &std::path::Path) -> String {
 #[ignore = "needs a folder of files: NODALIA_CAD_CORPUS"]
 fn report_native_cad_corpus() {
     let Ok(dir) = std::env::var("NODALIA_CAD_CORPUS") else { return };
-    let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| torno_io::is_native_cad_path(&p.to_string_lossy())).collect();
+    let mut files: Vec<_> =
+        std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).filter(|p| torno_io::is_native_cad_path(&p.to_string_lossy())).collect();
     files.sort();
     for f in files {
         println!("{}", line(&f));
