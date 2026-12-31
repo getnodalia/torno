@@ -268,6 +268,23 @@ fn a_copyable_value_is_readable_by_the_value_it_shows() {
     assert_eq!(found.1.label(), Some("Centre: (1.00, 2.00) mm"));
 }
 
+/// A selection box is named after its row and carries what is picked as its value.
+#[test]
+fn a_selection_box_is_named_after_its_row() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let draw = |ui: &mut egui::Ui| {
+        kit::row(ui, "Bodies", |ui| {
+            kit::selection_field(ui, "2 selected", kit::Selection { active: false, filled: true });
+        });
+    };
+    run(&ctx, vec![], draw);
+    let out = run(&ctx, vec![], draw);
+    let update = out.platform_output.accesskit_update.expect("accessibility is on");
+    let found = update.nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::Button && n.label() == Some("Bodies"));
+    assert_eq!(found.and_then(|(_, n)| n.value()), Some("2 selected"));
+}
+
 #[test]
 fn drawing_alone_changes_no_value() {
     let ctx = context();

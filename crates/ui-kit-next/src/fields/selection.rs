@@ -42,8 +42,14 @@ pub fn selection_field(ui: &mut Ui, text: &str, options: Selection) -> Response 
         ui.painter().galley(at, galley, ink);
     }
     let enabled = response.enabled();
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, options.active, shown));
     let row = widget::row_label(ui);
+    // In a row the box is named after it, and what is picked is its value.
+    response.widget_info(|| {
+        let name = if row.is_empty() { shown } else { torno_ui_text::tr_label(row) };
+        let mut info = WidgetInfo::selected(Role::Button, enabled, options.active, name);
+        info.current_text_value = (!row.is_empty()).then(|| shown.to_owned());
+        info
+    });
     if ui.is_visible() {
         publish_target(&format!("dialog:button:{row}:{text}"), rect);
         publish_handle(&format!("dialog:field:{row}"), rect.center());
