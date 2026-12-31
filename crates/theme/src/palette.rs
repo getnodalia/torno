@@ -59,7 +59,7 @@ const fn build(dark: bool) -> Tokens {
         [Color32::from_rgb(240, 241, 245), Color32::from_rgb(212, 215, 223), Color32::from_rgb(188, 192, 204)]
     };
     // Solids are steel: a cool mid-grey that the edges, the gold selection and the tints read on.
-    let body = if dark { Color32::from_rgb(104, 114, 131) } else { Color32::from_rgb(132, 143, 160) };
+    let body = if dark { Color32::from_rgb(104, 114, 131) } else { Color32::from_rgb(148, 159, 175) };
     let body_edge = if dark { c(p.surface_window) } else { dim };
     // Where the control colour would vanish into the raised surface, step it once.
     let vanishes = p.control_bg.r == p.surface_raised.r && p.control_bg.g == p.surface_raised.g && p.control_bg.b == p.surface_raised.b;

@@ -10516,7 +10516,9 @@ mod tests {
             );
             assert!(profile[profile.len() - 1] < 0.98, "{samples} samples: the plate darkens beside the block: {:.4}", profile[profile.len() - 1]);
             assert!(clear.iter().all(|v| (v - 1.0).abs() < 0.004), "{samples} samples: the plate is clear beyond the radius: {clear:?}");
-            assert!(step < 0.005, "{samples} samples: no copies of the block's outline: a step of {step:.4} between neighbouring columns");
+            // A step of one level of an 8-bit picture is no outline, however dark the plate.
+            let level = 1.1 / (lum(&off, from, y0) / 3.0).max(1.0);
+            assert!(step < level.max(0.005), "{samples} samples: no copies of the block's outline: a step of {step:.4} between neighbouring columns");
             beside.push(profile[profile.len() - 1]);
             pictures.push(on.clone());
         }

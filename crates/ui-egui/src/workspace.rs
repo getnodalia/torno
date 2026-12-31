@@ -1391,7 +1391,9 @@ mod tests {
         }
         for (s, (cmds, n)) in lists {
             assert!(
-                n <= 4 || (s.tab == "SKETCH" && ((s.panel == "CONSTRAIN" && n == 7) || (s.panel == "CREATE" && n == 5))),
+                n <= 4
+                    || (n == 5 && s.tab == "MODEL" && matches!(s.panel, "CREATE" | "MODIFY"))
+                    || (s.tab == "SKETCH" && ((s.panel == "CONSTRAIN" && n == 7) || (s.panel == "CREATE" && n == 5))),
                 "{}/{} promotes {n} commands",
                 s.tab,
                 s.panel
@@ -1409,10 +1411,10 @@ mod tests {
         let specs = torno_engine::command_specs();
         for (panel, expected) in [
             ("SKETCH", vec!["sketch.create"]),
-            ("CREATE", vec!["solid.extrude", "solid.revolve", "solid.hole"]),
-            ("MODIFY", vec!["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]),
+            ("CREATE", vec!["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.hole"]),
+            ("MODIFY", vec!["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "solid.combine"]),
             ("ARRANGE", vec!["solid.move", "solid.mirror", "solid.pattern.rectangular"]),
-            ("CONSTRUCT", vec!["construct.plane", "construct.axis", "construct.point"]),
+            ("CONSTRUCT", vec!["construct.plane", "construct.axis"]),
         ] {
             let (cmds, n) = layout("MODEL", panel, &specs).unwrap();
             assert_eq!(cmds.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), expected);
@@ -1734,7 +1736,11 @@ mod tests {
         h.app.finish_sketch();
         h.step(&json!({"click":{"handle":"tab:MODEL"}})).unwrap();
         h.frames(2);
-        h.step(&json!({"click":{"handle":"button:config.table"}})).unwrap();
+        // Folded on Model: its menu holds them.
+        assert!(crate::scenario::handle_at("button:config.table").is_none());
+        h.step(&json!({"click":{"handle":"panel:MODEL:CONFIGURE"}})).unwrap();
+        h.frames(3);
+        h.step(&json!({"click":{"handle":"dropdown:config.table"}})).unwrap();
         assert!(matches!(
             h.app.dialog.as_ref().map(|d| &d.kind),
             Some(crate::dialogs::Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. }))

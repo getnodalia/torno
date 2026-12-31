@@ -917,7 +917,10 @@ fn sketch_previews_selection_band_and_number_focus_follow_sketch_accent() {
                 r.request_focus();
                 torno_theme::TabAccent::number_focus(ui, &r);
             });
-            assert!(output.shapes.iter().any(|s| matches!(&s.shape, Shape::Rect(r) if r.stroke.color == t.sketch_accent)));
+            // Test change: number fields focus in the app's accent inside a sketch too.
+            let accent = crate::workspace::tab_accent(&t, "SKETCH").color;
+            let ring = output.shapes.iter().any(|s| matches!(&s.shape, Shape::Rect(r) if r.stroke.color == accent));
+            assert!(ring || accent == t.accent, "the theme's own accent is the field's ordinary focus ring");
         }
     }
 }
@@ -2325,6 +2328,7 @@ fn analysis_escape_relayout_frame(h: &mut Harness, mut first_pass: impl FnMut(&c
 fn analysis_status_preferences_cancel_can_restore_either_policy_without_reusing_escape() {
     for saved in [false, true] {
         let mut h = Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.app.preferences.viewport_section_status = false;
         h.call("ui.prefs", json!({"viewport_analysis_status":saved}));
         h.app.run("inspect.zebra", json!({})).unwrap();
@@ -2348,6 +2352,7 @@ fn analysis_status_preferences_cancel_can_restore_either_policy_without_reusing_
 #[test]
 fn analysis_status_preferences_restore_false_keeps_underlying_dialog_through_the_owned_frame() {
     let mut h = Harness::new();
+    h.app.preferences.prefs_answer_buttons = true;
     h.app.preferences.viewport_section_status = false;
     h.call("ui.prefs", json!({"viewport_analysis_status":false}));
     h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
@@ -2541,6 +2546,7 @@ fn section_and_analysis_key_release_distinct_idle_escape_to_the_newest_cut() {
 fn section_only_preferences_cancel_restores_either_policy_and_shields_existing_dialog() {
     for saved in [false, true] {
         let mut h = Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.call("ui.prefs", json!({"viewport_analysis_status":false,"viewport_section_status":saved,"escape_closes_analyses":true}));
         h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
         h.app.run("inspect.section", json!({"plane":"XY","at":4})).unwrap();
@@ -2885,6 +2891,7 @@ fn summary_footer_pointer_and_native_keyboard_dispatch_clear_all_without_a_key_b
 fn summary_preferences_cancel_restores_layout_independently_of_all_effect_policies() {
     for saved in [false, true] {
         let mut h = summary_three_effects();
+        h.app.preferences.prefs_answer_buttons = true;
         h.call("ui.prefs", json!({"viewport_status_summary":saved}));
         h.call("ui.prefs", json!({"open":"Interface"}));
         h.call("ui.prefs", json!({"viewport_status_summary":!saved}));

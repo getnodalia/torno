@@ -178,13 +178,9 @@ fn home_page_renders_in_the_active_language() {
         }
     }
     let cases = [
-        ("it", ["Parte", "Apri…", "Scorciatoie da tastiera", "Impostazioni", "Recenti", "Esempi", "Piastra di esempio"], "non presente\n2 h fa"),
-        (
-            "ja",
-            ["部品", "開く…", "キーボードショートカット", "設定", "最近使用した項目", "サンプル", "サンプル プレート"],
-            "見つかりません\n2 時間前",
-        ),
-        ("zh", ["零件", "打开…", "键盘快捷键", "设置", "最近使用", "示例", "示例板"], "文件不存在\n2 小时前"),
+        ("it", ["Parte", "Apri", "Scorciatoie da tastiera", "Impostazioni", "Recenti", "Esempi", "Piastra di esempio"], "non presente\n2 h fa"),
+        ("ja", ["部品", "開く", "キーボードショートカット", "設定", "最近使用した項目", "サンプル", "サンプル プレート"], "見つかりません\n2 時間前"),
+        ("zh", ["零件", "打开", "键盘快捷键", "设置", "最近使用", "示例", "示例板"], "文件不存在\n2 小时前"),
     ];
     for (lang, words, missing_recent) in cases {
         let mut h = Harness::new();
@@ -294,10 +290,10 @@ fn interference_dialog_renders_in_the_active_language() {
     h.app.home.open = false;
     h.call("ui.start", json!({"command":"inspect.interference"}));
     h.frames(3);
-    for word in ["INTERFÉRENCE", "Corps (tous si aucun)", "Calculer"] {
+    for word in ["Interférence", "Corps (tous si aucun)", "Calculer"] {
         assert!(h.widget(word).is_some(), "{word:?} must be shown");
     }
-    for english in ["INTERFERENCE", "Bodies (all if none)", "Compute"] {
+    for english in ["Interference", "Bodies (all if none)", "Compute"] {
         assert!(h.widget(english).is_none(), "{english:?} is still shown in English");
     }
     let fr = torno_ui_text::Locale::for_language("fr");

@@ -3919,20 +3919,20 @@ mod dropdown_tests {
         h.frames(4);
         h.step(&json!({"click":{"handle":"panel:MODEL:CREATE"}})).unwrap();
         h.frames(4);
-        h.step(&json!({"move":{"handle":"dropdown:solid.loft"}})).unwrap();
+        h.step(&json!({"move":{"handle":"dropdown:solid.coil"}})).unwrap();
         h.frames((ribbon::PIN_DELAY * 60.0) as usize + 5);
-        h.step(&json!({"click":{"handle":"dropdown_pin:solid.loft"}})).unwrap();
+        h.step(&json!({"click":{"handle":"dropdown_pin:solid.coil"}})).unwrap();
         h.frames(3);
         h.step(&json!({"key":"Escape"})).unwrap();
         h.frames(4);
-        assert!(crate::scenario::handle_at("button:solid.loft").is_some(), "pinned, Loft is a ribbon button");
-        h.step(&json!({"click":{"handle":"button:solid.loft"},"button":"right"})).unwrap();
+        assert!(crate::scenario::handle_at("button:solid.coil").is_some(), "pinned, Coil is a ribbon button");
+        h.step(&json!({"click":{"handle":"button:solid.coil"},"button":"right"})).unwrap();
         h.frames(4);
         assert!(h.app.viewport.context_menu.is_some(), "the button's menu opens");
         h.step(&json!({"widget":"Remove from Toolbar"})).unwrap();
         h.frames(4);
-        assert!(crate::toolbar_custom::pinned_on(&h.app, "MODEL", "solid.loft").is_none(), "removed: {:?}", h.app.toolbar_custom.panels);
-        assert!(crate::scenario::handle_at("button:solid.loft").is_none(), "and gone from the ribbon");
+        assert!(crate::toolbar_custom::pinned_on(&h.app, "MODEL", "solid.coil").is_none(), "removed: {:?}", h.app.toolbar_custom.panels);
+        assert!(crate::scenario::handle_at("button:solid.coil").is_none(), "and gone from the ribbon");
     }
 
     /// Sketch › Create in the grid shows every variant of each family (Line, Rectangle, …) under
@@ -3983,10 +3983,10 @@ mod dropdown_tests {
             assert!(all.iter().any(|id| id == "dropdown:solid.extrude"), "grid {grid}: listed by default: {all:?}");
             h.call("ui.prefs", json!({"ribbon_menus_skip_pinned": true}));
             let rest = rows(&mut h, "panel:MODEL:CREATE");
-            for pinned in ["solid.extrude", "solid.revolve", "solid.hole"] {
+            for pinned in ["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.hole"] {
                 assert!(!rest.iter().any(|id| *id == format!("dropdown:{pinned}")), "grid {grid}: {pinned} is on the ribbon: {rest:?}");
             }
-            assert_eq!(rest.len() + 3, all.len(), "grid {grid}: only the ribbon's buttons are left out");
+            assert_eq!(rest.len() + 5, all.len(), "grid {grid}: only the ribbon's buttons are left out");
             // In a window too narrow for the Extrude button, MODEL CREATE's menu lists it again.
             let narrow = (3..=16).rev().map(|w| w as f32 * 100.0).find(|w| {
                 h.call("ui.resize", json!({"width": w, "height": 1000}));
@@ -4190,12 +4190,12 @@ mod dropdown_toggle_tests {
         h.step(&json!({"click": {"handle": "button:sketch.ellipse"}})).unwrap();
         assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.ellipse"), "the click starts the tool");
         h.frames(3);
-        let soft = crate::workspace::tab_accent(&torno_theme::Tokens::get(), "SKETCH").soft;
+        let accent = crate::workspace::tab_accent(&torno_theme::Tokens::get(), "SKETCH").color;
         let pressed = |h: &Harness, id: &str| {
             let r = rect_of(&format!("button:{id}")).unwrap();
             let mut all = Vec::new();
             h.shapes.iter().for_each(|s| flat(&s.shape, &mut all));
-            all.iter().any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == soft))
+            all.iter().any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == accent))
         };
         assert!(pressed(&h, "sketch.ellipse"), "the running tool's button is pressed");
         // A press lights any other button while the pointer is down; Finish, Cancel and Finish
@@ -4397,7 +4397,7 @@ mod ribbon_label_tests {
                     h.call("ui.prefs", json!({"language": language}));
                     h.frames(3);
                     let ws = crate::scenario::rect_of("workspace_switcher").unwrap();
-                    let caption = h.app.tr("ui.ribbon_workspace");
+                    let caption = h.app.tr("ui.design"); // the workspace's name, over its arrow
                     let text = h
                         .shapes
                         .iter()
@@ -4408,7 +4408,10 @@ mod ribbon_label_tests {
                         .unwrap();
                     let bounds = Rect::from_min_size(text.pos, text.galley.size());
                     assert!(bounds.left() >= ws.left() + 4.0, "{language}, {layout}, labels={labels}: {bounds:?} outside {ws:?}");
-                    assert!(bounds.right() + 12.0 <= ws.right() - 4.0, "{language}, {layout}, labels={labels}: no room for the arrow");
+                    assert!(
+                        bounds.right() <= ws.right() - 4.0 && bounds.bottom() + 8.0 <= ws.bottom(),
+                        "{language}, {layout}, labels={labels}: no room for the arrow"
+                    );
                     if language == "en" {
                         assert!(!text.galley.elided, "the English caption still fits whole");
                     }
@@ -5543,9 +5546,7 @@ mod persistent_ribbon_tests {
         let r = scenario::rect_of("button:inspect.continuity").unwrap();
         let accent = crate::workspace::tab_accent(&Tokens::get(), "INSPECT");
         assert!(
-            button_shapes(&h, "inspect.continuity")
-                .iter()
-                .any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == accent.soft && s.stroke.color == accent.color)),
+            button_shapes(&h, "inspect.continuity").iter().any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == accent.color)),
             "the real live tool retains its transient indication"
         );
         h.app.session.execute("inspect.continuity", &json!({})).unwrap();

@@ -199,10 +199,14 @@ pub fn checkbox_icon(ui: &mut Ui, label: &str, icon: &str, value: &mut bool) -> 
 
 /// A setting that is on or off, with a help icon after its words.
 pub fn settings_check(ui: &mut Ui, label: &str, value: &mut bool, help: &str) -> Response {
+    // Among search results there is no help beside it, and one left out takes no row.
+    if settings_search::suppress_chrome(ui) {
+        return checkbox(ui, label, value);
+    }
     ui.horizontal_top(|ui| {
         let t = Tokens::get();
         ui.spacing_mut().item_spacing.x = t.space_6;
-        let quiet = help.is_empty() || settings_search::suppress_chrome(ui);
+        let quiet = help.is_empty();
         let help_room = if quiet { 0.0 } else { style::ICON + t.space_6 };
         let response = if page_card::across(ui).is_some() {
             checkbox(ui, label, value)

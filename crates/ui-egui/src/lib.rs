@@ -239,6 +239,8 @@ pub use navigator::navigation_bar;
 mod navigation_bar_tests;
 mod navigation_bar_view;
 pub mod navigation_slots;
+#[cfg(test)]
+mod new_design_tests;
 pub mod new_window;
 pub use navigation::WebWheelGestures;
 pub mod network_prompt;

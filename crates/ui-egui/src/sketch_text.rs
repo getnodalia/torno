@@ -843,6 +843,9 @@ mod tests {
         for curve in sk.curves.iter().filter(|curve| curve.link.as_deref() == Some(&link)) {
             assert!(h.app.highlighted().contains(&Sel::SketchCurve { id: curve.id.clone(), sketch: None }));
         }
+        // The menu the item came from; a real click on the item closes it.
+        h.app.viewport.context_menu = None;
+        h.frames(2);
         h.step(&json!({"widget":"Cancel"})).unwrap();
         assert!(highlighted(&h.app).is_empty());
     }

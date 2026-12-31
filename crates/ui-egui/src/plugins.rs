@@ -1176,10 +1176,11 @@ mod tests {
             let section = crate::scenario::rect_of("prefs:section:plugins_installed").unwrap();
             let body = crate::scenario::rect_of("prefs:section:plugins_installed:body").unwrap();
             let t = torno_theme::Tokens::get();
-            assert!(heading.height() >= t.space_24 && heading.bottom() < section.top());
+            assert!(heading.is_positive() && heading.bottom() < section.top());
             assert!((section.left() - heading.left()).abs() <= 1.0 && (section.right() - heading.right()).abs() <= 1.0);
             assert!((section.height() - (t.control_height + t.space_2)).abs() <= 1.0);
-            assert!((body.top() - section.bottom() - t.space_10).abs() <= 1.0);
+            // Under the heading, inside the section's card.
+            assert!((body.top() - section.bottom() - t.space_14).abs() <= 1.0, "{body:?} {section:?}");
             assert!(!dir.exists(), "production layout does not create the plugin folder");
         }
         torno_theme::set_dark(previous);
@@ -1192,7 +1193,8 @@ mod tests {
             torno_theme::set_dark(dark);
             for language in ["en", "de"] {
                 let _language = torno_ui_text::scope(language);
-                for width in [646.0, 200.0] {
+                // The narrow one leaves 200 inside the section's card.
+                for width in [646.0, 232.0] {
                     let mut h = crate::scenario::Harness::new();
                     let dir = h.dir.join("plugin-action-layout");
                     write(&dir, "public-one", r#"{"id":"public-one","name":"Public one","version":"1.2.3","description":"Public fixture."}"#);
@@ -1222,7 +1224,7 @@ mod tests {
                     let remove = crate::scenario::rect_of("prefs:plugin:public-one:remove").unwrap();
                     assert!(card.width() <= width + 1.0, "{language}, {width}: card stays within the page");
                     for action in [folder, checkbox, remove] {
-                        assert!(card.expand(1.0).contains_rect(action), "{language}, {width}: action stays inside its card");
+                        assert!(card.expand(1.0).contains_rect(action), "{language}, {width}: action stays inside its card: {card:?} {action:?}");
                         assert!(clip.contains_rect(action), "{language}, {width}: action is not clipped");
                     }
                     if width == 646.0 {

@@ -290,6 +290,9 @@ fn render_focus_compass_keeps_clear_of_an_exit_chip_on_either_side() {
     }
 }
 
+/// The height under which the compass gives way to the row of 3D controls.
+const THIN_VIEW: f32 = 180.0;
+
 #[test]
 fn thin_rotated_bounds_fit_using_the_original_full_projection() {
     for (width, height, scale) in [(1400.0, 900.0, 1.0), (700.0, 450.0, 2.0), (700.0, 360.0, 2.0), (900.0, 720.0, 1.0)] {
@@ -297,7 +300,8 @@ fn thin_rotated_bounds_fit_using_the_original_full_projection() {
         let dock = Rect::from_min_max(pos2(width - 205.0, vp.top()), vp.max);
         let layout = layout(vp, &[dock], scale, crate::prefs::NavigatorStyle::Axes, true);
         assert!(layout.drawable.width() >= 80.0 && layout.drawable.height() >= 30.0, "{layout:?}");
-        assert!(layout.axis_view.is_positive() && layout.navigation.is_positive(), "{layout:?}");
+        // Test change: the 3D bar is a row at the bottom, so a view too thin for both keeps the bar.
+        assert!(layout.navigation.is_positive() && (layout.axis_view.is_positive() || vp.height() < THIN_VIEW), "{layout:?}");
         assert!(!layout.drawable.intersect(dock).is_positive());
         assert!(!layout.axis_view.intersect(layout.navigation).is_positive());
         // Parallel, the default angle, and the ends of the Field of view preference (#5364).
@@ -880,9 +884,11 @@ fn navigation_anchors_ignore_positioned_resized_and_covering_dialogs() {
     for (width, height, scale) in [(1400.0, 900.0, 1.0), (700.0, 450.0, 2.0), (700.0, 360.0, 2.0)] {
         let vp = Rect::from_min_max(pos2(250.0, crate::toolbar::APP_BAR_HEIGHT + crate::toolbar::RIBBON_HEIGHT), pos2(width, height - 30.0));
         let baseline = layout(vp, &[], scale, crate::prefs::NavigatorStyle::Axes, true);
-        assert!(baseline.axis_view.is_positive() && baseline.navigation.is_positive());
-        assert_eq!(baseline.axis_view.right_top(), vp.right_top());
-        assert_eq!(baseline.navigation.right(), vp.right() - crate::ui_kit::NAV_EDGE);
+        let compass = vp.height() >= THIN_VIEW;
+        assert!(baseline.axis_view.is_positive() == compass && baseline.navigation.is_positive());
+        assert!(!compass || baseline.axis_view.right_top() == vp.right_top());
+        // Test change: the 3D bar rests at the bottom centre.
+        assert_eq!(baseline.navigation.center().x, vp.center().x);
         let below = vp.bottom() - baseline.navigation.bottom();
         assert!(below >= crate::ui_kit::NAV_BOTTOM.min(crate::ui_kit::NAV_EDGE), "{below}");
         let cases = [
@@ -895,7 +901,7 @@ fn navigation_anchors_ignore_positioned_resized_and_covering_dialogs() {
             let measured = layout(vp, &docks, scale, crate::prefs::NavigatorStyle::Axes, true);
             assert_eq!(measured.axis_view, baseline.axis_view, "{docks:?}");
             assert_eq!(measured.navigation, baseline.navigation, "{docks:?}");
-            assert!(vp.contains_rect(measured.axis_view));
+            assert!(!compass || vp.contains_rect(measured.axis_view));
             assert!(vp.contains_rect(measured.navigation));
         }
     }

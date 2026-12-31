@@ -1552,7 +1552,7 @@ fn clicked_image_controls_complete_cancel_and_export_without_dirtying_the_design
             assert_eq!(displayed_image(&h.app).unwrap().info.job, good);
         }
         h.step(&json!({"widget":export})).unwrap();
-        assert!(h.dir.join("render.png").is_file());
+        assert!(h.dir.join("render.png").is_file(), "{language} {legacy}");
         h.app.render_workspace.view.draft.width = 1024;
         h.app.render_workspace.view.draft.height = 768;
         h.step(&json!({"click":{"handle":"render:stage:render.start"}})).unwrap();
@@ -5674,11 +5674,11 @@ fn render_workspace_canvas_controls_and_fit_respect_panels_and_shots_in_both_lay
         let free = crate::shell::content_rect(&h.app, h.app.viewport.rect.unwrap());
         let layout = h.app.viewport.layout.as_ref().unwrap();
         assert!(free.contains_rect(layout.navigation), "{free:?} {layout:?}");
-        // A column down the right side, clear of the panels there.
+        // Test change: a row at the bottom centre, clear of the panels there.
         let usable = crate::shell::host_usable(&h.app).unwrap();
         let bar = layout.navigation;
-        assert!(bar.height() > bar.width() && bar.center().x > free.center().x, "{bar:?} {free:?}");
-        let beside = crate::panel_runtime::logical_rect(bar.expand(crate::ui_kit::NAV_EDGE - 1.5));
+        assert!(bar.width() > bar.height() && bar.center().y > free.center().y, "{bar:?} {free:?}");
+        let beside = crate::panel_runtime::logical_rect(bar.expand(crate::ui_kit::SHELL_GAP - 1.5));
         assert!(usable.contains_rect(beside), "{bar:?} {usable:?}");
         assert_product_fits_canvas(&h.app);
     }

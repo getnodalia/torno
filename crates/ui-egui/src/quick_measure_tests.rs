@@ -162,6 +162,7 @@ fn quick_measurement_is_off_until_turned_on() {
     assert!(!crate::prefs::Prefs::default().quick_measure);
     let mut h = Harness::new();
     h.app.home.open = false;
+    h.app.preferences.history_status = false; // the History line measures the selection by itself
     h.app.run("solid.box", json!({"length": 10, "width": 20, "height": 30})).unwrap();
     h.frames(2);
     assert!(!h.app.preferences.quick_measure);
@@ -178,6 +179,7 @@ fn quick_measurement_is_off_until_turned_on() {
 #[test]
 fn the_readout_stays_away_when_it_has_nothing_to_add() {
     let mut h = block();
+    h.app.preferences.history_status = false;
     let e = edge(&h, Vec3::new(5.0, 0.0, 0.0));
     h.app.session.selection = vec![e.clone()];
     assert!(!readout(&mut h).is_empty());

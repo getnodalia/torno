@@ -500,88 +500,80 @@ pub(super) fn layout(app: &mut SolveApp, ui: &mut egui::Ui) {
                     }
                 });
             });
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(t.space_16, t.space_6);
-                layout_check(
-                    ui,
-                    app.tr("prefs.layout_page.play_history"),
-                    app.tr("prefs.history_play_button_note"),
-                    &mut app.preferences.history_play_button,
-                    "history_play_button",
-                );
-                // A design's joints as one button in the History, from the second joint (#8884).
-                layout_check(
-                    ui,
-                    app.tr("prefs.history_group_joints"),
-                    app.tr("prefs.history_group_joints_note"),
-                    &mut app.preferences.history_group_joints,
-                    "history_group_joints",
-                );
-                // Folds in the History bar, and a folder for a STEP insert's items (#8885).
-                layout_check(
-                    ui,
-                    app.tr("prefs.history_bar_groups"),
-                    app.tr("prefs.history_bar_groups_note"),
-                    &mut app.preferences.history_bar_groups,
-                    "history_bar_groups",
-                );
-                layout_check(
-                    ui,
-                    app.tr("prefs.layout_page.origin_bodies"),
-                    app.tr("prefs.history_origin_bodies_note"),
-                    &mut app.preferences.timeline_origin_bodies,
-                    "history_origin_bodies",
-                );
-                layout_check(
-                    ui,
-                    app.tr("prefs.browser_components_open"),
-                    app.tr("prefs.browser_components_open_note"),
-                    &mut app.preferences.browser_components_open,
-                    "browser_components_open",
-                );
-                // Folders and placements start closed and open only on request (#8768).
-                layout_check(
-                    ui,
-                    app.tr("prefs.browser_rows_start_closed"),
-                    app.tr("prefs.browser_rows_start_closed_note"),
-                    &mut app.preferences.browser_rows_start_closed,
-                    "browser_rows_start_closed",
-                );
-                layout_check(
-                    ui,
-                    app.tr("prefs.browser_eye_left"),
-                    app.tr("prefs.browser_eye_left_note"),
-                    &mut app.preferences.browser_eye_left,
-                    "browser_eye_left",
-                );
-                layout_check(
-                    ui,
-                    app.tr("prefs.browser_body_features"),
-                    app.tr("prefs.browser_body_features_note"),
-                    &mut app.preferences.browser_body_features,
-                    "browser_body_features",
-                );
-            });
-            // A folder's icon from its features (#12514) and the History controls' steps (#11430), in
-            // a row of their own: one more box in the row above widens it past the page at narrow
-            // windows.
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(t.space_16, t.space_6);
-                layout_check(
-                    ui,
-                    app.tr("prefs.history_folder_kind_icon"),
-                    app.tr("prefs.history_folder_kind_icon_note"),
-                    &mut app.preferences.history_folder_kind_icon,
-                    "history_folder_kind_icon",
-                );
-                layout_check(
-                    ui,
-                    app.tr("prefs.history_steps_component"),
-                    app.tr("prefs.history_steps_component_note"),
-                    &mut app.preferences.history_steps_component,
-                    "history_steps_component",
-                );
-            });
+            layout_check(
+                ui,
+                app.tr("prefs.layout_page.play_history"),
+                app.tr("prefs.history_play_button_note"),
+                &mut app.preferences.history_play_button,
+                "history_play_button",
+            );
+            // A design's joints as one button in the History, from the second joint (#8884).
+            layout_check(
+                ui,
+                app.tr("prefs.history_group_joints"),
+                app.tr("prefs.history_group_joints_note"),
+                &mut app.preferences.history_group_joints,
+                "history_group_joints",
+            );
+            // Folds in the History bar, and a folder for a STEP insert's items (#8885).
+            layout_check(
+                ui,
+                app.tr("prefs.history_bar_groups"),
+                app.tr("prefs.history_bar_groups_note"),
+                &mut app.preferences.history_bar_groups,
+                "history_bar_groups",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.layout_page.origin_bodies"),
+                app.tr("prefs.history_origin_bodies_note"),
+                &mut app.preferences.timeline_origin_bodies,
+                "history_origin_bodies",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.browser_components_open"),
+                app.tr("prefs.browser_components_open_note"),
+                &mut app.preferences.browser_components_open,
+                "browser_components_open",
+            );
+            // Folders and placements start closed and open only on request (#8768).
+            layout_check(
+                ui,
+                app.tr("prefs.browser_rows_start_closed"),
+                app.tr("prefs.browser_rows_start_closed_note"),
+                &mut app.preferences.browser_rows_start_closed,
+                "browser_rows_start_closed",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.browser_eye_left"),
+                app.tr("prefs.browser_eye_left_note"),
+                &mut app.preferences.browser_eye_left,
+                "browser_eye_left",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.browser_body_features"),
+                app.tr("prefs.browser_body_features_note"),
+                &mut app.preferences.browser_body_features,
+                "browser_body_features",
+            );
+            // A folder's icon from its features (#12514) and the History controls' steps (#11430).
+            layout_check(
+                ui,
+                app.tr("prefs.history_folder_kind_icon"),
+                app.tr("prefs.history_folder_kind_icon_note"),
+                &mut app.preferences.history_folder_kind_icon,
+                "history_folder_kind_icon",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.history_steps_component"),
+                app.tr("prefs.history_steps_component_note"),
+                &mut app.preferences.history_steps_component,
+                "history_steps_component",
+            );
         });
         ui_kit::settings_section(ui, "dialogs", app.tr("prefs.dialogs"), |ui| {
             ui_kit::settings_form(ui, t.form_label_width + t.space_24, |ui| {
@@ -625,100 +617,50 @@ pub(super) fn layout(app: &mut SolveApp, ui: &mut egui::Ui) {
                     }
                 }
             });
-            let labels = [
+            layout_check(
+                ui,
                 app.tr("prefs.sketch_tab_always"),
+                app.tr("prefs.sketch_tab_always_note"),
+                &mut app.preferences.sketch_tab_always,
+                "sketch_tab_always",
+            );
+            layout_check(
+                ui,
                 app.tr("prefs.layout_page.active_commands"),
-                app.tr("prefs.ribbon_reveal"),
+                app.tr("prefs.persistent_ribbon_pressed_help"),
+                &mut app.preferences.persistent_ribbon_pressed,
+                "persistent_ribbon_pressed",
+            );
+            layout_check(ui, app.tr("prefs.ribbon_reveal"), app.tr("prefs.ribbon_reveal_note"), &mut app.preferences.ribbon_reveal, "ribbon_reveal");
+            layout_check(
+                ui,
                 app.tr("prefs.ribbon_tabs_only"),
+                app.tr("prefs.ribbon_tabs_only_note"),
+                &mut app.preferences.ribbon_tabs_only,
+                "ribbon_tabs_only",
+            );
+            layout_check(
+                ui,
                 app.tr("prefs.layout_page.pinned_menus"),
+                app.tr("ui.ribbon_menus_skip_pinned"),
+                &mut app.preferences.ribbon_menus_skip_pinned,
+                "ribbon_menus_skip_pinned",
+            );
+            layout_check(
+                ui,
                 app.tr("prefs.layout_page.hover_panel_menus"),
+                app.tr("prefs.layout_page.hover_panel_menus_help"),
+                &mut app.preferences.ribbon_menus_follow_hover,
+                "ribbon_menus_follow_hover",
+            );
+            // Pinned constraints as small cells in the Constrain grid.
+            layout_check(
+                ui,
                 app.tr("prefs.pinned_constraints_in_grid"),
-            ];
-            let widest =
-                labels.iter().map(|label| ui_kit::ContentWidth::label(ui, label)).fold(0.0, f32::max) + t.space_14 + t.space_6 * 2.0 + t.space_16;
-            let columns = if ui.available_width() >= widest * 2.0 + t.space_16 { 2 } else { 1 };
-            let width = (ui.available_width() - t.space_16 * (columns - 1) as f32) / columns as f32;
-            ui.scope(|ui| {
-                ui.spacing_mut().item_spacing.y = t.space_6;
-                for row in (0..labels.len()).step_by(columns) {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = t.space_16;
-                        for index in row..(row + columns).min(labels.len()) {
-                            ui.allocate_ui_with_layout(
-                                egui::vec2(width.max(0.0), t.control_height),
-                                egui::Layout::top_down(egui::Align::Min),
-                                |ui| match index {
-                                    0 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.sketch_tab_always"),
-                                            app.tr("prefs.sketch_tab_always_note"),
-                                            &mut app.preferences.sketch_tab_always,
-                                            "sketch_tab_always",
-                                        );
-                                    }
-                                    1 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.layout_page.active_commands"),
-                                            app.tr("prefs.persistent_ribbon_pressed_help"),
-                                            &mut app.preferences.persistent_ribbon_pressed,
-                                            "persistent_ribbon_pressed",
-                                        );
-                                    }
-                                    2 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.ribbon_reveal"),
-                                            app.tr("prefs.ribbon_reveal_note"),
-                                            &mut app.preferences.ribbon_reveal,
-                                            "ribbon_reveal",
-                                        );
-                                    }
-                                    3 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.ribbon_tabs_only"),
-                                            app.tr("prefs.ribbon_tabs_only_note"),
-                                            &mut app.preferences.ribbon_tabs_only,
-                                            "ribbon_tabs_only",
-                                        );
-                                    }
-                                    4 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.layout_page.pinned_menus"),
-                                            app.tr("ui.ribbon_menus_skip_pinned"),
-                                            &mut app.preferences.ribbon_menus_skip_pinned,
-                                            "ribbon_menus_skip_pinned",
-                                        );
-                                    }
-                                    5 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.layout_page.hover_panel_menus"),
-                                            app.tr("prefs.layout_page.hover_panel_menus_help"),
-                                            &mut app.preferences.ribbon_menus_follow_hover,
-                                            "ribbon_menus_follow_hover",
-                                        );
-                                    }
-                                    // Pinned constraints as small cells in the Constrain grid.
-                                    6 => {
-                                        layout_check(
-                                            ui,
-                                            app.tr("prefs.pinned_constraints_in_grid"),
-                                            app.tr("prefs.pinned_constraints_in_grid_note"),
-                                            &mut app.preferences.pinned_constraints_in_grid,
-                                            "pinned_constraints_in_grid",
-                                        );
-                                    }
-                                    _ => {}
-                                },
-                            );
-                        }
-                    });
-                }
-            });
+                app.tr("prefs.pinned_constraints_in_grid_note"),
+                &mut app.preferences.pinned_constraints_in_grid,
+                "pinned_constraints_in_grid",
+            );
         });
         super::navbar::show(app, ui);
     });

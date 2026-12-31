@@ -3235,6 +3235,8 @@ mod tests {
     #[test]
     fn history_strip_lights_its_rail_up_to_the_marker() {
         let mut h = two_boxes(false);
+        // The bar alone, without the readings at its end.
+        h.app.preferences.history_status = false;
         h.app.ui.tab = "SURFACE".into();
         let t = torno_theme::Tokens::get();
         let accent = crate::workspace::tab_accent(&t, "SURFACE");
@@ -3265,10 +3267,10 @@ mod tests {
                     .collect();
                 assert_eq!(chips.len(), 2);
                 for (i, chip) in chips.iter().enumerate() {
-                    // A step at rest has no ground of its own; the selection tints it, fainter
-                    // past the marker.
+                    // A step at rest sits on a quiet ground; the selection tints it, fainter past
+                    // the marker.
                     let opacity = if i >= marker_index { 0.42 } else { 1.0 };
-                    let fill = if selected == Some(i) { accent.soft } else { egui::Color32::TRANSPARENT };
+                    let fill = if selected == Some(i) { accent.soft } else { t.hover.gamma_multiply(0.45) };
                     assert_eq!(chip.fill, fill.gamma_multiply(opacity), "marker={marker_position:?}, selected={selected:?}, chip={i}");
                     // NDL: a healthy chip is a flat surface with no outline (#99).
                     assert_eq!(chip.stroke.width, 0.0, "marker={marker_position:?}, selected={selected:?}, chip={i}");

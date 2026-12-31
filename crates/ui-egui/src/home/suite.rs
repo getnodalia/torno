@@ -73,11 +73,6 @@ impl Suite {
             Some(Err(TryRecvError::Empty)) | None => {}
         }
     }
-
-    #[cfg(test)]
-    pub fn put(&mut self, found: Found) {
-        self.found = found;
-    }
 }
 
 impl Found {

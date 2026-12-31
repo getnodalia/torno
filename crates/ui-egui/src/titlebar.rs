@@ -245,7 +245,7 @@ mod tests {
     fn empty_bar_space_drags_and_double_click_maximizes() {
         let mut w = Win::new(1600.0);
         w.frame(vec![]);
-        let empty = pos2(900.0, 17.0);
+        let empty = pos2(1100.0, 17.0); // right of the centred search field
         let cmds = w.gesture(&[empty, empty + vec2(12.0, 4.0), empty + vec2(30.0, 8.0)]);
         assert_eq!(cmds.iter().filter(|c| matches!(c, ViewportCommand::StartDrag)).count(), 1, "{cmds:?}");
         let mut cmds = w.click(empty);

@@ -76,10 +76,7 @@ fn paint_module(p: &Painter, r: Rect, name: &str, dark: bool, one_ink: Option<Co
     let square = Rect::from_center_size(r.center(), vec2(side, side));
     let mut faded = p.clone();
     faded.multiply_opacity(opacity);
-    let (ink, accent) = one_ink.map_or_else(
-        || (design_ink(dark), if dark { Color32::from_rgb(0xe3, 0xbe, 0x4b) } else { Color32::from_rgb(0xa9, 0x83, 0x12) }),
-        |ink| (ink, ink),
-    );
+    let (ink, accent) = one_ink.map_or_else(|| (design_ink(dark), torno_theme::ndl::module_gold(dark)), |ink| (ink, ink));
     suite::paint_color_drawing(&faded, square, drawing, ink, accent);
     true
 }

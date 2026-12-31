@@ -158,6 +158,8 @@ fn light_blue_yellow(t: &mut Tokens) {
     t.box_window = ndl_colour!(Light, Papel, accent_pressed);
     t.preview_sketch = ndl_colour!(Light, Papel, accent_default);
     t.preview_new = ndl_colour!(LightHc, Letra, accent_hover);
+    // A selected face is gold here, so what a feature adds goes back to green.
+    t.preview_add = ndl_colour!(Light, Nodalia, status_success_fg);
     t.sel_face = ndl_colour!(Dark, Torno, accent_default);
 }
 
@@ -171,6 +173,8 @@ fn dark_red_green(t: &mut Tokens) {
     t.sketch_centerline = mix(ndl_colour!(Light, Forja, accent_default), Color32::WHITE, 6);
     t.axis_y = ndl_colour!(Dark, Brujula, accent_pressed);
     t.joint_axis = ndl_colour!(Dark, Codigo, accent_hover);
+    // A selected face is gold here, so what a feature adds goes back to green.
+    t.preview_add = ndl_colour!(Dark, Nodalia, status_success_fg);
     t.preview_cut = alpha(ndl_colour!(Light, Buzon, accent_default), PREVIEW_ALPHA);
     t.form_success = ndl_colour!(Dark, Codigo, accent_hover);
     t.form_success_fill = ndl_colour!(Dark, Nodalia, accent_subtle);
@@ -185,6 +189,8 @@ fn dark_blue_yellow(t: &mut Tokens) {
     t.box_crossing = ndl_colour!(DarkHc, Pulso, accent_hover);
     t.preview_sketch = ndl_colour!(Light, Nodalia, accent_default);
     t.preview_new = ndl_colour!(Dark, Vortia, accent_pressed);
+    // A selected face is gold here, so what a feature adds goes back to green.
+    t.preview_add = ndl_colour!(Dark, Nodalia, status_success_fg);
     t.preview_cut = alpha(ndl_colour!(Dark, Buzon, accent_pressed), PREVIEW_ALPHA);
     t.sel_face = ndl_colour!(Dark, Torno, accent_hover);
     t.joint_manipulator = ndl_colour!(Dark, Vinilo, accent_default);

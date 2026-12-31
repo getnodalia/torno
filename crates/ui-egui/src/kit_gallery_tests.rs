@@ -285,7 +285,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             ("info", "surface_extrude", "", "MODEL", None, 20),
         ];
         for (tab, ramp) in [
-            ("SKETCH", Some("sketch")),
+            ("SKETCH", None),
             ("SURFACE", Some("surface")),
             ("MESH", Some("mesh")),
             ("FORM", Some("form")),
@@ -299,7 +299,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             }
         }
         for (kind, ramp) in [
-            ("Sketch", Some("sketch")),
+            ("Sketch", None),
             ("SurfaceExtrudeFeature", Some("surface")),
             ("MeshFeature", Some("mesh")),
             ("FormFeature", Some("form")),
@@ -428,7 +428,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             }
             output.textures_delta.clear();
         }
-        for (group, count) in [("confirm", 3), ("radial", 5), ("radial_hover", 5), ("history_names", 5), ("history_icons", 5)] {
+        for (group, count) in [("confirm", 3), ("radial", 4), ("radial_hover", 4), ("history_names", 4), ("history_icons", 4)] {
             assert_eq!(dominant_accents[group].len(), count, "{group}, dark={dark}: dominant accent pixels must differ across mappings");
         }
     }

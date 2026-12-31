@@ -2078,13 +2078,16 @@ mod card_tests {
                     }
                 });
             }
-            assert!(page_font, "the actual Preferences title uses the page-heading font");
+            assert!(!page_font, "the sidebar names the page; the page doesn't repeat it");
+            let nodes = &h.output.accesskit_update.as_ref().unwrap().nodes;
+            assert!(nodes.iter().any(|(_, node)| node.role() == egui::accesskit::Role::Heading && node.label() == Some("Shortcuts")));
         }
     }
 
     #[test]
     fn done_keeps_editing_and_all_bindings_and_cancel_restores_the_bundle() {
         let mut h = Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.app.home.open = false;
         bind_at(&mut h.app, "solid.extrude", Some(1), "Shift+J", false).unwrap();
         let original = crate::toolbar_custom::export(&h.app);
