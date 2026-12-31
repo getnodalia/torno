@@ -143,24 +143,45 @@ fn icon_colours(
     at: Pos2,
     size: std::ops::RangeInclusive<f32>,
 ) -> Vec<[u8; 4]> {
-    let mut best: Option<(f32, egui::TextureId)> = None;
+    let mut best: Option<(f32, egui::TextureId, egui::Color32)> = None;
     for clipped in shapes {
         each(&clipped.shape, &mut |s| {
             if let Shape::Mesh(m) = s {
                 let b = m.calc_bounds();
                 let distance = (b.center().x - at.x).abs();
-                if (b.center().y - at.y).abs() < 1.5 && size.contains(&b.width()) && best.is_none_or(|(d, _)| distance < d) {
-                    best = Some((distance, m.texture_id));
+                if (b.center().y - at.y).abs() < 1.5 && size.contains(&b.width()) && best.is_none_or(|(d, ..)| distance < d) {
+                    best = Some((distance, m.texture_id, m.vertices.first().map_or(egui::Color32::WHITE, |v| v.color)));
                 }
             }
         });
     }
-    let (_, id) = best.unwrap_or_else(|| panic!("no icon image on the row at {at:?}"));
-    textures.get(&id).cloned().unwrap_or_else(|| panic!("the icon's texture {id:?} was not uploaded"))
+    let (_, id, tint) = best.unwrap_or_else(|| panic!("no icon image on the row at {at:?}"));
+    let texture = textures.get(&id).cloned().unwrap_or_else(|| panic!("the icon's texture {id:?} was not uploaded"));
+    // An icon in one ink is a white mask, coloured as it is drawn.
+    let shade = |value: u8, by: u8| (u16::from(value) * u16::from(by) / 255) as u8;
+    texture.into_iter().map(|[r, g, b, a]| [shade(r, tint.r()), shade(g, tint.g()), shade(b, tint.b()), a]).collect()
+}
+
+/// The colour of the state's dot on the History step at `at`, whose icon is within `reach`
+/// points of its centre across.
+fn state_dot(shapes: &[egui::epaint::ClippedShape], at: Pos2, reach: f32) -> Option<egui::Color32> {
+    let mut found = None;
+    for clipped in shapes {
+        each(&clipped.shape, &mut |s| {
+            if let Shape::Circle(c) = s
+                && (c.radius - 3.0).abs() < 0.1
+                && (c.center.x - at.x).abs() < reach
+                && (0.0..14.0).contains(&(c.center.y - at.y))
+            {
+                found = Some(c.fill);
+            }
+        });
+    }
+    found
 }
 
 #[test]
-fn a_sketchs_icon_takes_its_states_colour_in_both_histories_and_the_browser() {
+fn a_sketchs_state_shows_as_a_dot_in_both_histories_and_colours_its_icon_in_the_browser() {
     let mut h = sketch_states_design();
     let st = h.app.session.model.state();
     let report = |name: &str| st.sketches.iter().find(|s| s.name == name).map(|s| s.report.clone()).unwrap();
@@ -174,37 +195,39 @@ fn a_sketchs_icon_takes_its_states_colour_in_both_histories_and_the_browser() {
         let id = h.app.session.doc.find_feature(name).unwrap().id;
         assert_eq!(states.get(id).and_then(|s| s.ink(&t)), Some(colour), "{name}");
     }
+    // A sketch that still asks for something has a dot on its step; a finished one is quiet.
+    let dot = |name: &str, colour| (name != "Fixed").then_some(colour);
     // Bottom History (20-point icons in 28-point chips) and the browser's Sketches folder
     // (16-point icons beside 15-point eyes).
     h.app.tree.expanded.insert("c0/sketches".into());
     let (shapes, textures) = fresh_frame(&mut h);
     for (name, colour) in want {
         let chip = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap();
-        assert_eq!(icon_colours(&shapes, &textures, chip, 19.0..=21.0), vec![colour.to_array()], "{name}: History strip");
+        assert_eq!(state_dot(&shapes, chip, 14.0), dot(name, colour), "{name}: History strip");
+        assert!(icon_colours(&shapes, &textures, chip, 19.0..=21.0).len() > 1, "{name}: its own artwork in the History strip");
         let row = crate::scenario::handle_at(&format!("row:{name}")).unwrap();
         assert_eq!(icon_colours(&shapes, &textures, row, 15.5..=16.5), vec![colour.to_array()], "{name}: browser");
     }
     let extrude_free = icon_colours(&shapes, &textures, crate::scenario::handle_at("row:Origin").unwrap(), 15.5..=16.5);
     assert!(extrude_free.len() > 1, "other rows keep their artwork");
-    // The left History, in either width.
-    h.app.preferences.timeline_left = true;
-    for names in [false, true] {
-        h.app.preferences.timeline_left_width = if names { 260.0 } else { 56.0 };
-        let (shapes, textures) = fresh_frame(&mut h);
-        for (name, colour) in want {
-            let chip = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap();
-            assert_eq!(icon_colours(&shapes, &textures, chip, 14.0..=20.0), vec![colour.to_array()], "{name}: left History, names {names}");
-        }
+    // The left History, where the name of each step sits beside its icon.
+    h.app.run("view.history_layout", serde_json::json!({"dock":"left"})).unwrap();
+    let (shapes, _) = fresh_frame(&mut h);
+    for (name, colour) in want {
+        let chip = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap();
+        assert!(chip.x < 400.0, "{name}: the History is on the left: {chip:?}");
+        assert_eq!(state_dot(&shapes, chip, 130.0), dot(name, colour), "{name}: left History");
     }
     // Preference off: every sketch's icon is its artwork again, as before.
     h.app.preferences.sketch_state_icons = false;
-    h.app.preferences.timeline_left = false;
+    h.app.run("view.history_layout", serde_json::json!({"dock":"bottom"})).unwrap();
     assert!(crate::sketch_state::SketchStates::of(&h.app).get(h.app.session.doc.find_feature("Guide").unwrap().id).is_none());
     let (shapes, textures) = fresh_frame(&mut h);
     let (mut chips, mut rows) = (Vec::new(), Vec::new());
     for (name, _) in want {
         let chip = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap();
         let row = crate::scenario::handle_at(&format!("row:{name}")).unwrap();
+        assert_eq!(state_dot(&shapes, chip, 14.0), None, "no dot with the preference off");
         chips.push(icon_colours(&shapes, &textures, chip, 19.0..=21.0));
         rows.push(icon_colours(&shapes, &textures, row, 15.5..=16.5));
     }

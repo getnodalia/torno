@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use egui::{Align, FontId, Layout, Rect, Role, Sense, Stroke, StrokeKind, TextWrapMode, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, FontId, Layout, Rect, Role, Sense, TextWrapMode, Ui, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_rect, publish_target, rect_of};
 

@@ -21,7 +21,9 @@ pub(super) fn appearance(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
             let title = nodalia_app_icon::texts(language).title;
             ui_kit::settings_section(ui, "app_icon", title, |ui| {
                 if ui_kit::settings_search::visible(ui, &[title]) {
-                    nodalia_app_icon::preferences(ui, language);
+                    let chooser = ui.scope(|ui| nodalia_app_icon::preferences(ui, language)).response.rect;
+                    ui_kit::settings_search::remember(ui, title, chooser);
+                    ui_kit::settings_search::follow(ui, title, chooser);
                 }
             });
         }

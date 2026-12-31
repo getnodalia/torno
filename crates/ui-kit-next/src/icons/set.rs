@@ -291,7 +291,9 @@ impl IconSet {
 
         match found_master {
             Some(master) => {
-                let accent = alias_accent.or_else(|| self.lookup_icon_accent(name, master));
+                // An alias that names no accent is the same drawing in the base colours, whatever
+                // its master wears.
+                let accent = alias_accent.or_else(|| self.lookup_icon_accent(name, if alias_match.is_some() { name } else { master }));
                 Resolved { master, accent, placeholder: false }
             }
             None => Resolved { master: PLACEHOLDER, accent: None, placeholder: true },

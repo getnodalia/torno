@@ -310,7 +310,6 @@ fn opening(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
             });
             crate::scenario::publish_rect("prefs:sketch_exit_view:choices", cards.response.rect);
-            crate::ui_kit::settings_search::remember(ui, label, cards.response.rect);
             crate::ui_kit::settings_search::follow(ui, label, cards.response.rect);
         });
     });
@@ -424,7 +423,6 @@ fn selecting(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
             });
             crate::scenario::publish_rect("prefs:pick_bodies:choices", cards.response.rect);
-            crate::ui_kit::settings_search::remember(ui, label, cards.response.rect);
             crate::ui_kit::settings_search::follow(ui, label, cards.response.rect);
         });
         check(
@@ -482,7 +480,7 @@ fn selecting(app: &mut SolveApp, ui: &mut egui::Ui) {
 }
 
 /// Natural-height picture groups own their search entries without allocating a form label column.
-fn picture_group(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn picture_group(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     let gate = crate::ui_kit::settings_search::block_gate(ui, label, None);
     let before = crate::ui_kit::settings_search::hits(ui);
     let show = gate.as_ref().is_none_or(|gate| gate.show);

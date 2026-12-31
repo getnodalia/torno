@@ -53,7 +53,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 |p, r| pictures::facets(p, r, 64),
             ];
             let notes = ["prefs.quality_fastest", "prefs.quality_default", "prefs.quality_smoother", "prefs.quality_slowest"];
-            ui.horizontal_wrapped(|ui| {
+            cards_row(ui, app.tr("prefs.curved_surfaces"), |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
                 for ((q, figure), note) in DisplayQuality::ALL.into_iter().zip(figures).zip(notes) {
                     let label_id = format!("ui.display_quality_{}", q.id());
@@ -92,7 +92,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 |p, r| pictures::edge_samples(p, r, 4),
                 |p, r| pictures::edge_samples(p, r, 8),
             ];
-            ui.horizontal_wrapped(|ui| {
+            cards_row(ui, app.tr("ui.anti_aliasing"), |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
                 for (m, figure) in MSAA.into_iter().zip(figures) {
                     let enabled = app.msaa_supported.is_empty() || app.msaa_supported.contains(&m);
@@ -603,4 +603,22 @@ fn safe_graphics_row(app: &mut SolveApp, ui: &mut egui::Ui) {
     {
         app.set_status(error, true);
     }
+}
+
+/// A row of picture cards that make up one setting. Found by its name, the row is one result;
+/// found by the name of a card, that card is.
+fn cards_row(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    use ui_kit::settings_search as search;
+    super::sketch::picture_group(ui, title, |ui| {
+        let whole = search::texts_hit(ui, &[title]);
+        if whole {
+            search::push_owned(ui);
+        }
+        let cards = ui.horizontal_wrapped(add).response.rect;
+        if whole {
+            search::pop_owned(ui);
+            search::remember(ui, title, cards);
+        }
+        search::follow(ui, title, cards);
+    });
 }

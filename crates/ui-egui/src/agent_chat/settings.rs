@@ -843,7 +843,13 @@ fn agents_section(app: &mut SolveApp, ui: &mut egui::Ui) {
                 let detail = entry.detail();
                 let gate = crate::ui_kit::settings_search::block_gate(ui, &entry.name, Some(&format!("{} {detail}", entry.id)));
                 let before = crate::ui_kit::settings_search::hits(ui);
+                let metadata = [&entry.name, &entry.id, &detail];
+                // Found by its name, id or endpoint, the card is one result, not one for each control.
+                let found = metadata.iter().find(|text| crate::ui_kit::settings_search::texts_hit(ui, &[**text]));
                 let mut paint = |ui: &mut egui::Ui| {
+                    if found.is_some() {
+                        crate::ui_kit::settings_search::push_owned(ui);
+                    }
                     let card = ui_kit::settings_card(ui, |ui| {
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                             crate::ui_kit::settings_search::visible(ui, &[&entry.name, &entry.id, &detail]);
@@ -1024,8 +1030,8 @@ fn agents_section(app: &mut SolveApp, ui: &mut egui::Ui) {
                         }
                     });
                     torno_ui_registry::publish_rect(&format!("prefs:ai_card:{}", entry.id), card.response.rect);
-                    let metadata = [&entry.name, &entry.id, &detail];
-                    if let Some(text) = metadata.iter().find(|text| crate::ui_kit::settings_search::texts_hit(ui, &[*text])) {
+                    if let Some(text) = found {
+                        crate::ui_kit::settings_search::pop_owned(ui);
                         crate::ui_kit::settings_search::remember(ui, text, card.response.rect);
                     }
                     for text in metadata {

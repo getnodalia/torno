@@ -239,6 +239,7 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
     if querying {
         settings_search::push_force(&child);
     }
+    let marks = settings_search::reveal_marks(ui);
     let inner = control(&mut child);
     if querying {
         settings_search::pop_force(&child);
@@ -286,7 +287,10 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
         if querying {
             settings_search::remember(ui, text, row);
         }
-        settings_search::follow(ui, text, row);
+        // A control that marked itself is what was looked for, not the whole row.
+        if settings_search::reveal_marks(ui) == marks {
+            settings_search::follow(ui, text, row);
+        }
     }
     inner
 }
@@ -298,6 +302,7 @@ const CARD_LABEL_SHARE: f32 = 0.55;
 /// pass before, at the right.
 fn card_row<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtras<'_>, tag: RowTag, place: &Place, control: impl FnOnce(&mut Ui) -> R) -> R {
     let t = Tokens::get();
+    let marks = settings_search::reveal_marks(ui);
     page_card::rule(ui, place);
     let width = widget::available(ui).min(place.right - place.left);
     let top = ui.cursor().min;
@@ -345,7 +350,9 @@ fn card_row<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtras<'_>, tag:
             publish_rect(&format!("dialog:row_label:{text}"), label_rect);
         }
     }
-    settings_search::follow(ui, text, row);
+    if settings_search::reveal_marks(ui) == marks {
+        settings_search::follow(ui, text, row);
+    }
     inner
 }
 

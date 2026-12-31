@@ -11,7 +11,7 @@ pub(super) const MAX_CHARS: usize = 256;
 /// Torno's own; add to a group rather than copying a list from elsewhere.
 const SAME_THING: &[&[&str]] = &[
     &["anti-aliasing", "antialiasing", "msaa", "smoothing"],
-    &["appearance", "dark mode", "theme"],
+    &["appearance", "dark", "dark mode", "theme"],
     &["autosave", "auto-save", "automatic saving"],
     &["center", "centre"],
     &["color", "colour"],
@@ -24,6 +24,44 @@ const SAME_THING: &[&[&str]] = &[
     &["ribbon", "toolbar"],
     &["telemetry", "usage data"],
     &["update", "upgrade"],
+];
+
+/// The longer names settings had before their labels were cut short, by message id. People who
+/// learned a setting by its old name still find it by it, in every language.
+const FORMER_NAMES: &[(&str, &str)] = &[
+    ("Section", "Show viewport section status"),
+    ("ai.prefs.pointer_speed", "Motion speed"),
+    ("joint_move.coarse", "Near-axis rotation step (°)"),
+    ("joint_move.fine", "Far-axis rotation step (°)"),
+    ("prefs.curved_surfaces", "Display quality"),
+    ("prefs.graphics_page.fold_items", "Fold viewport status items"),
+    ("prefs.graphics_page.live_details", "Live viewport details"),
+    ("prefs.graphics_page.quick_measure", "Quick measurement in the view's corner"),
+    ("prefs.graphics_page.supersampling", "Supersampling (SSAA)"),
+    ("prefs.graphics_page.supersampling_adaptive", "Only when the view is still"),
+    ("prefs.sketch.align_points", "Line up with other sketch points while drawing"),
+    ("prefs.sketch.auto_locate", "Also place them from the origin (fully constrained)"),
+    ("prefs.sketch.center_arc", "Center point arc follows the cursor's direction"),
+    ("prefs.sketch.conflict_colour", "Conflicting geometry in the conflict color"),
+    ("prefs.sketch.exit_keep", "Keep the current view"),
+    ("prefs.sketch.exit_previous", "Return to the previous view"),
+    ("prefs.sketch.exit_unless_rotated", "Return unless rotated"),
+    ("prefs.sketch.hide_glyphs", "Hide constraint glyphs when zoomed out"),
+    ("prefs.sketch.prefer_free_points", "Prefer movable sketch points when points overlap"),
+    ("prefs.sketch.project_options", "Project options dialog"),
+    ("prefs.sketch.recent_snap", "Auto snap to recent centers and midpoints"),
+    ("prefs.sketch.select_other_hidden", "Select hidden geometry with Select Other"),
+    ("prefs.sketch.shortcut_cycles_modes", "Pressing a tool's shortcut again switches its mode"),
+    ("prefs.sketch.state_icons", "Sketch icons in the color of their state"),
+    ("prefs.sketch.tracking_guides", "Center and midpoint alignment guides"),
+    ("prefs.sketch.tracking_points", "Alignment guides from end points and corners while drawing"),
+    ("prefs.sketch.whole_bodies", "Click selects whole bodies"),
+    ("prefs.stand_up_unknown", "For files from unknown programs"),
+    ("prefs.under_cursor", "Under the cursor"),
+    ("settings.measure_axis_distances", "Show X/Y/Z distances"),
+    ("ui.analysis", "Show viewport analysis status"),
+    ("ui.hide_origin_by_default", "Hide origin by default"),
+    ("ui.step_values", "Step values with the arrow keys and the wheel"),
 ];
 
 /// Lower case without Latin diacritics, ligatures spelled out.
@@ -80,6 +118,10 @@ fn english() -> Arc<English> {
         // A message with a placeholder is never a label.
         if !text.contains('{') {
             messages.push((id.to_owned(), fold(text)));
+            // An id that is a phrase is what the label said when it was first written.
+            if id.contains(' ') && fold(id) != fold(text) {
+                messages.push((id.to_owned(), fold(id)));
+            }
         }
     });
     let mut map = English::new();
@@ -136,9 +178,20 @@ pub(super) fn plainly(needle: &str, text: &str) -> bool {
         || english().get(&shown).is_some_and(|sources| sources.iter().any(|s| found(needle, s)))
 }
 
+/// Whether `text` is the label of a setting whose former name holds `needle`. Three words of it at
+/// least, or all of it: a shorter query is about what the settings are called now.
+fn formerly(needle: &str, text: &str) -> bool {
+    let several = needle.split_whitespace().nth(2).is_some();
+    FORMER_NAMES.iter().any(|(id, name)| {
+        let name = fold(name);
+        (name == needle || several && name.contains(needle))
+            && (torno_ui_text::tr(id) == text || torno_ui_text::tr_label(text) == torno_ui_text::tr(id))
+    })
+}
+
 /// Matches the label of a setting, by its other names too.
 pub(super) fn label(needle: &str, text: &str) -> bool {
-    plainly(needle, text) || other_names(needle).iter().any(|name| plainly(name, text))
+    plainly(needle, text) || formerly(needle, text) || other_names(needle).iter().any(|name| plainly(name, text))
 }
 
 /// Whether a query finds any of `texts`.

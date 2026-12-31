@@ -14139,7 +14139,9 @@ mod settings_search_tests {
                     .collect();
                 assert_eq!(controls.len(), 1, "{identity} must have one real searchable control");
                 let node = &controls[0].1;
-                assert_eq!(node.numeric_value(), Some(value), "{identity} exposes its actual setting value");
+                // The value as it reads (0.2), not the bits of the f32 that holds it.
+                let read = node.numeric_value().expect("the control has a value");
+                assert!((read - value).abs() < 1e-6, "{identity} exposes its actual setting value: {read} for {value}");
                 let bounds = node.bounds().unwrap();
                 assert!(field.contains(egui::pos2(((bounds.x0 + bounds.x1) / 2.0) as f32, ((bounds.y0 + bounds.y1) / 2.0) as f32)));
             }
