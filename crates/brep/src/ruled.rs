@@ -84,26 +84,33 @@ impl Ruled {
     pub fn nearest(&self, p: Point3) -> Vec2 {
         let (lo, hi) = self.domain();
         let mut best = (f64::INFINITY, Vec2::ZERO);
-        let mut consider = |u: f64, v: f64| {
+        let consider = |best: &mut (f64, Vec2), u: f64, v: f64| {
             let d = (self.point(u, v) - p).norm_sq();
             if d < best.0 {
-                best = (d, Vec2::new(u, v));
+                *best = (d, Vec2::new(u, v));
             }
         };
-        consider(self.low.nearest(p, lo, hi), 0.0);
-        consider(self.high.nearest(p, lo, hi), 1.0);
+        consider(&mut best, self.low.nearest(p, lo, hi), 0.0);
+        consider(&mut best, self.high.nearest(p, lo, hi), 1.0);
         let along = |u: f64| {
             let (a, b) = (self.low.point(u), self.high.point(u));
             let d = b - a;
             ((p - a).dot(d) / d.norm_sq()).clamp(0.0, 1.0)
         };
         for u in [lo, hi] {
-            consider(u, along(u));
+            consider(&mut best, u, along(u));
         }
-        for (a, b) in self.low.pieces().iter().zip(self.high.pieces()) {
+        // Between two pieces the surface stays in the box round both, so only the pieces whose box is nearer than the best
+        // found can hold a nearer point. The nearest boxes first.
+        let mut pieces: Vec<_> = self.low.pieces().iter().zip(self.high.pieces()).map(|(a, b)| (to_box(a, b, p), a, b)).collect();
+        pieces.sort_by(|x, y| x.0.total_cmp(&y.0));
+        for (gap, a, b) in pieces {
+            if gap > best.0 {
+                break;
+            }
             for s in stationary(a, b, p) {
                 let u = a.from + (a.to - a.from) * s;
-                consider(u, along(u));
+                consider(&mut best, u, along(u));
             }
         }
         best.1
@@ -134,14 +141,31 @@ impl Ruled {
     }
 }
 
+/// The square of the distance from `p` to the box round two pieces.
+fn to_box(a: &Bezier, b: &Bezier, p: Point3) -> f64 {
+    let ((a_low, a_high), (b_low, b_high)) = (a.bounds(), b.bounds());
+    let (low, high, p) = (a_low.to_array(), a_high.to_array(), p.to_array());
+    let (other_low, other_high) = (b_low.to_array(), b_high.to_array());
+    (0..3).map(|i| (low[i].min(other_low[i]) - p[i]).max(p[i] - high[i].max(other_high[i])).max(0.0).powi(2)).sum()
+}
+
 /// Where the squared distance from `p` to the whole line at `u` has an extremum: with `P = p − A` and `D = B − A`, both times
 /// their weights, it is `|P × D|² / |D|²` over the square of a weight.
 fn stationary(a: &Bezier, b: &Bezier, p: Point3) -> Vec<f64> {
     let ((a, wa), (b, wb)) = (a.homogeneous(), b.homogeneous());
-    let from: Poly3 = [0, 1, 2].map(|i| sum(&[(p.to_array()[i], wa), (-1.0, &a[i])]));
-    let across: Poly3 = [0, 1, 2].map(|i| sum(&[(1.0, &product(&b[i], wa)), (-1.0, &product(&a[i], wb))]));
+    let constant = |w: &[f64]| w.windows(2).all(|x| x[0] == x[1]);
+    let (from, across, scale): (Poly3, Poly3, _) = if constant(wa) && constant(wb) && wa.len() == wb.len() {
+        // Without weights, and of one degree (only then do the two add up), the polynomials are of half the degree.
+        let (x, y) = (wa[0], wb[0]);
+        let across = [0, 1, 2].map(|i| sum(&[(1.0 / y, &b[i]), (-1.0 / x, &a[i])]));
+        let scale = square(&across);
+        ([0, 1, 2].map(|i| a[i].iter().map(|c| p.to_array()[i] - c / x).collect()), across, scale)
+    } else {
+        let across = [0, 1, 2].map(|i| sum(&[(1.0, &product(&b[i], wa)), (-1.0, &product(&a[i], wb))]));
+        let scale = product(&square(&across), &product(wa, wa));
+        ([0, 1, 2].map(|i| sum(&[(p.to_array()[i], wa), (-1.0, &a[i])])), across, scale)
+    };
     let off = square(&cross(&from, &across));
-    let scale = product(&square(&across), &product(wa, wa));
     zeros(&sum(&[(1.0, &product(&derivative(&off), &scale)), (-1.0, &product(&off, &derivative(&scale)))]))
 }
 
@@ -166,4 +190,63 @@ pub fn winds_once(pairs: &[(NurbsCurve, NurbsCurve)], inside: (Vec2, Vec2)) -> b
             [turn(&ax, &ay, &ax, &ay, &aw), turn(&bx, &by, &bx, &by, &bw), mixed].iter().all(|c| crate::bernstein::is_positive(c))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_point_of_many_pieces_is_no_farther_than_any_sample() {
+        // Two turns of a screw, in many pieces, with and without weights.
+        let turn = |height: f64, radius: f64, heavy: f64| {
+            let points: Vec<Point3> = (0..25)
+                .map(|i| {
+                    let t = i as f64 * std::f64::consts::FRAC_PI_6;
+                    Vec3::new(radius * t.cos(), radius * t.sin(), height + 0.3 * t)
+                })
+                .collect();
+            let mut knots = vec![0.0; 4];
+            knots.extend((1..22).map(f64::from));
+            knots.extend([22.0; 4]);
+            let weights = (0..25).map(|i| if i % 3 == 1 { heavy } else { 1.0 }).collect();
+            NurbsCurve::new(3, knots, points, weights).unwrap()
+        };
+        for heavy in [1.0, 1.6] {
+            let surface = Ruled::new(&turn(0.0, 5.0, heavy), &turn(1.0, 3.0, heavy)).unwrap();
+            for p in [Vec3::new(4.0, 0.5, 1.0), Vec3::new(-1.0, -6.0, 3.0), Vec3::new(0.1, 0.0, 2.0), Vec3::new(9.0, 9.0, -4.0)] {
+                let uv = surface.nearest(p);
+                let found = surface.point(uv.x, uv.y).distance(p);
+                let mut sampled = f64::INFINITY;
+                for i in 0..=2200 {
+                    let u = 22.0 * f64::from(i) / 2200.0;
+                    for k in 0..=50 {
+                        sampled = sampled.min(surface.point(u, f64::from(k) / 50.0).distance(p));
+                    }
+                }
+                assert!(found <= sampled + 1.0e-9 && sampled - found < 0.05, "{heavy}, {p:?}: {found} and {sampled}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_nearest_point_between_curves_of_two_degrees_is_no_farther_than_any_sample() {
+        let low = NurbsCurve::new(1, vec![0.0, 0.0, 6.0, 6.0], vec![Vec3::ZERO, Vec3::new(12.0, 0.0, 0.0)], vec![1.0; 2]).unwrap();
+        let points = (0..9).map(|i| Vec3::new(1.5 * f64::from(i), 4.0 + 2.0 * f64::from(i % 2), 3.0 * f64::from(i % 3))).collect();
+        let knots = vec![0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 6.0, 6.0, 6.0];
+        let high = NurbsCurve::new(3, knots, points, vec![1.0; 9]).unwrap();
+        for surface in [Ruled::new(&low, &high).unwrap(), Ruled::new(&high, &low).unwrap()] {
+            for p in [Vec3::new(5.0, 2.0, 2.0), Vec3::new(3.0, 3.0, -1.0), Vec3::new(8.0, 1.0, 3.0), Vec3::new(6.0, 7.0, 0.5)] {
+                let uv = surface.nearest(p);
+                let found = surface.point(uv.x, uv.y).distance(p);
+                let mut sampled = f64::INFINITY;
+                for i in 0..=600 {
+                    for k in 0..=200 {
+                        sampled = sampled.min(surface.point(f64::from(i) / 100.0, f64::from(k) / 200.0).distance(p));
+                    }
+                }
+                assert!(found <= sampled + 1.0e-9 && sampled - found < 0.05, "{p:?}: {found} and {sampled}");
+            }
+        }
+    }
 }

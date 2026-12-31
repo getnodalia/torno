@@ -85,7 +85,7 @@ impl Bezier {
     }
 
     /// The box round the control points, which the piece does not leave (its weights are positive).
-    fn bounds(&self) -> (Vec3, Vec3) {
+    pub(crate) fn bounds(&self) -> (Vec3, Vec3) {
         let mut b = (Vec3::new(f64::MAX, f64::MAX, f64::MAX), Vec3::new(f64::MIN, f64::MIN, f64::MIN));
         for p in self.control() {
             b.0 = Vec3::new(b.0.x.min(p.x), b.0.y.min(p.y), b.0.z.min(p.z));
