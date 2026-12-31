@@ -513,7 +513,7 @@ fn check_form(command: &str, labels: &[&str]) {
             |ui| {
                 ui.set_width(264.0);
                 ui_kit::scope(ui, |ui| {
-                    ui_kit::header(ui, spec.icon, tr(spec.label), || {});
+                    ui_kit::header(ui, tr(spec.label), || {});
                     rows(&mut h.app, &h.ctx, &mut d, ui);
                     ui_kit::footer(ui, "OK", "Cancel", true, ui_kit::Footer::default());
                 });

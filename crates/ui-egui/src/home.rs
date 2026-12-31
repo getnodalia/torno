@@ -2061,14 +2061,16 @@ mod tests {
     }
 
     #[test]
-    fn file_view_new_tiles_choose_units_without_changing_preferences_or_other_tabs() {
-        for (id, units) in [("home:new_mm", "mm"), ("home:new_inches", "in")] {
+    fn the_cards_begin_in_the_chosen_units_without_changing_preferences_or_other_tabs() {
+        for (id, units) in [("home:units:mm", "mm"), ("home:units:in", "in"), ("home:units:ft", "ft")] {
             let mut h = crate::scenario::Harness::new();
             h.app.run("solid.box", serde_json::json!({"length":10,"width":12,"height":14})).unwrap();
             let original = h.app.session.doc.to_json();
             h.app.preferences.default_units = "ft".into();
             h.app.home.show(0);
             click_file(&mut h, id);
+            assert!(h.app.home.open, "the switch starts nothing");
+            click_file(&mut h, "home:part");
             assert!(!h.app.home.open);
             assert_eq!(h.app.session.doc.units, units);
             assert_eq!(h.app.preferences.default_units, "ft");
@@ -2079,9 +2081,54 @@ mod tests {
         }
     }
 
+    /// Each card opens the tab where its work is done; Manufacture takes the open design with it.
+    #[test]
+    fn the_cards_open_the_tab_of_their_work() {
+        for (id, tab) in
+            [("home:part", "MODEL"), ("home:assembly", "ASSEMBLE"), ("home:sheet_metal", "SHEET METAL"), ("home:manufacture", "MANUFACTURE")]
+        {
+            let mut h = crate::scenario::Harness::new();
+            h.app.home.show(0);
+            click_file(&mut h, id);
+            assert!(!h.app.home.open, "{id}");
+            assert_eq!(h.app.ui.tab, tab, "{id}");
+        }
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("solid.box", serde_json::json!({"length":10,"width":12,"height":14})).unwrap();
+        let original = h.app.session.doc.to_json();
+        h.app.home.show(0);
+        click_file(&mut h, "home:manufacture");
+        assert_eq!(h.app.docs.count(), 1, "the open design is what is made");
+        assert_eq!(h.app.session.doc.to_json(), original);
+    }
+
+    #[test]
+    fn the_greeting_follows_the_hour() {
+        let said = [0, 4, 5, 11, 12, 19, 20, 23].map(greeting);
+        let (night, morning, afternoon) = ("home.good_evening", "home.good_morning", "home.good_afternoon");
+        assert_eq!(said, [night, night, morning, morning, afternoon, afternoon, night, night]);
+    }
+
+    #[test]
+    fn recents_are_cards_or_rows_as_the_person_last_chose() {
+        let mut h = crate::scenario::Harness::new();
+        let design = h.dir.join("plate.tor");
+        h.app.run("file.save_as", serde_json::json!({"path":design})).unwrap();
+        h.app.home.show(0);
+        h.frames(3);
+        let card = crate::scenario::rect_of("home:recent:0").unwrap();
+        click_file(&mut h, "home:recent_list");
+        assert!(h.app.preferences.home_recent_rows);
+        let row = crate::scenario::rect_of("home:recent:0").unwrap();
+        assert!(row.height() < card.height() && row.width() > card.width(), "{card:?} {row:?}");
+        click_file(&mut h, "home:recent_grid");
+        assert!(!h.app.preferences.home_recent_rows);
+        assert_eq!(crate::scenario::rect_of("home:recent:0"), Some(card));
+    }
+
     #[test]
     fn file_view_open_and_import_cancel_preserve_the_current_design_and_history() {
-        for id in ["home:open_tile", "home:import"] {
+        for id in ["home:open", "home:import"] {
             let mut h = crate::scenario::Harness::new();
             h.app.run("solid.box", serde_json::json!({"length":10,"width":12,"height":14})).unwrap();
             let original = h.app.session.doc.to_json();
@@ -2183,7 +2230,7 @@ mod tests {
             h.app.home.show(0);
             h.frames(4);
             let page = crate::scenario::rect_of("home:page").unwrap();
-            let tile = crate::scenario::rect_of("home:new_mm").unwrap();
+            let tile = crate::scenario::rect_of("home:part").unwrap();
             assert!(page.contains_rect(tile), "{dark}: the new tile escapes the narrow page");
         }
     }
@@ -2195,8 +2242,8 @@ mod tests {
         h.app.home.show(0);
         h.frames(5);
         let page = crate::scenario::rect_of("home:page").unwrap();
-        let first = crate::scenario::rect_of("home:new_mm").unwrap();
-        for id in ["home:new_mm", "home:new_inches", "home:open_tile", "home:import"] {
+        let first = crate::scenario::rect_of("home:part").unwrap();
+        for id in ["home:part", "home:assembly", "home:sheet_metal", "home:manufacture", "home:import"] {
             let rect = crate::scenario::rect_of(id).unwrap();
             assert!((rect.top() - first.top()).abs() < 0.5, "{id}: action tiles must share a row");
             assert!(page.contains_rect(rect), "{id}: card is off screen");
@@ -2244,7 +2291,8 @@ mod tests {
         assert!(h.app.home.open);
         assert_eq!(h.app.docs.count(), 1);
         assert_eq!(h.app.session.doc.to_json(), original);
-        click_file(&mut h, "home:new_inches");
+        click_file(&mut h, "home:units:in");
+        click_file(&mut h, "home:part");
         assert_eq!(h.app.docs.count(), 2);
         assert_eq!(h.app.session.doc.units, "in");
     }
