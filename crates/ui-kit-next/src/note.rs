@@ -186,7 +186,8 @@ pub fn copy_cell(ui: &mut Ui, value: &str, name: &str, mono: bool, hint: &str) -
     let id = ui.make_persistent_id(("copy", name, value));
     let response = widget::hand(ui.interact(rect, id, Sense::click()));
     let enabled = response.enabled();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, name));
+    // The name says what the value is; the value alone is read back as shown.
+    response.widget_info(|| WidgetInfo { current_text_value: Some(value.to_owned()), ..WidgetInfo::labeled(Role::Button, enabled, name) });
     if ui.is_rect_visible(rect) {
         let radius = style::control_radius(&t);
         if response.hovered() || held(ui, &response) {
@@ -260,6 +261,10 @@ pub fn text_lines(ui: &mut Ui, id: &str, text: &str) {
                         let cut = galley.elided;
                         let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
                         ui.painter().galley(rect.min, galley, t.form_ink);
+                        // The line is only painted, so say what it reads.
+                        if !line.is_empty() {
+                            response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line));
+                        }
                         if cut {
                             response.on_backed_text(line.to_owned());
                         }
