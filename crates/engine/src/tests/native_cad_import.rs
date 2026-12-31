@@ -227,3 +227,40 @@ fn the_reader_option_chooses_the_step_route_or_the_records() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// Designs saved while FreeCAD and Rhino files were read through cadmpeg keep opening: one holds
+/// STEP text (the default then), the other B-rep records ("Import with cadmpeg"). Each holds a
+/// FreeCAD file with intermediate and hidden objects and a Rhino file with an object on a hidden
+/// layer; the values were recorded by the version that wrote them.
+#[test]
+fn designs_saved_through_cadmpeg_still_open() {
+    let cases = [
+        // The STEP text route numbered the bodies after the file.
+        ("native_cad_step_text.sc", false, ["scene", "scene (2)", "pair", "pair (2)"]),
+        ("native_cad_records.sc", true, ["scene", "scene (2)", "Seen", "Unseen"]),
+    ];
+    let volumes = [937.168147, 1000.0, 24.0, 1.0];
+    for (file, records_route, names) in cases {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures").join(file);
+        let mut s = Session::default();
+        run(&mut s, "doc.open", json!({"path": path.to_string_lossy()}));
+        assert!(s.model.results.iter().all(|r| r.error.is_none()), "{file}");
+        assert_eq!(body_names(&s), names, "{file}");
+        for (body, expected) in s.model.state().bodies.iter().zip(volumes) {
+            let got = crate::kernel::measure(&body.body).unwrap().volume;
+            assert!((got - expected).abs() < 1e-5, "{file} {}: {got} != {expected}", body.name);
+        }
+        assert_eq!(s.visibility.hidden_bodies.iter().collect::<Vec<_>>(), [names[3]], "{file}");
+        let imports: Vec<_> = s
+            .doc
+            .features
+            .iter()
+            .filter_map(|f| match &f.kind {
+                crate::doc::FeatureKind::Import { skip, records, .. } => Some((skip.clone(), records.is_some())),
+                _ => None,
+            })
+            .collect();
+        // The FreeCAD file's intermediate and hidden objects are skipped.
+        assert_eq!(imports, [(vec![2, 3, 4, 5, 6, 7, 8], records_route), (vec![], records_route)], "{file}");
+    }
+}
