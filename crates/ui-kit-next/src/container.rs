@@ -448,6 +448,11 @@ pub(crate) fn inset_line(painter: &Painter, rect: Rect, radius: CornerRadius, ou
     }
 }
 
+/// What the frame of a [`floating`] popup adds around its contents.
+pub(crate) fn floating_margin(ui: &Ui) -> egui::epaint::MarginF32 {
+    Frame::popup(ui.style()).total_margin()
+}
+
 /// A framed popup at `at`, above everything, that does not take the keyboard. Returns what `add`
 /// returned and where the popup is.
 pub(crate) fn floating<R>(ctx: &Context, id: Id, at: Pos2, add: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {

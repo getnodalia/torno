@@ -65,7 +65,7 @@ pub fn wide_cell_editor(ui: &mut Ui, id: Id, value: &mut String, hint: &str, inv
         let mut out = None;
         let clip = ui.clip_rect();
         // The text, not the box around it, starts where the cell does.
-        let edge = egui::Frame::popup(ui.style()).total_margin();
+        let edge = crate::container::floating_margin(ui);
         let at = pos2(start.x.max(clip.left()) - edge.left, start.y - edge.top);
         let held = ui.memory(|m| m.has_focus(id));
         value_hosts::float_box(ui.ctx(), id.with("wide"), at, |ui| {
