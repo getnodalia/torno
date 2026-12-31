@@ -266,7 +266,19 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             };
             let out = ui
                 .scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
-                    eng::title_bar_with(ui, &look, &bar, |ui, rect| ui.interact(rect, ui.scope_id().with("title_empty"), Sense::hover()))
+                    let empty = |ui: &mut egui::Ui, rect| ui.interact(rect, ui.scope_id().with("title_empty"), Sense::hover());
+                    // Left of the menu: the assistant, then the document browser's toggle.
+                    eng::title_bar_trailing(ui, &look, &bar, empty, |ui| {
+                        let slot = vec2(32.0, 32.0);
+                        if crate::agent_chat::app_bar_button_shown(app) {
+                            let (_, at) = ui.allocate_space(slot);
+                            assistant_button(app, ui, at);
+                        }
+                        if crate::library::title_toggle_shown(app) {
+                            let (_, at) = ui.allocate_space(slot);
+                            crate::library::title_toggle(app, ui, at);
+                        }
+                    })
                 })
                 .inner;
             publish_title_targets(&out.targets);
@@ -274,15 +286,6 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             if let Some(search) = out.targets.iter().find(|(a, _)| *a == TitleAction::Search).map(|(_, r)| *r) {
                 // The palette opens from the bar's field.
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_ribbon_search"), search));
-                // The assistant button sits left of the search field.
-                let mut left = search.left() - 6.0;
-                if crate::agent_chat::app_bar_button_shown(app) {
-                    assistant_button(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
-                    left -= 36.0;
-                }
-                // The document browser's toggle sits beside the assistant.
-                crate::library::title_toggle(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
-                left -= 36.0;
                 // An organization's policy says so in what the tabs leave free, never over them.
                 let tabs_end = out
                     .targets
@@ -290,7 +293,7 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                     .filter(|(a, t)| *a != TitleAction::Search && t.right() <= search.left())
                     .map(|(_, t)| t.right())
                     .fold(content.left(), f32::max);
-                let free = Rect::from_x_y_ranges((tabs_end + 8.0)..=(left - 4.0), r.y_range());
+                let free = Rect::from_x_y_ranges((tabs_end + 8.0)..=(search.left() - 4.0), r.y_range());
                 if free.is_positive() {
                     crate::policy::badge(app, ui, free, true);
                 }

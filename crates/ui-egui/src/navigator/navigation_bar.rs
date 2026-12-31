@@ -14,7 +14,7 @@ pub const MAX_SLOTS: usize = 16;
 /// Maximum number of separator slots allowed in a navigation bar.
 pub const MAX_SEPARATORS: usize = 4;
 /// Current persisted layout schema version.
-pub const LAYOUT: u8 = 2;
+pub const LAYOUT: u8 = 3;
 
 const MAX_OPTION_KEY_LEN: usize = 128;
 
@@ -74,11 +74,11 @@ pub fn find(id: &str) -> Option<&'static Slot> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Position {
+    #[default]
     #[serde(alias = "bottom")]
     Centre,
     #[serde(alias = "bottom_left")]
     Left,
-    #[default]
     #[serde(alias = "bottom_right")]
     Right,
 }
@@ -136,18 +136,24 @@ impl Default for NavigationBar {
     }
 }
 
-/// Migrates pre-versioned persisted navigation bar JSON objects to the current edge default.
+/// Moves a stored bar that lies where an older version put it by default to today's default,
+/// the row at the bottom centre. A place someone chose stays.
 pub fn update_stored(saved: &mut Value) {
     let Some(map) = saved.as_object_mut() else {
         return;
     };
-    if map.contains_key("layout") {
-        return;
-    }
-    let bottom_edge = map.get("edge").and_then(Value::as_str) == Some("bottom");
-    let left_pos = matches!(map.get("position").and_then(Value::as_str), Some("left" | "bottom_left"));
-    if bottom_edge && !left_pos {
+    let edge = map.get("edge").and_then(Value::as_str);
+    let position = map.get("position").and_then(Value::as_str);
+    let untouched = match map.get("layout").and_then(Value::as_u64) {
+        // Before layouts had a number the bar lay along the bottom, away from the left corner.
+        None => edge == Some("bottom") && !matches!(position, Some("left" | "bottom_left")),
+        // Layout 2 was a column at the right.
+        Some(2) => matches!(edge, None | Some("right")) && matches!(position, None | Some("right" | "bottom_right")),
+        Some(_) => false,
+    };
+    if untouched {
         map.remove("edge");
+        map.remove("position");
     }
 }
 

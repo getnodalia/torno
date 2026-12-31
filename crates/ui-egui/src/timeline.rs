@@ -1225,7 +1225,8 @@ fn timeline_strip(app: &mut SolveApp, ui: &mut egui::Ui, floating: bool, x: f32)
     bar.marker = marker_view;
     bar.steps = shown;
     // The features scroll horizontally in the space right of the playback controls.
-    let strip_rect = Rect::from_min_max(pos2(x, r.top()), r.right_bottom());
+    let end = crate::status_bar::inline(app, ui, r).max(x + t.space_24);
+    let strip_rect = Rect::from_min_max(pos2(x, r.top()), pos2(end, r.bottom()));
     let rows = BarRows::cached(app, ui);
     let out = {
         let mut steps = BarSteps { app: &mut *app, history: &history, strip: &strip, rows: &rows, reveal, marker_view };

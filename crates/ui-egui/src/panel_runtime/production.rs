@@ -33,6 +33,7 @@ enum Product {
     Bom,
     DrawingSheets,
     DrawingInspector,
+    Parameters,
 }
 impl Product {
     const ALL: &[Self] = &[
@@ -47,6 +48,7 @@ impl Product {
         Self::Bom,
         Self::DrawingSheets,
         Self::DrawingInspector,
+        Self::Parameters,
     ];
     const NEW_RENDER: [Self; 3] = [Self::RenderLibrary, Self::RenderInspector, Self::RenderShots];
 
@@ -68,6 +70,7 @@ impl Product {
             Self::Bom => 8,
             Self::DrawingSheets => 9,
             Self::DrawingInspector => 10,
+            Self::Parameters => 11,
         }
     }
     fn visible(self, app: &crate::SolveApp) -> bool {
@@ -83,6 +86,7 @@ impl Product {
             Self::Bom => crate::bom_panel::available(app),
             Self::DrawingSheets => crate::drawing_workspace::sheets_visible(app),
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
+            Self::Parameters => app.preferences.parameters_panel,
         }
     }
     fn set_visible(self, app: &mut crate::SolveApp, open: bool) {
@@ -99,6 +103,7 @@ impl Product {
                 crate::drawing_workspace::close_panel(app);
             }
             Self::DrawingInspector => {}
+            Self::Parameters => app.preferences.parameters_panel = open,
             Self::Bom if !open => app.bom = None,
             Self::Bom | Self::SketchOptions => {}
         }
@@ -117,6 +122,7 @@ impl Product {
             Self::Bom => "bom",
             Self::DrawingSheets => "drawing-sheets",
             Self::DrawingInspector => "drawing-inspector",
+            Self::Parameters => "parameters",
         }
     }
     fn kind(self) -> &'static str {
@@ -132,6 +138,7 @@ impl Product {
             Self::Bom => "torno.bom",
             Self::DrawingSheets => "torno.drawing_sheets",
             Self::DrawingInspector => "torno.drawing_inspector",
+            Self::Parameters => "torno.parameters",
         }
     }
     fn title_key(self) -> &'static str {
@@ -147,6 +154,7 @@ impl Product {
             Self::Bom => crate::bom_panel::TITLE_KEY,
             Self::DrawingSheets => "ui.drawing_sheets.title",
             Self::DrawingInspector => "ui.drawing_sheets.settings",
+            Self::Parameters => "ui.parameters",
         }
     }
     fn icon(self) -> &'static str {
@@ -155,6 +163,7 @@ impl Product {
             Self::Bom => "bom",
             Self::DrawingSheets => "ws_drawing",
             Self::DrawingInspector => "settings",
+            Self::Parameters => "params",
             _ => "list",
         }
     }
@@ -177,6 +186,9 @@ impl Product {
                     && app.session.drawing("drawing.inspect").is_ok()
             }
             Self::DrawingInspector => crate::drawing_workspace::inspector_visible(app),
+            Self::Parameters => {
+                !render && !crate::render_ui::focused(app) && !crate::drawing_workspace::active(app) && crate::params_panel::available(app)
+            }
         }
     }
     fn default_zone(self, placement: &crate::prefs::Prefs) -> Zone {
@@ -195,7 +207,7 @@ impl Product {
     fn column_owner(self, stack_history: bool) -> Self {
         match self {
             Self::History if stack_history => Self::Browser,
-            Self::DrawingSheets => Self::Browser,
+            Self::DrawingSheets | Self::Parameters => Self::Browser,
             Self::RenderLibrary => Self::RenderBrowser,
             _ => self,
         }
@@ -223,6 +235,7 @@ impl Product {
             ],
             Self::RenderInspector => vec![("remove", "render.inspector_remove", "delete")],
             Self::DrawingSheets => vec![("add-sheet", "ui.drawing_sheets.add", "plus")],
+            Self::Parameters => vec![("add-parameter", "ui.parameters_add", "plus")],
             Self::Browser => vec![("magnifier", "ui.browser_search_hint", "search")],
             Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
         };
@@ -341,6 +354,13 @@ impl Product {
                     pressed: Some(crate::browser_search::bar_shown(app)),
                 }]
             }
+            Self::Parameters => vec![RuntimeAction {
+                id: ControlId("add-parameter".into()),
+                label: torno_ui_text::tr("ui.parameters_add").into(),
+                enabled: true,
+                disabled_reason: None,
+                pressed: None,
+            }],
             Self::RenderShots | Self::SketchOptions | Self::Bom | Self::DrawingInspector => Vec::new(),
         };
         presentation
@@ -608,6 +628,7 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
                 }
             }
             Product::Browser => crate::browser::magnifier(app),
+            Product::Parameters => crate::params_panel::add(app),
             Product::RenderShots | Product::SketchOptions | Product::Bom | Product::DrawingInspector => {}
         }
     }
@@ -777,7 +798,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         let id = InstanceId::new(product.id())?;
         let instance = layout.instance(&id).ok();
         if instance.is_none()
-            && (Product::NEW_RENDER.contains(&product) || matches!(product, Product::DrawingSheets | Product::DrawingInspector))
+            && (Product::NEW_RENDER.contains(&product) || matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Parameters))
             && visible
             && product.available(app)
             && adding.is_none()
@@ -786,7 +807,7 @@ pub(crate) fn sync_production_visibility(app: &mut crate::SolveApp) -> PanelResu
         {
             // Layouts saved before these registrations gain one panel at a time.
             // Reuse a compatible side column when possible.
-            let zone = if matches!(product, Product::DrawingSheets | Product::DrawingInspector) {
+            let zone = if matches!(product, Product::DrawingSheets | Product::DrawingInspector | Product::Parameters) {
                 product.default_zone(&app.preferences)
             } else {
                 product.default_zone(&crate::prefs::Prefs::default())
@@ -1050,7 +1071,7 @@ fn default_layout(app: &crate::SolveApp, placement: &crate::prefs::Prefs, worksp
         let spec = registry.get(&kind)?;
         let zone = product.default_zone(placement);
         let width = match product {
-            Product::Browser | Product::DrawingSheets => placement.browser_width,
+            Product::Browser | Product::DrawingSheets | Product::Parameters => placement.browser_width,
             Product::DrawingInspector => placement.drawing_panel_width,
             Product::History if stacked => placement.browser_width,
             Product::History => placement.timeline_left_width,
@@ -1453,7 +1474,7 @@ impl FramePanelContent for ProductionFrame<'_> {
     ) -> PanelResult<()> {
         if slot == ContentSlot::Title {
             // Only the Browser asks for the title's place (`set_header_content`): its search field.
-            if Product::from_instance(&context.instance)? == Product::Browser && crate::browser_search::bar_shown(self.app) {
+            if Product::from_instance(&context.instance)? == Product::Browser && crate::browser_search::header_shown(self.app) {
                 crate::browser_search::header_field(self.app, ui);
             }
             return Ok(());
@@ -1506,6 +1527,7 @@ impl FramePanelContent for ProductionFrame<'_> {
             Product::Browser => crate::browser::panel_contents(self.app, ui),
             Product::DrawingSheets => crate::drawing_workspace::sheets_section(self.app, ui),
             Product::DrawingInspector => crate::drawing_workspace::inspector_contents(self.app, ui),
+            Product::Parameters => crate::params_panel::contents(self.app, ui),
             Product::RenderBrowser => crate::browser::panel_contents(self.app, ui),
             Product::History if context.flow == Flow::Wide => crate::timeline::panel_inline(self.app, ui),
             Product::History => crate::timeline_left::panel_contents(self.app, ui),

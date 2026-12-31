@@ -509,21 +509,33 @@ fn navigation_board_drops_menu_value_text_before_folding_slots() {
     assert_eq!(folded.more.size(), vec2(30.0, 30.0));
 }
 
-/// Each saved place after a restart, by what was stored: a bar stored before the column existed
-/// that lies where it did by default takes the column, and a place chosen then or now stays.
+/// Each saved place after a restart, by what was stored: a bar still where an older version put
+/// it by default moves to the bottom centre, and a place chosen then or now stays.
 #[test]
-fn a_bar_at_the_old_default_becomes_a_column_once_and_a_chosen_place_stays() {
+fn a_bar_at_an_old_default_moves_to_the_bottom_centre_once_and_a_chosen_place_stays() {
     crate::navigation_slots::install();
     let load = |bar: serde_json::Value| crate::prefs::lenient(&json!({"navigation_bar": bar})).navigation_bar;
-    for position in ["centre", "right"] {
-        assert_eq!(load(json!({"edge": "bottom", "position": position})).edge, NavigationEdge::Right, "{position}: never chosen");
+    let home = (NavigationEdge::Bottom, Position::Centre);
+    for stored in [
+        json!({}),
+        json!({"edge": "bottom", "position": "centre"}),
+        json!({"edge": "bottom", "position": "right"}),
+        json!({"layout": 2, "edge": "right", "position": "right"}),
+    ] {
+        let bar = load(stored.clone());
+        assert_eq!((bar.edge, bar.position), home, "{stored}: never chosen");
     }
-    assert_eq!(load(json!({})).edge, NavigationEdge::Right);
-    let left = load(json!({"edge": "bottom", "position": "left"}));
-    assert_eq!((left.edge, left.position), (NavigationEdge::Bottom, Position::Left), "bottom left was chosen");
-    assert_eq!(load(json!({"edge": "top", "position": "centre"})).edge, NavigationEdge::Top, "the top was chosen");
+    for (stored, place) in [
+        (json!({"edge": "bottom", "position": "left"}), (NavigationEdge::Bottom, Position::Left)),
+        (json!({"edge": "top", "position": "centre"}), (NavigationEdge::Top, Position::Centre)),
+        (json!({"layout": 2, "edge": "left", "position": "right"}), (NavigationEdge::Left, Position::Right)),
+        (json!({"layout": 2, "edge": "bottom", "position": "right"}), (NavigationEdge::Bottom, Position::Right)),
+    ] {
+        let bar = load(stored.clone());
+        assert_eq!((bar.edge, bar.position), place, "{stored}: chosen");
+    }
     for edge in [NavigationEdge::Bottom, NavigationEdge::Top, NavigationEdge::Left, NavigationEdge::Right] {
-        let chosen = NavigationBar { edge, ..Default::default() };
+        let chosen = NavigationBar { edge, position: Position::Right, ..Default::default() };
         let stored = serde_json::to_value(&chosen).unwrap();
         assert!(validate(&stored).is_ok());
         assert_eq!(load(stored), chosen, "{edge:?}: chosen now");

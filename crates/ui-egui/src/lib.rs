@@ -248,6 +248,7 @@ pub(crate) mod open_meshing;
 pub mod operations;
 pub mod panel_runtime;
 pub mod params_dialog;
+mod params_panel;
 pub mod pencil;
 pub mod personal_sheet_rules;
 pub(crate) mod pick_index;
@@ -711,6 +712,8 @@ pub struct SolveApp {
     pub(crate) remembered_commands: Vec<dialogs::RememberedCommand>,
     /// The Change Parameters window, when open.
     pub params: Option<params_dialog::ParamsDialog>,
+    /// The Parameters panel under the Browser.
+    pub(crate) params_panel: params_panel::ParamsPanel,
     /// The Design Properties window, when open.
     pub design_properties: Option<design_properties::DesignProperties>,
     /// The Sketch report window (`sketch.inspect` from the ribbon), when open.
@@ -1083,6 +1086,7 @@ impl SolveApp {
             snaps: Default::default(),
             remembered_commands: Vec::new(),
             params: None,
+            params_panel: Default::default(),
             design_properties: None,
             sketch_report: None,
             cam_panel: None,

@@ -10,6 +10,9 @@
 //! layout. It is allocated before the viewport, so the view and everything anchored to its
 //! bottom (History, the navigation bar, toasts) sit above it, and it is one of the shell's
 //! covered rects.
+//!
+//! While it is off, the docked History ends with a shorter version ([`inline`]): what is selected
+//! and its size, the open sketch's state, the grid and the units (Preferences › Layout).
 
 use crate::ui_kit::BackingTooltipExt as _;
 use egui::{Color32, FontId, Rect, Sense, pos2, vec2};
@@ -134,16 +137,15 @@ fn paint(app: &mut SolveApp, ui: &mut egui::Ui, contents: &Contents) {
     let r = ui.max_rect();
     let painter = ui.painter().clone();
     painter.hline(r.x_range(), r.top() + 0.5, t.primary_border(t.border));
-    let font = FontId::proportional(t.font_body);
     let left = r.left() + t.space_8;
     let mut right = r.right() - t.space_6;
 
     // The units, then the mouse mapping: flat buttons that open their menus.
     let units = torno_ui_text::format("browser.units", &[("units", &contents.units)]);
-    let button = menu_button(app, ui, right, Target::Units, &contents.units, &units, torno_ui_text::tr("status.units_tip"));
+    let button = menu_button(app, ui, r, right, Target::Units, &contents.units, &units, torno_ui_text::tr("status.units_tip"));
     let navigation = torno_ui_text::format("status.navigation", &[("mapping", &contents.navigation)]);
     let tip = torno_ui_text::tr("status.navigation_tip");
-    let button = menu_button(app, ui, button.left() - t.space_4, Target::Navigation, &contents.navigation, &navigation, tip);
+    let button = menu_button(app, ui, r, button.left() - t.space_4, Target::Navigation, &contents.navigation, &navigation, tip);
     right = button.left() - t.space_6;
 
     // The sketch's state, after a dot in its colour; then what is being edited.
@@ -155,6 +157,15 @@ fn paint(app: &mut SolveApp, ui: &mut egui::Ui, contents: &Contents) {
     if let Some(editing) = &contents.editing {
         items.push(("status:editing", editing.clone(), t.text_dim, None));
     }
+    readings(ui, r, left, right, items);
+}
+
+/// Readings from `right` leftwards, a rule before each; those that would pass `left` are left
+/// out. Returns where the last one starts.
+fn readings(ui: &mut egui::Ui, r: Rect, left: f32, mut right: f32, items: Vec<(&str, String, Color32, Option<Color32>)>) -> f32 {
+    let t = Tokens::get();
+    let painter = ui.painter().clone();
+    let font = FontId::proportional(t.font_body);
     for (handle, text, colour, dot) in items {
         let galley = painter.layout_no_wrap(text.clone(), font.clone(), colour);
         let dot_width = if dot.is_some() { t.space_8 + t.space_6 } else { 0.0 };
@@ -164,7 +175,8 @@ fn paint(app: &mut SolveApp, ui: &mut egui::Ui, contents: &Contents) {
         if rule - t.space_6 - width < left {
             break;
         }
-        t.secondary_vline(&painter, rule, (r.top() + t.space_6)..=(r.bottom() - t.space_6), t.border);
+        let half = (HEIGHT / 2.0 - t.space_6).min(r.height() / 2.0);
+        t.secondary_vline(&painter, rule, (r.center().y - half)..=(r.center().y + half), t.border);
         let item = Rect::from_min_max(pos2(rule - t.space_6 - width, r.top()), pos2(rule - t.space_6, r.bottom()));
         if let Some(dot) = dot {
             painter.circle_filled(pos2(item.left() + t.space_4, item.center().y), t.space_3 + 0.5, dot);
@@ -174,14 +186,80 @@ fn paint(app: &mut SolveApp, ui: &mut egui::Ui, contents: &Contents) {
         crate::scenario::publish_target(handle, item);
         right = item.left();
     }
+    right
+}
+
+/// The narrowest History that has room for readings beside its features.
+const INLINE_MIN: f32 = 860.0;
+
+/// Whether the docked History ends with the readings, where it is wide enough.
+pub(crate) fn in_history(app: &SolveApp) -> bool {
+    app.preferences.history_status && !shown(app) && !app.embedded && app.ui.show_timeline
+}
+
+/// The readings at the right end of the History bar `r`. Returns where the features must end.
+pub(crate) fn inline(app: &mut SolveApp, ui: &mut egui::Ui, r: Rect) -> f32 {
+    if !in_history(app) || r.width() < INLINE_MIN {
+        return r.right();
+    }
+    let t = Tokens::get();
+    let contents = contents(app);
+    let units = torno_ui_text::format("browser.units", &[("units", &contents.units)]);
+    let row = Rect::from_center_size(r.center(), vec2(r.width(), HEIGHT));
+    let button = menu_button(app, ui, row, r.right() - t.space_8, Target::Units, &contents.units, &units, torno_ui_text::tr("status.units_tip"));
+    let grid = grid_button(app, ui, row, button.left() - t.space_4);
+    let mut items: Vec<(&str, String, Color32, Option<Color32>)> = Vec::new();
+    if let Some(state) = contents.sketch {
+        let colour = state.colour(&t);
+        items.push(("status:sketch", state.text(), colour, Some(colour)));
+    }
+    if let Some(text) = selected(app) {
+        items.push(("status:selection", text, t.text_dim, None));
+    }
+    // The features keep the greater part of the bar.
+    readings(ui, row, r.left() + r.width() * 0.5, grid.left() - t.space_4, items) - t.space_12
+}
+
+/// What is selected: its first sizes once they are measured, else how many things are.
+fn selected(app: &SolveApp) -> Option<String> {
+    let count = app.session.selection.len();
+    if count == 0 {
+        return None;
+    }
+    let sizes: Vec<String> = app.quick_measure.lines(app).into_iter().take(2).map(|(label, value)| format!("{label} {value}")).collect();
+    Some(if sizes.is_empty() { torno_ui_text::format("status.selected", &[("count", &count.to_string())]) } else { sizes.join("   ") })
+}
+
+/// The grid's step in the view now, a switch for the grid, its right edge at `right`.
+fn grid_button(app: &mut SolveApp, ui: &mut egui::Ui, r: Rect, right: f32) -> Rect {
+    let t = Tokens::get();
+    let on = app.ui.show_grid;
+    let step = crate::prefs::show_mm(app, torno_engine::view::grid_step(app.cam.half_height()).0, 0);
+    let text = torno_ui_text::format("status.grid", &[("step", &step)]);
+    let painter = ui.painter().clone();
+    let ink = if on { t.text } else { t.text_dim };
+    let galley = painter.layout_no_wrap(text.clone(), FontId::proportional(t.font_body), ink);
+    let button = Rect::from_min_max(pos2(right - galley.size().x - 2.0 * t.space_6, r.top() + t.space_3), pos2(right, r.bottom() - t.space_3));
+    let response = ui.interact(button, egui::Id::unique("sc_status_grid"), Sense::click());
+    if response.hovered() {
+        painter.rect_filled(button, t.control_radius, t.hover);
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    painter.galley(pos2(button.left() + t.space_6, button.center().y - galley.size().y / 2.0), galley, ink);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &text));
+    crate::scenario::publish_target("status:grid", button);
+    if response.backing_on_hover_text(torno_ui_text::tr("status.grid_tip")).clicked() {
+        app.ui.show_grid = !on;
+    }
+    button
 }
 
 /// A flat button with the kit's dropdown chevron, its right edge at `right`; a click opens (or
 /// closes) the `target` menu above the bar, its right edge on the button's.
-fn menu_button(app: &mut SolveApp, ui: &mut egui::Ui, right: f32, target: Target, text: &str, label: &str, tip: &str) -> Rect {
+#[expect(clippy::too_many_arguments)]
+fn menu_button(app: &mut SolveApp, ui: &mut egui::Ui, r: Rect, right: f32, target: Target, text: &str, label: &str, tip: &str) -> Rect {
     let handle = if target == Target::Units { "status:units" } else { "status:navigation" };
     let t = Tokens::get();
-    let r = ui.max_rect();
     let painter = ui.painter().clone();
     let galley = painter.layout_no_wrap(text.to_string(), FontId::proportional(t.font_body), t.text);
     let chevron = t.space_10;

@@ -418,6 +418,27 @@ pub(super) fn layout(app: &mut SolveApp, ui: &mut egui::Ui) {
             );
             layout_check(
                 ui,
+                app.tr("prefs.browser_search_bar"),
+                app.tr("prefs.browser_search_bar_note"),
+                &mut app.preferences.browser_search_bar,
+                "browser_search_bar",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.parameters_panel"),
+                app.tr("prefs.parameters_panel_note"),
+                &mut app.preferences.parameters_panel,
+                "parameters_panel",
+            );
+            layout_check(
+                ui,
+                app.tr("prefs.history_status"),
+                app.tr("prefs.history_status_note"),
+                &mut app.preferences.history_status,
+                "history_status",
+            );
+            layout_check(
+                ui,
                 app.tr("library.show"),
                 app.tr("library.show_help"),
                 &mut app.preferences.show_document_browser,

@@ -44,10 +44,10 @@ pub enum NavigationKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NavigationEdge {
+    #[default]
     Bottom,
     Top,
     Left,
-    #[default]
     Right,
 }
 

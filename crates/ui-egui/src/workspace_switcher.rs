@@ -3,7 +3,7 @@
 //! drawing, its name and a chevron under it, and the app's accent along the island's top edge
 //! (one line while the ribbon is folded, the stage bar's own look in a staged workspace).
 
-use crate::ui_kit::{BackingTooltipExt as _, ribbon_paint};
+use crate::ui_kit::{BackingTooltipExt as _, ribbon_paint, type_face::RichTextExt as _};
 use egui::{Color32, Rect, Sense, pos2, vec2};
 use nodalia_theme::Rgba;
 use nodalia_theme::engineering as eng;

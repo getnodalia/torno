@@ -375,12 +375,12 @@ pub const SECTIONS: &[Section] = &[
         promoted: 1,
         ids: &["sketch.create", "sketch.edit", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.point3d"],
     },
-    Section { tab: "MODEL", panel: "CREATE", promoted: 3, ids: &["solid.extrude", "solid.revolve", "solid.hole"] },
+    Section { tab: "MODEL", panel: "CREATE", promoted: 5, ids: &["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.hole"] },
     Section {
         tab: "MODEL",
         panel: "MODIFY",
-        promoted: 4,
-        ids: &["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "sheet.convert"],
+        promoted: 5,
+        ids: &["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "solid.combine", "sheet.convert"],
     },
     Section {
         tab: "MODEL",
@@ -388,14 +388,15 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.align", "solid.pattern.circular", "solid.pattern.path"],
     },
-    Section { tab: "MODEL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
     // Plane, Axis and Point work out the method from the picks; the methods follow in the menu.
     Section {
         tab: "MODEL",
         panel: "CONSTRUCT",
-        promoted: 3,
+        promoted: 2,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
+    Section { tab: "MODEL", panel: "MEASURE", promoted: 2, ids: &["inspect.measure", "inspect.section"] },
+    Section { tab: "MODEL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
     // Only while a linked design is edited in place, pinned at the right as FINISH SKETCH is.
     Section { tab: "MODEL", panel: "FINISH EDITING", promoted: 1, ids: &["component.finish_edit"] },
     // Sketches drive surfaces too: New Sketch leads the tab, as on MODEL and SHEET METAL.

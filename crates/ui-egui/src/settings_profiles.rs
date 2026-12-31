@@ -46,6 +46,7 @@ const MAX_ID: usize = 200;
 const PROFILE_KEYS: &[&str] = &[
     "browser_bodies_folders",
     "browser_eye_left",
+    "browser_search_bar",
     "center_arc_follows_cursor",
     "color_vision",
     "design_reopen_views",
@@ -64,6 +65,7 @@ const PROFILE_KEYS: &[&str] = &[
     "history_in_browser",
     "history_play_button",
     "history_sketches",
+    "history_status",
     "home_fit_size",
     "invert_navigator_arrows",
     "keep_hover_while_navigating",
@@ -92,6 +94,7 @@ const PROFILE_KEYS: &[&str] = &[
     "origin_plane_names",
     "pan_reverse_x",
     "pan_reverse_y",
+    "parameters_panel",
     "persistent_ribbon_pressed",
     "prefer_free_sketch_points",
     "project_options_dialog",

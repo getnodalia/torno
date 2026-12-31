@@ -1078,8 +1078,8 @@ preference_settings! {
     legacy {
         timeline_left: bool = false;
         timeline_left_width: f32 = 130.0;
-        // The history floats over the model as an island; off, it docks as a strip along the bottom.
-        history_island: bool = true;
+        // The history docks as a strip along the bottom; on, it floats over the model as an island.
+        history_island: bool = false;
         timeline_under_browser: bool = false;
         timeline_collapsed: bool = false;
         browser_share: f32 = DEFAULT_BROWSER_SHARE;
@@ -1568,6 +1568,13 @@ preference_settings! {
     /// Compact history: the browser lists each component's features in history order with the
     /// marker, and neither timeline is shown.
     history_in_browser: bool = false, PAGE_LAYOUT;
+    /// The Browser's search field stays above the tree; off, the header's magnifier opens it.
+    browser_search_bar: bool = true, PAGE_LAYOUT;
+    /// The design's own parameters and favourites in a panel under the Browser.
+    parameters_panel: bool = true, PAGE_LAYOUT;
+    /// What is selected, the grid and the units at the right end of the docked History, while
+    /// the status bar is off.
+    history_status: bool = true, PAGE_LAYOUT;
     /// Drawing sheet strip placement; independent of Design's feature history.
     drawing_sheet_dock: String = "top".into(), PAGE_LAYOUT;
     /// Drawing properties use the same left/right, resizable panel pattern as Assistant.

@@ -1,0 +1,110 @@
+{
+  "en": {
+    "prefs.browser_search_bar": "Browser search always shown",
+    "prefs.browser_search_bar_note": "The Browser's search field stays above the tree. Off, the magnifier in its header opens it.",
+    "prefs.history_status": "Readings beside the History",
+    "prefs.history_status_note": "The size of what is selected, the sketch's state, the grid and the units at the right end of the docked History, while the status bar is off.",
+    "prefs.parameters_panel": "Parameters panel",
+    "prefs.parameters_panel_note": "The design's own parameters and favourites, with their values, in a panel under the Browser.",
+    "status.grid": "Grid {step}",
+    "status.grid_tip": "The grid's step at this zoom. Click to show or hide the grid",
+    "status.selected": "{count} selected",
+    "ui.parameters_add": "Add a parameter"
+  },
+  "es": {
+    "prefs.browser_search_bar": "Búsqueda del Navegador siempre visible",
+    "prefs.browser_search_bar_note": "El campo de búsqueda del Navegador se queda sobre el árbol. Desactivado, lo abre la lupa de su cabecera.",
+    "prefs.history_status": "Lecturas junto al Historial",
+    "prefs.history_status_note": "La medida de lo seleccionado, el estado del boceto, la rejilla y las unidades en el extremo derecho del Historial acoplado, mientras la barra de estado esté desactivada.",
+    "prefs.parameters_panel": "Panel de parámetros",
+    "prefs.parameters_panel_note": "Los parámetros propios del diseño y los favoritos, con sus valores, en un panel bajo el Navegador.",
+    "status.grid": "Rejilla {step}",
+    "status.grid_tip": "El paso de la rejilla con este zoom. Haz clic para mostrar u ocultar la rejilla",
+    "status.selected": "{count} seleccionados",
+    "ui.parameters_add": "Añadir un parámetro"
+  },
+  "de": {
+    "prefs.browser_search_bar": "Browser-Suche immer anzeigen",
+    "prefs.browser_search_bar_note": "Das Suchfeld des Browsers bleibt über dem Baum. Ausgeschaltet öffnet es die Lupe in der Kopfzeile.",
+    "prefs.history_status": "Angaben neben dem Verlauf",
+    "prefs.history_status_note": "Größe der Auswahl, Zustand der Skizze, Raster und Einheiten am rechten Ende des angedockten Verlaufs, solange die Statusleiste aus ist.",
+    "prefs.parameters_panel": "Parameterfenster",
+    "prefs.parameters_panel_note": "Die eigenen Parameter der Konstruktion und die Favoriten mit ihren Werten in einem Fenster unter dem Browser.",
+    "status.grid": "Raster {step}",
+    "status.grid_tip": "Der Rasterabstand bei diesem Zoom. Klicken, um das Raster ein- oder auszublenden",
+    "status.selected": "{count} ausgewählt",
+    "ui.parameters_add": "Parameter hinzufügen"
+  },
+  "ja": {
+    "prefs.browser_search_bar": "ブラウザーの検索を常に表示",
+    "prefs.browser_search_bar_note": "ブラウザーの検索欄をツリーの上に常に表示します。オフの場合はヘッダーの虫眼鏡で開きます。",
+    "prefs.history_status": "履歴の横の表示",
+    "prefs.history_status_note": "ステータスバーがオフのとき、ドッキングした履歴の右端に選択対象の寸法、スケッチの状態、グリッド、単位を表示します。",
+    "prefs.parameters_panel": "パラメーターパネル",
+    "prefs.parameters_panel_note": "デザイン独自のパラメーターとお気に入りを、値とともにブラウザーの下のパネルに表示します。",
+    "status.grid": "グリッド {step}",
+    "status.grid_tip": "このズームでのグリッド間隔。クリックでグリッドの表示を切り替えます",
+    "status.selected": "{count} 個を選択",
+    "ui.parameters_add": "パラメーターを追加"
+  },
+  "zh": {
+    "prefs.browser_search_bar": "始终显示浏览器搜索",
+    "prefs.browser_search_bar_note": "浏览器的搜索框始终位于树的上方。关闭后，用标题栏中的放大镜打开。",
+    "prefs.history_status": "历史记录旁的读数",
+    "prefs.history_status_note": "状态栏关闭时，在停靠的历史记录右端显示所选对象的尺寸、草图状态、网格和单位。",
+    "prefs.parameters_panel": "参数面板",
+    "prefs.parameters_panel_note": "在浏览器下方的面板中显示设计自身的参数和收藏及其数值。",
+    "status.grid": "网格 {step}",
+    "status.grid_tip": "当前缩放下的网格间距。点击可显示或隐藏网格",
+    "status.selected": "已选择 {count} 个",
+    "ui.parameters_add": "添加参数"
+  },
+  "ko": {
+    "prefs.browser_search_bar": "브라우저 검색 항상 표시",
+    "prefs.browser_search_bar_note": "브라우저의 검색란이 트리 위에 항상 표시됩니다. 끄면 머리글의 돋보기로 엽니다.",
+    "prefs.history_status": "이력 옆 정보",
+    "prefs.history_status_note": "상태 표시줄이 꺼져 있을 때 고정된 이력의 오른쪽 끝에 선택 항목의 크기, 스케치 상태, 그리드, 단위를 표시합니다.",
+    "prefs.parameters_panel": "매개변수 패널",
+    "prefs.parameters_panel_note": "디자인의 자체 매개변수와 즐겨찾기를 값과 함께 브라우저 아래 패널에 표시합니다.",
+    "status.grid": "그리드 {step}",
+    "status.grid_tip": "이 배율에서의 그리드 간격입니다. 클릭하면 그리드를 표시하거나 숨깁니다",
+    "status.selected": "{count}개 선택됨",
+    "ui.parameters_add": "매개변수 추가"
+  },
+  "vi": {
+    "prefs.browser_search_bar": "Luôn hiện ô tìm kiếm của trình duyệt",
+    "prefs.browser_search_bar_note": "Ô tìm kiếm của trình duyệt luôn nằm phía trên cây. Khi tắt, kính lúp ở tiêu đề sẽ mở ô này.",
+    "prefs.history_status": "Thông tin cạnh lịch sử",
+    "prefs.history_status_note": "Kích thước của phần đang chọn, trạng thái bản phác, lưới và đơn vị ở đầu bên phải của Lịch sử được gắn, khi thanh trạng thái tắt.",
+    "prefs.parameters_panel": "Bảng tham số",
+    "prefs.parameters_panel_note": "Các tham số riêng của thiết kế và mục yêu thích, kèm giá trị, trong một bảng dưới trình duyệt.",
+    "status.grid": "Lưới {step}",
+    "status.grid_tip": "Bước lưới ở mức thu phóng này. Bấm để hiện hoặc ẩn lưới",
+    "status.selected": "Đã chọn {count}",
+    "ui.parameters_add": "Thêm tham số"
+  },
+  "ar": {
+    "prefs.browser_search_bar": "إظهار بحث المستعرض دائمًا",
+    "prefs.browser_search_bar_note": "يبقى حقل بحث المستعرض فوق الشجرة. عند إيقافه، تفتحه العدسة في رأس اللوحة.",
+    "prefs.history_status": "قراءات بجانب السجل",
+    "prefs.history_status_note": "قياس العنصر المحدد وحالة الرسم والشبكة والوحدات في الطرف الأيمن من السجل المثبّت، عندما يكون شريط الحالة متوقفًا.",
+    "prefs.parameters_panel": "لوحة المعاملات",
+    "prefs.parameters_panel_note": "معاملات التصميم الخاصة والمفضلة، مع قيمها، في لوحة أسفل المستعرض.",
+    "status.grid": "الشبكة {step}",
+    "status.grid_tip": "خطوة الشبكة عند هذا التكبير. انقر لإظهار الشبكة أو إخفائها",
+    "status.selected": "تم تحديد {count}",
+    "ui.parameters_add": "إضافة معامل"
+  },
+  "he": {
+    "prefs.browser_search_bar": "חיפוש הדפדפן מוצג תמיד",
+    "prefs.browser_search_bar_note": "שדה החיפוש של הדפדפן נשאר מעל העץ. כשהאפשרות כבויה, זכוכית המגדלת בכותרת פותחת אותו.",
+    "prefs.history_status": "נתונים לצד ההיסטוריה",
+    "prefs.history_status_note": "מידת הבחירה, מצב הסקיצה, הרשת והיחידות בקצה הימני של ההיסטוריה המעוגנת, כאשר שורת המצב כבויה.",
+    "prefs.parameters_panel": "חלונית פרמטרים",
+    "prefs.parameters_panel_note": "הפרמטרים של העיצוב והמועדפים, עם ערכיהם, בחלונית מתחת לדפדפן.",
+    "status.grid": "רשת {step}",
+    "status.grid_tip": "מרווח הרשת בזום הזה. לחיצה מציגה או מסתירה את הרשת",
+    "status.selected": "{count} נבחרו",
+    "ui.parameters_add": "הוספת פרמטר"
+  }
+}
