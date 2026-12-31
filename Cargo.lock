@@ -3755,6 +3755,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodalia-fcstd"
+version = "0.8.0"
+dependencies = [
+ "nodalia-brep",
+ "quick-xml",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "nodalia-pline"
 version = "0.9.0"
 
