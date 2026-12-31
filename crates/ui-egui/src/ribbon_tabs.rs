@@ -12,7 +12,7 @@ use nodalia_theme::engineering as eng;
 use torno_theme::{TabAccent, Tokens};
 
 /// The row's height.
-pub const HEIGHT: f32 = 30.0;
+pub const HEIGHT: f32 = 32.0;
 /// The room around the row's content, so the search field and the first tab share their edges.
 const INSET: f32 = 1.0;
 

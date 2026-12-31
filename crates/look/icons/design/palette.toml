@@ -10,44 +10,44 @@
 
 [roles.ink]        # outlines and details drawn over a face
 source = "#34465b"
-light = "#2c3040"
-dark  = "#15171e"
+light = "#39435a"
+dark  = "#0f1116"
 [roles.line]       # line art that sits directly on the UI background (SVG: currentColor)
 source = "#34465b"
-light = "#444a5c"
+light = "#3a445b"
 dark  = "#dfe2ea"
 [roles.passive-1]  # passive geometry, lightest face
 source = "#e2e8ef"
-light = "#e4e6eb"
-dark  = "#a3a8b9"
+light = "#eceff4"
+dark  = "#dfe4ee"
 [roles.passive-2]
 source = "#b8c3cf"
-light = "#b4b8c6"
-dark  = "#7d8397"
+light = "#c3cad7"
+dark  = "#a9b3c6"
 [roles.passive-3]  # darkest passive face
 source = "#8e9faf"
-light = "#8a90a3"
-dark  = "#5a6073"
+light = "#99a4b8"
+dark  = "#76819a"
 [roles.gap]        # erases earlier artwork to transparency; light/dark retained for legacy schema only
 source = "#ffffff"
 light = "#ffffff"
 dark  = "#1e2530"
 [roles.guide]      # construction and guide dots
 source = "#6f879c"
-light = "#7d8397"
-dark  = "#8a90a3"
+light = "#2768c9"
+dark  = "#7db0ff"
 [roles.active-1]   # changed or result geometry, palest face
 source = "#b9ddf8"
-light = "#eedc9c"
-dark  = "#e3c86d"
+light = "#f6e09a"
+dark  = "#ffe9a3"
 [roles.active-2]
 source = "#328bd3"
-light = "#c2a845"
-dark  = "#d2b137"
+light = "#dcb233"
+dark  = "#e9c14a"
 [roles.active-3]   # strongest blue: strokes and accents
 source = "#236ead"
-light = "#8b7319"
-dark  = "#b4962c"
+light = "#a98312"
+dark  = "#b48c1c"
 
 # Simultaneous component colours for inspection icons; existing workspace ramps stay unchanged.
 

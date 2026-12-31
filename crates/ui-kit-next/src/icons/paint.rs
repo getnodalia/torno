@@ -57,6 +57,33 @@ fn paint_design(p: &Painter, r: Rect, name: &str, ink: Color32, mirror: Mirror) 
     nodalia_theme::icons::paint(p, square, icon, nodalia_theme::icons::Style::regular(ink))
 }
 
+/// A workspace's own drawing: Nodalia Design's unboxed module pieces, one of them in the accent.
+fn module_name(name: &str) -> Option<&str> {
+    Some(match name {
+        "ws_design" => "module-model",
+        "ws_render" => "module-render",
+        "ws_animate" => "module-animate",
+        "ws_drawing" => "module-drawing",
+        _ => name.strip_prefix("ndl:").filter(|n| n.starts_with("module-"))?,
+    })
+}
+
+/// Paints `name` as a workspace drawing, if it is one: in colour, or in `one_ink` alone.
+fn paint_module(p: &Painter, r: Rect, name: &str, dark: bool, one_ink: Option<Color32>, opacity: f32) -> bool {
+    use nodalia_theme::icons::suite;
+    let Some(drawing) = module_name(name).and_then(suite::get) else { return false };
+    let side = r.width().min(r.height());
+    let square = Rect::from_center_size(r.center(), vec2(side, side));
+    let mut faded = p.clone();
+    faded.multiply_opacity(opacity);
+    let (ink, accent) = one_ink.map_or_else(
+        || (design_ink(dark), if dark { Color32::from_rgb(0xe3, 0xbe, 0x4b) } else { Color32::from_rgb(0xa9, 0x83, 0x12) }),
+        |ink| (ink, ink),
+    );
+    suite::paint_color_drawing(&faded, square, drawing, ink, accent);
+    true
+}
+
 fn design_ink(dark: bool) -> Color32 {
     let palette = if dark { &nodalia_theme::DARK } else { &nodalia_theme::LIGHT };
     torno_theme::ndl::c(palette.text_primary)
@@ -177,7 +204,7 @@ pub fn paint_icon(p: &Painter, r: Rect, name: &str, opacity: f32) {
 pub fn paint_on(p: &Painter, r: Rect, name: &str, dark: Option<bool>, opacity: f32) {
     let dark = dark.unwrap_or_else(|| dark_mode(p));
     let opacity = fade(opacity);
-    if paint_design(p, r, name, design_ink(dark).gamma_multiply(opacity), Mirror::default()) {
+    if paint_module(p, r, name, dark, None, opacity) || paint_design(p, r, name, design_ink(dark).gamma_multiply(opacity), Mirror::default()) {
         return;
     }
     let set = installed();
@@ -203,7 +230,7 @@ pub fn paint_app_bar(p: &Painter, r: Rect, name: &str, opacity: f32) {
 }
 
 fn paint_silhouette(p: &Painter, r: Rect, name: &str, ink: Color32, mirror: Mirror) {
-    if paint_design(p, r, name, ink, mirror) {
+    if paint_module(p, r, name, dark_mode(p), Some(ink), 1.0) || paint_design(p, r, name, ink, mirror) {
         return;
     }
     let set = installed();
@@ -229,7 +256,7 @@ pub fn paint_ink_mirrored(p: &Painter, r: Rect, name: &str, ink: Color32) {
 pub fn paint_accented(p: &Painter, r: Rect, name: &str, accent: Option<&str>, opacity: f32) {
     let dark = dark_mode(p);
     let opacity = fade(opacity);
-    if paint_design(p, r, name, design_ink(dark).gamma_multiply(opacity), Mirror::default()) {
+    if paint_module(p, r, name, dark, None, opacity) || paint_design(p, r, name, design_ink(dark).gamma_multiply(opacity), Mirror::default()) {
         return;
     }
     let set = installed();

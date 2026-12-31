@@ -104,12 +104,12 @@ fn docked_ribbon_geometry_and_search() {
             let workspace = rect_of("ribbon:workspace").unwrap();
             let search = rect_of("ribbon:search").unwrap();
             assert_eq!(ribbon.top(), toolbar::APP_BAR_HEIGHT);
-            assert_eq!(ribbon.height(), 117.0);
+            assert_eq!(ribbon.height(), 128.0);
             assert_eq!(ribbon.width(), width);
-            assert_eq!(workspace.width(), 88.0);
+            assert_eq!(workspace.width(), 124.0);
             assert_eq!(workspace.top(), ribbon.top());
             assert_eq!(workspace.bottom(), ribbon.bottom() - 1.0);
-            assert_eq!(toolbar::TAB_ROW_HEIGHT, 30.0);
+            assert_eq!(toolbar::TAB_ROW_HEIGHT, 32.0);
             // The search field is in the application bar, above the ribbon.
             let t = torno_theme::Tokens::get();
             assert_eq!(search.height(), t.control_height);

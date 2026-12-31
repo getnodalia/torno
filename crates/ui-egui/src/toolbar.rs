@@ -35,7 +35,7 @@ pub fn panels(tab: &str) -> Vec<&'static str> {
 
 pub use crate::ribbon_tabs::HEIGHT as TAB_ROW_HEIGHT;
 pub const RIBBON_HEIGHT: f32 = TAB_ROW_HEIGHT + GROUP_HEIGHT + 1.0;
-pub(crate) const WORKSPACE_WIDTH: f32 = 88.0;
+pub(crate) const WORKSPACE_WIDTH: f32 = 124.0;
 
 /// The same height drives shell reservations and ribbon painting in either layout.
 pub(crate) fn ribbon_height(labels: bool) -> f32 {
@@ -1534,7 +1534,7 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
             } else if drawing {
                 "ws_drawing"
             } else if manufacture {
-                "measure"
+                "ndl:module-manufacture"
             } else {
                 "ws_design"
             },

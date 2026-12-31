@@ -3735,7 +3735,7 @@ dependencies = [
 [[package]]
 name = "nodalia-arco"
 version = "1.320.0"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=9b0cbafc101ee15a931d1e24282c58ba44459e0b#9b0cbafc101ee15a931d1e24282c58ba44459e0b"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=d78458976e908078d7d53a132dfadc6ffced3702#d78458976e908078d7d53a132dfadc6ffced3702"
 
 [[package]]
 name = "nodalia-brep"
@@ -3817,7 +3817,7 @@ dependencies = [
 [[package]]
 name = "nodalia-theme"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=9b0cbafc101ee15a931d1e24282c58ba44459e0b#9b0cbafc101ee15a931d1e24282c58ba44459e0b"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=d78458976e908078d7d53a132dfadc6ffced3702#d78458976e908078d7d53a132dfadc6ffced3702"
 dependencies = [
  "egui",
  "nodalia-arco",
