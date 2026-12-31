@@ -18,7 +18,6 @@ fn sort<A>(rail: Vec<RailItem<'_, A>>) -> (Vec<RailItem<'_, A>>, usize) {
             RailItem::Entry(entry) => entry.enabled,
             // Nothing is told apart by a rule at an end, or by two.
             RailItem::Separator => !matches!(lines.last(), None | Some(RailItem::Separator)),
-            RailItem::Heading(_) | RailItem::App(_) => true,
         };
         if kept {
             lines.push(item);
@@ -31,8 +30,6 @@ fn sort<A>(rail: Vec<RailItem<'_, A>>) -> (Vec<RailItem<'_, A>>, usize) {
 fn face<'a, A>(item: &'a RailItem<'_, A>) -> home::Nav<'a> {
     match item {
         RailItem::Entry(entry) => home::Nav::Item { id: &entry.id, label: &entry.label, icon: entry.icon, count: "" },
-        RailItem::Heading(words) => home::Nav::Heading(words),
-        RailItem::App(app) => home::Nav::App { id: &app.id, name: &app.name, icon: app.icon },
         RailItem::Separator => home::Nav::Rule,
     }
 }
@@ -41,7 +38,6 @@ fn face<'a, A>(item: &'a RailItem<'_, A>) -> home::Nav<'a> {
 fn chosen<A>(lines: Vec<RailItem<'_, A>>, id: &str) -> Option<A> {
     lines.into_iter().find_map(|item| match item {
         RailItem::Entry(entry) if entry.id == id => Some(entry.chosen),
-        RailItem::App(app) if app.id == id => Some(app.chosen),
         _ => None,
     })
 }
@@ -79,6 +75,7 @@ pub(super) fn drop_down<A>(ui: &mut Ui, kit: &Kit<'_>, name: &str, back: Option<
     let back_text = back_label(back.as_ref());
     let back_id = format!("{}:back", kit.id);
     let primary = ndl::c(kit.look.palette.text_primary);
+    let accent = ndl::c(kit.look.palette.accent_default);
 
     let mut picked: Option<String> = None;
     let mut draw_item = |ui: &mut Ui, id: &str, label: &str, icon: Icon<'_>, shortcut: &str, current: bool| {
@@ -96,7 +93,7 @@ pub(super) fn drop_down<A>(ui: &mut Ui, kit: &Kit<'_>, name: &str, back: Option<
         let glyph = ndl_icons::get(name);
         move |painter: &Painter, rect: Rect, opacity: f32| {
             if let Some(icon) = glyph {
-                ndl_icons::paint(painter, rect, icon, ndl_icons::Style::regular(primary.gamma_multiply(opacity)));
+                ndl_icons::suite::paint_tool(painter, rect, icon, primary.gamma_multiply(opacity), accent);
             }
         }
     };
@@ -113,8 +110,6 @@ pub(super) fn drop_down<A>(ui: &mut Ui, kit: &Kit<'_>, name: &str, back: Option<
                     RailItem::Entry(entry) => {
                         draw_item(ui, &entry.id, &entry.label, Icon::Paint(&outline(entry.icon)), &entry.shortcut, entry.selected);
                     }
-                    RailItem::App(app) => draw_item(ui, &app.id, &app.name, app.icon.map_or(Icon::Kit(""), Icon::Texture), "", false),
-                    RailItem::Heading(_) => {}
                     RailItem::Separator => Menu::separator(ui),
                 }
             }

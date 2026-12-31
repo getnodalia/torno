@@ -842,7 +842,7 @@ pub(crate) fn title_toggle_shown(app: &SolveApp) -> bool {
 /// The document browser's toggle in the title bar, in `rect`.
 pub(crate) fn title_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect) {
     let label = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
-    let response = crate::ui_kit::quiet_icon_button_at(ui, rect, "folder", label);
+    let response = crate::ui_kit::icon_button_colored(ui, rect.shrink(2.5), "folder", label, Some(torno_theme::Tokens::get().app_bar_text));
     crate::scenario::publish_handle("library:toggle", rect.center());
     crate::scenario::publish_rect("library:toggle", rect);
     if response.clicked() {

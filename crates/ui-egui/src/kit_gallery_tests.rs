@@ -280,8 +280,8 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
             ("danger", "extrude", "", "MODEL", Some("constraint"), 20),
             ("info", "extrude", "", "MODEL", None, 20),
             ("warning", "status_warning", "", "MODEL", Some("construction"), 20),
-            ("danger", "delete", "", "MODEL", Some("constraint"), 20),
-            ("danger_menu", "delete", "", "MODEL", Some("constraint"), 16),
+            ("danger", "delete_face", "", "MODEL", Some("constraint"), 20),
+            ("danger_menu", "delete_face", "", "MODEL", Some("constraint"), 16),
             ("info", "surface_extrude", "", "MODEL", None, 20),
         ];
         for (tab, ramp) in [
@@ -391,7 +391,7 @@ fn confirm_radial_and_history_rows_keep_multitone_artwork() {
                 crate::icon_svg::render(doc, look, side as u32)
             }
             .unwrap();
-            if icon == "delete" {
+            if icon == "delete_face" {
                 assert!(colours.len() >= 3, "{surface}, dark={dark}: preserve the lid, faces and outline colours");
                 let dominant = colours.iter().max_by_key(|colour| image.pixels.iter().filter(|pixel| *pixel == *colour).count()).unwrap();
                 assert!(

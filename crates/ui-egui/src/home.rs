@@ -97,7 +97,7 @@ pub struct HomeState {
     signed: HashMap<String, Option<torno_engine::io::ProvenanceSummary>>,
     /// The units the "New" cards start in, when chosen on the page: the preferred ones otherwise.
     units: Option<&'static str>,
-    /// The other apps of the suite and their files.
+    /// What the other apps of the suite opened last.
     #[cfg(not(target_arch = "wasm32"))]
     suite: suite::Suite,
     /// Bumped when a path's recent entry changes: an answer from an older presence/provenance
@@ -803,9 +803,6 @@ enum FileAction {
     Units(&'static str),
     /// Recent designs as rows (true) or as cards.
     RecentRows(bool),
-    /// The other app at this index of the suite's.
-    #[cfg(not(target_arch = "wasm32"))]
-    SuiteApp(usize),
     #[cfg(not(target_arch = "wasm32"))]
     SuiteFile(usize),
     Open,
@@ -917,7 +914,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             // The File view handles Escape above, after its own windows and questions.
             escape: false,
         }),
-        rail: rail(app, ui.ctx()),
+        rail: rail(app),
         title: match app.home.section {
             Section::Start => app.tr(greeting(local_hour())).into(),
             Section::Recovery => app.tr_label("Recover").into(),
@@ -965,8 +962,8 @@ fn open_design_name(language: &str, name: &str) -> String {
     torno_ui_text::Locale::for_language(language).given_name(name)
 }
 
-/// Torno's rail: Start, New, Open, Recover; the design's own entries; the suite's other apps; the app's.
-fn rail<'a>(app: &'a SolveApp, ctx: &egui::Context) -> Vec<start_page::RailItem<'a, FileAction>> {
+/// Torno's rail: Start, New, Open, Recover; the design's own entries; the app's.
+fn rail<'a>(app: &'a SolveApp) -> Vec<start_page::RailItem<'a, FileAction>> {
     let busy = app.file_picker_busy();
     let design = !crate::documents::active_is_blank(app);
     let primary = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
@@ -993,18 +990,6 @@ fn rail<'a>(app: &'a SolveApp, ctx: &egui::Context) -> Vec<start_page::RailItem<
     let mut rail = Vec::with_capacity(nav.len() + 2 + crate::links::LINKS.len() + 1);
     for (index, (id, icon, label, shortcut, section, enabled, chosen)) in nav.into_iter().enumerate() {
         if index == 4 || index == 8 {
-            #[cfg(not(target_arch = "wasm32"))]
-            if index == 8 && !app.home.suite.apps.is_empty() {
-                rail.push(start_page::RailItem::Heading(app.tr("home.engineering").into()));
-                for (index, (other, _)) in app.home.suite.apps.iter().enumerate() {
-                    rail.push(start_page::RailItem::App(start_page::RailApp {
-                        id: format!("home:app:{}", other.id).into(),
-                        name: other.name.into(),
-                        icon: suite::icon(ctx, *other, 19.0),
-                        chosen: FileAction::SuiteApp(index),
-                    }));
-                }
-            }
             rail.push(start_page::RailItem::Separator);
         }
         rail.push(start_page::RailItem::Entry(start_page::RailEntry {
@@ -1386,12 +1371,6 @@ fn dispatch(app: &mut SolveApp, ctx: &egui::Context, action: FileAction) {
         FileAction::Begin(what) => begin(app, what),
         FileAction::Units(units) => app.home.units = Some(units),
         FileAction::RecentRows(rows) => app.preferences.home_recent_rows = rows,
-        #[cfg(not(target_arch = "wasm32"))]
-        FileAction::SuiteApp(index) => {
-            if let Err(error) = app.home.suite.open(index) {
-                app.set_status(error, true);
-            }
-        }
         #[cfg(not(target_arch = "wasm32"))]
         FileAction::SuiteFile(index) => {
             if let Err(error) = app.home.suite.open_file(index) {

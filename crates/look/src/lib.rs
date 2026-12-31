@@ -7,19 +7,21 @@ pub mod fonts;
 pub mod glyphs;
 pub mod icons;
 pub mod pointer;
+mod settings;
 pub mod themes;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;
 
-/// Registers the process-wide static icon, glyph, and built-in theme tables with `torno-ui-kit`.
+/// Registers the process-wide static icon, glyph, built-in theme and settings name tables with `torno-ui-kit`.
 ///
 /// Safe to call more than once.
 pub fn install_tables() {
     icons::install();
     glyphs::install();
     themes::install();
+    settings::install();
 }
 
 /// Registers all static visual tables and installs Torno's Nodalia Arco fonts on `ctx`.

@@ -35,6 +35,7 @@ sketch_break = { master = "break" }
 sketch_cancel = { master = "close" }
 sketch_dxf = { master = "dxf" }
 sketch_move = { master = "move" }
+sketch_report = { master = "inspect" }
 sketch_scale = { master = "scale" }
 sketch_text = { master = "text" }
 surface_fair = { master = "spline_cv", accent = "surface" }

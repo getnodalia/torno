@@ -241,7 +241,7 @@ pub fn set_linetype(app: &mut SolveApp, kind: u8) {
 /// The palette's content width in `vp`; it gives way to the viewport on narrow views.
 /// The line types, in the order of the mode and of the selection flags: key, icon master and name.
 const LINE_TYPES: [(&str, &str, &str); 4] = [
-    ("normal", "normal", "Normal"),
+    ("normal", "line", "Normal"),
     ("construction", "construction", "Construction"),
     ("centerline", "centerline", "Centerline"),
     ("infinite", "infinite", "Infinite"),

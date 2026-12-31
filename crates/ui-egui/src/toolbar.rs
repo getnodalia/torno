@@ -3532,7 +3532,9 @@ mod dropdown_tests {
         for family in crate::sketch_families::FAMILIES {
             let first = torno_engine::find_command(family.commands[0]).unwrap();
             assert!(!first.icon.is_empty());
-            assert!(requested.iter().any(|icon| icon.name == first.icon && !icon.placeholder), "{} must paint {}", family.label, first.icon);
+            // Nodalia Design draws most of them: those never ask Torno's own set.
+            let drawn = crate::ui_kit::icons::is_design(first.icon) || requested.iter().any(|icon| icon.name == first.icon && !icon.placeholder);
+            assert!(drawn, "{} must paint {}", family.label, first.icon);
         }
     }
 

@@ -162,6 +162,32 @@ fn icon_colours(
     texture.into_iter().map(|[r, g, b, a]| [shade(r, tint.r()), shade(g, tint.g()), shade(b, tint.b()), a]).collect()
 }
 
+/// The solid colours of the lines Nodalia Design drew the step's or row's own icon with, `side`
+/// points square: the one nearest across to `at`, at its height.
+fn line_colours(shapes: &[egui::epaint::ClippedShape], at: Pos2, side: f32) -> std::collections::BTreeSet<[u8; 4]> {
+    let mut lines: Vec<(Rect, egui::Color32)> = Vec::new();
+    for clipped in shapes {
+        each(&clipped.shape, &mut |s| {
+            let colour = match s {
+                Shape::LineSegment { stroke, .. } => stroke.color,
+                Shape::Path(p) => match p.stroke.color {
+                    egui::epaint::ColorMode::Solid(colour) => colour,
+                    egui::epaint::ColorMode::UV(_) => return,
+                },
+                _ => return,
+            };
+            let bounds = s.visual_bounding_rect();
+            if colour.a() == 255 && bounds.width() <= side && (bounds.center().y - at.y).abs() <= side / 2.0 {
+                lines.push((bounds, colour));
+            }
+        });
+    }
+    let Some(nearest) = lines.iter().map(|(b, _)| b.center().x).min_by(|a, b| (a - at.x).abs().total_cmp(&(b - at.x).abs())) else {
+        panic!("no icon drawn at {at:?}")
+    };
+    lines.into_iter().filter(|(b, _)| (b.center().x - nearest).abs() <= side).map(|(_, c)| c.to_array()).collect()
+}
+
 /// The colour of the state's dot on the History step at `at`, whose icon is within `reach`
 /// points of its centre across.
 fn state_dot(shapes: &[egui::epaint::ClippedShape], at: Pos2, reach: f32) -> Option<egui::Color32> {
@@ -204,9 +230,9 @@ fn a_sketchs_state_shows_as_a_dot_in_both_histories_and_colours_its_icon_in_the_
     for (name, colour) in want {
         let chip = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap();
         assert_eq!(state_dot(&shapes, chip, 14.0), dot(name, colour), "{name}: History strip");
-        assert!(icon_colours(&shapes, &textures, chip, 19.0..=21.0).len() > 1, "{name}: its own artwork in the History strip");
+        assert!(line_colours(&shapes, chip, 20.0).len() > 1, "{name}: its own artwork in the History strip");
         let row = crate::scenario::handle_at(&format!("row:{name}")).unwrap();
-        assert_eq!(icon_colours(&shapes, &textures, row, 15.5..=16.5), vec![colour.to_array()], "{name}: browser");
+        assert_eq!(line_colours(&shapes, row, 16.0), [colour.to_array()].into(), "{name}: browser");
     }
     let extrude_free = icon_colours(&shapes, &textures, crate::scenario::handle_at("row:Origin").unwrap(), 15.5..=16.5);
     assert!(extrude_free.len() > 1, "other rows keep their artwork");
@@ -222,14 +248,14 @@ fn a_sketchs_state_shows_as_a_dot_in_both_histories_and_colours_its_icon_in_the_
     h.app.preferences.sketch_state_icons = false;
     h.app.run("view.history_layout", serde_json::json!({"dock":"bottom"})).unwrap();
     assert!(crate::sketch_state::SketchStates::of(&h.app).get(h.app.session.doc.find_feature("Guide").unwrap().id).is_none());
-    let (shapes, textures) = fresh_frame(&mut h);
+    let (shapes, _) = fresh_frame(&mut h);
     let (mut chips, mut rows) = (Vec::new(), Vec::new());
     for (name, _) in want {
         let chip = crate::scenario::handle_at(&format!("timeline:{name}")).unwrap();
         let row = crate::scenario::handle_at(&format!("row:{name}")).unwrap();
         assert_eq!(state_dot(&shapes, chip, 14.0), None, "no dot with the preference off");
-        chips.push(icon_colours(&shapes, &textures, chip, 19.0..=21.0));
-        rows.push(icon_colours(&shapes, &textures, row, 15.5..=16.5));
+        chips.push(line_colours(&shapes, chip, 20.0));
+        rows.push(line_colours(&shapes, row, 16.0));
     }
     for icons in [chips, rows] {
         assert!(icons.iter().all(|colours| colours.len() > 1), "the sketch artwork, not one ink: {icons:?}");

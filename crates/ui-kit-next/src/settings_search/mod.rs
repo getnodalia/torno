@@ -9,7 +9,7 @@ pub use keys::{
     NavHit, Reveal, follow, force_scroll, key_sink, nav, note_key_sink, remember, remember_matched, reveal_for, set_cursor, set_force_scroll,
     set_key_sink_prev, set_reveal, shift_key_sink, store_nav,
 };
-pub use words::matches_text;
+pub use words::{matches_text, set_former_names};
 
 use std::collections::HashMap;
 use std::hash::Hash;

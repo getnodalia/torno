@@ -46,18 +46,7 @@ pub struct Back<'a, A> {
 /// One line of the start page's navigation rail. What follows the last separator sits at its foot.
 pub enum RailItem<'a, A> {
     Entry(RailEntry<'a, A>),
-    /// The name of the rows after it.
-    Heading(Label<'a>),
-    App(RailApp<'a, A>),
     Separator,
-}
-
-/// Another app that can be opened from the rail, with its own icon.
-pub struct RailApp<'a, A> {
-    pub id: Label<'a>,
-    pub name: Label<'a>,
-    pub icon: Option<TextureId>,
-    pub chosen: A,
 }
 
 /// Interactive section button inside the navigation rail or narrow dropdown.
@@ -451,14 +440,7 @@ mod tests {
                 chosen: "back".to_owned(),
                 escape: true,
             }),
-            rail: vec![
-                entry("p:start", true),
-                entry("p:save", false),
-                RailItem::Heading("Suite".into()),
-                RailItem::App(RailApp { id: "p:app:abaco".into(), name: "Ábaco".into(), icon: None, chosen: "abaco".to_owned() }),
-                RailItem::Separator,
-                entry("p:about", true),
-            ],
+            rail: vec![entry("p:start", true), entry("p:save", false), RailItem::Separator, entry("p:about", true)],
             title: "Start".into(),
             hint: "".into(),
             error: None,
@@ -543,7 +525,6 @@ mod tests {
             ("p:recent:1", "recent 1"),
             ("p:sample:4", "sample 4"),
             ("p:file:0", "file 0"),
-            ("p:app:abaco", "abaco"),
             ("p:unit:in", "p:unit:in"),
             ("p:recents:rows", "p:recents:rows"),
             ("p:recovery:recover", "recover"),

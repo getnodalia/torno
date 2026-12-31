@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The other Engineering apps on Home: the installed ones in the rail, and the files they opened
-//! last. What each app opened is a list on this computer that the apps share (`nodalia-suite`).
+//! What the other Engineering apps installed here opened last, for Home. What each app opened is a list on this computer that the apps share (`nodalia-suite`).
 //! The disk is read on a thread, once each time Home opens.
 
 use std::path::{Path, PathBuf};
@@ -79,12 +78,6 @@ impl Found {
     /// The app `file` belongs to.
     pub fn app_of(&self, file: &File) -> Option<App> {
         self.apps.get(file.app).map(|(app, _)| *app)
-    }
-
-    /// Opens the app at `index`, with nothing.
-    pub fn open(&self, index: usize) -> Result<(), String> {
-        let Some((app, at)) = self.apps.get(index) else { return Ok(()) };
-        app.open(at, None).map_err(|error| format!("{}: {error}", app.name))
     }
 
     /// Opens the file at `index` in its app.

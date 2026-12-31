@@ -178,6 +178,8 @@ fn dark_red_green(t: &mut Tokens) {
     t.preview_cut = alpha(ndl_colour!(Light, Buzon, accent_default), PREVIEW_ALPHA);
     t.form_success = ndl_colour!(Dark, Codigo, accent_hover);
     t.form_success_fill = ndl_colour!(Dark, Nodalia, accent_subtle);
+    // Darker, so a failed feature stays apart from the gold of a selected one.
+    t.timeline_item_error = mix(t.timeline_item_error, Color32::BLACK, 20);
 }
 
 fn dark_blue_yellow(t: &mut Tokens) {

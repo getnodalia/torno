@@ -867,6 +867,7 @@ fn each_mode_changes_only_its_table() {
         "sketch_locked",
         "sketch_point_free",
         "sketch_soft",
+        "timeline_item_error",
     ];
     const BLUE_YELLOW_LIGHT: &[&str] = &[
         "construction_plane",
