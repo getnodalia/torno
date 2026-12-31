@@ -167,8 +167,12 @@ impl Default for PanelFeatures {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SideHeightPolicy {
+    /// As tall as its content while it is alone in its column; panels sharing one divide it.
     #[default]
     Content,
+    /// As tall as its content, also beside others of this policy in the same column.
+    Fit,
+    /// The whole column.
     Fill,
 }
 

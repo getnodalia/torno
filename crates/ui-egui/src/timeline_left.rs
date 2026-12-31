@@ -1199,7 +1199,7 @@ fn feature_row_body(
         error: error.is_some(),
         warning: warning.is_some(),
         reference,
-        ink: sketch_state.and_then(|state| state.ink(&t)),
+        ink: sketch_state.and_then(|state| state.mark(&t)),
         accent: crate::workspace::tab_accent(&t, if dragged { "SKETCH" } else { &app.ui.tab }),
     }
     .paint(ui.painter(), chip, style);

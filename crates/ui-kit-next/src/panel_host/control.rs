@@ -20,6 +20,29 @@ pub struct HostChrome<'a> {
     pub title: bool,
     pub grip_only: bool,
     pub rtl: bool,
+    /// How much of a control that only moves or folds the panel shows: 0 leaves it out until the
+    /// pointer or the keyboard comes to the panel's header ([`panel_chrome_shown`]).
+    pub shown: f32,
+}
+
+fn hover_chrome_id() -> Id {
+    Id::unique("panel-chrome-on-hover")
+}
+
+/// Whether panel headers keep their grip, menu and fold controls for when the pointer is there.
+pub fn set_panel_chrome_on_hover(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|data| data.insert_temp(hover_chrome_id(), on));
+}
+
+fn panel_chrome_on_hover(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp(hover_chrome_id())).unwrap_or(false)
+}
+
+/// How much of the grip, menu and fold controls of the panel `id` shows now: all of them while
+/// `wanted` or while they are always kept, fading otherwise.
+pub fn panel_chrome_shown(ctx: &egui::Context, id: Id, wanted: bool) -> f32 {
+    let shown = wanted || !panel_chrome_on_hover(ctx);
+    ctx.animate_bool_with_time(id.with("panel_chrome"), shown, ctx.global_style().animation_time)
 }
 
 impl HostChrome<'_> {
@@ -83,7 +106,8 @@ pub fn panel_host_control_label_opacity(ui: &mut Ui, id: Id, bounds: Rect, chrom
 
     let clip = ui.clip_rect().intersect(bounds);
     let painter = ui.painter().with_clip_rect(clip);
-    let ink = chrome.ink();
+    let shown = if response.has_focus() || response.hovered() { 1.0 } else { chrome.shown };
+    let ink = if chrome.icon_only { chrome.ink().gamma_multiply(shown) } else { chrome.ink() };
 
     let inset = if chrome.icon_only { t.space_2 } else { t.space_4 };
     let ground = bounds.shrink(inset.min(bounds.size().min_elem().max(0.0) / 2.0));
@@ -129,12 +153,17 @@ pub fn panel_host_control_label_opacity(ui: &mut Ui, id: Id, bounds: Rect, chrom
             let grip_size = vec2(t.space_10, t.space_16 + t.space_2);
             let grip = if chrome.grip_only {
                 Rect::from_center_size(bounds.center(), grip_size.min(bounds.size()))
+            } else if panel_chrome_on_hover(ui.ctx()) {
+                // In the margin before the title, which stays put when the dots come and go.
+                let x = if chrome.rtl { bounds.right() - side / 2.0 } else { bounds.left() + side / 2.0 };
+                Rect::from_center_size(egui::pos2(x, bounds.center().y), grip_size.min(bounds.size()))
             } else {
                 let size = grip_size.min(remaining.size());
                 take_leading(&mut remaining, size, t.space_8, chrome.rtl)
             };
             let mut dots = ui.new_child(UiBuilder::new().max_rect(grip));
             dots.set_clip_rect(grip.intersect(ui.clip_rect()));
+            dots.set_opacity(shown);
             panel_grip(&mut dots);
         }
 
@@ -179,6 +208,21 @@ pub fn panel_collapse_menu_icon(painter: &Painter, rect: Rect, opacity: f32) {
 
 /// Renders an animated panel disclosure chevron that crossfades ink opacity without changing layout.
 pub fn panel_host_disclosure(ui: &mut Ui, id: Id, bounds: Rect, label: &str, enabled: bool, collapsed: bool, reduced: bool) -> Response {
+    panel_host_disclosure_shown(ui, id, bounds, label, enabled, collapsed, reduced, 1.0)
+}
+
+/// [`panel_host_disclosure`] with `shown` of its ink ([`HostChrome::shown`]).
+#[expect(clippy::too_many_arguments)]
+pub fn panel_host_disclosure_shown(
+    ui: &mut Ui,
+    id: Id,
+    bounds: Rect,
+    label: &str,
+    enabled: bool,
+    collapsed: bool,
+    reduced: bool,
+    shown: f32,
+) -> Response {
     let chrome = HostChrome {
         label,
         icon: None,
@@ -190,9 +234,11 @@ pub fn panel_host_disclosure(ui: &mut Ui, id: Id, bounds: Rect, label: &str, ena
         title: false,
         grip_only: false,
         rtl: false,
+        shown,
     };
     let ink = chrome.ink();
     let response = panel_host_control(ui, id, bounds, chrome);
+    let ink = if response.has_focus() || response.hovered() { ink } else { ink.gamma_multiply(shown) };
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_expanded(!collapsed));
 
     let time = torno_theme::panel_motion_duration(ui.ctx(), reduced);

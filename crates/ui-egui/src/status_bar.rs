@@ -230,11 +230,20 @@ fn selected(app: &SolveApp) -> Option<String> {
     Some(if sizes.is_empty() { torno_ui_text::format("status.selected", &[("count", &count.to_string())]) } else { sizes.join("   ") })
 }
 
+/// The grid's step in the view now, in the design's units and without idle zeros: `5 mm`.
+fn grid_step(app: &SolveApp) -> String {
+    let step = crate::prefs::show_mm(app, torno_engine::view::grid_step(app.cam.half_height()).0, 1);
+    match step.split_once(' ') {
+        Some((number, unit)) if number.contains('.') => format!("{} {unit}", number.trim_end_matches('0').trim_end_matches('.')),
+        _ => step,
+    }
+}
+
 /// The grid's step in the view now, a switch for the grid, its right edge at `right`.
 fn grid_button(app: &mut SolveApp, ui: &mut egui::Ui, r: Rect, right: f32) -> Rect {
     let t = Tokens::get();
     let on = app.ui.show_grid;
-    let step = crate::prefs::show_mm(app, torno_engine::view::grid_step(app.cam.half_height()).0, 0);
+    let step = grid_step(app);
     let text = torno_ui_text::format("status.grid", &[("step", &step)]);
     let painter = ui.painter().clone();
     let ink = if on { t.text } else { t.text_dim };

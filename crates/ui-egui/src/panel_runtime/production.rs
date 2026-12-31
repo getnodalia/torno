@@ -1045,7 +1045,11 @@ fn registry() -> PanelResult<PanelRegistry> {
                 closable: !sketch,
                 ..Default::default()
             },
-            side_height_policy: if assistant { SideHeightPolicy::Fill } else { SideHeightPolicy::Content },
+            side_height_policy: match product {
+                Product::Assistant => SideHeightPolicy::Fill,
+                Product::Browser | Product::Parameters => SideHeightPolicy::Fit,
+                _ => SideHeightPolicy::Content,
+            },
             fixed_bottom_height: (history || shots).then_some(bottom_height),
             header_actions: product.header_actions(),
             text_heavy: assistant || bom || sketch,
@@ -1283,7 +1287,7 @@ impl HostContentMetrics for ProductionMetrics {
         use std::hash::{Hash, Hasher};
         let mut hash = std::collections::hash_map::DefaultHasher::new();
         self.extent
-            .filter(|_| self.policy == SideHeightPolicy::Content)
+            .filter(|_| self.policy != SideHeightPolicy::Fill)
             .map(|extent| {
                 (
                     if extent.width_independent { 0 } else { extent.width.to_bits() },

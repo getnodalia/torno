@@ -104,7 +104,7 @@ fn label_width(ui: &egui::Ui, text: &str) -> f32 {
 fn look_for(accent: TabAccent) -> eng::Look {
     let mut palette = torno_theme::ndl::palette(torno_theme::is_dark());
     palette.accent_default = rgba(accent.color);
-    palette.accent_text = rgba(accent.ink);
+    palette.accent_text = palette.text_primary;
     eng::Look::new(palette)
 }
 

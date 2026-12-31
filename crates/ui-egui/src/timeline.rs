@@ -1384,7 +1384,7 @@ impl history_bar::Contents for BarSteps<'_> {
                 },
                 error: res.is_some_and(|r| r.error.is_some()),
                 warning: res.is_some_and(has_warning),
-                ink: sketch_state.and_then(|state| state.ink(&t)),
+                ink: sketch_state.and_then(|state| state.mark(&t)),
                 tip: &tip,
                 handle: self.rows.handles.get(at),
             });

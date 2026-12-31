@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 #[cfg(test)]
 use crate::bar_layout;
-use crate::ribbon::{self, BUTTON_MIN_WIDTH, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
+use crate::ribbon::{self, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
 use crate::{SolveApp, icons};
 use torno_theme::Tokens;
 
@@ -1249,7 +1249,8 @@ impl RibbonPanels {
                     let persistent = persistent_available(app, selected.id);
                     let size = if labels {
                         let label = family.map_or_else(|| crate::workspace::ribbon_button_label(c), crate::workspace::ribbon_family_label);
-                        ButtonSize { width: ribbon::button_width(painter, app.tr_label(label)), min_width: BUTTON_MIN_WIDTH }
+                        let label = app.tr_label(label);
+                        if family.is_some() { ribbon::labelled_split(painter, label) } else { ribbon::labelled(painter, label) }
                     } else {
                         let width = if family.is_some() { 50.0 } else { 40.0 };
                         ButtonSize { width, min_width: width }
@@ -1343,13 +1344,7 @@ impl RibbonPanels {
             tip: format!("{} ({})", app.tr("ui.plugins"), buttons.len()),
             sizes: buttons
                 .iter()
-                .map(|b| {
-                    if labels {
-                        ButtonSize { width: ribbon::button_width(painter, &b.label), min_width: BUTTON_MIN_WIDTH }
-                    } else {
-                        ButtonSize { width: 40.0, min_width: 40.0 }
-                    }
-                })
+                .map(|b| if labels { ribbon::labelled(painter, &b.label) } else { ButtonSize { width: 40.0, min_width: 40.0 } })
                 .collect(),
             buttons,
         });
@@ -4586,7 +4581,7 @@ mod ribbon_label_tests {
             for label in ["Rectangular", "Dimension", "Coincident", "Chamfer", "Revolve"] {
                 let width = ribbon::button_width(&painter, label);
                 assert_eq!(ribbon::button_lines(&painter, label, width - ribbon::BUTTON_LABEL_PADDING), vec![label]);
-                assert!((BUTTON_MIN_WIDTH..=ribbon::BUTTON_MAX_WIDTH).contains(&width));
+                assert!((ribbon::BUTTON_MIN_WIDTH..=ribbon::BUTTON_MAX_WIDTH).contains(&width));
             }
             let finish = torno_engine::find_command("sketch.finish").unwrap();
             let label = crate::workspace::ribbon_button_label(finish);

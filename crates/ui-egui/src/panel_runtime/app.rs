@@ -1210,6 +1210,7 @@ pub(crate) fn tick_app(app: &mut crate::SolveApp, ctx: &egui::Context) {
         }
     }
     crate::params_panel::refresh(app);
+    crate::ui_kit::set_panel_chrome_on_hover(ctx, app.preferences.panel_chrome_on_hover);
     if let Err(reason) = super::production::drain_production_actions(app)
         .and_then(|()| super::production::sync_production_visibility(app))
         .and_then(|()| super::production::refresh_production(app))

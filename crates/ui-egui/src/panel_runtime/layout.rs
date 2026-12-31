@@ -1115,7 +1115,7 @@ fn resolve_layout_source(
     // need their own row. Requests retain their original measurement keys.
     for measure in &mut env.content {
         let instance = &measure.request.instance;
-        if measure.policy == SideHeightPolicy::Content
+        if measure.policy != SideHeightPolicy::Fill
             && let Ok(section) = proposed.containing(instance)
         {
             let spec = service.registry().get(&proposed.instance(instance)?.kind)?;

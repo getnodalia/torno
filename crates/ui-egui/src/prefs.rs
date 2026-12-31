@@ -1575,6 +1575,8 @@ preference_settings! {
     /// What is selected, the grid and the units at the right end of the docked History, while
     /// the status bar is off.
     history_status: bool = true, PAGE_LAYOUT;
+    /// A panel's grip, menu and fold control wait for the pointer to come to its header.
+    panel_chrome_on_hover: bool = true, PAGE_LAYOUT;
     /// Drawing sheet strip placement; independent of Design's feature history.
     drawing_sheet_dock: String = "top".into(), PAGE_LAYOUT;
     /// Drawing properties use the same left/right, resizable panel pattern as Assistant.

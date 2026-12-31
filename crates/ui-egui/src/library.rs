@@ -839,11 +839,10 @@ pub(crate) fn title_toggle_shown(app: &SolveApp) -> bool {
     available(app) && !app.home.open
 }
 
-/// The document browser's toggle in the title bar, in `rect`. False when there is no browser to
-/// toggle (Home is open, or the app has none here).
+/// The document browser's toggle in the title bar, in `rect`.
 pub(crate) fn title_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect) {
     let label = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
-    let response = crate::ui_kit::quiet_icon_button_at(ui, rect, "document_browser", label);
+    let response = crate::ui_kit::quiet_icon_button_at(ui, rect, "folder", label);
     crate::scenario::publish_handle("library:toggle", rect.center());
     crate::scenario::publish_rect("library:toggle", rect);
     if response.clicked() {
@@ -851,7 +850,7 @@ pub(crate) fn title_toggle(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Re
         // The button's id follows its label, so focus moves to the label it shows next:
         // keyboard users toggle it again with Enter or Space.
         let next = if app.preferences.show_document_browser { torno_ui_text::tr("library.hide") } else { torno_ui_text::tr("library.show") };
-        let id = ui.make_persistent_id(("icon_button", "document_browser", next));
+        let id = ui.make_persistent_id(("icon_button", "folder", next));
         ui.memory_mut(|m| m.request_focus(id));
     }
 }

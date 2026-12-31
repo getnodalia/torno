@@ -38,7 +38,9 @@ pub const BUTTON_MIN_WIDTH: f32 = 54.0;
 pub const BUTTON_MAX_WIDTH: f32 = 81.0;
 /// Where a label breaks into two lines; only a single word that is longer widens its button past it.
 pub const BUTTON_WRAP_WIDTH: f32 = 76.0;
-pub const BUTTON_LABEL_PADDING: f32 = 10.0;
+pub const BUTTON_LABEL_PADDING: f32 = 8.0;
+/// What a family's button takes beside its label, for the arrow of its menu.
+pub const SPLIT_ROOM: f32 = 12.0;
 pub const BUTTON_LABEL_TOP: f32 = 35.0;
 pub const BUTTON_LABEL_BOTTOM: f32 = 2.0;
 /// The room between the tab row and the buttons.
@@ -571,6 +573,19 @@ pub fn button_width(painter: &Painter, label: &str) -> f32 {
     let wrap = BUTTON_WRAP_WIDTH - BUTTON_LABEL_PADDING;
     let widest = label_lines(painter, label, wrap).iter().map(|line| label_width(painter, line)).fold(0.0_f32, f32::max);
     (widest.ceil() + BUTTON_LABEL_PADDING).clamp(BUTTON_MIN_WIDTH, BUTTON_MAX_WIDTH)
+}
+
+/// A labelled button's size: as wide as its label, which a crowded ribbon never cuts. The groups
+/// at the end fold into their menus instead.
+pub fn labelled(painter: &Painter, label: &str) -> ButtonSize {
+    let width = button_width(painter, label);
+    ButtonSize { width, min_width: width }
+}
+
+/// [`labelled`] with the arrow of a family's menu beside the label.
+pub fn labelled_split(painter: &Painter, label: &str) -> ButtonSize {
+    let width = (label_width(painter, label).ceil() + BUTTON_LABEL_PADDING).max(BUTTON_MIN_WIDTH - SPLIT_ROOM) + SPLIT_ROOM;
+    ButtonSize { width, min_width: width }
 }
 
 /// Lays out a centered 1–2 line button caption in regular weight.

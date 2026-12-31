@@ -439,6 +439,13 @@ pub(super) fn layout(app: &mut SolveApp, ui: &mut egui::Ui) {
             );
             layout_check(
                 ui,
+                app.tr("prefs.panel_chrome_on_hover"),
+                app.tr("prefs.panel_chrome_on_hover_note"),
+                &mut app.preferences.panel_chrome_on_hover,
+                "panel_chrome_on_hover",
+            );
+            layout_check(
+                ui,
                 app.tr("library.show"),
                 app.tr("library.show_help"),
                 &mut app.preferences.show_document_browser,

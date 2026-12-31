@@ -94,6 +94,7 @@ const PROFILE_KEYS: &[&str] = &[
     "origin_plane_names",
     "pan_reverse_x",
     "pan_reverse_y",
+    "panel_chrome_on_hover",
     "parameters_panel",
     "persistent_ribbon_pressed",
     "prefer_free_sketch_points",

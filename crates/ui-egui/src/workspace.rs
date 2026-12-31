@@ -168,7 +168,8 @@ pub fn view_icon_colour(kind: &str, dark: bool) -> egui::Color32 {
 /// Surface aliases also cover Patch/Stitch/Thicken and other surface features without a
 /// Surface-prefixed kind.
 pub fn feature_icon_accent(kind: &str, icon: &str) -> Option<&'static str> {
-    let tab = if kind.starts_with("Sketch") {
+    // A sketch itself wears the workspace's accent, as New Sketch does in the ribbon.
+    let tab = if kind.starts_with("Sketch") && icon != "sketch" {
         "SKETCH"
     } else if kind.starts_with("Surface") || icon.starts_with("surface_") || icon == "continuity" {
         "SURFACE"
@@ -396,7 +397,7 @@ pub const SECTIONS: &[Section] = &[
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
     Section { tab: "MODEL", panel: "MEASURE", promoted: 2, ids: &["inspect.measure", "inspect.section"] },
-    Section { tab: "MODEL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
+    Section { tab: "MODEL", panel: "CONFIGURE", promoted: 0, ids: CONFIGURE },
     // Only while a linked design is edited in place, pinned at the right as FINISH SKETCH is.
     Section { tab: "MODEL", panel: "FINISH EDITING", promoted: 1, ids: &["component.finish_edit"] },
     // Sketches drive surfaces too: New Sketch leads the tab, as on MODEL and SHEET METAL.
@@ -1704,7 +1705,9 @@ mod tests {
         }
         for tab in ["MODEL", "SHEET METAL", "SKETCH"] {
             let (commands, n) = layout(tab, "CONFIGURE", &specs).unwrap();
-            assert_eq!(commands.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), ["parameters.change", "config.table"]);
+            // Folded on Model, whose parameters are also in the panel under the Browser.
+            let shown = if tab == "MODEL" { &[][..] } else { &["parameters.change", "config.table"][..] };
+            assert_eq!(commands.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), shown);
         }
         let mut h = crate::scenario::Harness::new();
         assert!(sheet_body(&h.app).is_none());

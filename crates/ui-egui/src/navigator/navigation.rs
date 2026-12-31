@@ -120,14 +120,14 @@ impl NavigationMetrics {
         self.button + 2.0 * (NAV_BORDER + NAV_PADDING)
     }
 
-    /// Outer pill corner radius.
+    /// Outer corner radius: an island's.
     pub fn radius(self) -> u8 {
-        (self.height() / 2.0) as u8
+        10
     }
 
-    /// Inner button pill corner radius.
+    /// Inner button corner radius.
     pub fn button_radius(self) -> u8 {
-        (self.button / 2.0) as u8
+        7
     }
 }
 

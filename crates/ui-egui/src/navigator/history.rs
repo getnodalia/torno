@@ -23,6 +23,7 @@ const TRANSPORT_GAP: f32 = 2.0;
 const KNOB_OFFSET: f32 = 5.0;
 const KNOB_RADIUS: f32 = 4.25;
 const KNOB_RING: f32 = 1.5;
+const MARK_RADIUS: f32 = 3.0;
 
 /// Pre-measured semibold heading label for strip headers.
 pub struct StripHeading(Arc<Galley>);
@@ -118,6 +119,8 @@ impl HistoryChip<'_> {
             (self.accent.soft, Stroke::NONE)
         } else if self.hovered {
             (ink.hover, Stroke::NONE)
+        } else if style == HistoryStyle::Bottom {
+            (ink.hover.gamma_multiply(0.45), Stroke::NONE)
         } else {
             (Color32::TRANSPARENT, Stroke::NONE)
         };
@@ -130,10 +133,10 @@ impl HistoryChip<'_> {
         };
         let icon_rect = Rect::from_center_size(icon_center, Vec2::splat(side));
 
+        torno_ui_kit::icons::paint_accented(&p, icon_rect, self.icon, self.icon_accent, 1.0);
         if let Some(color) = self.ink {
-            torno_ui_kit::icons::paint_ink(&p, icon_rect, self.icon, color);
-        } else {
-            torno_ui_kit::icons::paint_accented(&p, icon_rect, self.icon, self.icon_accent, 1.0);
+            let at = icon_rect.right_bottom() - Vec2::splat(MARK_RADIUS - 1.0);
+            p.circle(at, MARK_RADIUS, color, Stroke::new(1.0, ink.panel));
         }
 
         if self.suppressed {

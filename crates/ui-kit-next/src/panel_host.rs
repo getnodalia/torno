@@ -12,7 +12,8 @@ use egui::{Color32, Context, Frame, Id, LayerId, Order, Rect, Response, Sense, U
 use torno_theme::Tokens;
 
 pub use control::{
-    HostChrome, panel_collapse_menu_icon, panel_expand_menu_icon, panel_host_control, panel_host_control_label_opacity, panel_host_disclosure,
+    HostChrome, panel_chrome_shown, panel_collapse_menu_icon, panel_expand_menu_icon, panel_host_control, panel_host_control_label_opacity,
+    panel_host_disclosure, panel_host_disclosure_shown, set_panel_chrome_on_hover,
 };
 pub use preview::{panel_host_drag_title, panel_host_neighbour_preview, panel_host_preview, panel_host_tab_insertion};
 pub use scroll::{panel_host_sash, panel_host_scrollbar};
