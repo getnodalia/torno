@@ -27,13 +27,13 @@ pub const OPFS: &str = disk::OPFS_PREFIX;
 pub const DOWNLOADS: &str = disk::DOWNLOADS_PREFIX;
 /// Files brought in from the computer.
 pub const UPLOAD: &str = "/upload/";
-/// The autosave of unsaved work (in OPFS: `recovery.torno` and `recovery.json`), named with
+/// The autosave of unsaved work (in OPFS: `recovery.tor` and `recovery.json`), named with
 /// `torno_engine::io::DESIGN_EXT`.
-const RECOVERY: &str = "recovery.torno";
+const RECOVERY: &str = "recovery.tor";
 /// The autosaves earlier releases kept, newest first, one per entry of
 /// `torno_engine::io::LEGACY_DESIGN_EXTS` (compatibility shim, docs/compatibility.md): the
 /// newest is recovered when there is no current one.
-const LEGACY_RECOVERY: [&str; 2] = ["recovery.sc", "recovery.solidcraft"];
+const LEGACY_RECOVERY: [&str; 3] = ["recovery.torno", "recovery.sc", "recovery.solidcraft"];
 const RECOVERY_META: &str = "recovery.json";
 
 /// What to do with a file brought in from the computer.

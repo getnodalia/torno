@@ -8,7 +8,7 @@
 //! no fixture.
 //!
 //! ```text
-//! torno-cli bench-agent [--scale F] [--script-out script.json] [--save design.torno]
+//! torno-cli bench-agent [--scale F] [--script-out script.json] [--save design.tor]
 //! ```
 //! prints one JSON line per hundred commands (mean and max milliseconds, bodies so far), then the
 //! build total, then the phases `bench-open` prints for the saved design.

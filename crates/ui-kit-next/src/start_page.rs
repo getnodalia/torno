@@ -350,7 +350,7 @@ mod tests {
         let tile =
             |name: &'static str| Tile { id: name.into(), icon: "new", title: name.into(), hint: "Millimetres".into(), chosen: name.to_owned() };
         let row = |index: usize| Recent {
-            title: format!("plate-{index}.torno").into(),
+            title: format!("plate-{index}.tor").into(),
             path: "~/Designs".into(),
             when: "Yesterday".into(),
             kind: "Torno".into(),
@@ -370,7 +370,7 @@ mod tests {
         let banner = Banner {
             title: "Recovered".into(),
             before_filename: " · ".into(),
-            filename: "lid.torno".into(),
+            filename: "lid.tor".into(),
             after_filename: " · just now".into(),
             recover: ("Recover".into(), "recover".to_owned()),
             discard: (damaged == 1).then(|| ("Discard".into(), "discard".to_owned())),
