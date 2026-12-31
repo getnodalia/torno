@@ -240,7 +240,7 @@ pub fn segmented_icons(ui: &mut Ui, selected: &mut usize, options: &[IconSegment
         let response = widget::hand(ui.interact(rect, *id, Sense::click()));
         let chosen = if states.is_empty() { *selected == i } else { states.get(i) == Some(&true) };
         let enabled = response.enabled();
-        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, option.tip.as_str()));
+        response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, chosen, option.key));
         if response.clicked() {
             *selected = i;
             clicked = true;

@@ -22,7 +22,7 @@ pub(crate) fn num(v: f64) -> String {
 
 /// A comment safe for every control: printable ASCII with no parentheses or line breaks. The
 /// accented letters of an operation's name lose their accent, anything else unreadable is left out.
-fn comment(s: &str) -> String {
+pub(crate) fn comment(s: &str) -> String {
     let plain = |c: char| match c {
         'á' | 'à' | 'â' | 'ä' | 'ã' => 'a',
         'é' | 'è' | 'ê' | 'ë' => 'e',

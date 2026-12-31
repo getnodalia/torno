@@ -111,9 +111,10 @@ impl Serialize for ItemIcon {
 /// Serializable descriptor for a single menu command, separator, heading, or submenu.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Item {
-    /// Command identifier returned to the caller on activation.
+    /// Command identifier returned to the caller on activation (`"-"` marks a separator and a
+    /// leading `'#'` a section heading).
     pub id: String,
-    /// Display label (`"-"` marks a separator; `"#..."` marks a section heading).
+    /// Display label (empty on a separator).
     pub label: String,
     /// Optional keyboard shortcut hint (or `"current"` to display a selection check mark).
     pub shortcut: String,
@@ -143,22 +144,22 @@ impl Item {
 
     /// Constructs a horizontal menu separator.
     pub fn sep() -> Self {
-        Self { label: "-".to_owned(), ..Self::default() }
+        Self { id: "-".to_owned(), ..Self::default() }
     }
 
     /// Constructs a non-interactive section heading.
     pub fn heading(label: &str) -> Self {
-        Self { label: format!("#{label}"), ..Self::default() }
+        Self { id: "#".to_owned(), label: label.to_owned(), ..Self::default() }
     }
 
     /// Returns true when this entry represents a horizontal separator.
     pub fn is_sep(&self) -> bool {
-        self.label == "-"
+        self.id == "-"
     }
 
     /// Returns true when this entry represents a section heading.
     pub fn is_heading(&self) -> bool {
-        self.label.starts_with('#')
+        self.id.starts_with('#')
     }
 
     /// Attaches JSON command parameters to this entry.

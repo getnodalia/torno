@@ -258,6 +258,7 @@ fn blocked_input_reaches_no_area_but_the_shield_and_canvas_layers_are_known() {
         Container::new(&ctx, Surface::Canvas).area(id).show(&ctx, |ui| ui.label("view"));
     });
     assert!(is_canvas(egui::LayerId::new(egui::Order::Middle, id)));
+    assert!(is_canvas(egui::LayerId::new(egui::Order::Background, id)), "an owner may move the area under its windows");
     assert!(!is_canvas(egui::LayerId::new(egui::Order::Middle, Id::unique("other"))));
 }
 
@@ -605,8 +606,10 @@ fn items_keep_their_data_and_serialise_it_for_agents() {
     let item = Item::action("cut", "Cut", "cut");
     assert!(item.enabled && !item.is_sep() && !item.is_heading());
     assert!(Item::sep().is_sep());
+    assert_eq!((Item::sep().id.as_str(), Item::sep().label.as_str()), ("-", ""), "the identity and label menus are read by");
     assert!(Item::heading("View").is_heading());
-    assert_eq!(Item::heading("View").label, "#View");
+    assert_eq!(Item::heading("View").label, "View");
+    assert!(Item::heading("View").id.starts_with('#'));
     assert_eq!(item.icon, "cut");
     assert_eq!(
         serde_json::to_value(&item).unwrap(),
@@ -789,6 +792,61 @@ fn a_menu_button_opens_its_menu_and_a_submenu_beside_it() {
     assert!(rect("menu:Deep").left() > parent.right() - 8.0, "beside the menu");
     app.click("menu:First", draw);
     assert_eq!(picked.get(), 1);
+}
+
+/// A menu of submenu buttons stays as narrow as its words, so that on a narrow window the
+/// submenu has room beside it instead of covering the button that opened it.
+#[test]
+fn a_menu_of_submenu_buttons_is_as_narrow_as_its_words() {
+    let app = App::new();
+    let draw = |ui: &mut egui::Ui| {
+        let out = Menu::text(ui, "spec.open", |ui| {
+            Menu::button(ui, "More", |ui| {
+                menu::button(ui, "Deep", "");
+            });
+        });
+        registry::publish_target("spec:button", out.response.rect);
+    };
+    app.click("spec:button", draw);
+    app.settle(draw);
+    let row = rect("menu:More");
+    assert!(row.width() < 80.0 && row.height() < 26.0, "{row:?}");
+}
+
+/// Where a submenu has no room beside its menu and covers it, the menu's rows can still be
+/// pressed.
+#[test]
+fn a_covering_submenu_leaves_the_menu_rows_pressable() {
+    let app = App::new();
+    let picked = Cell::new(0);
+    let wide = "Very wide row ".repeat(200);
+    let draw = |ui: &mut egui::Ui| {
+        let out = Menu::text(ui, "spec.open", |ui| {
+            Menu::button(ui, "More", |ui| {
+                menu::button(ui, &wide, "");
+                menu::button(ui, &wide, "");
+                menu::button(ui, &wide, "");
+            });
+            // Under the submenu's button, where the submenu's own rows are.
+            if menu::button(ui, "Last", "").clicked() {
+                picked.set(picked.get() + 1);
+            }
+        });
+        registry::publish_target("spec:button", out.response.rect);
+    };
+    app.click("spec:button", draw);
+    app.settle(draw);
+    app.run(vec![Event::PointerMoved(at("menu:More"))], draw);
+    app.settle(draw);
+    app.click("menu:Last", draw);
+    assert_eq!(picked.get(), 1, "hovered: the menu is in front");
+    // Pressing the submenu's button brings the submenu forward, over the row it covers.
+    app.click("spec:button", draw);
+    app.settle(draw);
+    app.click("menu:More", draw);
+    app.settle(draw);
+    app.click("menu:Last", draw);
+    assert_eq!(picked.get(), 1, "pressed: the submenu is in front");
 }
 
 #[test]

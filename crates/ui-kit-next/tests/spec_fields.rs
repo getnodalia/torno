@@ -221,6 +221,70 @@ fn no_field_fails_on_hostile_values_with_or_without_a_language() {
     }
 }
 
+/// A box that floats over the canvas is compact: the app reserves 24 points for it, frame
+/// included, and places the next click beside it. A taller box takes that click.
+#[test]
+fn canvas_value_boxes_leave_the_canvas_click_alone() {
+    let ctx = context();
+    let mut words = String::from("12.345");
+    let mut heights = [0.0_f32; 3];
+    settle(&ctx, |ui| {
+        heights[0] = kit::placement_field(ui, egui::Id::unique("place"), &mut words, "Radius").rect.height();
+        heights[1] = kit::canvas_value_field(ui, egui::Id::unique("canvas"), &mut words, true, "Radius").rect.height();
+        heights[2] = kit::placement_field_content_size(ui, &words).y;
+    });
+    // The owner's frame adds up to two points above and two below.
+    for height in heights {
+        assert!(height > 0.0 && height <= 20.0, "{heights:?}");
+    }
+}
+
+/// Text shown line by line (the licences) can be read by a screen reader, each line as it is.
+#[test]
+fn every_shown_line_of_a_text_is_readable() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let draw = |ui: &mut egui::Ui| kit::text_lines(ui, "licences", "Third-party software\n\nsecond line");
+    run(&ctx, vec![], draw);
+    let out = run(&ctx, vec![], draw);
+    let update = out.platform_output.accesskit_update.expect("accessibility is on");
+    for line in ["Third-party software", "second line"] {
+        assert!(update.nodes.iter().any(|(_, n)| n.label() == Some(line) || n.value() == Some(line)), "{line}: not readable");
+    }
+}
+
+/// A value that copies itself keeps its spoken name and also carries the value it shows.
+#[test]
+fn a_copyable_value_is_readable_by_the_value_it_shows() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let draw = |ui: &mut egui::Ui| {
+        kit::copy_cell(ui, "(1.00, 2.00) mm", "Centre: (1.00, 2.00) mm", false, "Copy");
+    };
+    run(&ctx, vec![], draw);
+    let out = run(&ctx, vec![], draw);
+    let update = out.platform_output.accesskit_update.expect("accessibility is on");
+    let found = update.nodes.iter().find(|(_, n)| n.value() == Some("(1.00, 2.00) mm")).expect("a node with the value");
+    assert_eq!(found.1.label(), Some("Centre: (1.00, 2.00) mm"));
+}
+
+/// A selection box is named after its row and carries what is picked as its value.
+#[test]
+fn a_selection_box_is_named_after_its_row() {
+    let ctx = context();
+    ctx.enable_accesskit();
+    let draw = |ui: &mut egui::Ui| {
+        kit::row(ui, "Bodies", |ui| {
+            kit::selection_field(ui, "2 selected", kit::Selection { active: false, filled: true });
+        });
+    };
+    run(&ctx, vec![], draw);
+    let out = run(&ctx, vec![], draw);
+    let update = out.platform_output.accesskit_update.expect("accessibility is on");
+    let found = update.nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::Button && n.label() == Some("Bodies"));
+    assert_eq!(found.and_then(|(_, n)| n.value()), Some("2 selected"));
+}
+
 #[test]
 fn drawing_alone_changes_no_value() {
     let ctx = context();
@@ -277,6 +341,40 @@ fn a_field_accepts_with_enter_and_a_password_is_never_copied() {
         !out.platform_output.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(text) if text.contains("hunter2"))),
         "the password reached the clipboard"
     );
+}
+
+/// After a pick with the pointer the box lets go of the keyboard, so a value typed next and its
+/// Enter go to the window, not back into the list.
+#[test]
+fn a_dropdown_picked_with_the_pointer_does_not_keep_the_keyboard() {
+    let ctx = context();
+    let mut selected = 0;
+    let mut draw = |ui: &mut egui::Ui| {
+        kit::row(ui, "Mode", |ui| kit::dropdown(ui, "mode", &mut selected, &["Join", "Cut"]));
+    };
+    settle(&ctx, &mut draw);
+    let box_at = registry::rects("").into_iter().find(|(name, _)| name.contains("Mode")).map(|(_, rect)| rect.center());
+    click_at(&ctx, box_at.expect("the box published a rect"), &mut draw);
+    click(&ctx, "dialog:Mode:Cut", &mut draw);
+    settle(&ctx, &mut draw);
+    assert_eq!(ctx.memory(|memory| memory.focused()), None);
+    press(&ctx, Key::Enter, &mut draw);
+    settle(&ctx, &mut draw);
+    assert!(registry::handle_at("dialog:Mode:Join").is_none(), "Enter opened the list again");
+}
+
+/// A whole number in Preferences steps by one with the arrows beside it.
+#[test]
+fn a_whole_number_setting_steps_with_its_arrows() {
+    let ctx = context();
+    let mut rows = 50_u16;
+    let mut draw = |ui: &mut egui::Ui| {
+        kit::row(ui, "Rows", |ui| kit::settings_whole_number(ui, &mut rows, 5..=200));
+    };
+    click(&ctx, "dialog:Rows down", &mut draw);
+    click(&ctx, "dialog:Rows up", &mut draw);
+    click(&ctx, "dialog:Rows up", &mut draw);
+    assert_eq!(rows, 51);
 }
 
 #[test]
@@ -373,4 +471,27 @@ fn a_searchable_dropdown_filters_and_takes_a_typed_value() {
     assert!(registry::handle_at("spec:alpha").is_none());
     click(&ctx, "spec:beta", &mut draw);
     assert_eq!(picked.as_deref(), Some("b"));
+}
+
+/// Up and Down step or move within a value box over the canvas; they never leave it.
+#[test]
+fn canvas_value_boxes_keep_the_arrows() {
+    let ctx = context();
+    let mut words = String::from("10 mm");
+    let id = egui::Id::unique("canvas-arrows");
+    let mut focus = true;
+    let mut draw = |ui: &mut egui::Ui| {
+        let _ = ui.button("above");
+        let response = kit::canvas_value_field(ui, id, &mut words, false, "");
+        if std::mem::take(&mut focus) {
+            response.request_focus();
+        }
+        let _ = ui.button("below");
+    };
+    settle(&ctx, &mut draw);
+    for key in [Key::ArrowUp, Key::ArrowUp, Key::ArrowDown, Key::ArrowDown] {
+        press(&ctx, key, &mut draw);
+        settle(&ctx, &mut draw);
+        assert!(ctx.memory(|m| m.has_focus(id)), "{key:?} left the box");
+    }
 }

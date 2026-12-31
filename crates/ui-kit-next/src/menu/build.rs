@@ -4,10 +4,11 @@
 //! A press on the button and a release over a row picks nothing: a row takes only clicks that
 //! began on it.
 
-use egui::containers::menu::{MenuConfig, SubMenu, is_in_menu, menu_style};
+use egui::containers::menu::{MenuConfig, SubMenu, SubMenuButton, is_in_menu, menu_style};
 use egui::style::StyleModifier;
 use egui::{Button, Color32, InnerResponse, Response, Stroke, Ui, WidgetText};
 use torno_theme::Tokens;
+use torno_ui_registry::publish_target;
 
 use super::{Menu, MenuItem, popup_of, rows};
 use crate::container::Container;
@@ -43,11 +44,14 @@ impl Menu {
             ui,
             |ui, open| {
                 if is_in_menu(ui) {
+                    // As narrow as its words, not a full row: a narrow window then has room for
+                    // the submenu beside it.
                     let words = label.text().to_owned();
-                    let mut row = MenuItem::new(&words, &words, "");
-                    row.submenu = true;
-                    row.highlighted = open;
-                    row.show(ui)
+                    let response = ui.add(Button::new(label).selected(open).right_text(SubMenuButton::arrow_atom(None)));
+                    if ui.is_visible() {
+                        publish_target(&format!("menu:{words}"), response.rect);
+                    }
+                    response
                 } else {
                     ui.add(Button::new(label).selected(open))
                 }
@@ -68,9 +72,22 @@ impl Menu {
         let response = button(ui, was_open);
         let shown = if is_in_menu(ui) {
             let blur = crate::blur::enabled();
-            SubMenu::new()
+            let shown = SubMenu::new()
                 .config(submenu_config(blur))
-                .show(ui, &response, |ui| if blur { Container::show_backing(ui, Menu::frame(), |ui| rows(ui, add)).inner } else { rows(ui, add) })
+                .show(ui, &response, |ui| if blur { Container::show_backing(ui, Menu::frame(), |ui| rows(ui, add)).inner } else { rows(ui, add) });
+            // A narrow window has no room beside the menu, so the two overlap. A submenu opened by
+            // hovering stays behind, so the menu's rows can still be pressed; pressing its button
+            // brings it forward.
+            let front = key.with("front");
+            let pressed = response.clicked() || response.is_pointer_button_down_on();
+            let forward = pressed || (was_open && ui.data(|d| d.get_temp::<bool>(front)).unwrap_or(false));
+            ui.data_mut(|d| d.insert_temp(front, forward && shown.is_some()));
+            if let Some(shown) = &shown
+                && !forward
+            {
+                ui.ctx().set_sublayer(shown.response.layer_id, ui.layer_id());
+            }
+            shown
         } else {
             popup_of(&response).show(|ui| rows(ui, add))
         };

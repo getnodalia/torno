@@ -168,8 +168,7 @@ pub fn list_row_lit(ui: &mut Ui, item: &Item, lit: bool) -> Option<Item> {
         return None;
     }
     if item.is_heading() {
-        let title = item.label.strip_prefix('#').unwrap_or(item.label.as_str());
-        Menu::heading(ui, title);
+        Menu::heading(ui, &item.label);
         return None;
     }
 

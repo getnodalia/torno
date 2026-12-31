@@ -608,3 +608,74 @@ fn a_list_cell_writes_at_once_and_one_click_edits_where_asked() {
     assert!(parts.menus > 0);
     assert!(registry::handle_at("dialog:column_divider:parts:0").is_some());
 }
+
+/// A source that draws its own text cells, as the parameters table does for names.
+struct Drawn(Sheet);
+
+impl GridSource for Drawn {
+    fn columns(&self) -> Vec<GridColumn> {
+        self.0.columns()
+    }
+
+    fn row_count(&self) -> usize {
+        self.0.row_count()
+    }
+
+    fn row_key(&self, row: usize) -> Cow<'_, str> {
+        self.0.row_key(row)
+    }
+
+    fn text(&self, row: usize, col: usize) -> Cow<'_, str> {
+        self.0.text(row, col)
+    }
+
+    fn set_cell(&mut self, row: usize, col: usize, text: &str) -> Result<(), String> {
+        self.0.set_cell(row, col, text)
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, row: usize, col: usize) -> Option<egui::Response> {
+        if col != 0 {
+            return None;
+        }
+        let words = self.0.cell(row, col).to_owned();
+        let response = ui.add(egui::Label::new(words).sense(egui::Sense::click()));
+        registry::publish_handle(&format!("drawn:{row}"), response.rect.center());
+        Some(response)
+    }
+}
+
+/// A source may take over how a cell of any typed kind looks, and a double click on what it drew
+/// still opens the cell.
+#[test]
+fn a_cell_the_source_draws_is_still_edited_by_a_double_click() {
+    let ctx = Context::default();
+    ctx.all_styles_mut(|style| style.animation_time = 0.0);
+    let mut sheet = Drawn(Sheet::new(2));
+    let mut output = GridOutput::default();
+    let frame = |sheet: &mut Drawn, output: &mut GridOutput, events: Vec<Event>| {
+        registry::clear_handles();
+        let input =
+            egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(700.0, 600.0))), focused: true, events, ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            kit::scope(ui, |ui| *output = Grid::new("g").show(ui, sheet));
+        });
+        out.textures_delta.clear();
+        sheet.0.apply(&output.edits);
+    };
+    frame(&mut sheet, &mut output, vec![]);
+    kit::type_face::install_weight_families(&ctx);
+    for _ in 0..3 {
+        frame(&mut sheet, &mut output, vec![]);
+    }
+    let pos = registry::handle_at("drawn:1").expect("the source draws the name cell");
+    for _ in 0..2 {
+        frame(&mut sheet, &mut output, vec![Event::PointerMoved(pos), pointer(pos, true, Modifiers::NONE)]);
+        frame(&mut sheet, &mut output, vec![pointer(pos, false, Modifiers::NONE)]);
+    }
+    frame(&mut sheet, &mut output, vec![]);
+    frame(&mut sheet, &mut output, vec![Event::Text("renamed".to_owned())]);
+    let enter = |pressed| Event::Key { key: Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    frame(&mut sheet, &mut output, vec![enter(true)]);
+    frame(&mut sheet, &mut output, vec![enter(false)]);
+    assert_eq!(sheet.0.cell(1, 0), "renamed");
+}

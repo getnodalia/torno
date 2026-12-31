@@ -136,10 +136,17 @@ fn choose(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str], extras:
                 }
                 if option.clicked() {
                     chosen = Some(i);
-                    if extras.keyboard_close && !ui.input(|input| input.pointer.any_click()) {
+                    let by_keyboard = !ui.input(|input| input.pointer.any_click());
+                    if extras.keyboard_close && by_keyboard {
                         ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
                     }
-                    trigger.request_focus();
+                    // A keyboard pick stays on the box; a pointer pick lets go, so what is
+                    // typed next goes to the window.
+                    if by_keyboard {
+                        trigger.request_focus();
+                    } else {
+                        trigger.surrender_focus();
+                    }
                     ui.close();
                 }
                 if let Some(preview) = extras.preview {

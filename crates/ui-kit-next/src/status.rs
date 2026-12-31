@@ -40,7 +40,7 @@ fn percent_info(response: &Response, enabled: bool, fraction: f32, name: &str) {
 pub fn progress(ui: &mut Ui, key: &str, fraction: f32) -> Response {
     let t = Tokens::get();
     let fraction = share(fraction);
-    let (rect, response) = ui.allocate_exact_size(vec2(widget::available(ui), t.space_4), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(widget::available(ui), t.space_6), Sense::hover());
     percent_info(&response, ui.is_enabled(), fraction, "");
     if ui.is_rect_visible(rect) {
         bar(ui, rect, fraction);

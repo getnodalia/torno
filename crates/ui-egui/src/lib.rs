@@ -87,6 +87,7 @@ pub mod file_menu;
 #[cfg(test)]
 mod font_literals_tests;
 pub mod fonts;
+pub mod turn_panel;
 pub mod workspace_switcher;
 pub use torno_ui_kit::frame;
 pub mod frame_rate;
@@ -716,6 +717,8 @@ pub struct SolveApp {
     pub sketch_report: Option<sketch_report::SketchReport>,
     /// The Toolpath window (`cam.toolpath` from the Manufacture tab), when open.
     pub cam_panel: Option<cam_panel::CamPanel>,
+    /// The Turning window of the Manufacture workspace, kept while closed.
+    pub turn_panel: Option<turn_panel::TurnPanel>,
     /// The KiCad import options window, when a board is chosen to open.
     pub kicad_import: Option<kicad_import_dialog::Dialog>,
     /// The Bill of Materials window, when open.
@@ -1083,6 +1086,7 @@ impl SolveApp {
             design_properties: None,
             sketch_report: None,
             cam_panel: None,
+            turn_panel: None,
             kicad_import: None,
             bom: None,
             material_card_review: None,
@@ -2620,6 +2624,10 @@ impl SolveApp {
         }
         if id == "sketch.inspect" {
             sketch_report::open(self);
+            return;
+        }
+        if id == "cam.turn" {
+            turn_panel::open(self);
             return;
         }
         if let Some(operation) = cam_panel::operation_for(id) {
@@ -4289,6 +4297,7 @@ impl SolveApp {
         design_properties::show(self, ui.ctx());
         sketch_report::show(self, ui.ctx());
         cam_panel::show(self, ui.ctx());
+        turn_panel::show(self, ui.ctx());
         material_card_review::show(self, ui.ctx());
         recovery_ui::show(self, ui.ctx());
         mesh_units::show(self, ui.ctx());
