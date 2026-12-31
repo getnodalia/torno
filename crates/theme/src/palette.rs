@@ -220,7 +220,8 @@ const fn build(dark: bool) -> Tokens {
         manipulator: accent,
         joint_manipulator: c(mode.palette_with(Accent::Trama).accent_default),
         joint_axis: c(mode.palette_with(Accent::Nodalia).accent_default),
-        preview_add: success,
+        // What a feature adds is the gold of what is being made, as in the tools' own icons.
+        preview_add: Color32::from_rgb(212, 172, 50),
         preview_new: info,
         preview_sketch: c(mode.palette_with(Accent::Nodalia).accent_default),
         preview_cut: alpha(danger, 110),

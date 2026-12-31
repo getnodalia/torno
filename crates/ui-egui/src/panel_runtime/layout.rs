@@ -276,6 +276,9 @@ pub struct HostMetrics {
     pub inline_max_height: f32,
     pub inline_title_width: f32,
     pub min_viewport: Size,
+    /// Put a panel's own actions at the header's end and its menu and fold before them, so that
+    /// hiding those until the pointer comes leaves no hole.
+    pub actions_last: bool,
 }
 
 impl Default for HostMetrics {
@@ -292,6 +295,7 @@ impl Default for HostMetrics {
             inline_max_height: (t.control_height * 2.0 + t.space_4).min(88.0),
             inline_title_width: (t.control_height * 4.0).min(256.0),
             min_viewport: Size { width: t.space_2, height: t.space_2 },
+            actions_last: false,
         }
     }
 }
@@ -1298,9 +1302,15 @@ fn append_section(
         rect(x, row.origin.y + (row.size.height - extent) / 2.0, extent.min(right(row) - x), extent)
     };
     let close = spec.features.hot_closable.then(|| take(&mut cursor, header, primary_extent));
+    let mut actions = Vec::new();
+    let actions_last = metrics.actions_last && !side_strip && !inline && !split;
+    if actions_last {
+        for action in visible_actions.clone().rev() {
+            actions.push((action.id.clone(), take(&mut cursor, header, extent)));
+        }
+    }
     let collapse = collapsible.then(|| take(&mut cursor, header, primary_extent));
     let menu = take(&mut cursor, header, primary_extent);
-    let mut actions = Vec::new();
     let mut strip_bottom = bottom(header);
     let (heading, inline_content) = if side_strip {
         let extent = metrics.control_extent.min(header.size.width);
@@ -1343,7 +1353,7 @@ fn append_section(
             for action in visible_actions.rev() {
                 actions.push((action.id.clone(), take(&mut action_cursor, row, extent)));
             }
-        } else if !split {
+        } else if !split && !actions_last {
             let remaining = if out.direction == Direction::Ltr { cursor - header.origin.x } else { right(header) - cursor };
             let extent = extent.min(header.size.height).min(remaining / action_count.max(1) as f32);
             if extent > 0.0 {

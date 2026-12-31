@@ -1389,6 +1389,7 @@ impl crate::SolveApp {
                     if let Some(host) = &mut integration.host {
                         host.note_egui_context(ui.ctx(), force_opaque);
                         host.set_gap(gap)?;
+                        host.set_actions_last(self.preferences.panel_chrome_on_hover)?;
                     }
                     integration.prepare_host_in_domain(&self.session, logical_rect(render_domain), logical_rect(placement), &chrome)
                 })();

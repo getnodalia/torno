@@ -1722,7 +1722,7 @@
   "dialog.dimension_step_down": "Baixar {step}",
   "dialog.dimension_step_expression": "Només s'avança amb un nombre; una expressió es queda tal com s'escriu",
   "dialog.dimension_step_up": "Pujar {step}",
-  "dialog.edit_title": "EDITAR {title}",
+  "dialog.edit_title": "Editar {title}",
   "dialog.hole_held_off_its_line": "L'aresta de referència manté aquest forat sobre una línia que surt de la cara abans del punt triat. Trieu on la línia travessa la cara, o traieu l'aresta per moure el forat lliurement.",
   "dialog.no_shown_body": "No hi ha cap cos mostrat per canviar: mostreu-ne un o trieu Cos nou",
   "dialog.pattern_sketch_not_object": "Trieu cossos o operacions: un bocet no és cap de les dues coses. Repetiu les seves corbes amb el Patró o la Simetria del propi bocet, o extruïu-lo primer.",

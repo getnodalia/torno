@@ -346,7 +346,15 @@ impl WorkspacePanelHost {
     }
 
     pub(crate) fn set_gap(&mut self, gap: f32) -> PanelResult<()> {
-        let metrics = HostMetrics { gap, ..self.options.metrics };
+        self.set_metrics(HostMetrics { gap, ..self.options.metrics })
+    }
+
+    /// See [`HostMetrics::actions_last`].
+    pub(crate) fn set_actions_last(&mut self, actions_last: bool) -> PanelResult<()> {
+        self.set_metrics(HostMetrics { actions_last, ..self.options.metrics })
+    }
+
+    fn set_metrics(&mut self, metrics: HostMetrics) -> PanelResult<()> {
         metrics.validate()?;
         if metrics != self.options.metrics {
             self.invalidate_geometry();

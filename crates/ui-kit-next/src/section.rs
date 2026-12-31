@@ -40,12 +40,19 @@ pub fn section_heading(ui: &mut Ui, title: &str) {
         }
     }
     let width = widget::available(ui);
+    if ui.min_rect().height() > 0.0 {
+        ui.add_space(t.space_6);
+    }
     let galley = widget::line(ui, shown, type_face::semibold(t.font_caption), t.form_dim, width);
     let (rect, response) = ui.allocate_exact_size(vec2(width, galley.size().y + t.space_4), Sense::hover());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Heading, enabled, shown));
     if ui.is_rect_visible(rect) {
+        let rule = rect.left() + galley.size().x + t.space_8;
         widget::paint_left(ui.painter(), rect, galley, t.form_dim);
+        if rule < rect.right() {
+            t.secondary_hline(ui.painter(), egui::Rangef::new(rule, rect.right()), rect.center().y, t.border);
+        }
     }
     if ui.is_visible() {
         publish_rect(&format!("dialog:heading:{title}"), rect);

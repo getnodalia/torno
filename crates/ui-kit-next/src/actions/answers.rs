@@ -26,6 +26,8 @@ pub struct Footer<'a> {
     pub danger: bool,
     pub corners: Option<CornerRadius>,
     pub nothing_to_apply: bool,
+    /// The answers share the whole width and name their keys, as a feature's form does.
+    pub wide: bool,
 }
 
 const SETTINGS_WINDOW: &str = "torno-kit/settings-window";
@@ -67,7 +69,7 @@ pub fn keyboard(ctx: &Context, ok_enabled: bool) -> Action {
 }
 
 /// One answer button at `rect`. Returns whether it was clicked.
-fn answer(ui: &mut Ui, id: Id, rect: Rect, label: &str, tone: Tone, enabled: bool, target: &str) -> bool {
+fn answer(ui: &mut Ui, id: Id, rect: Rect, label: &str, tone: Tone, enabled: bool, key: Option<&str>, target: &str) -> bool {
     let response = ui.interact(rect, id, if enabled { Sense::click() } else { Sense::hover() });
     let enabled = enabled && ui.is_enabled();
     let mut response = if enabled { hand(response) } else { response };
@@ -75,8 +77,19 @@ fn answer(ui: &mut Ui, id: Id, rect: Rect, label: &str, tone: Tone, enabled: boo
     let shown = torno_ui_text::tr_label(label);
     if ui.is_rect_visible(rect) {
         let ink = paint_button(ui, rect, &response, tone);
-        let galley = widget::line(ui, shown, type_face::semibold(Tokens::get().font_button), ink, rect.width() - 4.0);
-        widget::paint_centred(ui.painter(), rect, galley, ink);
+        let t = Tokens::get();
+        let galley = widget::line(ui, shown, type_face::semibold(t.font_button), ink, rect.width() - 4.0);
+        let cap = key.map(|key| widget::unwrapped(ui, key, type_face::medium(t.font_small), ink));
+        let words = galley.size().x;
+        match cap.filter(|cap| words + cap.size().x + KEY_ROOM <= rect.width()) {
+            Some(cap) => {
+                let left = rect.center().x - (words + cap.size().x + KEY_GAP) / 2.0;
+                widget::paint_left(ui.painter(), Rect::from_min_max(pos2(left, rect.top()), rect.max), galley, ink);
+                let quiet = ink.gamma_multiply(0.62);
+                widget::paint_left(ui.painter(), Rect::from_min_max(pos2(left + words + KEY_GAP, rect.top()), rect.max), cap, quiet);
+            }
+            None => widget::paint_centred(ui.painter(), rect, galley, ink),
+        }
     }
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, shown));
     if ui.is_visible() {
@@ -85,6 +98,10 @@ fn answer(ui: &mut Ui, id: Id, rect: Rect, label: &str, tone: Tone, enabled: boo
     }
     response.clicked()
 }
+
+/// Between an answer's words and the key that gives it, and what the pair needs of its button.
+const KEY_GAP: f32 = 6.0;
+const KEY_ROOM: f32 = KEY_GAP + 16.0;
 
 fn words_width(ui: &Ui, label: &str) -> f32 {
     let t = Tokens::get();
@@ -127,24 +144,37 @@ pub fn footer_with(ui: &mut Ui, ok_label: &str, cancel_label: &str, ok_enabled: 
     let mut action = Action::None;
     let mut used: Option<Rect> = None;
     let mut note = |rect: Rect| used = Some(used.map_or(rect, |u| u.union(rect)));
+    // With Apply or a status beside them the answers keep to their own widths.
+    let wide = options.wide && ok_shown && !cancel_label.is_empty() && apply.is_none() && options.status.is_none_or(str::is_empty);
+    let share = (width - 2.0 * t.space_12 - t.space_8) / 2.0;
+    let answer_width = |ui: &Ui, label: &str| if wide { share.max(0.0) } else { words_width(ui, label) };
     if ok_shown {
-        let rect = place(words_width(ui, ok_label).max(3.0 * t.space_24));
+        let rect = place(answer_width(ui, ok_label).max(if wide { 0.0 } else { 3.0 * t.space_24 }));
         note(rect);
-        if answer(ui, base.with("ok"), rect, ok_label, ok_tone, ok_live, "dialog:ok") {
+        if answer(ui, base.with("ok"), rect, ok_label, ok_tone, ok_live, options.wide.then_some("↵"), "dialog:ok") {
             action = Action::Ok;
         }
     }
     if let Some(label) = apply {
         let rect = place(words_width(ui, label));
         note(rect);
-        if answer(ui, base.with("apply"), rect, label, tone(Action::Apply, Tone::Normal), apply_live, "dialog:apply") {
+        if answer(ui, base.with("apply"), rect, label, tone(Action::Apply, Tone::Normal), apply_live, None, "dialog:apply") {
             action = Action::Apply;
         }
     }
     if !cancel_label.is_empty() {
-        let rect = place(words_width(ui, cancel_label));
+        let rect = place(answer_width(ui, cancel_label));
         note(rect);
-        if answer(ui, base.with("cancel"), rect, cancel_label, tone(Action::Cancel, Tone::Normal), true, "dialog:cancel") {
+        if answer(
+            ui,
+            base.with("cancel"),
+            rect,
+            cancel_label,
+            tone(Action::Cancel, Tone::Normal),
+            true,
+            options.wide.then_some("Esc"),
+            "dialog:cancel",
+        ) {
             action = Action::Cancel;
         }
     }
@@ -231,7 +261,7 @@ impl<'a> HeaderActions<'a> {
                 _ => (Tone::Normal, "dialog:cancel"),
             };
             let enabled = *action == Action::Cancel || ok_enabled;
-            if answer(ui, self.id.with(target), *rect, label, tone, enabled, target) {
+            if answer(ui, self.id.with(target), *rect, label, tone, enabled, None, target) {
                 picked = *action;
             }
             all = Some(all.map_or(*rect, |a| a.union(*rect)));

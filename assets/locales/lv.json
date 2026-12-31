@@ -1619,7 +1619,7 @@
   "dialog.dimension_step_down": "Samazināt par {step}",
   "dialog.dimension_step_expression": "Mainās tikai skaitlis; izteiksme paliek, kā ievadīta",
   "dialog.dimension_step_up": "Palielināt par {step}",
-  "dialog.edit_title": "REDIĢĒT {title}",
+  "dialog.edit_title": "Rediģēt {title}",
   "dialog.no_shown_body": "Nav redzama ķermeņa, ko mainīt: parādiet kādu vai izvēlieties Jauns ķermenis",
   "dialog.pattern_sketch_not_object": "Izvēlieties ķermeņus vai operācijas: skice nav neviens no tiem. Atkārtojiet tās līknes ar skices Masīvs vai Spoguļot, vai vispirms to izspiediet.",
   "dialog.primitive_point_tip": "Punkts, kas aizpilda X, Y un Z: noklikšķiniet šeit, tad noklikšķiniet uz modeļa virsotnes, šķautnes vai skaldnes, skices punkta vai sākumpunkta.",

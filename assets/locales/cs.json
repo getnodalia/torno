@@ -1606,7 +1606,7 @@
   "dialog.dimension_step_down": "Snížit o {step}",
   "dialog.dimension_step_expression": "Krokovat lze jen číslo; výraz zůstane, jak byl zadán",
   "dialog.dimension_step_up": "Zvýšit o {step}",
-  "dialog.edit_title": "UPRAVIT {title}",
+  "dialog.edit_title": "Upravit {title}",
   "dialog.no_shown_body": "Není zobrazeno žádné těleso ke změně: zobrazte nějaké nebo zvolte Nové těleso",
   "dialog.pattern_sketch_not_object": "Vyberte tělesa nebo prvky: náčrt není ani jedno. Opakujte jeho křivky vlastním nástrojem Pole nebo Zrcadlit v náčrtu, nebo jej nejprve vysuňte.",
   "dialog.primitive_point_tip": "Bod, který vyplní X, Y a Z: klikněte sem a pak na vrchol, hranu nebo plochu modelu, bod náčrtu nebo počátek.",

@@ -1619,7 +1619,7 @@
   "dialog.dimension_step_down": "Pienennä {step}",
   "dialog.dimension_step_expression": "Vain luku muuttuu askelin; lauseke pysyy kirjoitetun mukaisena",
   "dialog.dimension_step_up": "Suurenna {step}",
-  "dialog.edit_title": "MUOKKAA {title}",
+  "dialog.edit_title": "Muokkaa {title}",
   "dialog.no_shown_body": "Ei näkyvää kappaletta muutettavaksi: tuo jokin näkyviin tai valitse Uusi kappale",
   "dialog.pattern_sketch_not_object": "Valitse kappaleita tai piirteitä: luonnos ei ole kumpaakaan. Toista sen käyrät luonnoksen omalla Kuvio- tai Peili-toiminnolla tai pursota se ensin.",
   "dialog.primitive_point_tip": "Piste, joka täyttää X:n, Y:n ja Z:n: napsauta tätä ja napsauta sitten mallin kärkipistettä, särmää tai pintaa, luonnoksen pistettä tai origoa.",

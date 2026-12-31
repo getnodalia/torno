@@ -181,13 +181,8 @@ pub(crate) fn floating_editor_anchor(app: &SolveApp, ctx: &egui::Context) -> (eg
 pub(crate) fn panel_top(app: &SolveApp, viewport: Rect, bottom: f32, side: crate::frame::Side) -> f32 {
     let content = content_rect(app, viewport);
     if side == crate::frame::Side::Right {
-        // Both layouts use the measured compass, rather than a legacy fixed-height gap.
-        // Reclaim that space on short views while keeping the panel usable.
-        app.viewport
-            .layout
-            .as_ref()
-            .map_or(content.top(), |l| if l.axis_view.is_positive() { l.axis_view.bottom().min(bottom) } else { content.top() })
-            .min((bottom - 360.0).max(content.top()))
+        // At the top, in line with the panels: the compass moves aside for what covers its corner.
+        content.top()
     } else {
         (viewport.top() + crate::viewport::AXIS_VIEW_CLEARANCE).min((bottom - 360.0).max(viewport.top()))
     }

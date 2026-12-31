@@ -1805,7 +1805,7 @@
   "dialog.dimension_step_down": "Down by {step}",
   "dialog.dimension_step_expression": "Only a number steps; an expression stays as typed",
   "dialog.dimension_step_up": "Up by {step}",
-  "dialog.edit_title": "EDIT {title}",
+  "dialog.edit_title": "Edit {title}",
   "dialog.hole_held_off_its_line": "The reference edge holds this hole on a line that leaves the face before the picked point. Pick where the line crosses the face, or take the edge out to move the hole freely.",
   "dialog.no_shown_body": "No shown body to change: show one, or choose New Body",
   "dialog.pattern_sketch_not_object": "Pick bodies or features: a sketch is neither. Repeat its curves with the sketch's own Pattern or Mirror, or extrude it first.",

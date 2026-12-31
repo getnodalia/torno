@@ -1035,7 +1035,11 @@ pub fn show(ui: &mut Ui, row: &Row, rect: Rect, more_rows: &mut dyn FnMut(&mut U
         });
 
         px += width;
-        painter.vline(px, top..=(top + group_height), Stroke::new(THIN_STROKE, t.divider));
+        // Between groups only: the last one ends at the island's own edge, and an exit group held
+        // at the right draws its own line.
+        if gi + 1 < group_count && !(exit_right && gi + 2 == group_count) {
+            painter.vline(px, top..=(top + group_height), Stroke::new(THIN_STROKE, t.divider));
+        }
         px += PANEL_GAP;
     }
 

@@ -1164,7 +1164,7 @@
   "dialog.custom_axis": "↖ Custom Axis",
   "dialog.dimension_insert_hint": "Click another driving dimension to insert its name",
   "dialog.dimension_name": "Dimension: {name}",
-  "dialog.edit_title": "EDIT {title}",
+  "dialog.edit_title": "Редактиране: {title}",
   "dialog.select": "↖ Select",
   "dialog.selected_count": "↖ {count} selected",
   "dialog.selection_guidance": "Select an input to change it. Click selected objects to remove them; Ctrl/Cmd-click also toggles them. Review the preview, then press OK.",
