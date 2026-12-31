@@ -102,7 +102,7 @@ fn broken(what: impl std::fmt::Display) -> ReadError {
     ReadError::Damaged(format!("the document description: {what}"))
 }
 
-fn attribute(e: &BytesStart, name: &str) -> Result<Option<String>, ReadError> {
+pub(crate) fn attribute(e: &BytesStart, name: &str) -> Result<Option<String>, ReadError> {
     let Some(a) = e.try_get_attribute(name).map_err(broken)? else { return Ok(None) };
     Ok(Some(a.normalized_value(XmlVersion::Implicit1_0).map_err(broken)?.into_owned()))
 }
@@ -144,7 +144,7 @@ fn value(tag: &[u8], e: &BytesStart) -> Result<Option<Value>, ReadError> {
 }
 
 /// Reads the elements of `xml`, giving each start of an element with the names of those it is inside.
-fn walk(xml: &str, mut each: impl FnMut(&[Vec<u8>], &BytesStart) -> Result<(), ReadError>) -> Result<(), ReadError> {
+pub(crate) fn walk(xml: &str, mut each: impl FnMut(&[Vec<u8>], &BytesStart) -> Result<(), ReadError>) -> Result<(), ReadError> {
     let mut reader = Reader::from_str(xml);
     let mut inside: Vec<Vec<u8>> = Vec::new();
     loop {

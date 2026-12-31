@@ -14,6 +14,7 @@ mod brp;
 mod convert;
 mod document;
 mod geom;
+pub mod history;
 mod scene;
 
 use nodalia_brep::Tolerance;
