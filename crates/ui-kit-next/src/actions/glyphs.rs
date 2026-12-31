@@ -298,7 +298,9 @@ pub fn selection_actions(ui: &mut Ui, name: &str, actions: &[StageAction<'_>]) -
         ui.spacing_mut().item_spacing.x = t.space_4;
         let font = type_face::semibold(t.font_small);
         let galley = widget::line(ui, name, font, t.form_ink, t.form_label_width);
-        let size = vec2(galley.size().x + 2.0 * t.space_8, t.control_height);
+        // The bar over the model is compact.
+        let side = t.control_height - t.space_8;
+        let size = vec2(galley.size().x + 2.0 * t.space_8, side);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let response = hand(ui.interact(rect, base.with("name"), Sense::click()));
         let radius = style::pill(rect.height());
@@ -315,7 +317,7 @@ pub fn selection_actions(ui: &mut Ui, name: &str, actions: &[StageAction<'_>]) -
         }
         response.on_backed_text(name.to_owned());
         for (i, action) in actions.iter().enumerate() {
-            let (rect, _) = ui.allocate_exact_size(vec2(t.control_height, t.control_height), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
             let enabled = action.enabled && ui.is_enabled();
             let response = ui.interact(rect, base.with(i), if enabled { Sense::click() } else { Sense::hover() });
             let mut response = if enabled { hand(response) } else { response };

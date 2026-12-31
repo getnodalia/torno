@@ -262,7 +262,14 @@ pub fn list_picker(ui: &mut Ui, key: &str, text: &str, selected: bool) -> Respon
         return settings_search::hidden_response(ui);
     }
     let t = Tokens::get();
-    let width = widget::available(ui);
+    // A popup measures itself first: ask for the words' room then, so the list is as wide as its
+    // entries and not as wide as a popup may be.
+    let width = if ui.is_sizing_pass() {
+        let words = widget::unwrapped(ui, text, FontId::proportional(t.font_label), t.form_ink).size().x.ceil();
+        (words + 2.0 * t.space_8).min(widget::available(ui))
+    } else {
+        widget::available(ui)
+    };
     let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height), Sense::click());
     let response = hand(response);
     if ui.is_rect_visible(rect) {

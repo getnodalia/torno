@@ -130,11 +130,11 @@ pub(crate) fn text_box(ui: &mut Ui, value: &mut String, mut look: Look<'_>) -> T
         TextEdit::singleline(value).align(Align2::LEFT_CENTER).clip_text(true)
     };
     let width = if ui.is_sizing_pass() { crate::dimension(look.width).min(t.form_label_width) } else { crate::dimension(look.width) };
-    let desired = if multiline { width } else { (width - 2.0 * f32::from(inset)).max(0.0) };
+    // The width asked for is the box's own: its inset is inside it.
     edit = edit
         .id(id)
         .font(look.font.clone())
-        .desired_width(desired)
+        .desired_width(width)
         .frame(Frame::NONE)
         .margin(Margin::symmetric(inset, padding))
         .min_size(vec2(0.0, look.height))

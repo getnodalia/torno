@@ -60,7 +60,9 @@ impl Menu {
         let frame = Menu::frame();
         let size = vec2(LIST_W, dimension(height)) + frame.total_margin().sum();
         let at = Self::flyout_at(ctx.content_rect(), row, size, leftward);
-        let shown = Container::new(ctx, Surface::Popup).area(id).order(Order::Foreground).fixed_pos(at).constrain(true).show(ctx, |ui| {
+        let shown = Container::new(ctx, Surface::Popup).area(id).order(Order::Foreground).fixed_pos(at).constrain(true);
+        // Measured whole: without this a first pass is only as tall as egui's default area.
+        let shown = shown.default_size(size).show(ctx, |ui| {
             Container::show_backing(ui, frame, |ui| {
                 ui.set_width(LIST_W);
                 rows(ui, add)

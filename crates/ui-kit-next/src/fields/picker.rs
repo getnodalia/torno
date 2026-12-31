@@ -178,10 +178,12 @@ fn line_row(ui: &mut Ui, p: &SearchPicker<'_>, state: &mut State, line: &Line<'_
     let handles = p.handles;
     match line {
         Line::Heading(name) => {
-            let (rect, _) = ui.allocate_exact_size(vec2(widget::available(ui), t.control_height), Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(vec2(widget::available(ui), t.control_height), Sense::hover());
             let font = crate::type_face::semibold(t.font_small);
             let galley = widget::line(ui, cut(name, LABEL_CUT), font, t.form_dim, crate::dimension(rect.width() - 2.0 * t.space_8));
             widget::paint_left(ui.painter(), rect.with_min_x(rect.left() + t.space_8), galley, t.form_dim);
+            // A long name is cut to the row; the tip has it whole.
+            response.on_backed_text(cut(name, TIP_CUT).to_owned());
             None
         }
         Line::Fold { name, count, open: shown } => {

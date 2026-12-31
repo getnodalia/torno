@@ -66,7 +66,14 @@ pub(crate) fn report_field(ctx: &Context, field: Id, chars: usize, focused: bool
 
 pub(crate) fn report_canvas_field(ctx: &Context, field: Id, chars: usize) {
     let pass = ctx.cumulative_pass_nr();
-    write(ctx, |b| b.canvas = Some(((field, chars), pass)));
+    write(ctx, |b| {
+        b.canvas = Some(((field, chars), pass));
+        // A box over the canvas holds the keyboard while things are picked, so it is not an
+        // editor that takes the picking away.
+        if b.editor == Some(field) {
+            b.editor = None;
+        }
+    });
 }
 
 /// A focused field that is not one of the value fields.

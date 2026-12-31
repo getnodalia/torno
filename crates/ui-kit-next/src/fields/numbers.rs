@@ -193,7 +193,8 @@ pub fn number_fields<T: Numeric>(ui: &mut Ui, values: &mut [T], range: RangeIncl
 
 /// A [`number_field`] that also takes sums: "+30" adds to what is there, "0-5" is minus five.
 pub fn track_number(ui: &mut Ui, value: &mut f64, speed: f64, decimals: usize) -> Response {
-    let width = column_width(ui);
+    // As narrow as any number: several of them share one line under their track.
+    let width = ui.spacing().interact_size.x.min(widget::available(ui));
     let current = *value;
     let field = DragValue::new(value)
         .speed(usable(speed))

@@ -17,6 +17,8 @@ pub enum SettingsBadgeTone {
     Success,
 }
 
+const BADGE_HEIGHT: f32 = 18.0;
+
 /// A short state in a pill.
 pub fn settings_state_badge(ui: &mut Ui, label: &str, tone: SettingsBadgeTone) -> Response {
     if widget::left_out(ui, &[label]) {
@@ -36,7 +38,7 @@ pub fn settings_state_badge(ui: &mut Ui, label: &str, tone: SettingsBadgeTone) -
     let ink = widget::readable(&t, fill, wanted);
     let galley = widget::line(ui, label, font, ink, need.min(room) + 0.5);
     let cut = galley.elided;
-    let size = vec2(galley.size().x + 2.0 * t.space_8, galley.size().y + t.space_4);
+    let size = vec2(galley.size().x + 2.0 * t.space_8, galley.size().y.max(BADGE_HEIGHT));
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::labeled(Role::Label, enabled, label));

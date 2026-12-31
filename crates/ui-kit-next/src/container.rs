@@ -392,7 +392,7 @@ impl Container {
 
     /// A navigation card drawn where the host's `ui` stands, for contents of any height.
     ///
-    /// The contents run left to right and see all the room the host gave, so a scrolled card
+    /// The contents stack from the top and see all the room the host gave, so a scrolled card
     /// inside is as tall as what it holds. The response covers the card.
     pub fn navigation_contents<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
         let t = Tokens::get();
@@ -400,7 +400,7 @@ impl Container {
         let frame = host.dress(Frame::new().fill(t.dialog_body).inner_margin(t.space_6), Side::Left);
         Self::show_backing(ui, frame, |ui| {
             let room = ui.available_size();
-            ui.allocate_ui_with_layout(room, Layout::left_to_right(Align::TOP), |ui| {
+            ui.allocate_ui_with_layout(room, Layout::top_down(Align::LEFT), |ui| {
                 ui.spacing_mut().item_spacing.x = nodalia_theme::space::XS;
                 add(ui)
             })
@@ -422,7 +422,8 @@ impl Container {
     /// A card at `anchor` for what is selected, kept inside `bounds`.
     pub fn selection_card<R>(ctx: &Context, id: Id, anchor: Pos2, bounds: Rect, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
         let host = Container::new(ctx, Surface::Navigation);
-        let mut area = host.area(id).fixed_pos(finite(anchor));
+        // It sits over the anchor, so it does not cover what it is about.
+        let mut area = host.area(id).fixed_pos(finite(anchor)).pivot(Align2::CENTER_BOTTOM);
         if bounds.is_finite() && bounds.is_positive() {
             area = area.constrain_to(bounds);
         }

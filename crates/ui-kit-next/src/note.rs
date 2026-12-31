@@ -147,11 +147,13 @@ pub fn text(ui: &mut Ui, text: &str, style: Text<'_>) -> Response {
         }
         Text::Cell | Text::NameCell(_) | Text::SelectedNameCell | Text::MonoCell => {
             let font = match style {
-                Text::NameCell(true) | Text::SelectedNameCell => type_face::semibold(t.font_body),
+                Text::NameCell(true) => type_face::semibold(t.font_body),
+                // The name on a selected card is a title of that card.
+                Text::SelectedNameCell => type_face::semibold(t.font_label),
                 Text::MonoCell => FontId::monospace(t.font_body),
                 _ => FontId::proportional(t.font_body),
             };
-            let ink = if matches!(style, Text::SelectedNameCell) { crate::form::selection_ink(&t) } else { t.form_ink };
+            let ink = if matches!(style, Text::SelectedNameCell) { t.selected_ink } else { t.form_ink };
             let response = line_of(ui, text, Line { font, ink, fill: true, clickable: true }, None);
             publish(ui, &format!("dialog:cell:{text}"), response.rect);
             response
