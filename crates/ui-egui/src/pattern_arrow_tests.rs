@@ -73,6 +73,8 @@ fn a_solid_pattern_shows_the_second_arrow_once_it_has_a_second_direction() {
         {"click": {"axis": "Y"}}
     ]))
     .unwrap();
+    // The window opens at the right, over the end of the second row: the view moves to it.
+    h.call("ui.camera", json!({"target": [5, 30, 5]}));
     h.settle();
     let Some(a2) = handle_at("arrow2") else { panic!("no second arrow with a second direction") };
     let (spacing, spacing2) = spacings(&h);

@@ -28,8 +28,8 @@ view.
   `Bracket — Torno`. Unsaved changes add an asterisk: `Bracket * — Torno`.
   Taskbars and window switchers use this title; the application bar itself is unchanged.
   With no design open, the title is `Torno`.
-- **Toolbar.** The workspace switcher (DESIGN) sits on the left. The tabs (MODEL, SURFACE,
-  ASSEMBLE, INSERT, INSPECT, MANAGE, VIEW and SHEET METAL) hold sections of commands. SKETCH appears while
+- **Toolbar.** The workspace switcher (Design) is an island of its own on the left. The tabs (Model,
+  Surface, Assemble, Insert, Inspect, Manage, View and Sheet Metal) hold sections of commands. SKETCH appears while
   editing a sketch; SHEET METAL is always there and is highlighted for the active sheet body. Both select automatically
   when entered, and the other tabs remain available. Click a
   panel's name for all its commands. With **Switch panel menus on hover** enabled in
@@ -43,7 +43,8 @@ view.
   including Sheet Metal and Weldments, stays visible by default. Tabs you hide stay hidden in every
   design until you show them again. Hidden tabs keep
   their customised buttons, commands in search and shortcuts; with all tabs hidden, **+** remains.
-- **Browser** (left). The design as a tree: document settings and units, named views, the
+- **Browser** (left). Its search field finds any item of the design (clear **Preferences › Layout ›
+  Browser search always shown** to open it with a magnifier instead). Below it, the design as a tree: document settings and units, named views, the
   origin, bodies, sketches, construction planes, canvases, joints and components. The eye at the
   row's right end shows or hides an item (**Preferences › Interface › Eye next to the fold arrow**
   puts it back beside the fold arrow; press an eye and drag up or down over other eyes to show or hide them all at once, as one undo step), a component's radio button makes it the active component,
@@ -195,6 +196,9 @@ view.
   different folders, the sketch keeps a row of its own. The timeline along the bottom always lists
   features in creation order.
   Feature Folders can contain joints as well as features; closing a folder hides both behind one tile.
+  Where it is wide enough, the timeline ends with what is selected, the open sketch's state, the
+  grid's step (click it to show or hide the grid) and the design's units. The status bar takes them
+  while it is on, and a setting in Preferences › Layout turns them off.
 - **Status bar** (off by default: Preferences › Interface › **Status bar**). A thin bar along
   the window's bottom edge, below the timeline. From the right: the design's units (click them
   to change the design's units, one undo step), the open sketch's state in its colour (under
@@ -211,8 +215,10 @@ view.
   JSON as you type and shows parser errors. Shift+Enter runs it and keeps the popup open.
   Right-click a command for its existing pin and toolbar actions.
 
-Preferences (File › Preferences) hold the theme, workspace layout, the units of new designs, the mouse preset, the
-visual style and autosave. Graphics › Colour vision gives the colours that carry a meaning (sketch
+Preferences apply as you change them. **Undo** at the bottom of the window takes back what changed
+since it opened, and closing the window keeps it. To answer with OK, Cancel and Apply instead, turn
+that on in Preferences › General. They hold the theme, workspace layout, the units of new designs, the mouse preset, the
+visual style and autosave (File › Preferences). Graphics › Colour vision gives the colours that carry a meaning (sketch
 states, axes, bends, analyses, icons) values for a weak red, green or blue sense: Protan, Deutan or
 Tritan. In a mode, the faces Draft and Accessibility Analysis mark as failing are striped too.
 Graphics › Viewport › **Perspective view** draws the view with perspective, and its **Field of view**

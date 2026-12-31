@@ -1,5 +1,6 @@
 [
   {"note": "#4146: under the theme carousel, 3D view colors draws the 3D view in the Light or Dark theme's colours whatever the window uses; it applies at once, and Cancel puts it back."},
+  {"call": "ui.prefs", "params": {"prefs_answer_buttons": true}},
   {"click": {"handle": "appbar:file"}},
   {"widget": "Preferences…"},
   {"click": {"handle": "prefs:page:Appearance"}},

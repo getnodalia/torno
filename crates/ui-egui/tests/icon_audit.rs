@@ -11,6 +11,8 @@ fn harness() -> Harness {
     let mut h = Harness::new();
     h.app.preferences.auto_operation = false;
     h.app.preferences.browser_components_open = true;
+    // The search behind its magnifier, so both faces of the header are looked at.
+    h.app.preferences.browser_search_bar = false;
     h
 }
 

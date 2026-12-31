@@ -15,16 +15,13 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     let hint = app.tr("prefs.security.signing_key_hint").to_string();
                     let (_, response) = ui_kit::text_field_reserving(ui, &mut app.preferences.signing_key, &hint, 0.0);
                     crate::scenario::publish_target("prefs:signing_key", response.rect);
+                    if cfg!(not(target_arch = "wasm32")) && ui_kit::button(ui, app.tr("prefs.security.choose_key"), ui_kit::Button::Normal).clicked()
+                    {
+                        list_signing_keys(app);
+                    }
                     response
                 });
             });
-            if cfg!(not(target_arch = "wasm32")) {
-                ui_kit::settings_form(ui, labels, |ui| {
-                    if ui_kit::button(ui, app.tr("prefs.security.choose_key"), ui_kit::Button::Normal).clicked() {
-                        list_signing_keys(app);
-                    }
-                });
-            }
             if cfg!(not(target_arch = "wasm32")) {
                 match app.prefs_window.signing_keys.clone() {
                     SigningKeys::Idle => {}
@@ -80,7 +77,7 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             setting::report_on_github(app, ui);
         });
         ui_kit::settings_section(ui, "encryption", app.tr("prefs.security.encryption"), |ui| {
-            ui_kit::settings_inline_note(ui, app.tr("prefs.security.encryption_note"));
+            ui_kit::text(ui, app.tr("prefs.security.encryption_note"), ui_kit::Text::Note("encryption"));
         });
     });
 }

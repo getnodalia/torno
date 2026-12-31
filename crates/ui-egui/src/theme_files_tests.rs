@@ -330,7 +330,12 @@ fn shipped_themes_have_readable_distinct_workspace_colours_and_icon_palettes() {
             let mut fills = std::collections::HashSet::new();
             for tab in ["MODEL", "SURFACE", "MESH", "FORM", "SHEET METAL", "RENDER", "SKETCH"] {
                 let accent = crate::workspace::tab_accent(&t, tab);
-                assert!(fills.insert(accent.color) || two_colour, "{} {contrast} repeats {tab}", file.id);
+                if tab == "SKETCH" {
+                    // Test change: a sketch keeps the app's own accent, the Model tab's.
+                    assert_eq!(accent.color, crate::workspace::tab_accent(&t, "MODEL").color, "{} {contrast}", file.id);
+                } else {
+                    assert!(fills.insert(accent.color) || two_colour, "{} {contrast} repeats {tab}", file.id);
+                }
                 assert!(contrast_ratio(accent.ink, accent.soft) >= 4.5, "{} {contrast} {tab} soft text", file.id);
                 assert!(contrast_ratio(accent.on_fill(&t), accent.color) >= 4.5, "{} {contrast} {tab} pill text", file.id);
             }

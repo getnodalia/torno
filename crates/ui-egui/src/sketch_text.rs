@@ -598,7 +598,7 @@ fn path_row(ui: &mut egui::Ui, k: &mut Tx, inputs: &mut [SelInput], active: &mut
     ui_kit::row(ui, "Path", |ui| {
         let on = k.style.path.is_some();
         let text = if on { torno_ui_text::format("dialog.selected_count", &[("count", "1")]) } else { torno_ui_text::tr("dialog.select").into() };
-        let chip = ui_kit::selection_field(ui, &text, ui_kit::Selection { active: k.picking, filled: on })
+        let chip = ui_kit::selection_field(ui, &text, ui_kit::Selection { active: k.picking, filled: on, controls: u8::from(on), short: None })
             .backing_on_hover_text(torno_ui_text::tr("sketch_text.path_hint"));
         let chip_rect = chip.rect;
         crate::scenario::publish_handle("dialog:Path", chip.rect.center());
@@ -843,6 +843,9 @@ mod tests {
         for curve in sk.curves.iter().filter(|curve| curve.link.as_deref() == Some(&link)) {
             assert!(h.app.highlighted().contains(&Sel::SketchCurve { id: curve.id.clone(), sketch: None }));
         }
+        // The menu the item came from; a real click on the item closes it.
+        h.app.viewport.context_menu = None;
+        h.frames(2);
         h.step(&json!({"widget":"Cancel"})).unwrap();
         assert!(highlighted(&h.app).is_empty());
     }

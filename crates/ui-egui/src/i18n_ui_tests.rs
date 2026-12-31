@@ -131,11 +131,10 @@ fn window_chrome_renders_in_the_active_language() {
 /// inside its button.
 #[test]
 fn home_page_buttons_fit_their_translated_labels() {
-    fn collect(shape: &egui::Shape, rects: &mut Vec<egui::Rect>, texts: &mut Vec<(String, egui::Rect)>) {
+    fn collect(shape: &egui::Shape, texts: &mut Vec<(String, egui::Rect)>) {
         match shape {
-            egui::Shape::Rect(r) => rects.push(r.rect),
-            egui::Shape::Text(t) => texts.push((t.galley.job.text.clone(), egui::Rect::from_min_size(t.pos, t.galley.size()))),
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, rects, texts)),
+            egui::Shape::Text(t) => texts.push((t.galley.job.text.clone(), t.visual_bounding_rect())),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect(s, texts)),
             _ => {}
         }
     }
@@ -147,18 +146,21 @@ fn home_page_buttons_fit_their_translated_labels() {
         h.frames(2);
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 1000.0));
         let out = crate::test_support::frame(&h.ctx, egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| h.app.ui(ui));
-        let (mut rects, mut texts) = (Vec::new(), Vec::new());
-        out.shapes.iter().for_each(|shape| collect(&shape.shape, &mut rects, &mut texts));
+        let mut texts = Vec::new();
+        out.shapes.iter().for_each(|shape| collect(&shape.shape, &mut texts));
         let locale = torno_ui_text::Locale::for_language(catalog.id);
-        for id in ["home.new_mm", "home.new_inches", "home.open", "home.import"] {
+        for (card, id) in [
+            ("home:part", "home.part"),
+            ("home:assembly", "home.assembly"),
+            ("home:sheet_metal", "ui.tab_sheet_metal"),
+            ("home:manufacture", "ui.manufacture"),
+            ("home:import", "home.import"),
+        ] {
             let label = locale.text(id);
-            let (_, text) = texts.iter().find(|(t, _)| t == label).unwrap_or_else(|| panic!("{}: {label:?} is not painted", catalog.id));
-            let button = rects
-                .iter()
-                .filter(|r| (r.height() - crate::start_page::CARD_HEIGHT).abs() < 1.0 && r.contains(text.left_center()))
-                .min_by(|a, b| a.area().total_cmp(&b.area()))
-                .unwrap_or_else(|| panic!("{}: no button around {label:?}", catalog.id));
-            assert!(text.right() <= button.right(), "{}: {label:?} ends at {} past its button's edge {}", catalog.id, text.right(), button.right());
+            let card = crate::scenario::rect_of(card).unwrap_or_else(|| panic!("{}: no card {card}", catalog.id));
+            let words = texts.iter().find(|(t, at)| t == label && card.contains(at.center()));
+            let (_, words) = words.unwrap_or_else(|| panic!("{}: {label:?} is not painted on its card", catalog.id));
+            assert!(card.x_range().contains(words.left()) && card.x_range().contains(words.right()), "{}: {label:?} runs past its card", catalog.id);
         }
     }
 }
@@ -176,17 +178,9 @@ fn home_page_renders_in_the_active_language() {
         }
     }
     let cases = [
-        (
-            "it",
-            ["Nuovo progetto", "Apri…", "Scorciatoie da tastiera", "Impostazioni", "Recenti", "Esempi", "Piastra di esempio"],
-            "non presente\n2 h fa",
-        ),
-        (
-            "ja",
-            ["新しいデザイン", "開く…", "キーボードショートカット", "設定", "最近使用した項目", "サンプル", "サンプル プレート"],
-            "見つかりません\n2 時間前",
-        ),
-        ("zh", ["新建设计", "打开…", "键盘快捷键", "设置", "最近使用", "示例", "示例板"], "文件不存在\n2 小时前"),
+        ("it", ["Parte", "Apri", "Scorciatoie da tastiera", "Impostazioni", "Recenti", "Esempi", "Piastra di esempio"], "non presente\n2 h fa"),
+        ("ja", ["部品", "開く", "キーボードショートカット", "設定", "最近使用した項目", "サンプル", "サンプル プレート"], "見つかりません\n2 時間前"),
+        ("zh", ["零件", "打开", "键盘快捷键", "设置", "最近使用", "示例", "示例板"], "文件不存在\n2 小时前"),
     ];
     for (lang, words, missing_recent) in cases {
         let mut h = Harness::new();
@@ -208,9 +202,9 @@ fn home_page_renders_in_the_active_language() {
             assert!(texts.iter().any(|t| t == word), "{lang}: {word:?} must be painted, got {texts:?}");
         }
         let (missing, opened) = missing_recent.split_once('\n').unwrap();
-        assert!(texts.iter().any(|text| text.starts_with(&format!("{missing} · "))), "{lang}: missing-file status must remain visible");
-        assert!(texts.iter().any(|text| text == opened), "{lang}: the recent timestamp must remain visible");
-        for english in ["New Design", "Open…", "Documentation", "Report an Issue", "What's new", "Recent", "Samples", "Sample Plate"] {
+        assert!(texts.iter().any(|text| text.contains(missing)), "{lang}: missing-file status must remain visible, got {texts:?}");
+        assert!(texts.iter().any(|text| text.contains(opened)), "{lang}: the recent timestamp must remain visible, got {texts:?}");
+        for english in ["Part", "Assembly", "Open…", "Documentation", "Report an Issue", "What's new", "Recent", "Samples", "Sample Plate"] {
             assert!(!texts.iter().any(|t| t == english), "{lang}: {english:?} is still painted in English");
         }
     }
@@ -296,10 +290,10 @@ fn interference_dialog_renders_in_the_active_language() {
     h.app.home.open = false;
     h.call("ui.start", json!({"command":"inspect.interference"}));
     h.frames(3);
-    for word in ["INTERFÉRENCE", "Corps (tous si aucun)", "Calculer"] {
+    for word in ["Interférence", "Corps (tous si aucun)", "Calculer"] {
         assert!(h.widget(word).is_some(), "{word:?} must be shown");
     }
-    for english in ["INTERFERENCE", "Bodies (all if none)", "Compute"] {
+    for english in ["Interference", "Bodies (all if none)", "Compute"] {
         assert!(h.widget(english).is_none(), "{english:?} is still shown in English");
     }
     let fr = torno_ui_text::Locale::for_language("fr");

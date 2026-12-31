@@ -195,9 +195,9 @@ fn narrow_toolbar_reaches_collapsed_commands() {
     use serde_json::json;
     let mut h = Harness::new();
     h.run(&json!([
-        // At 640 wide the ribbon still needs no » menu: Construct's three buttons (Plane, Axis
+        // At 772 wide, 640 of them for the ribbon, it still needs no » menu: Construct's three buttons (Plane, Axis
         // and Point) fold into the panel's own button.
-        {"call":"ui.resize","params":{"width":640,"height":800}},
+        {"call":"ui.resize","params":{"width":772,"height":800}},
         {"expect":{"shown_handles":["collapsed:MODEL:CONSTRUCT"],"hidden_handles":["toolbar:overflow","button:construct.plane"]}},
         // Too narrow for every button: the panels go into the » menu.
         {"call":"ui.resize","params":{"width":440,"height":800}},

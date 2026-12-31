@@ -87,8 +87,14 @@ proc-macro2 = { workspace = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The update flow and its windows, the same in every Nodalia app (src/update.rs).
 nodalia-update = { workspace = true }
+nodalia-suite = { workspace = true }
+# The hour where the person is, for Home's greeting (MIT OR Unlicense).
+jiff = "1"
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 lopdf = { version = "0.45", default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # surface_clamp_tests reads the painter's surface size (egui_wgpu::winit), which the apps turn on;

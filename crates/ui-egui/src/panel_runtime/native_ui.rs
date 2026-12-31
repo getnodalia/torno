@@ -81,6 +81,7 @@ pub(super) fn paint(
                                 title: false,
                                 grip_only: false,
                                 rtl: environment.direction == Direction::Rtl,
+                                shown: 1.0,
                             },
                         );
                         if let Some(pressed) = entry.pressed {

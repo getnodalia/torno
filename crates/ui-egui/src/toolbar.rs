@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 #[cfg(test)]
 use crate::bar_layout;
-use crate::ribbon::{self, BUTTON_MIN_WIDTH, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
+use crate::ribbon::{self, ButtonSize, GROUP_HEIGHT, ICON_GROUP_HEIGHT};
 use crate::{SolveApp, icons};
 use torno_theme::Tokens;
 
@@ -35,7 +35,7 @@ pub fn panels(tab: &str) -> Vec<&'static str> {
 
 pub use crate::ribbon_tabs::HEIGHT as TAB_ROW_HEIGHT;
 pub const RIBBON_HEIGHT: f32 = TAB_ROW_HEIGHT + GROUP_HEIGHT + 1.0;
-pub(crate) const WORKSPACE_WIDTH: f32 = 88.0;
+pub(crate) const WORKSPACE_WIDTH: f32 = 124.0;
 
 /// The same height drives shell reservations and ribbon painting in either layout.
 pub(crate) fn ribbon_height(labels: bool) -> f32 {
@@ -266,7 +266,19 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             };
             let out = ui
                 .scope_builder(egui::UiBuilder::new().max_rect(content), |ui| {
-                    eng::title_bar_with(ui, &look, &bar, |ui, rect| ui.interact(rect, ui.scope_id().with("title_empty"), Sense::hover()))
+                    let empty = |ui: &mut egui::Ui, rect| ui.interact(rect, ui.scope_id().with("title_empty"), Sense::hover());
+                    // Left of the menu: the assistant, then the document browser's toggle.
+                    eng::title_bar_trailing(ui, &look, &bar, empty, |ui| {
+                        let slot = vec2(32.0, 32.0);
+                        if crate::agent_chat::app_bar_button_shown(app) {
+                            let (_, at) = ui.allocate_space(slot);
+                            assistant_button(app, ui, at);
+                        }
+                        if crate::library::title_toggle_shown(app) {
+                            let (_, at) = ui.allocate_space(slot);
+                            crate::library::title_toggle(app, ui, at);
+                        }
+                    })
                 })
                 .inner;
             publish_title_targets(&out.targets);
@@ -274,15 +286,6 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
             if let Some(search) = out.targets.iter().find(|(a, _)| *a == TitleAction::Search).map(|(_, r)| *r) {
                 // The palette opens from the bar's field.
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("sc_ribbon_search"), search));
-                // The assistant button sits left of the search field.
-                let mut left = search.left() - 6.0;
-                if crate::agent_chat::app_bar_button_shown(app) {
-                    assistant_button(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
-                    left -= 36.0;
-                }
-                // The document browser's toggle sits beside the assistant.
-                crate::library::title_toggle(app, ui, Rect::from_center_size(pos2(left - 16.0, r.center().y), vec2(32.0, 32.0)));
-                left -= 36.0;
                 // An organization's policy says so in what the tabs leave free, never over them.
                 let tabs_end = out
                     .targets
@@ -290,7 +293,7 @@ pub fn app_bar(app: &mut SolveApp, ui: &mut egui::Ui) {
                     .filter(|(a, t)| *a != TitleAction::Search && t.right() <= search.left())
                     .map(|(_, t)| t.right())
                     .fold(content.left(), f32::max);
-                let free = Rect::from_x_y_ranges((tabs_end + 8.0)..=(left - 4.0), r.y_range());
+                let free = Rect::from_x_y_ranges((tabs_end + 8.0)..=(search.left() - 4.0), r.y_range());
                 if free.is_positive() {
                     crate::policy::badge(app, ui, free, true);
                 }
@@ -1246,7 +1249,8 @@ impl RibbonPanels {
                     let persistent = persistent_available(app, selected.id);
                     let size = if labels {
                         let label = family.map_or_else(|| crate::workspace::ribbon_button_label(c), crate::workspace::ribbon_family_label);
-                        ButtonSize { width: ribbon::button_width(painter, app.tr_label(label)), min_width: BUTTON_MIN_WIDTH }
+                        let label = app.tr_label(label);
+                        if family.is_some() { ribbon::labelled_split(painter, label) } else { ribbon::labelled(painter, label) }
                     } else {
                         let width = if family.is_some() { 50.0 } else { 40.0 };
                         ButtonSize { width, min_width: width }
@@ -1340,13 +1344,7 @@ impl RibbonPanels {
             tip: format!("{} ({})", app.tr("ui.plugins"), buttons.len()),
             sizes: buttons
                 .iter()
-                .map(|b| {
-                    if labels {
-                        ButtonSize { width: ribbon::button_width(painter, &b.label), min_width: BUTTON_MIN_WIDTH }
-                    } else {
-                        ButtonSize { width: 40.0, min_width: 40.0 }
-                    }
-                })
+                .map(|b| if labels { ribbon::labelled(painter, &b.label) } else { ButtonSize { width: 40.0, min_width: 40.0 } })
                 .collect(),
             buttons,
         });
@@ -1534,7 +1532,7 @@ fn ribbon_contents(app: &mut SolveApp, ui: &mut egui::Ui, shape: RibbonShape) ->
             } else if drawing {
                 "ws_drawing"
             } else if manufacture {
-                "measure"
+                "ndl:module-manufacture"
             } else {
                 "ws_design"
             },
@@ -3534,7 +3532,9 @@ mod dropdown_tests {
         for family in crate::sketch_families::FAMILIES {
             let first = torno_engine::find_command(family.commands[0]).unwrap();
             assert!(!first.icon.is_empty());
-            assert!(requested.iter().any(|icon| icon.name == first.icon && !icon.placeholder), "{} must paint {}", family.label, first.icon);
+            // Nodalia Design draws most of them: those never ask Torno's own set.
+            let drawn = crate::ui_kit::icons::is_design(first.icon) || requested.iter().any(|icon| icon.name == first.icon && !icon.placeholder);
+            assert!(drawn, "{} must paint {}", family.label, first.icon);
         }
     }
 
@@ -3921,20 +3921,20 @@ mod dropdown_tests {
         h.frames(4);
         h.step(&json!({"click":{"handle":"panel:MODEL:CREATE"}})).unwrap();
         h.frames(4);
-        h.step(&json!({"move":{"handle":"dropdown:solid.loft"}})).unwrap();
+        h.step(&json!({"move":{"handle":"dropdown:solid.coil"}})).unwrap();
         h.frames((ribbon::PIN_DELAY * 60.0) as usize + 5);
-        h.step(&json!({"click":{"handle":"dropdown_pin:solid.loft"}})).unwrap();
+        h.step(&json!({"click":{"handle":"dropdown_pin:solid.coil"}})).unwrap();
         h.frames(3);
         h.step(&json!({"key":"Escape"})).unwrap();
         h.frames(4);
-        assert!(crate::scenario::handle_at("button:solid.loft").is_some(), "pinned, Loft is a ribbon button");
-        h.step(&json!({"click":{"handle":"button:solid.loft"},"button":"right"})).unwrap();
+        assert!(crate::scenario::handle_at("button:solid.coil").is_some(), "pinned, Coil is a ribbon button");
+        h.step(&json!({"click":{"handle":"button:solid.coil"},"button":"right"})).unwrap();
         h.frames(4);
         assert!(h.app.viewport.context_menu.is_some(), "the button's menu opens");
         h.step(&json!({"widget":"Remove from Toolbar"})).unwrap();
         h.frames(4);
-        assert!(crate::toolbar_custom::pinned_on(&h.app, "MODEL", "solid.loft").is_none(), "removed: {:?}", h.app.toolbar_custom.panels);
-        assert!(crate::scenario::handle_at("button:solid.loft").is_none(), "and gone from the ribbon");
+        assert!(crate::toolbar_custom::pinned_on(&h.app, "MODEL", "solid.coil").is_none(), "removed: {:?}", h.app.toolbar_custom.panels);
+        assert!(crate::scenario::handle_at("button:solid.coil").is_none(), "and gone from the ribbon");
     }
 
     /// Sketch › Create in the grid shows every variant of each family (Line, Rectangle, …) under
@@ -3985,10 +3985,10 @@ mod dropdown_tests {
             assert!(all.iter().any(|id| id == "dropdown:solid.extrude"), "grid {grid}: listed by default: {all:?}");
             h.call("ui.prefs", json!({"ribbon_menus_skip_pinned": true}));
             let rest = rows(&mut h, "panel:MODEL:CREATE");
-            for pinned in ["solid.extrude", "solid.revolve", "solid.hole"] {
+            for pinned in ["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.hole"] {
                 assert!(!rest.iter().any(|id| *id == format!("dropdown:{pinned}")), "grid {grid}: {pinned} is on the ribbon: {rest:?}");
             }
-            assert_eq!(rest.len() + 3, all.len(), "grid {grid}: only the ribbon's buttons are left out");
+            assert_eq!(rest.len() + 5, all.len(), "grid {grid}: only the ribbon's buttons are left out");
             // In a window too narrow for the Extrude button, MODEL CREATE's menu lists it again.
             let narrow = (3..=16).rev().map(|w| w as f32 * 100.0).find(|w| {
                 h.call("ui.resize", json!({"width": w, "height": 1000}));
@@ -4192,12 +4192,12 @@ mod dropdown_toggle_tests {
         h.step(&json!({"click": {"handle": "button:sketch.ellipse"}})).unwrap();
         assert_eq!(h.app.tool.as_ref().map(|t| t.cmd), Some("sketch.ellipse"), "the click starts the tool");
         h.frames(3);
-        let soft = crate::workspace::tab_accent(&torno_theme::Tokens::get(), "SKETCH").soft;
+        let accent = crate::workspace::tab_accent(&torno_theme::Tokens::get(), "SKETCH").color;
         let pressed = |h: &Harness, id: &str| {
             let r = rect_of(&format!("button:{id}")).unwrap();
             let mut all = Vec::new();
             h.shapes.iter().for_each(|s| flat(&s.shape, &mut all));
-            all.iter().any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == soft))
+            all.iter().any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == accent))
         };
         assert!(pressed(&h, "sketch.ellipse"), "the running tool's button is pressed");
         // A press lights any other button while the pointer is down; Finish, Cancel and Finish
@@ -4399,7 +4399,7 @@ mod ribbon_label_tests {
                     h.call("ui.prefs", json!({"language": language}));
                     h.frames(3);
                     let ws = crate::scenario::rect_of("workspace_switcher").unwrap();
-                    let caption = h.app.tr("ui.ribbon_workspace");
+                    let caption = h.app.tr("ui.design"); // the workspace's name, over its arrow
                     let text = h
                         .shapes
                         .iter()
@@ -4410,7 +4410,10 @@ mod ribbon_label_tests {
                         .unwrap();
                     let bounds = Rect::from_min_size(text.pos, text.galley.size());
                     assert!(bounds.left() >= ws.left() + 4.0, "{language}, {layout}, labels={labels}: {bounds:?} outside {ws:?}");
-                    assert!(bounds.right() + 12.0 <= ws.right() - 4.0, "{language}, {layout}, labels={labels}: no room for the arrow");
+                    assert!(
+                        bounds.right() <= ws.right() - 4.0 && bounds.bottom() + 8.0 <= ws.bottom(),
+                        "{language}, {layout}, labels={labels}: no room for the arrow"
+                    );
                     if language == "en" {
                         assert!(!text.galley.elided, "the English caption still fits whole");
                     }
@@ -4576,7 +4579,7 @@ mod ribbon_label_tests {
             for label in ["Rectangular", "Dimension", "Coincident", "Chamfer", "Revolve"] {
                 let width = ribbon::button_width(&painter, label);
                 assert_eq!(ribbon::button_lines(&painter, label, width - ribbon::BUTTON_LABEL_PADDING), vec![label]);
-                assert!((BUTTON_MIN_WIDTH..=ribbon::BUTTON_MAX_WIDTH).contains(&width));
+                assert!((ribbon::BUTTON_MIN_WIDTH..=ribbon::BUTTON_MAX_WIDTH).contains(&width));
             }
             let finish = torno_engine::find_command("sketch.finish").unwrap();
             let label = crate::workspace::ribbon_button_label(finish);
@@ -5545,9 +5548,7 @@ mod persistent_ribbon_tests {
         let r = scenario::rect_of("button:inspect.continuity").unwrap();
         let accent = crate::workspace::tab_accent(&Tokens::get(), "INSPECT");
         assert!(
-            button_shapes(&h, "inspect.continuity")
-                .iter()
-                .any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == accent.soft && s.stroke.color == accent.color)),
+            button_shapes(&h, "inspect.continuity").iter().any(|s| matches!(s, egui::Shape::Rect(s) if s.rect == r && s.fill == accent.color)),
             "the real live tool retains its transient indication"
         );
         h.app.session.execute("inspect.continuity", &json!({})).unwrap();

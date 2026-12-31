@@ -241,7 +241,7 @@ pub fn set_linetype(app: &mut SolveApp, kind: u8) {
 /// The palette's content width in `vp`; it gives way to the viewport on narrow views.
 /// The line types, in the order of the mode and of the selection flags: key, icon master and name.
 const LINE_TYPES: [(&str, &str, &str); 4] = [
-    ("normal", "normal", "Normal"),
+    ("normal", "line", "Normal"),
     ("construction", "construction", "Construction"),
     ("centerline", "centerline", "Centerline"),
     ("infinite", "infinite", "Infinite"),
@@ -328,6 +328,12 @@ pub(crate) fn shared_presentation(app: &SolveApp) -> Option<crate::panel_runtime
     })
 }
 
+/// Rows without a margin of their own, in line with the checkbox rows and the panel's title.
+fn inset<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let margin = egui::Margin { left: 8, right: 8, top: 4, bottom: 0 };
+    egui::Frame::new().inner_margin(margin).show(ui, body).inner
+}
+
 pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let _language = torno_ui_text::scope(&app.preferences.language);
@@ -386,8 +392,10 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
     };
     let draw_body = |ui: &mut egui::Ui| {
         let t = Tokens::get();
-        let status_label = crate::ui_kit::text(ui, &status, crate::ui_kit::Text::Report("sketch_constraints", !solved));
-        let meter = crate::ui_kit::progress(ui, "sketch_palette", fraction);
+        let (status_label, meter) = inset(ui, |ui| {
+            let label = crate::ui_kit::text(ui, &status, crate::ui_kit::Text::Report("sketch_constraints", !solved));
+            (label, crate::ui_kit::progress(ui, "sketch_palette", fraction))
+        });
         crate::scenario::publish_target("sketch_palette:status_header", status_label.rect.union(meter.rect).intersect(ui.clip_rect()));
         crate::scenario::publish_rect("sketch_palette:meter", meter.rect);
         crate::scenario::publish_count("sketch_palette:constrained_fraction", f64::from(fraction));
@@ -429,27 +437,29 @@ pub(crate) fn shared_body(app: &mut SolveApp, ui: &mut egui::Ui) {
             // The tool icons' last row otherwise all but touches the Line Type row.
             ui.add_space(t.space_6);
         }
-        crate::ui_kit::row(ui, "Line Type", |ui| {
-            // Normal, Construction, Centerline and the Infinite line, as icons. With a
-            // selection a click converts it; without, it picks the mode new curves use.
-            let segments = LINE_TYPES.map(|(key, icon, name)| {
-                let name = app.tr_label(name);
-                let tip = if has_curves {
-                    torno_ui_text::format("sketch.make_selection", &[("linetype", name)])
-                } else {
-                    torno_ui_text::format("sketch.draw_curves", &[("linetype", name)])
-                };
-                crate::ui_kit::IconSegment { key, icon, tip }
-            });
-            let mut selected = row_types.iter().position(|on| *on).unwrap_or(usize::MAX);
-            if crate::ui_kit::segmented_icons(ui, &mut selected, &segments, &row_types) {
-                linetype = u8::try_from(selected).ok();
-            }
+        inset(ui, |ui| {
+            crate::ui_kit::row(ui, "Line Type", |ui| {
+                // Normal, Construction, Centerline and the Infinite line, as icons. With a
+                // selection a click converts it; without, it picks the mode new curves use.
+                let segments = LINE_TYPES.map(|(key, icon, name)| {
+                    let name = app.tr_label(name);
+                    let tip = if has_curves {
+                        torno_ui_text::format("sketch.make_selection", &[("linetype", name)])
+                    } else {
+                        torno_ui_text::format("sketch.draw_curves", &[("linetype", name)])
+                    };
+                    crate::ui_kit::IconSegment { key, icon, tip }
+                });
+                let mut selected = row_types.iter().position(|on| *on).unwrap_or(usize::MAX);
+                if crate::ui_kit::segmented_icons(ui, &mut selected, &segments, &row_types) {
+                    linetype = u8::try_from(selected).ok();
+                }
+            })
         });
         // In words: the selection's line types (several for a mixed selection), the mode new
         // curves are drawn in, or what the construction line tool will draw.
         let names: Vec<&str> = LINE_TYPES.iter().zip(row_types).filter(|(_, on)| *on).map(|((_, _, name), _)| app.tr_label(name)).collect();
-        crate::ui_kit::caption(ui, "Line Type", &names.join(", "));
+        inset(ui, |ui| crate::ui_kit::caption(ui, "Line Type", &names.join(", ")));
         for key in ["show_constraints", "show_dimensions", "show_points", "snap"] {
             if let Some((_, label)) = TOGGLES.iter().find(|(k, _)| *k == key)
                 && crate::ui_kit::checkbox_row(ui, key, option_label(label), shown(key))

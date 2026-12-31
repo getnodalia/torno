@@ -3189,6 +3189,7 @@ checksum = "ed5d126d72eb017f10b302e73bdeca446bea405ee449af4d9e7866d6b082d83e"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -3215,6 +3216,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
+dependencies = [
+ "jiff-tzdb",
 ]
 
 [[package]]
@@ -3735,15 +3751,15 @@ dependencies = [
 [[package]]
 name = "nodalia-arco"
 version = "1.320.0"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=9b0cbafc101ee15a931d1e24282c58ba44459e0b#9b0cbafc101ee15a931d1e24282c58ba44459e0b"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=c17f81f801eeaae0fdd0b8de8ca26af165690b5f#c17f81f801eeaae0fdd0b8de8ca26af165690b5f"
 
 [[package]]
 name = "nodalia-brep"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nodalia-cam"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nodalia-caption"
@@ -3756,11 +3772,11 @@ dependencies = [
 
 [[package]]
 name = "nodalia-pline"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "nodalia-plugin"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "schemars",
  "serde",
@@ -3770,7 +3786,7 @@ dependencies = [
 
 [[package]]
 name = "nodalia-plugin-wasm"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "cap-std",
  "log",
@@ -3809,15 +3825,24 @@ dependencies = [
 
 [[package]]
 name = "nodalia-step"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "nodalia-brep",
 ]
 
 [[package]]
+name = "nodalia-suite"
+version = "0.1.0"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=c17f81f801eeaae0fdd0b8de8ca26af165690b5f#c17f81f801eeaae0fdd0b8de8ca26af165690b5f"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nodalia-theme"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/getnodalia/nodalia-design?rev=9b0cbafc101ee15a931d1e24282c58ba44459e0b#9b0cbafc101ee15a931d1e24282c58ba44459e0b"
+source = "git+https://github.com/getnodalia/nodalia-design?rev=c17f81f801eeaae0fdd0b8de8ca26af165690b5f#c17f81f801eeaae0fdd0b8de8ca26af165690b5f"
 dependencies = [
  "egui",
  "nodalia-arco",
@@ -6338,7 +6363,7 @@ checksum = "06bdbd8cfc056b8d2e2e85f29b56a3bdbecb527cef81eb39e3e7b98af4652770"
 
 [[package]]
 name = "torno"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "block2 0.6.2",
  "eframe",
@@ -6387,11 +6412,11 @@ dependencies = [
 
 [[package]]
 name = "torno-3dx-client"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "torno-cli"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "image",
  "log",
@@ -6409,11 +6434,11 @@ dependencies = [
 
 [[package]]
 name = "torno-color"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "torno-control"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "getrandom 0.3.4",
  "serde",
@@ -6422,7 +6447,7 @@ dependencies = [
 
 [[package]]
 name = "torno-control-egui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "egui",
  "image",
@@ -6432,7 +6457,7 @@ dependencies = [
 
 [[package]]
 name = "torno-derive"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6441,11 +6466,11 @@ dependencies = [
 
 [[package]]
 name = "torno-display-units"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "torno-doc"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "log",
  "serde",
@@ -6469,7 +6494,7 @@ dependencies = [
 
 [[package]]
 name = "torno-dynamics"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6480,7 +6505,7 @@ dependencies = [
 
 [[package]]
 name = "torno-engine"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "image",
  "log",
@@ -6515,7 +6540,7 @@ dependencies = [
 
 [[package]]
 name = "torno-format"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -6524,7 +6549,7 @@ dependencies = [
 
 [[package]]
 name = "torno-geom"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6537,7 +6562,7 @@ dependencies = [
 
 [[package]]
 name = "torno-gpu"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "image",
  "log",
@@ -6562,7 +6587,7 @@ dependencies = [
 
 [[package]]
 name = "torno-io"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "cadmpeg-core",
  "cadmpeg-ir",
@@ -6610,7 +6635,7 @@ dependencies = [
 
 [[package]]
 name = "torno-kernel"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "log",
  "proptest",
@@ -6630,7 +6655,7 @@ dependencies = [
 
 [[package]]
 name = "torno-look"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "egui",
  "log",
@@ -6643,7 +6668,7 @@ dependencies = [
 
 [[package]]
 name = "torno-mcp"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "image",
  "serde_json",
@@ -6657,14 +6682,14 @@ dependencies = [
 
 [[package]]
 name = "torno-mcp-server"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "torno-profile"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde_json",
  "web-time",
@@ -6672,7 +6697,7 @@ dependencies = [
 
 [[package]]
 name = "torno-render"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "image",
@@ -6695,7 +6720,7 @@ dependencies = [
 
 [[package]]
 name = "torno-sketch"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "harfrust",
  "serde",
@@ -6710,7 +6735,7 @@ dependencies = [
 
 [[package]]
 name = "torno-smlib"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "log",
@@ -6724,18 +6749,18 @@ dependencies = [
 
 [[package]]
 name = "torno-space-mouse"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "torno-testkit"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "torno-theme"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "egui",
  "nodalia-theme",
@@ -6746,12 +6771,14 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-egui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "arboard",
  "egui",
  "egui-wgpu",
  "image",
+ "jiff",
+ "js-sys",
  "log",
  "lopdf",
  "minisign-verify",
@@ -6759,6 +6786,7 @@ dependencies = [
  "nix",
  "nodalia-app-icon",
  "nodalia-caption",
+ "nodalia-suite",
  "nodalia-theme",
  "nodalia-update",
  "pollster 0.4.0",
@@ -6795,7 +6823,7 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-kit"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "arboard",
  "egui",
@@ -6820,7 +6848,7 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-kit-next"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "arboard",
  "egui",
@@ -6844,14 +6872,14 @@ dependencies = [
 
 [[package]]
 name = "torno-ui-registry"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "torno-ui-text"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "log",
  "serde_json",
@@ -6861,7 +6889,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "image",
  "serde",
@@ -6873,7 +6901,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport-egui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -6884,7 +6912,7 @@ dependencies = [
 
 [[package]]
 name = "torno-viewport-gpu"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "log",
  "naga",
@@ -6900,7 +6928,7 @@ dependencies = [
 
 [[package]]
 name = "torno-web"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "eframe",
  "egui",
@@ -8540,7 +8568,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "proc-macro2",

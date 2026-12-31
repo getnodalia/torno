@@ -56,6 +56,12 @@ impl SketchState {
         }
     }
 
+    /// The dot on the sketch's step in the History: the colour of a state that still asks for
+    /// something. None once the sketch is fully constrained, or empty.
+    pub(crate) fn mark(self, t: &Tokens) -> Option<Color32> {
+        self.ink(t).filter(|_| self != SketchState::Full)
+    }
+
     /// The state in words, for the row's tooltip.
     pub(crate) fn text(self) -> String {
         match self {

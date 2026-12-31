@@ -40,6 +40,12 @@ struct Fields {
     thread_diameter: String,
     pitch: String,
     thread_length: String,
+    bore: bool,
+    drilled: String,
+    bore_diameter: String,
+    bore_depth: String,
+    /// The smallest hole the boring bar enters.
+    bore_room: String,
 }
 
 impl Default for Fields {
@@ -63,6 +69,12 @@ impl Default for Fields {
             thread_diameter: s("20"),
             pitch: s("2.5"),
             thread_length: s("15"),
+            bore: false,
+            // Inside the sample shaft's 20 mm end.
+            drilled: s("10"),
+            bore_diameter: s("14"),
+            bore_depth: s("15"),
+            bore_room: s("8"),
         }
     }
 }
@@ -110,6 +122,16 @@ impl Fields {
         if self.thread {
             operations.push("thread");
             call["thread"] = json!({"diameter": n("ui.turn.thread_diameter", &self.thread_diameter)?, "pitch": n("ui.turn.pitch", &self.pitch)?, "length": n("ui.turn.thread_length", &self.thread_length)?});
+        }
+        if self.bore {
+            operations.extend(["bore_rough", "bore_finish"]);
+            call["bore"] = json!({"drilled": n("ui.turn.drilled", &self.drilled)?});
+            // A sketched section carries its own bore.
+            if self.sketch.is_none() {
+                let (d, depth) = (n("ui.turn.bore_diameter", &self.bore_diameter)?, n("ui.turn.bore_depth", &self.bore_depth)?);
+                call["bore"]["profile"] = json!([[0.0, d], [-depth, d]]);
+            }
+            call["bore_tool"] = json!({"min_diameter": n("ui.turn.bore_room", &self.bore_room)?});
         }
         if self.part {
             operations.push("part");
@@ -201,6 +223,16 @@ fn form(ui: &mut egui::Ui, f: &mut Fields, sketches: &[(u64, String)]) {
     ui_kit::text_row(ui, tr("ui.turn.depth"), &mut f.depth, "mm");
     ui_kit::text_row(ui, tr("ui.turn.allowance"), &mut f.allowance, "mm");
     ui_kit::text_row(ui, tr("ui.turn.clearance"), &mut f.clearance, "mm");
+    ui_kit::checkbox(ui, tr("ui.turn.bore"), &mut f.bore);
+    if f.bore {
+        ui_kit::text_row(ui, tr("ui.turn.drilled"), &mut f.drilled, "mm");
+        if f.sketch.is_none() {
+            ui_kit::text_row(ui, tr("ui.turn.bore_diameter"), &mut f.bore_diameter, "mm");
+            ui_kit::text_row(ui, tr("ui.turn.bore_depth"), &mut f.bore_depth, "mm");
+        }
+        ui_kit::text_row(ui, tr("ui.turn.bore_room"), &mut f.bore_room, "mm");
+        ui_kit::text(ui, tr("ui.turn.bore_note"), ui_kit::Text::Note("turn_bore_note"));
+    }
     ui_kit::checkbox(ui, tr("ui.turn.thread"), &mut f.thread);
     if f.thread {
         ui_kit::text_row(ui, tr("ui.turn.thread_diameter"), &mut f.thread_diameter, "mm");
@@ -255,6 +287,23 @@ fn side_view(ui: &mut egui::Ui, answer: &Value, bar: f64, face: f64) {
     for side in [1.0, -1.0] {
         let line: Vec<Pos2> = profile.iter().map(|p| at(p[0], side * p[1] / 2.0)).collect();
         painter.add(egui::Shape::line(line, Stroke::new(1.4, t.text)));
+    }
+    // A bore is the field showing through the part.
+    let bore: Vec<[f64; 2]> = answer["bore"]["profile"].as_array().map(|a| a.iter().filter_map(pair).collect()).unwrap_or_default();
+    for w in bore.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if a[0] > b[0] {
+            let shape = vec![at(a[0], a[1] / 2.0), at(b[0], b[1] / 2.0), at(b[0], -b[1] / 2.0), at(a[0], -a[1] / 2.0)];
+            painter.add(egui::Shape::convex_polygon(shape, t.field, Stroke::NONE));
+        }
+    }
+    for side in [1.0, -1.0] {
+        let line: Vec<Pos2> = bore.iter().map(|p| at(p[0], side * p[1] / 2.0)).collect();
+        painter.add(egui::Shape::line(line, Stroke::new(1.4, t.text)));
+    }
+    // Its bottom.
+    if let Some(&[z, d]) = bore.last() {
+        painter.line_segment([at(z, d / 2.0), at(z, -d / 2.0)], Stroke::new(1.4, t.text));
     }
     let axis = [at(left, 0.0), at(right, 0.0)];
     painter.extend(egui::Shape::dashed_line(&axis, Stroke::new(1.0, t.text_dim), 8.0, 4.0));

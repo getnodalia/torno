@@ -122,15 +122,11 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                 }
             });
         });
-        ui_kit::settings_section(ui, "files", app.tr("FILES"), |ui| {
+        ui_kit::settings_section(ui, "files", app.tr("prefs.general.files"), |ui| {
             file_size_rows(app, ui, labels);
-            ui.horizontal(|ui| {
-                let width = (ui.available_width() - t.space_16 - ui.spacing().item_spacing.x).max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(width, t.control_height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    setting::network_locations(app, ui);
-                });
-                ui_kit::help_icon(ui, app.tr("prefs.network_locations_note"));
-            });
+            let help = app.tr("prefs.network_locations_note");
+            let label = app.tr("prefs.network_locations");
+            ui_kit::settings_check(ui, label, &mut app.preferences.network_locations, help).backing_on_hover_text(help);
             if app.preferences.network_locations {
                 let mut remove = None;
                 ui.horizontal_wrapped(|ui| {
@@ -157,31 +153,17 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     app.preferences.network_hosts.remove(i);
                 }
             }
-            ui.horizontal(|ui| {
-                let (single, tip) = (app.tr("ui.slicer_single_instance").to_string(), app.tr("ui.slicer_single_instance_tip").to_string());
-                let width = (ui.available_width() - t.space_16 - ui.spacing().item_spacing.x).max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(width, t.control_height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui_kit::checkbox(ui, &single, &mut app.preferences.slicer_single_instance).backing_on_hover_text(&tip);
-                });
-                ui_kit::help_icon(ui, &tip);
-            });
-            ui.horizontal(|ui| {
-                let (only, tip) = (app.tr("ui.export_selects_only_body").to_string(), app.tr("ui.export_selects_only_body_tip").to_string());
-                let width = (ui.available_width() - t.space_16 - ui.spacing().item_spacing.x).max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(width, t.control_height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui_kit::checkbox(ui, &only, &mut app.preferences.export_selects_only_body).backing_on_hover_text(&tip);
-                });
-                ui_kit::help_icon(ui, &tip);
-            });
-            ui.horizontal(|ui| {
-                let (keep, tip) = (app.tr("prefs.keep_print_faces").to_string(), app.tr("prefs.keep_print_faces_tip").to_string());
-                let width = (ui.available_width() - t.space_16 - ui.spacing().item_spacing.x).max(0.0);
-                ui.allocate_ui_with_layout(egui::vec2(width, t.control_height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    let response = ui_kit::checkbox(ui, &keep, &mut app.preferences.keep_print_faces).backing_on_hover_text(&tip);
-                    crate::scenario::publish_target("prefs:keep_print_faces", response.rect);
-                });
-                ui_kit::help_icon(ui, &tip);
-            });
+            for (value, label, tip, target) in [
+                (&mut app.preferences.slicer_single_instance, "ui.slicer_single_instance", "ui.slicer_single_instance_tip", None),
+                (&mut app.preferences.export_selects_only_body, "ui.export_selects_only_body", "ui.export_selects_only_body_tip", None),
+                (&mut app.preferences.keep_print_faces, "prefs.keep_print_faces", "prefs.keep_print_faces_tip", Some("prefs:keep_print_faces")),
+            ] {
+                let tip = torno_ui_text::tr(tip);
+                let response = ui_kit::settings_check(ui, torno_ui_text::tr(label), value, tip).backing_on_hover_text(tip);
+                if let Some(target) = target {
+                    crate::scenario::publish_target(target, response.rect);
+                }
+            }
             ui_kit::settings_form(ui, labels, |ui| {
                 ui_kit::settings_row_help(ui, app.tr("prefs.print_face_highlight"), app.tr("prefs.print_face_highlight_tip"), |ui| {
                     ui_kit::settings_control_width(ui, t.space_24 * 10.0, |ui| {
@@ -210,6 +192,8 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             crate::scenario::publish_target("prefs:right_click_confirms", right_click.rect);
             let first_letter = setting::dialog_first_letter_buttons(app, ui).backing_on_hover_text(app.tr("prefs.dialog_first_letter_buttons_help"));
             crate::scenario::publish_target("prefs:dialog_first_letter_buttons", first_letter.rect);
+            let answered = setting::prefs_answer_buttons(app, ui);
+            crate::scenario::publish_target("prefs:prefs_answer_buttons", answered.rect);
         });
         ui_kit::settings_section(ui, "scrolling", app.tr("prefs.scrolling"), |ui| {
             let stretch = setting::large_scroll_stretch(app, ui).backing_on_hover_text(app.tr("prefs.large_scroll_stretch_help"));

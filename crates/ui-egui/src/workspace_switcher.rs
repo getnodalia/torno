@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! The workspace switcher at the ribbon's left end: the workspace's icon and name over a caption
-//! with a chevron (one line while the ribbon is folded, the stage bar's own look in a staged
-//! workspace). It is a quiet rounded tile in NDL's palette; the icon alone carries the colour.
+//! The workspace switcher at the ribbon's left end: an island of its own with the workspace's
+//! drawing, its name and a chevron under it, and the app's accent along the island's top edge
+//! (one line while the ribbon is folded, the stage bar's own look in a staged workspace).
 
-use crate::ui_kit::{BackingTooltipExt as _, ribbon_paint};
+use crate::ui_kit::{BackingTooltipExt as _, ribbon_paint, type_face::RichTextExt as _};
 use egui::{Color32, Rect, Sense, pos2, vec2};
 use nodalia_theme::Rgba;
 use nodalia_theme::engineering as eng;
@@ -30,6 +30,10 @@ pub struct Switcher<'a> {
     pub handle_target: &'a str,
 }
 
+/// The islands' corner.
+const ISLAND_RADIUS: u8 = 8;
+const NAME_SIZE: f32 = 14.0;
+
 fn color(c: Rgba) -> Color32 {
     nodalia_theme::for_egui::color(c)
 }
@@ -43,21 +47,17 @@ pub fn show(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
     let painter = ui.painter().clone();
     let resp = ui.interact(ws, ui.scope_id().with("workspace_switcher"), Sense::click());
     let held = resp.hovered() || data.open;
-    // Docked and unfolded, the switcher is an inset rounded tile with the accent's wash while its
-    // menu is open; folded, staged or floating it keeps the flat look of those bars.
-    let tile = !data.floating && !data.stage && !data.folded;
-    let radius = if data.floating { 12 } else { 0 };
-    if tile {
-        let body = ws.shrink2(vec2(7.0, 8.0));
-        let fill = if data.open || held { color(p.accent_subtle) } else { color(p.accent_subtle).gamma_multiply(0.5) };
-        painter.rect_filled(body, eng::layout::ROW_RADIUS + 3.0, fill);
-    } else if held {
-        painter.rect_filled(ws, radius, color(p.control_bg_hover));
-    } else if data.floating {
-        painter.rect_filled(ws.shrink(2.0), radius, color(p.control_bg_hover).gamma_multiply(0.4));
+    // The island's own corners when it floats, the bar's square ones when it is docked.
+    let corner = if data.floating { ISLAND_RADIUS } else { 0 };
+    if held {
+        painter.rect_filled(ws, corner, color(p.control_bg_hover).gamma_multiply(if data.open { 1.0 } else { 0.6 }));
     }
-    if !data.floating && !tile {
+    if !data.floating {
         painter.line_segment([ws.right_top(), ws.right_bottom()], egui::Stroke::new(1.0, color(p.border_subtle)));
+    }
+    if !data.folded && !data.stage {
+        let edge = Rect::from_min_size(ws.min, vec2(ws.width(), 2.0));
+        painter.with_clip_rect(edge.intersect(painter.clip_rect())).rect_filled(ws, corner, color(p.accent_default));
     }
     let size = 13.0;
     let caption_room = (ws.width() - 28.0).max(0.0);
@@ -78,16 +78,23 @@ pub fn show(ui: &mut egui::Ui, data: &Switcher, ws: Rect) -> bool {
         ribbon_paint::galley_at(ui, pos2(ws.center().x - 6.0, ws.center().y + 1.0), g, text);
         ribbon_paint::dropdown_arrow(&painter, pos2(ws.center().x - 6.0 + w / 2.0 + 7.0, ws.center().y + 1.5), dim);
     } else {
-        let labels = data.labels;
-        let icon = Rect::from_center_size(pos2(ws.center().x, ws.top() + if labels { 39.0 } else { 25.0 }), vec2(30.0, 30.0));
+        // The drawing, the name and the chevron are one block, centred in the island.
+        let side = if data.labels { 44.0 } else { 34.0 };
+        let (name_gap, chevron_gap) = if data.labels { (16.0, 18.0) } else { (12.0, 14.0) };
+        let block = side + name_gap + chevron_gap + 4.0;
+        let top = ws.center().y - block / 2.0 + 1.0;
+        let icon = Rect::from_min_size(pos2(ws.center().x - side / 2.0, top), vec2(side, side));
         crate::ui_kit::icons::paint_icon(&painter, icon, data.icon, 1.0);
-        ribbon_paint::text(ui, pos2(ws.center().x, ws.top() + if labels { 69.0 } else { 50.0 }), data.name, size, text, true);
-        let g = galley(ui, data.caption, 11.0, dim);
-        let w = g.size().x;
-        let y = ws.top() + if labels { 89.0 } else { 70.0 };
-        ribbon_paint::galley_at(ui, pos2(ws.center().x - 6.0, y), g, dim);
-        ribbon_paint::dropdown_arrow(&painter, pos2(ws.center().x - 6.0 + w / 2.0 + 7.0, y + 0.5), dim);
+        let name = egui::WidgetText::from(egui::RichText::new(data.name).size(NAME_SIZE).color(text).semibold()).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            (ws.width() - 16.0).max(0.0),
+            egui::TextStyle::Button,
+        );
+        ribbon_paint::galley_at(ui, pos2(ws.center().x, icon.bottom() + name_gap), name, text);
+        ribbon_paint::dropdown_arrow(&painter, pos2(ws.center().x, icon.bottom() + name_gap + chevron_gap), dim);
     }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{}: {}", data.caption, data.name)));
     let clicked = resp.backing_on_hover_text(data.tip).clicked();
     torno_ui_registry::publish_rect(data.handle_rect, ws);
     torno_ui_registry::publish_target(data.handle_target, ws);
@@ -106,7 +113,7 @@ mod tests {
     #[test]
     fn the_workspace_switcher_returns_its_click() {
         let ctx = egui::Context::default();
-        let ws = Rect::from_min_size(egui::Pos2::ZERO, vec2(88.0, 117.0));
+        let ws = Rect::from_min_size(egui::Pos2::ZERO, vec2(124.0, 128.0));
         let data = Switcher {
             name: "Design",
             caption: "Workspace",

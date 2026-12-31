@@ -1565,7 +1565,8 @@ fn rows_scrolling(app: &mut SolveApp, ui: &mut egui::Ui, acts: &mut Actions, shr
         return;
     }
     prepare_model(app);
-    if crate::browser_search::bar_shown(app) && !crate::browser_search::in_header(ui.ctx()) {
+    let pinned = crate::browser_search::pinned(app);
+    if (pinned || crate::browser_search::bar_shown(app)) && !crate::browser_search::in_header(ui.ctx()) {
         // The field is in the panel's header, in the title's place (#1634); a Browser grouped with
         // other panels has tabs there, so the field is the first row under them.
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), crate::ui_kit::row_height() + Tokens::get().space_8), Sense::hover());
@@ -2826,7 +2827,7 @@ impl Entry {
             tip: None,
             visible: sketch_visible(app, f.id),
             selected: active || app.session.selection.iter().any(|s| matches!(s, Sel::Feature { id } if *id == f.id)),
-            color: if lost { Some(t.error) } else { active.then_some(t.sketch_accent) },
+            color: lost.then_some(t.error),
             sketch_state,
             locked: false,
             sel: Some(Sel::Feature { id: f.id }),

@@ -526,6 +526,8 @@ pub fn page(app: &mut SolveApp, ui: &mut egui::Ui) {
                 ui_kit::text(ui, tr("ui.agent_chat_desktop_only"), ui_kit::Text::Hint("desktop"));
             }
         });
+        // Between a section in a group of its own and the next one: as between any two sections.
+        ui.spacing_mut().item_spacing.y = torno_theme::Tokens::get().space_4;
         ui.add_enabled_ui(app.preferences.ai_features && !cfg!(target_arch = "wasm32"), |ui| {
             permissions_section(app, ui);
             #[cfg(not(target_arch = "wasm32"))]
@@ -554,11 +556,8 @@ fn connecting_section(app: &mut SolveApp, ui: &mut egui::Ui) {
             ("ai.prefs.connect_at_start", "ai.prefs.connect_at_start_note", "agent_connect_at_start", &mut app.preferences.agent_connect_at_start),
             ("ai.prefs.open_at_start", "ai.prefs.open_at_start_note", "agent_chat_open_at_start", &mut app.preferences.agent_chat_open_at_start),
         ] {
-            ui.horizontal(|ui| {
-                let response = ui_kit::checkbox(ui, tr(label), value).backing_on_hover_text(tr(help));
-                torno_ui_registry::publish_handle(&format!("prefs:{handle}"), response.rect.center());
-                ui_kit::help_icon(ui, tr(help));
-            });
+            let response = ui_kit::settings_check(ui, tr(label), value, tr(help)).backing_on_hover_text(tr(help));
+            torno_ui_registry::publish_handle(&format!("prefs:{handle}"), response.rect.center());
         }
     });
 }
@@ -844,7 +843,13 @@ fn agents_section(app: &mut SolveApp, ui: &mut egui::Ui) {
                 let detail = entry.detail();
                 let gate = crate::ui_kit::settings_search::block_gate(ui, &entry.name, Some(&format!("{} {detail}", entry.id)));
                 let before = crate::ui_kit::settings_search::hits(ui);
+                let metadata = [&entry.name, &entry.id, &detail];
+                // Found by its name, id or endpoint, the card is one result, not one for each control.
+                let found = metadata.iter().find(|text| crate::ui_kit::settings_search::texts_hit(ui, &[**text]));
                 let mut paint = |ui: &mut egui::Ui| {
+                    if found.is_some() {
+                        crate::ui_kit::settings_search::push_owned(ui);
+                    }
                     let card = ui_kit::settings_card(ui, |ui| {
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                             crate::ui_kit::settings_search::visible(ui, &[&entry.name, &entry.id, &detail]);
@@ -1025,8 +1030,8 @@ fn agents_section(app: &mut SolveApp, ui: &mut egui::Ui) {
                         }
                     });
                     torno_ui_registry::publish_rect(&format!("prefs:ai_card:{}", entry.id), card.response.rect);
-                    let metadata = [&entry.name, &entry.id, &detail];
-                    if let Some(text) = metadata.iter().find(|text| crate::ui_kit::settings_search::texts_hit(ui, &[*text])) {
+                    if let Some(text) = found {
+                        crate::ui_kit::settings_search::pop_owned(ui);
                         crate::ui_kit::settings_search::remember(ui, text, card.response.rect);
                     }
                     for text in metadata {
@@ -1542,6 +1547,12 @@ mod card_tests {
             let heading = torno_ui_registry::rect_of("prefs:page_heading").unwrap();
             let body = torno_ui_registry::rect_of("prefs:page_body").unwrap();
             assert!(body.contains_rect(heading));
+            let nodes = &h.output.accesskit_update.as_ref().unwrap().nodes;
+            assert_eq!(
+                nodes.iter().filter(|(_, node)| node.role() == egui::accesskit::Role::Heading).count(),
+                1,
+                "the page has one accessible heading"
+            );
             let mut page_font = false;
             let mut scope_visible = false;
             let mut privacy_visible = false;
@@ -1567,7 +1578,7 @@ mod card_tests {
                 h.call("ui.scroll", json!({"x":body.center().x,"y":body.center().y,"delta":-160}));
                 h.frames(30);
             }
-            assert!(page_font, "the production heading uses the page font");
+            assert!(!page_font, "the sidebar names the page; the page doesn't repeat it");
             assert!(scope_visible, "the full localized permission scope remains visible without hovering, including with AI off");
             assert!(privacy_visible, "the localized privacy note remains visible without hovering, including with AI off");
             let mut previous: Option<f32> = None;
@@ -1576,7 +1587,11 @@ mod card_tests {
                 assert!((section.left() - body.left()).abs() <= 1.0 && (section.right() - body.right()).abs() <= 1.0);
                 assert!((section.height() - (torno_theme::Tokens::get().control_height + torno_theme::Tokens::get().space_2)).abs() <= 1.0);
                 if let Some(bottom) = previous {
-                    assert!((section.top() - bottom - 38.0).abs() <= 1.0, "{theme}: {key} retains the page section rhythm");
+                    assert!(
+                        (section.top() - bottom - 26.0).abs() <= 1.0,
+                        "{theme}: {key} retains the page section rhythm: {}",
+                        section.top() - bottom
+                    );
                 }
                 previous = Some(torno_ui_registry::rect_of(&format!("prefs:section:{key}:body")).unwrap().bottom());
             }
@@ -1717,6 +1732,7 @@ mod card_tests {
     #[test]
     fn assistant_off_keeps_dependent_controls_disabled_and_cancel_restores_the_pointer() {
         let mut h = Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.app.home.open = false;
         h.app.agent_chat.detection = Some(Default::default());
         h.app.ui.agent_cursor.speed = crate::agent_cursor::Speed::Times(3.5);
@@ -1751,6 +1767,7 @@ mod card_tests {
     #[test]
     fn assistant_limit_dropdown_preserves_values_and_seeds_only_on_transition() {
         let mut h = Harness::new();
+        h.app.preferences.prefs_answer_buttons = true;
         h.app.home.open = false;
         h.app.agent_chat.detection = Some(Default::default());
         h.app.preferences.agent_chat_turn_limit = 37;

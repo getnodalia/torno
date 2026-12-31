@@ -724,7 +724,7 @@ fn invalid_zero_negative_failed_open_and_click_away_leave_no_dimension() {
     assert!(crate::dim_view::editing(), "failed replacement must preserve the draft");
     assert_eq!(h.app.session.doc.to_json(), baseline);
     h.frames(8);
-    h.step(&json!({"click":{"world":[12,-10,0]}})).unwrap();
+    h.step(&json!({"click":{"world":[12,-20,0]}})).unwrap();
     assert!(!crate::dim_view::editing());
     assert_eq!(h.app.session.doc.to_json(), baseline);
     assert_eq!(h.app.session.undo.len(), undo);

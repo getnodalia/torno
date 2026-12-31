@@ -12,6 +12,7 @@ use torno_theme::{Tokens, contrast_ratio};
 use torno_ui_registry::{publish_rect, publish_target};
 
 use crate::metrics::translated_label;
+use crate::preferences::page_card::{self, Place};
 use crate::widget::{self, ROW_TAG, RowKind, RowTag};
 use crate::{BackingTooltipExt as _, Count, dimension, fields, help_icon, row_height, settings_search, style};
 
@@ -120,6 +121,9 @@ fn tagged_scope<R>(ui: &mut Ui, tag: FormTag, add: impl FnOnce(&mut Ui) -> R) ->
     let builder = UiBuilder::new().ui_stack_info(UiStackInfo::new(UiKind::GenericArea).with_tag_value(FORM_TAG, tag));
     ui.scope_builder(builder, |ui| {
         restyle(ui);
+        if page_card::inside(ui) {
+            ui.spacing_mut().item_spacing.y = page_card::row_gap(&Tokens::get());
+        }
         add(ui)
     })
     .inner
@@ -207,6 +211,15 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
         }
     }
 
+    // A form with no column of labels draws whole rows: a table's.
+    let columnless = form_of(ui).1.fixed == Some(0.0);
+    if !text.is_empty()
+        && !columnless
+        && let Some(place) = page_card::across(ui)
+    {
+        return card_row(ui, text, height, extras, tag, &place, control);
+    }
+
     let width = widget::available(ui);
     let words = translated_label(text);
     let font = FontId::proportional(t.font_label);
@@ -226,6 +239,7 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
     if querying {
         settings_search::push_force(&child);
     }
+    let marks = settings_search::reveal_marks(ui);
     let inner = control(&mut child);
     if querying {
         settings_search::pop_force(&child);
@@ -273,9 +287,98 @@ pub(crate) fn row_with<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtra
         if querying {
             settings_search::remember(ui, text, row);
         }
+        // A control that marked itself is what was looked for, not the whole row.
+        if settings_search::reveal_marks(ui) == marks {
+            settings_search::follow(ui, text, row);
+        }
+    }
+    inner
+}
+
+/// The most of a card's row its label takes.
+const CARD_LABEL_SHARE: f32 = 0.55;
+
+/// A row across a settings card: the label at the left, and `control`, as wide as it was drawn the
+/// pass before, at the right.
+fn card_row<R>(ui: &mut Ui, text: &str, height: f32, extras: RowExtras<'_>, tag: RowTag, place: &Place, control: impl FnOnce(&mut Ui) -> R) -> R {
+    let t = Tokens::get();
+    let marks = settings_search::reveal_marks(ui);
+    page_card::rule(ui, place);
+    let width = widget::available(ui).min(place.right - place.left);
+    let top = ui.cursor().min;
+    let words = translated_label(text);
+    let words = words.trim_start();
+    let font = FontId::proportional(t.font_label);
+    let help_room = extras.help.map_or(0.0, |_| nodalia_theme::size::ICON_MEDIUM + t.space_4);
+    let natural = widget::unwrapped(ui, words, font.clone(), t.form_ink).size().x.ceil();
+    let gap = t.space_16;
+    let room = dimension(width - natural.min(CARD_LABEL_SHARE * width) - help_room - gap);
+
+    let builder = UiBuilder::new().id_salt(("form-row", text));
+    let (inner, control_rect) = at_right(ui, builder, tag, Rect::from_min_size(top, vec2(width, height)), room, control);
+
+    let label_width = dimension(control_rect.left() - top.x - gap - help_room);
+    let galley = widget::wrapped(ui, words, font, t.form_ink, label_width);
+    let used = control_rect.height().max(height).max(galley.size().y);
+    let row = Rect::from_min_size(top, vec2(width, used));
+    ui.advance_cursor_after_rect(row);
+
+    let label_rect = Rect::from_min_size(top, vec2(label_width + help_room, height.max(galley.size().y)));
+    let label_response = ui.interact(label_rect, ui.scope_id().with(("card-row-label", text)), Sense::hover());
+    label_response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), words));
+    if ui.is_rect_visible(row) {
+        let size = galley.size();
+        widget::paint_left(ui.painter(), label_rect, galley, t.form_ink);
+        if let Some(help) = extras.help {
+            let side = nodalia_theme::size::ICON_MEDIUM;
+            let square = Rect::from_min_size(pos2(label_rect.left() + size.x + t.space_4, label_rect.center().y - side / 2.0), vec2(side, side));
+            let mut icon = ui.new_child(UiBuilder::new().id_salt(("row-help", text)).max_rect(square));
+            help_icon(&mut icon, help);
+            if ui.is_visible() {
+                publish_rect(&format!("dialog:row_help:{text}"), square);
+            }
+        }
+    }
+    if let Some(label_at) = extras.label_at {
+        label_at.set(label_rect);
+    }
+    if ui.is_visible() {
+        publish_target(&format!("dialog:row:{text}"), row);
+        publish_rect(&format!("dialog:label:{text}"), label_rect);
+        publish_rect(&format!("dialog:control:{text}"), control_rect);
+        if extras.help.is_some() {
+            publish_rect(&format!("dialog:row_label:{text}"), label_rect);
+        }
+    }
+    if settings_search::reveal_marks(ui) == marks {
         settings_search::follow(ui, text, row);
     }
     inner
+}
+
+/// Draws `add` against the right end of `row`, in `room` points at most, and returns where it
+/// went. What it needs is known from the pass before; a change asks for another pass.
+pub(crate) fn at_right<R>(ui: &mut Ui, builder: UiBuilder, tag: RowTag, row: Rect, room: f32, add: impl FnOnce(&mut Ui) -> R) -> (R, Rect) {
+    let t = Tokens::get();
+    let layout = builder.layout.unwrap_or(Layout::left_to_right(Align::Center));
+    let key = ui.scope_id().with(("at-right", &*tag.label));
+    let known = ui.data(|d| d.get_temp::<f32>(key));
+    let used = known.unwrap_or(room).min(room);
+    // As wide as the room wherever it starts, so that what it holds never sees its own size.
+    let area = Rect::from_min_size(pos2(row.right() - used, row.top()), vec2(room, row.height()));
+    let mut child = tagged_child(ui, tag, builder.max_rect(area).layout(layout));
+    let clip = child.clip_rect();
+    let sideways = (area.left() - style::RING)..=(row.right() + style::RING);
+    child.set_clip_rect(Rect::from_x_y_ranges(sideways, clip.y_range()).intersect(clip));
+    child.spacing_mut().text_edit_width = room.min(page_card::field_width(&t));
+    let inner = add(&mut child);
+    let drawn = child.min_rect();
+    let needs = (drawn.right() - area.left()).ceil().clamp(0.0, room);
+    if known.is_none_or(|known| (known - needs).abs() > 0.5) {
+        ui.data_mut(|d| d.insert_temp(key, needs));
+        ui.ctx().request_discard("a setting's control moves to the end of its row");
+    }
+    (inner, Rect::from_min_max(area.min, pos2(row.right(), drawn.bottom().max(row.bottom()))))
 }
 
 /// A row: the label, and `control` in the control column.
@@ -413,7 +516,12 @@ pub fn action_row(ui: &mut Ui, key: &str, label: &str) -> bool {
 /// Draws `add` from the control column on, `width` wide at most.
 pub fn below_row_control<R>(ui: &mut Ui, label: &str, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     let whole = widget::available(ui);
-    let (column, gap) = columns(ui, whole, 0.0);
+    let in_card = page_card::across(ui).is_some();
+    // In a card there is no column of controls: it goes under the label.
+    let (column, gap) = if in_card { (0.0, 0.0) } else { columns(ui, whole, 0.0) };
+    if in_card {
+        page_card::follow_row(ui);
+    }
     let top = ui.cursor().min;
     let room = (whole - column - gap).max(0.0);
     let area = Rect::from_min_size(pos2(top.x + column + gap, top.y), vec2(dimension(width).min(room), 0.0));
@@ -447,7 +555,8 @@ pub fn warning_caption(ui: &mut Ui, aligned_to: &str, text: &str) {
 
 /// A hairline between groups of rows.
 pub fn divider(ui: &mut Ui, key: &str) {
-    if settings_search::suppress_chrome(ui) {
+    // A card draws its own lines.
+    if settings_search::suppress_chrome(ui) || page_card::across(ui).is_some() {
         return;
     }
     let t = Tokens::get();

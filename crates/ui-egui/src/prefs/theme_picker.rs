@@ -149,6 +149,61 @@ pub(super) fn row(app: &mut SolveApp, ui: &mut egui::Ui) {
     ui.allocate_exact_size(egui::vec2(width, child.min_size().y), egui::Sense::hover());
 }
 
+/// The three choices most people want: light, dark, or whichever the system is using.
+pub(super) fn quick(app: &mut SolveApp, ui: &mut egui::Ui) {
+    let t = Tokens::get();
+    let sample = |id: &str| ui_kit::ThemeSample::from_tokens(&palette(&app.preferences, id));
+    let (light, dark) = (sample("light"), sample("dark"));
+    let (day, night) = (sample(slot_id(&app.preferences, false)), sample(slot_id(&app.preferences, true)));
+    let radius = f32::from(t.radius_md);
+    let whole = |p: &egui::Painter, rect: egui::Rect, sample: &ui_kit::ThemeSample| ui_kit::paint_theme_sample(p, rect, sample, radius);
+    let draw_light = |p: &egui::Painter, rect: egui::Rect| whole(p, rect, &light);
+    let draw_dark = |p: &egui::Painter, rect: egui::Rect| whole(p, rect, &dark);
+    let draw_both = |p: &egui::Painter, rect: egui::Rect| {
+        let middle = rect.center().x;
+        whole(&p.with_clip_rect(rect.with_max_x(middle).intersect(p.clip_rect())), rect, &day);
+        whole(&p.with_clip_rect(rect.with_min_x(middle).intersect(p.clip_rect())), rect, &night);
+    };
+    let following_file = !app.prefs_window.follow.path(&app.preferences.theme_follow).is_empty();
+    let choices: [(&str, &str, &dyn Fn(&egui::Painter, egui::Rect)); 3] =
+        [("light", "ui.light", &draw_light), ("dark", "ui.dark", &draw_dark), ("system", "ui.system", &draw_both)];
+    let mut chosen = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
+        let ppp = ui.ctx().pixels_per_point().max(0.5);
+        let width = ((((ui.available_width() - t.space_10 * 2.0) / 3.0).max(t.space_24 * 5.0)) * ppp).floor() / ppp;
+        for (id, label, figure) in choices {
+            let response = ui_kit::picture_card(
+                ui,
+                &ui_kit::Card {
+                    label: app.tr(label),
+                    sub: None,
+                    selected: !following_file && app.preferences.theme == id,
+                    enabled: true,
+                    aspect: 16.0 / 9.0,
+                    figure,
+                },
+                width,
+            );
+            crate::scenario::publish_target(&format!("prefs:theme_quick:{id}"), response.rect);
+            if response.clicked() {
+                chosen = Some(id);
+            }
+        }
+    });
+    match chosen {
+        Some("system") => {
+            let dark = system_dark(app, ui.ctx()).unwrap_or_else(|| app.prefs_window.system_theme_dark.unwrap_or(app.ui.dark));
+            switch_mode(app, true, dark);
+        }
+        Some(id) => {
+            stop_following(app);
+            select_theme(app, id);
+        }
+        None => {}
+    }
+}
+
 fn row_contents(app: &mut SolveApp, ui: &mut egui::Ui) {
     let key = ui.make_persistent_id("theme_picker_state");
     let mut state = ui.data(|d| d.get_temp::<State>(key)).unwrap_or_default();

@@ -346,7 +346,15 @@ impl WorkspacePanelHost {
     }
 
     pub(crate) fn set_gap(&mut self, gap: f32) -> PanelResult<()> {
-        let metrics = HostMetrics { gap, ..self.options.metrics };
+        self.set_metrics(HostMetrics { gap, ..self.options.metrics })
+    }
+
+    /// See [`HostMetrics::actions_last`].
+    pub(crate) fn set_actions_last(&mut self, actions_last: bool) -> PanelResult<()> {
+        self.set_metrics(HostMetrics { actions_last, ..self.options.metrics })
+    }
+
+    fn set_metrics(&mut self, metrics: HostMetrics) -> PanelResult<()> {
         metrics.validate()?;
         if metrics != self.options.metrics {
             self.invalidate_geometry();
@@ -2461,6 +2469,14 @@ impl PanelHost for WorkspaceContentHost<'_> {
                         self.layout.source_state.layout.section(&section.section).ok().map(|section| section.tabs.as_slice()).unwrap_or_default();
                     paint_drop_tabs(ui, paint_section, dragged, index, order, self.metadata, self.layout.direction);
                 }
+                // The grip, the menu and the fold control wait for the pointer to come to the header;
+                // a folded panel, or one whose menu is open, keeps them.
+                let header = if paint_section.header_content.is_some() { paint_bounds } else { egui_rect(paint_section.header) };
+                let chrome_wanted = section.collapsed
+                    || self.move_source == Some(&section.instance)
+                    || self.open_menu == Some(&HostMenu::Panel(section.instance.clone()))
+                    || ui.rect_contains_pointer(header);
+                let chrome_shown = ui_kit::panel_chrome_shown(ui.ctx(), panel_id, chrome_wanted);
                 for control in self.controls.iter() {
                     let HostControlTarget::Pointer(target) = &control.target else {
                         continue;
@@ -2514,7 +2530,7 @@ impl PanelHost for WorkspaceContentHost<'_> {
                             if self.move_source == Some(instance) { 0.5 } else { 1.0 },
                         )
                     } else if matches!(target, HostPointerTarget::Collapse { .. }) {
-                        ui_kit::panel_host_disclosure(
+                        ui_kit::panel_host_disclosure_shown(
                             target_ui,
                             control.id,
                             bounds,
@@ -2522,6 +2538,7 @@ impl PanelHost for WorkspaceContentHost<'_> {
                             control.enabled,
                             section.collapsed,
                             self.motion == Motion::Reduced,
+                            chrome_shown,
                         )
                     } else {
                         ui_kit::panel_host_control_label_opacity(
@@ -2557,6 +2574,10 @@ impl PanelHost for WorkspaceContentHost<'_> {
                                         || tab_drop.is_some()
                                         || section.tabs.len() + section.hidden_tabs.len() > 1),
                                 rtl: self.layout.direction == Direction::Rtl,
+                                shown: match target {
+                                    HostPointerTarget::Header { .. } | HostPointerTarget::Menu { .. } => chrome_shown,
+                                    _ => 1.0,
+                                },
                             },
                             if matches!(target, HostPointerTarget::Header { instance } | HostPointerTarget::Tab { instance }
                             if self.move_source == Some(instance))
@@ -2675,7 +2696,12 @@ impl PanelHost for WorkspaceContentHost<'_> {
                         let menu = egui_rect(paint_section.menu);
                         let x = if self.layout.direction == Direction::Rtl { menu.right() } else { menu.left() };
                         let inset = t.space_8.min(header.height() / 2.0);
-                        t.secondary_vline(ui.painter(), x, egui::emath::Rangef::new(header.top() + inset, header.bottom() - inset), t.dialog_rule);
+                        t.secondary_vline(
+                            ui.painter(),
+                            x,
+                            egui::emath::Rangef::new(header.top() + inset, header.bottom() - inset),
+                            t.dialog_rule.gamma_multiply(chrome_shown),
+                        );
                     }
                 }
                 // Content scrolls only where it chooses. Each slot is an isolated

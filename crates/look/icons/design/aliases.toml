@@ -3,8 +3,8 @@
 #   alias = { master = "m", accent = "surface" }  same artwork in another accent (palette.toml)
 # Icons that mean the same operation in another workspace belong here, so they stay identical.
 [alias]
-sketch_rect_pattern = { master = "pattern_rect", accent = "sketch" }
-sketch_circ_pattern = { master = "pattern_circ", accent = "sketch" }
+sketch_rect_pattern = { master = "pattern_rect" }
+sketch_circ_pattern = { master = "pattern_circ" }
 surface_extrude = { master = "extrude", accent = "surface" }
 surface_revolve = { master = "revolve", accent = "surface" }
 surface_sweep = { master = "sweep", accent = "surface" }
@@ -31,12 +31,13 @@ ground = "c_fix"
 style_shaded_edges = "style"
 
 # Same finished drawing, different semantic operation. Colours live only in palette.toml.
-sketch_break = { master = "break", accent = "sketch" }
-sketch_cancel = { master = "close", accent = "sketch" }
-sketch_dxf = { master = "dxf", accent = "sketch" }
-sketch_move = { master = "move", accent = "sketch" }
-sketch_scale = { master = "scale", accent = "sketch" }
-sketch_text = { master = "text", accent = "sketch" }
+sketch_break = { master = "break" }
+sketch_cancel = { master = "close" }
+sketch_dxf = { master = "dxf" }
+sketch_move = { master = "move" }
+sketch_report = { master = "inspect" }
+sketch_scale = { master = "scale" }
+sketch_text = { master = "text" }
 surface_fair = { master = "spline_cv", accent = "surface" }
 mesh_export = { master = "export", accent = "mesh" }
 insert_step = "import"
@@ -45,9 +46,9 @@ insert_step = "import"
 split = "split_body"
 
 # Sketch dialog choices share the corresponding finished tool artwork.
-sketch_chamfer_equal = { master = "sketch_chamfer", accent = "sketch" }
-sketch_chamfer_two = { master = "sketch_chamfer_two_distances", accent = "sketch" }
-offset_one_side = { master = "offset", accent = "sketch" }
+sketch_chamfer_equal = { master = "sketch_chamfer" }
+sketch_chamfer_two = { master = "sketch_chamfer_two_distances" }
+offset_one_side = { master = "offset" }
 bom = "list"
 
 # Render workspace drafts: shared meanings; owner review remains Open.

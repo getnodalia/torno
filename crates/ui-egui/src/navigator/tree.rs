@@ -19,6 +19,8 @@ use crate::ink::Ink;
 const COMPACT_ROW_HEIGHT: f32 = 28.0;
 const SUBTITLE_EXTRA_HEIGHT: f32 = 4.0;
 const EDGE_INSET: f32 = 4.0;
+const SELECTED_EDGE: f32 = 3.0;
+const SELECTED_INSET: f32 = 5.0;
 const FOLD_COL: f32 = 16.0;
 const FOLD_HIT_WIDTH: f32 = 20.0;
 const EYE_COL: f32 = 20.0;
@@ -350,6 +352,11 @@ pub fn tree_row(ui: &mut Ui, id: Id, row: &Row) -> RowResp {
     };
     if let Some(fill) = bg {
         painter.rect_filled(r.shrink2(vec2(0.0, 0.5)), layout::ROW_RADIUS, fill);
+        if row.selected {
+            // The mark the app's sidebars and Preferences put on what is chosen.
+            let edge = Rect::from_min_max(pos2(r.left(), r.top() + SELECTED_INSET), pos2(r.left() + SELECTED_EDGE, r.bottom() - SELECTED_INSET));
+            painter.rect_filled(edge, SELECTED_EDGE / 2.0, accent.ink);
+        }
     }
 
     if !row.compact {

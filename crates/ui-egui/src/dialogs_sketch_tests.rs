@@ -709,6 +709,9 @@ fn transform_handles_and_fields_scale_move_and_turn_the_picks() {
     // The box is the rectangle's: 30 x 20 around (25, 20).
     assert_eq!(state(&h).4, Some(([25.0, 20.0], [30.0, 20.0])));
     // The corner at (40, 30) dragged to (55, 40): one and a half times the size about the corner at (10, 10).
+    // The window opens at the right, so the drawing moves to its left.
+    h.call("ui.camera", json!({"target": [55, 20, 0]}));
+    h.settle();
     h.step(&json!({"drag": [{"handle": "transform:handle:3"}, {"world": [55, 40, 0]}]})).unwrap();
     h.frames(3);
     let (x, y, factor, _, _) = state(&h);

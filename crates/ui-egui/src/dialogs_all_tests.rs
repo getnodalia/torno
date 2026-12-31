@@ -513,7 +513,7 @@ fn check_form(command: &str, labels: &[&str]) {
             |ui| {
                 ui.set_width(264.0);
                 ui_kit::scope(ui, |ui| {
-                    ui_kit::header(ui, spec.icon, tr(spec.label), || {});
+                    ui_kit::header(ui, tr(spec.label), || {});
                     rows(&mut h.app, &h.ctx, &mut d, ui);
                     ui_kit::footer(ui, "OK", "Cancel", true, ui_kit::Footer::default());
                 });
@@ -1575,12 +1575,16 @@ fn extrude_focus_fixture() -> Harness {
 
 fn extrude_control_focused(h: &Harness, target: &str) -> bool {
     let focused = h.ctx.memory(|m| m.focused()).and_then(|id| h.ctx.read_response(id));
-    focused.zip(scenario::handle_at(target)).is_some_and(|(response, at)| response.interact_rect.contains(at))
+    focused.zip(scenario::handle_at(target)).is_some_and(|(response, at)| {
+        // The form that scrolls around the controls takes focus too, and holds them all.
+        response.interact_rect.height() < 2.0 * torno_theme::Tokens::get().control_height && response.interact_rect.contains(at)
+    })
 }
 
 /// Move focus through the real dialog controls, as a keyboard user does.
 fn tab_to_extrude_control(h: &mut Harness, target: &str, shift: bool) {
-    for _ in 0..32 {
+    // Around the whole window: the ribbon, the panels and the History are stops too.
+    for _ in 0..200 {
         h.step(&json!({"key": "Tab", "shift": shift})).unwrap();
         if extrude_control_focused(h, target) {
             return;
@@ -1606,28 +1610,12 @@ fn extrude_dialog_with_typed_distance() -> Harness {
 #[test]
 fn extrude_dialog_keyboard_selects_symmetric_and_applies() {
     let mut h = extrude_dialog_with_typed_distance();
-    let direction = "dialog:Direction";
-    let options = ["dialog:Direction:One Side", "dialog:Direction:Two Sides", "dialog:Direction:Symmetric"];
-    tab_to_extrude_control(&mut h, direction, true);
-    h.step(&json!({"key": "Space"})).unwrap();
-    assert!(scenario::handle_at(options[0]).is_some(), "Space on Direction opens its choices");
-
-    h.step(&json!({"key": "ArrowDown"})).unwrap();
-    assert!(extrude_control_focused(&h, options[0]), "Arrow Down enters the open menu");
-    h.step(&json!({"key": "Enter"})).unwrap();
-    assert!(h.app.dialog.is_some(), "Enter on a menu choice must leave Extrude open");
-    assert!(scenario::handle_at(options[0]).is_none(), "Reselecting the current choice closes the popup");
-    assert!(extrude_control_focused(&h, direction), "Direction regains focus after Enter");
-
-    h.step(&json!({"key": "Space"})).unwrap();
-    for option in options {
-        h.step(&json!({"key": "ArrowDown"})).unwrap();
-        assert!(extrude_control_focused(&h, option), "Arrow Down should focus {option}");
-    }
+    // Direction shows its three answers side by side, each one a stop.
+    let symmetric = "dialog:Direction:Symmetric";
+    tab_to_extrude_control(&mut h, symmetric, true);
     h.step(&json!({"key": "Space"})).unwrap();
     assert!(matches!(&h.app.dialog.as_ref().unwrap().kind, Kind::Extrude { distance, direction: 2, .. } if distance == "30 mm"));
-    assert!(scenario::handle_at(options[2]).is_none(), "Selecting Symmetric closes the popup");
-    assert!(extrude_control_focused(&h, direction), "Direction regains focus after Space");
+    assert!(extrude_control_focused(&h, symmetric), "Symmetric keeps focus after Space");
 
     tab_to_extrude_control(&mut h, "dialog:Distance", false);
     h.step(&json!({"key": "Enter"})).unwrap();

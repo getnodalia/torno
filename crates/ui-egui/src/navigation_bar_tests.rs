@@ -126,11 +126,11 @@ fn measured_bar_honours_size_position_and_ignores_unknown_slots() {
 fn a_bar_on_the_top_edge_sits_under_the_top_and_keeps_the_corner_controls_below_it() {
     crate::navigation_slots::install();
     use crate::ui_kit::NAV_BOTTOM;
-    // Settings with no edge, or a bad one, take the default: the column on the right.
+    // Settings with no edge, or a bad one, take the default: the row along the bottom.
     let old: NavigationBar = serde_json::from_value(json!({"position": "right"})).unwrap();
-    assert_eq!(old.edge, NavigationEdge::Right);
+    assert_eq!(old.edge, NavigationEdge::Bottom);
     let bad: NavigationBar = serde_json::from_value(json!({"edge": "sideways"})).unwrap();
-    assert_eq!(bad.edge, NavigationEdge::Right);
+    assert_eq!(bad.edge, NavigationEdge::Bottom);
     assert!(validate(&json!({"edge": "sideways"})).is_err());
     assert!(validate(&json!({"edge": "top"})).is_ok());
     let canvas = Rect::from_min_size(pos2(20.0, 30.0), vec2(900.0, 600.0));
@@ -361,7 +361,7 @@ fn navigation_board_metrics_and_state_colors_are_shared_in_both_themes() {
     use crate::ui_kit::*;
     assert_eq!(NavigationSize::default(), NavigationSize::Regular);
     for (size, button, icon, height, radius, button_radius) in
-        [(NavigationSize::Regular, 30.0, 18.0, 40.0, 20, 15), (NavigationSize::Compact, 26.0, 16.0, 36.0, 18, 13)]
+        [(NavigationSize::Regular, 30.0, 18.0, 40.0, 10, 7), (NavigationSize::Compact, 26.0, 16.0, 36.0, 10, 7)]
     {
         let metrics = NavigationMetrics::for_size(size);
         assert_eq!(
@@ -509,21 +509,33 @@ fn navigation_board_drops_menu_value_text_before_folding_slots() {
     assert_eq!(folded.more.size(), vec2(30.0, 30.0));
 }
 
-/// Each saved place after a restart, by what was stored: a bar stored before the column existed
-/// that lies where it did by default takes the column, and a place chosen then or now stays.
+/// Each saved place after a restart, by what was stored: a bar still where an older version put
+/// it by default moves to the bottom centre, and a place chosen then or now stays.
 #[test]
-fn a_bar_at_the_old_default_becomes_a_column_once_and_a_chosen_place_stays() {
+fn a_bar_at_an_old_default_moves_to_the_bottom_centre_once_and_a_chosen_place_stays() {
     crate::navigation_slots::install();
     let load = |bar: serde_json::Value| crate::prefs::lenient(&json!({"navigation_bar": bar})).navigation_bar;
-    for position in ["centre", "right"] {
-        assert_eq!(load(json!({"edge": "bottom", "position": position})).edge, NavigationEdge::Right, "{position}: never chosen");
+    let home = (NavigationEdge::Bottom, Position::Centre);
+    for stored in [
+        json!({}),
+        json!({"edge": "bottom", "position": "centre"}),
+        json!({"edge": "bottom", "position": "right"}),
+        json!({"layout": 2, "edge": "right", "position": "right"}),
+    ] {
+        let bar = load(stored.clone());
+        assert_eq!((bar.edge, bar.position), home, "{stored}: never chosen");
     }
-    assert_eq!(load(json!({})).edge, NavigationEdge::Right);
-    let left = load(json!({"edge": "bottom", "position": "left"}));
-    assert_eq!((left.edge, left.position), (NavigationEdge::Bottom, Position::Left), "bottom left was chosen");
-    assert_eq!(load(json!({"edge": "top", "position": "centre"})).edge, NavigationEdge::Top, "the top was chosen");
+    for (stored, place) in [
+        (json!({"edge": "bottom", "position": "left"}), (NavigationEdge::Bottom, Position::Left)),
+        (json!({"edge": "top", "position": "centre"}), (NavigationEdge::Top, Position::Centre)),
+        (json!({"layout": 2, "edge": "left", "position": "right"}), (NavigationEdge::Left, Position::Right)),
+        (json!({"layout": 2, "edge": "bottom", "position": "right"}), (NavigationEdge::Bottom, Position::Right)),
+    ] {
+        let bar = load(stored.clone());
+        assert_eq!((bar.edge, bar.position), place, "{stored}: chosen");
+    }
     for edge in [NavigationEdge::Bottom, NavigationEdge::Top, NavigationEdge::Left, NavigationEdge::Right] {
-        let chosen = NavigationBar { edge, ..Default::default() };
+        let chosen = NavigationBar { edge, position: Position::Right, ..Default::default() };
         let stored = serde_json::to_value(&chosen).unwrap();
         assert!(validate(&stored).is_ok());
         assert_eq!(load(stored), chosen, "{edge:?}: chosen now");

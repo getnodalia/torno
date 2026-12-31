@@ -11,7 +11,7 @@ pub(super) const MAX_CHARS: usize = 256;
 /// Torno's own; add to a group rather than copying a list from elsewhere.
 const SAME_THING: &[&[&str]] = &[
     &["anti-aliasing", "antialiasing", "msaa", "smoothing"],
-    &["appearance", "dark mode", "theme"],
+    &["appearance", "dark", "dark mode", "theme"],
     &["autosave", "auto-save", "automatic saving"],
     &["center", "centre"],
     &["color", "colour"],
@@ -25,6 +25,15 @@ const SAME_THING: &[&[&str]] = &[
     &["telemetry", "usage data"],
     &["update", "upgrade"],
 ];
+
+/// The longer names settings had before their labels were cut short, by message id: the host's.
+static FORMER_NAMES: RwLock<&'static [(&'static str, &'static str)]> = RwLock::new(&[]);
+
+/// Registers the names the host's settings had, by message id. People who learned a setting by
+/// its old name still find it by it, in every language.
+pub fn set_former_names(names: &'static [(&'static str, &'static str)]) {
+    *FORMER_NAMES.write().unwrap_or_else(PoisonError::into_inner) = names;
+}
 
 /// Lower case without Latin diacritics, ligatures spelled out.
 pub(super) fn fold(text: &str) -> String {
@@ -80,6 +89,10 @@ fn english() -> Arc<English> {
         // A message with a placeholder is never a label.
         if !text.contains('{') {
             messages.push((id.to_owned(), fold(text)));
+            // An id that is a phrase is what the label said when it was first written.
+            if id.contains(' ') && fold(id) != fold(text) {
+                messages.push((id.to_owned(), fold(id)));
+            }
         }
     });
     let mut map = English::new();
@@ -136,9 +149,21 @@ pub(super) fn plainly(needle: &str, text: &str) -> bool {
         || english().get(&shown).is_some_and(|sources| sources.iter().any(|s| found(needle, s)))
 }
 
+/// Whether `text` is the label of a setting whose former name holds `needle`. Three words of it at
+/// least, or all of it: a shorter query is about what the settings are called now.
+fn formerly(needle: &str, text: &str) -> bool {
+    let several = needle.split_whitespace().nth(2).is_some();
+    let former = *FORMER_NAMES.read().unwrap_or_else(PoisonError::into_inner);
+    former.iter().any(|(id, name)| {
+        let name = fold(name);
+        (name == needle || several && name.contains(needle))
+            && (torno_ui_text::tr(id) == text || torno_ui_text::tr_label(text) == torno_ui_text::tr(id))
+    })
+}
+
 /// Matches the label of a setting, by its other names too.
 pub(super) fn label(needle: &str, text: &str) -> bool {
-    plainly(needle, text) || other_names(needle).iter().any(|name| plainly(name, text))
+    plainly(needle, text) || formerly(needle, text) || other_names(needle).iter().any(|name| plainly(name, text))
 }
 
 /// Whether a query finds any of `texts`.

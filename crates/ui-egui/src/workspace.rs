@@ -98,7 +98,7 @@ pub fn manufacture_active(app: &crate::SolveApp) -> bool {
 /// and the utility tabs keep the main accent.
 pub const TAB_ACCENTS: TabTable = TabTable::new(&[
     tab_style("MODEL", AccentRamp::Main, None),
-    tab_style("SKETCH", AccentRamp::Sketch, Some("sketch")),
+    tab_style("SKETCH", AccentRamp::Main, None),
     tab_style("SURFACE", AccentRamp::Surface, Some("surface")),
     tab_style("MESH", AccentRamp::Mesh, Some("mesh")),
     tab_style("FORM", AccentRamp::Form, Some("form")),
@@ -168,7 +168,8 @@ pub fn view_icon_colour(kind: &str, dark: bool) -> egui::Color32 {
 /// Surface aliases also cover Patch/Stitch/Thicken and other surface features without a
 /// Surface-prefixed kind.
 pub fn feature_icon_accent(kind: &str, icon: &str) -> Option<&'static str> {
-    let tab = if kind.starts_with("Sketch") {
+    // A sketch itself wears the workspace's accent, as New Sketch does in the ribbon.
+    let tab = if kind.starts_with("Sketch") && icon != "sketch" {
         "SKETCH"
     } else if kind.starts_with("Surface") || icon.starts_with("surface_") || icon == "continuity" {
         "SURFACE"
@@ -375,12 +376,12 @@ pub const SECTIONS: &[Section] = &[
         promoted: 1,
         ids: &["sketch.create", "sketch.edit", "sketch.line3d", "sketch.arc3d", "sketch.spline3d", "sketch.point3d"],
     },
-    Section { tab: "MODEL", panel: "CREATE", promoted: 3, ids: &["solid.extrude", "solid.revolve", "solid.hole"] },
+    Section { tab: "MODEL", panel: "CREATE", promoted: 5, ids: &["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.hole"] },
     Section {
         tab: "MODEL",
         panel: "MODIFY",
-        promoted: 4,
-        ids: &["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "sheet.convert"],
+        promoted: 5,
+        ids: &["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "solid.combine", "sheet.convert"],
     },
     Section {
         tab: "MODEL",
@@ -388,14 +389,15 @@ pub const SECTIONS: &[Section] = &[
         promoted: 3,
         ids: &["solid.move", "solid.mirror", "solid.pattern.rectangular", "solid.align", "solid.pattern.circular", "solid.pattern.path"],
     },
-    Section { tab: "MODEL", panel: "CONFIGURE", promoted: 2, ids: CONFIGURE },
     // Plane, Axis and Point work out the method from the picks; the methods follow in the menu.
     Section {
         tab: "MODEL",
         panel: "CONSTRUCT",
-        promoted: 3,
+        promoted: 2,
         ids: &["construct.plane", "construct.axis", "construct.point", "construct.plane.offset"],
     },
+    Section { tab: "MODEL", panel: "MEASURE", promoted: 2, ids: &["inspect.measure", "inspect.section"] },
+    Section { tab: "MODEL", panel: "CONFIGURE", promoted: 0, ids: CONFIGURE },
     // Only while a linked design is edited in place, pinned at the right as FINISH SKETCH is.
     Section { tab: "MODEL", panel: "FINISH EDITING", promoted: 1, ids: &["component.finish_edit"] },
     // Sketches drive surfaces too: New Sketch leads the tab, as on MODEL and SHEET METAL.
@@ -1171,7 +1173,7 @@ mod tests {
         let render: Slots = |t| [t.render_fill, t.render_ink, t.render_soft];
         let tabs: [(&str, Slots, Option<&str>); 17] = [
             ("MODEL", main, None),
-            ("SKETCH", |t| [t.sketch_accent, t.sketch_ink, t.sketch_soft], Some("sketch")),
+            ("SKETCH", main, None),
             ("SURFACE", |t| [t.surface_fill, t.surface_ink, t.surface_soft], Some("surface")),
             ("MESH", |t| [t.mesh_fill, t.mesh_ink, t.mesh_soft], Some("mesh")),
             ("FORM", |t| [t.form_fill, t.form_tab_ink, t.form_soft], Some("form")),
@@ -1389,7 +1391,9 @@ mod tests {
         }
         for (s, (cmds, n)) in lists {
             assert!(
-                n <= 4 || (s.tab == "SKETCH" && ((s.panel == "CONSTRAIN" && n == 7) || (s.panel == "CREATE" && n == 5))),
+                n <= 4
+                    || (n == 5 && s.tab == "MODEL" && matches!(s.panel, "CREATE" | "MODIFY"))
+                    || (s.tab == "SKETCH" && ((s.panel == "CONSTRAIN" && n == 7) || (s.panel == "CREATE" && n == 5))),
                 "{}/{} promotes {n} commands",
                 s.tab,
                 s.panel
@@ -1407,10 +1411,10 @@ mod tests {
         let specs = torno_engine::command_specs();
         for (panel, expected) in [
             ("SKETCH", vec!["sketch.create"]),
-            ("CREATE", vec!["solid.extrude", "solid.revolve", "solid.hole"]),
-            ("MODIFY", vec!["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull"]),
+            ("CREATE", vec!["solid.extrude", "solid.revolve", "solid.sweep", "solid.loft", "solid.hole"]),
+            ("MODIFY", vec!["solid.fillet", "solid.chamfer", "solid.shell", "solid.press_pull", "solid.combine"]),
             ("ARRANGE", vec!["solid.move", "solid.mirror", "solid.pattern.rectangular"]),
-            ("CONSTRUCT", vec!["construct.plane", "construct.axis", "construct.point"]),
+            ("CONSTRUCT", vec!["construct.plane", "construct.axis"]),
         ] {
             let (cmds, n) = layout("MODEL", panel, &specs).unwrap();
             assert_eq!(cmds.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), expected);
@@ -1703,7 +1707,9 @@ mod tests {
         }
         for tab in ["MODEL", "SHEET METAL", "SKETCH"] {
             let (commands, n) = layout(tab, "CONFIGURE", &specs).unwrap();
-            assert_eq!(commands.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), ["parameters.change", "config.table"]);
+            // Folded on Model, whose parameters are also in the panel under the Browser.
+            let shown = if tab == "MODEL" { &[][..] } else { &["parameters.change", "config.table"][..] };
+            assert_eq!(commands.iter().take(n).map(|c| c.id).collect::<Vec<_>>(), shown);
         }
         let mut h = crate::scenario::Harness::new();
         assert!(sheet_body(&h.app).is_none());
@@ -1730,7 +1736,11 @@ mod tests {
         h.app.finish_sketch();
         h.step(&json!({"click":{"handle":"tab:MODEL"}})).unwrap();
         h.frames(2);
-        h.step(&json!({"click":{"handle":"button:config.table"}})).unwrap();
+        // Folded on Model: its menu holds them.
+        assert!(crate::scenario::handle_at("button:config.table").is_none());
+        h.step(&json!({"click":{"handle":"panel:MODEL:CONFIGURE"}})).unwrap();
+        h.frames(3);
+        h.step(&json!({"click":{"handle":"dropdown:config.table"}})).unwrap();
         assert!(matches!(
             h.app.dialog.as_ref().map(|d| &d.kind),
             Some(crate::dialogs::Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. }))

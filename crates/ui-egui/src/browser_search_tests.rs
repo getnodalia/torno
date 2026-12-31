@@ -12,6 +12,8 @@ use crate::scenario::{Harness, handle_at};
 fn assembly() -> Harness {
     let mut h = Harness::new();
     h.app.home.open = false;
+    // These tests open the search with the magnifier; the field that is always there has its own.
+    h.app.preferences.browser_search_bar = false;
     // Tall enough for the whole tree below the search bar: rows out of view are not drawn.
     h.call("ui.resize", json!({"width": 1600, "height": 1300}));
     let script = json!({"commands": [

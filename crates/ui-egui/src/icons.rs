@@ -104,11 +104,8 @@ mod tests {
         for dark in [false, true] {
             for vision in [ColorVision::Off, ColorVision::Protan, ColorVision::Tritan] {
                 torno_theme::set_vision(vision);
-                // The line types: Normal in the base blue, and Construction, Centerline and Infinite
-                // in the construction accent, as the sketch canvas draws them.
-                for icon in
-                    ["line", "c_parallel", "normal", "construction", "centerline", "infinite", "surface_extrude", "mesh_export", "contact_new"]
-                {
+                // The sketch's tools are Nodalia Design's drafting icons, drawn as shapes, not here.
+                for icon in ["normal", "surface_extrude", "mesh_export", "contact_new"] {
                     let expected = icon_svg::primary(icon, dark, vision);
                     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                         let r = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(64.0, 64.0));
@@ -244,9 +241,9 @@ mod tests {
                 let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                     let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(20.0, 20.0));
                     if danger {
-                        paint_danger(ui.painter(), rect, "delete", 1.0);
+                        paint_danger(ui.painter(), rect, "delete_face", 1.0);
                     } else {
-                        paint_accented(ui.painter(), rect, "delete", Some("constraint"), 1.0);
+                        paint_accented(ui.painter(), rect, "delete_face", Some("constraint"), 1.0);
                     }
                 });
                 let id = output

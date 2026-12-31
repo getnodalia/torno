@@ -10,6 +10,7 @@ use torno_ui_registry::{publish_handle, publish_rect};
 
 use super::name_widget;
 use super::numbers::{mixed_scalar_field, parse_number};
+use crate::preferences::page_card;
 use crate::{settings_search, widget};
 
 /// How a slider looks and steps.
@@ -61,7 +62,7 @@ pub fn slider<T: Numeric>(ui: &mut Ui, value: &mut T, range: RangeInclusive<T>, 
     let format = options.format;
     let before = value.to_f64();
     let mut shown = finite_or(before, start);
-    let room = widget::available(ui);
+    let room = page_card::field_room(ui);
 
     let font = TextStyle::Button.resolve(ui.style());
     let box_width = if options.show_value {

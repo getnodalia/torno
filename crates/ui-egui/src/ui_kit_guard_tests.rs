@@ -1199,7 +1199,7 @@ mod disclosure_artwork {
                             if surface == "section" {
                                 section(ui, "section", "Advanced", open, |_| {});
                             } else if surface == "card" {
-                                collapsible_header(ui, "fillet", "Fillet", &mut !open, || {});
+                                collapsible_header(ui, "Fillet", &mut !open, || {});
                             } else {
                                 Panel::new(
                                     "Fillet",
@@ -1210,7 +1210,7 @@ mod disclosure_artwork {
                                     egui::Frame::NONE,
                                 )
                                 .window(&ctx)
-                                .show(ui.ctx(), |ui| collapsible_header(ui, "fillet", "Fillet", &mut !open, || {}));
+                                .show(ui.ctx(), |ui| collapsible_header(ui, "Fillet", &mut !open, || {}));
                             }
                         });
                         output.textures_delta.clear();

@@ -104,15 +104,14 @@ fn docked_ribbon_geometry_and_search() {
             let workspace = rect_of("ribbon:workspace").unwrap();
             let search = rect_of("ribbon:search").unwrap();
             assert_eq!(ribbon.top(), toolbar::APP_BAR_HEIGHT);
-            assert_eq!(ribbon.height(), 117.0);
+            assert_eq!(ribbon.height(), 128.0);
             assert_eq!(ribbon.width(), width);
-            assert_eq!(workspace.width(), 88.0);
+            assert_eq!(workspace.width(), 124.0);
             assert_eq!(workspace.top(), ribbon.top());
             assert_eq!(workspace.bottom(), ribbon.bottom() - 1.0);
-            assert_eq!(toolbar::TAB_ROW_HEIGHT, 30.0);
+            assert_eq!(toolbar::TAB_ROW_HEIGHT, 32.0);
             // The search field is in the application bar, above the ribbon.
-            let t = torno_theme::Tokens::get();
-            assert_eq!(search.height(), t.control_height);
+            assert_eq!(search.height(), 30.0);
             assert_eq!(search.center().y, ribbon.top() / 2.0);
             assert!(search.left() >= 0.0 && search.right() <= width && search.bottom() <= ribbon.top(), "{search:?} at {width}");
             assert!(h.app.viewport.rect.unwrap().top() < ribbon.bottom(), "the ribbon overlays the viewport");
@@ -122,7 +121,10 @@ fn docked_ribbon_geometry_and_search() {
             let field = rect_of("ribbon:search").unwrap();
             assert_eq!(field.width(), 520.0_f32.min(width - 8.0));
             assert_eq!(field.height(), 40.0);
-            assert_eq!(field.right(), search.right());
+            // It opens over the field it came from, moved only to stay in the window.
+            let half = field.width() / 2.0;
+            let centre = search.center().x.clamp(4.0 + half, width - 4.0 - half);
+            assert!((field.center().x - centre).abs() <= 1.0, "{field:?} over {search:?} at {width}");
             assert_eq!(Some(field), rect_of("shortcut:search"));
             assert_eq!(Some(field), rect_of("palette:search"));
             let popup = rect_of("ribbon:search_popup").unwrap();
@@ -144,7 +146,7 @@ fn docked_ribbon_geometry_and_search() {
         h.call("ui.resize", json!({"width":1600,"height":1000}));
         h.frames(4);
         let button = rect_of("button:solid.extrude").unwrap();
-        assert_eq!(button.height(), 60.0);
+        assert_eq!(button.height(), 66.0);
         assert!(button.width() >= 54.0);
         let section = rect_of("ribbon:section:MODEL:CREATE").unwrap();
         assert_eq!(section.height(), 20.0);

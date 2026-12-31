@@ -205,19 +205,10 @@ fn tool_group(ui: &mut egui::Ui, label: &str, figure: fn(&egui::Painter, egui::R
 /// The Create section's card: one border around a row per tool.
 fn create_card(ui: &mut egui::Ui, rows: impl FnOnce(&mut egui::Ui)) {
     let t = Tokens::get();
-    if crate::ui_kit::settings_search::suppress_chrome(ui) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = t.space_14;
         rows(ui);
-        return;
-    }
-    ui_kit::Container::show_backing(
-        ui,
-        egui::Frame::NONE.fill(t.control_fill).stroke(egui::Stroke::new(1.0, t.dialog_border)).corner_radius(f32::from(t.radius_lg) + t.space_2),
-        |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.set_width(ui.available_width());
-            rows(ui);
-        },
-    );
+    });
 }
 
 /// One tool in the Create card: its icons in tiles and its name on the left, its settings on the
@@ -240,7 +231,7 @@ fn create_row(ui: &mut egui::Ui, label: &str, hint: Option<&str>, icons: &[&str]
     }
     let t = Tokens::get();
     let chrome = !crate::ui_kit::settings_search::suppress_chrome(ui);
-    let margin = egui::Margin::symmetric(t.space_14 as i8, t.space_10 as i8);
+    let margin = egui::Margin::symmetric(0, t.space_2 as i8);
     let row = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let available = ui.available_width();
@@ -266,12 +257,12 @@ fn create_row(ui: &mut egui::Ui, label: &str, hint: Option<&str>, icons: &[&str]
                     }
                 },
             );
-            ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::Min), add);
+            ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| ui_kit::settings_column(ui, add));
         });
     });
     if chrome && !first {
         // Not the first row: draw the rule at the row's top edge.
-        ui.painter().hline(row.response.rect.x_range(), row.response.rect.top(), egui::Stroke::new(1.0, t.dialog_rule));
+        ui.painter().hline(row.response.rect.x_range(), row.response.rect.top() - t.space_8, egui::Stroke::new(1.0, t.dialog_rule));
     }
     if let Some(gate) = &gate {
         crate::ui_kit::settings_search::block_finish(ui, gate, true, before);
@@ -280,15 +271,9 @@ fn create_row(ui: &mut egui::Ui, label: &str, hint: Option<&str>, icons: &[&str]
 
 /// Where a new Extrude starts its distance (`extrude_start`), with the length for Custom beside it.
 fn extrude_start(app: &mut SolveApp, ui: &mut egui::Ui) {
-    let t = Tokens::get();
     let help = app.tr("prefs.extrude_start_note");
-    ui.horizontal_wrapped(|ui| {
-        ui_kit::text(ui, app.tr("prefs.extrude_start"), ui_kit::Text::Inline);
-        if !crate::ui_kit::settings_search::suppress_chrome(ui) {
-            ui_kit::help_icon(ui, help);
-        }
-    });
-    ui.horizontal(|ui| {
+    ui_kit::settings_row_help(ui, app.tr("prefs.extrude_start"), help, |ui| {
+        let t = Tokens::get();
         ui_kit::settings_control_width(ui, t.space_24 * 6.0, |ui| {
             let mut selected = ExtrudeStart::ALL.iter().position(|v| *v == app.preferences.extrude_start).unwrap_or(0);
             let options = ExtrudeStart::ALL.map(|choice| app.tr(choice.label_id()));
@@ -299,7 +284,7 @@ fn extrude_start(app: &mut SolveApp, ui: &mut egui::Ui) {
             }
         });
         ui.add_enabled_ui(app.preferences.extrude_start == ExtrudeStart::Custom, |ui| {
-            ui_kit::settings_control_width(ui, t.space_24 * 5.0, |ui| {
+            ui_kit::settings_control_width(ui, t.space_24 * 3.0, |ui| {
                 let (_, response) = ui_kit::text_field_reserving(ui, &mut app.preferences.extrude_custom_distance, "10 mm", 0.0);
                 crate::scenario::publish_target("prefs:extrude_custom_distance", response.rect);
             });

@@ -41,7 +41,7 @@ impl QuickMeasure {
 
 /// Is the readout wanted at all: the preference, a design shown, no Measure tool saying the same.
 fn wanted(app: &SolveApp) -> bool {
-    app.preferences.quick_measure
+    (app.preferences.quick_measure || crate::status_bar::in_history(app))
         && !app.home.open
         && !crate::render_workspace::active(app)
         && !app.dialog.as_ref().is_some_and(|d| matches!(d.kind, crate::dialogs::Kind::Measure { .. }))
@@ -231,6 +231,9 @@ fn lines(app: &SolveApp, r: &Value) -> Vec<(String, String)> {
 /// panels and cards over the view, the navigation bar): left of one standing along the right edge,
 /// above any other. Returns where it is.
 pub(crate) fn show(app: &mut SolveApp, ui: &egui::Ui, view: egui::Rect, taken: &[egui::Rect]) -> Option<egui::Rect> {
+    if !app.preferences.quick_measure {
+        return None;
+    }
     let rows = app.quick_measure.lines(app);
     if rows.is_empty() || !view.is_finite() || !view.is_positive() {
         return None;

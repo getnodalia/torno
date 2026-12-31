@@ -308,6 +308,16 @@ pub(crate) fn bar_shown(app: &SolveApp) -> bool {
     !crate::render_workspace::active(app) && (search.shown || search.on())
 }
 
+/// The field stays above the tree (Preferences › Layout), so the header has no magnifier.
+pub(crate) fn pinned(app: &SolveApp) -> bool {
+    app.preferences.browser_search_bar && !crate::render_workspace::active(app)
+}
+
+/// The open field takes the title's place in the panel's header.
+pub(crate) fn header_shown(app: &SolveApp) -> bool {
+    bar_shown(app) && !pinned(app)
+}
+
 /// The search box in `rect`, in @Nathan-Dane's design: the magnifier, the field, the filter of kinds
 /// and the ×, all inside one frame inset from the panel's edge. `rect` is the Browser panel's header,
 /// or its first row when the host can't give the header (a Browser grouped with other panels). The
@@ -323,7 +333,9 @@ pub(crate) fn field_row(app: &mut SolveApp, ui: &mut egui::Ui, rect: egui::Rect)
     // One id wherever it is drawn: a field that moves into the header keeps the keyboard.
     let id = egui::Id::unique("browser_search_field");
     let end = torno_ui_text::tr("ui.browser_search_end");
-    let search = crate::ui_kit::SearchBox::frame(ui, frame, id, t.radius_sm, Some(end), "browser");
+    // A field that stays has nothing to close until it holds a search.
+    let closes = !pinned(app) || bar_shown(app);
+    let search = crate::ui_kit::SearchBox::frame(ui, frame, id, t.radius_sm, closes.then_some(end), "browser");
     let button = t.space_24;
     let trailing = 2.0 * button + t.space_2;
     let hint = torno_ui_text::tr("ui.browser_search_hint");

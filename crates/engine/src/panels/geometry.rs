@@ -487,18 +487,38 @@ pub fn allocation_measure_requests(
     env.validate()?;
     let mut requests = Vec::new();
     for column in allocation_columns(layout, registry, env)? {
-        if let Some(section) = column.members.first().filter(|_| column.members.len() == 1)
-            && !section.collapsed
-            && let Some(instance) = presented(section, env)
-        {
-            requests.push(ContentMeasureRequest {
-                instance: instance.clone(),
-                width: column.width,
-                chrome_height: env.header_height + env.footer_height,
-            });
+        if !follows_content(layout, registry, &column.members, env)? {
+            continue;
+        }
+        for section in &column.members {
+            if !section.collapsed
+                && let Some(instance) = presented(section, env)
+            {
+                requests.push(ContentMeasureRequest {
+                    instance: instance.clone(),
+                    width: column.width,
+                    chrome_height: env.header_height + env.footer_height,
+                });
+            }
         }
     }
     Ok(requests)
+}
+
+/// Whether a column follows its content: a lone panel does, and so do several that all say so
+/// ([`SideHeightPolicy::Fit`]) until someone gives one of them a height.
+fn follows_content(layout: &Layout, registry: &PanelRegistry, members: &[&Section], env: &AllocationEnvironment) -> PanelResult<bool> {
+    if members.len() < 2 {
+        return Ok(members.len() == 1);
+    }
+    for section in members {
+        let Some(instance) = presented(section, env) else { return Ok(false) };
+        let policy = registry.get(&layout.instance(instance)?.kind)?.side_height_policy;
+        if policy != SideHeightPolicy::Fit || section.preferred_extent.is_some() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn section_height_limit(layout: &Layout, registry: &PanelRegistry, section: &Section, env: &AllocationEnvironment) -> PanelResult<AxisLimit> {
@@ -638,19 +658,23 @@ pub fn allocate_layout(layout: &Layout, registry: &PanelRegistry, env: &Allocati
         for section in &column.members {
             limits.push(section_height_limit(layout, registry, section, env)?);
         }
-        if column.members.len() == 1
-            && let (Some(section), Some(limit)) = (column.members.first(), limits.first_mut())
-            && !section.collapsed
-            && limit.preferred.is_none()
-            && let Some(instance) = presented(section, env)
-        {
-            let request =
-                ContentMeasureRequest { instance: instance.clone(), width: column.width, chrome_height: env.header_height + env.footer_height };
-            let measure = measure_for(env, &request)?;
-            // Without an explicit height, a sole panel follows content or fills the column.
-            limit.weight = 1.0;
-            if measure.policy == SideHeightPolicy::Content {
-                limit.max = measure.needed_height.clamp(limit.min, limit.max);
+        if follows_content(layout, registry, &column.members, env)? {
+            let alone = column.members.len() == 1;
+            for (section, limit) in column.members.iter().zip(&mut limits) {
+                if section.collapsed || limit.preferred.is_some() {
+                    continue;
+                }
+                let Some(instance) = presented(section, env) else { continue };
+                let request =
+                    ContentMeasureRequest { instance: instance.clone(), width: column.width, chrome_height: env.header_height + env.footer_height };
+                let measure = measure_for(env, &request)?;
+                // Without an explicit height, a panel follows its content, or a sole one fills the column.
+                if alone {
+                    limit.weight = 1.0;
+                }
+                if measure.policy != SideHeightPolicy::Fill {
+                    limit.max = measure.needed_height.clamp(limit.min, limit.max);
+                }
             }
         }
         let gaps = env.gap * column.members.len().saturating_sub(1) as f32;

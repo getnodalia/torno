@@ -58,8 +58,8 @@ const fn build(dark: bool) -> Tokens {
     } else {
         [Color32::from_rgb(240, 241, 245), Color32::from_rgb(212, 215, 223), Color32::from_rgb(188, 192, 204)]
     };
-    // Solids are a neutral mid-grey that both the edges and the tints read on.
-    let body = if dark { c(Mode::Dark.palette().border_strong) } else { c(p.border_default) };
+    // Solids are steel: a cool mid-grey that the edges, the gold selection and the tints read on.
+    let body = if dark { Color32::from_rgb(104, 114, 131) } else { Color32::from_rgb(148, 159, 175) };
     let body_edge = if dark { c(p.surface_window) } else { dim };
     // Where the control colour would vanish into the raised surface, step it once.
     let vanishes = p.control_bg.r == p.surface_raised.r && p.control_bg.g == p.surface_raised.g && p.control_bg.b == p.surface_raised.b;
@@ -220,7 +220,8 @@ const fn build(dark: bool) -> Tokens {
         manipulator: accent,
         joint_manipulator: c(mode.palette_with(Accent::Trama).accent_default),
         joint_axis: c(mode.palette_with(Accent::Nodalia).accent_default),
-        preview_add: success,
+        // What a feature adds is the gold of what is being made, as in the tools' own icons.
+        preview_add: Color32::from_rgb(212, 172, 50),
         preview_new: info,
         preview_sketch: c(mode.palette_with(Accent::Nodalia).accent_default),
         preview_cut: alpha(danger, 110),

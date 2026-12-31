@@ -21,6 +21,11 @@ pub const fn c(rgba: Rgba) -> Color32 {
     Color32::from_rgb(rgba.r, rgba.g, rgba.b)
 }
 
+/// The gold piece of a workspace's own drawing.
+pub const fn module_gold(dark: bool) -> Color32 {
+    if dark { Color32::from_rgb(0xe3, 0xbe, 0x4b) } else { Color32::from_rgb(0xa9, 0x83, 0x12) }
+}
+
 /// Viewport background, grid and major grid of the built-in palettes.
 pub const fn viewport(dark: bool) -> [Color32; 3] {
     let t = if dark { Tokens::dark() } else { Tokens::light() };

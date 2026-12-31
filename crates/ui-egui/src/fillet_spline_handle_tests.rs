@@ -66,6 +66,9 @@ fn dragging_a_taper_handle_makes_the_fillet_a_spline() {
     // spline as its own with that radius changed.
     let mid = g.len() / 2;
     let k = if taper.spline == law { mid } else { g.len() - 1 - mid };
+    // From closer, so that the way to go is more than a click's.
+    h.app.cam.distance *= 0.5;
+    h.frames(3);
     h.step(&json!({"drag": [{"handle": format!("fillet_r{k}")}, {"world": at(g[mid], 4.0)}], "ctrl": true})).unwrap();
     let d = h.app.dialog.as_ref().unwrap();
     assert_eq!(d.extra.get("type").and_then(Value::as_str), Some("spline"));

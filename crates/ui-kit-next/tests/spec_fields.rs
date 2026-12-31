@@ -167,7 +167,7 @@ fn every_field(ui: &mut egui::Ui, number: f64, text: &str, index: usize) {
     kit::menu_filter(ui, id("filter"), &mut words, "");
     kit::library_cell(ui, id("library"), &mut words, "Pick", |_| {});
     kit::inline_name(ui, Rect::NOTHING, id("inline"), &mut words);
-    kit::selection_field(ui, text, kit::Selection { active: true, filled: true });
+    kit::selection_field(ui, text, kit::Selection { active: true, filled: true, ..Default::default() });
     kit::number_field(ui, &mut value, 0.0..=10.0, number, text);
     let reversed_unit = (10.0, 0.0);
     kit::number_field(ui, &mut value, reversed_unit.0..=reversed_unit.1, 1.0, "");
@@ -275,7 +275,7 @@ fn a_selection_box_is_named_after_its_row() {
     ctx.enable_accesskit();
     let draw = |ui: &mut egui::Ui| {
         kit::row(ui, "Bodies", |ui| {
-            kit::selection_field(ui, "2 selected", kit::Selection { active: false, filled: true });
+            kit::selection_field(ui, "2 selected", kit::Selection { active: false, filled: true, ..Default::default() });
         });
     };
     run(&ctx, vec![], draw);

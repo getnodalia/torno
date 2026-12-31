@@ -12,7 +12,7 @@ use nodalia_theme::engineering as eng;
 use torno_theme::{TabAccent, Tokens};
 
 /// The row's height.
-pub const HEIGHT: f32 = 30.0;
+pub const HEIGHT: f32 = 32.0;
 /// The room around the row's content, so the search field and the first tab share their edges.
 const INSET: f32 = 1.0;
 
@@ -104,7 +104,7 @@ fn label_width(ui: &egui::Ui, text: &str) -> f32 {
 fn look_for(accent: TabAccent) -> eng::Look {
     let mut palette = torno_theme::ndl::palette(torno_theme::is_dark());
     palette.accent_default = rgba(accent.color);
-    palette.accent_text = rgba(accent.ink);
+    palette.accent_text = palette.text_primary;
     eng::Look::new(palette)
 }
 
