@@ -1102,7 +1102,7 @@ fn abbreviated_path(path: &str, home: Option<&std::path::Path>) -> String {
     }
 }
 
-/// Kind column for a recent file: Design for `.torno`/legacy, else STEP, STL, … (#9081).
+/// Kind column for a recent file: Design for `.tor`/legacy, else STEP, STL, … (#9081).
 fn recent_kind(app: &SolveApp, path: &str) -> String {
     let ext = std::path::Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or("");
     if torno_engine::io::is_design_ext(ext) || ext.eq_ignore_ascii_case("json") {
@@ -2053,7 +2053,7 @@ mod tests {
         h.frames(3);
         h.settle();
         assert!(!h.app.home.open);
-        assert_eq!(h.app.session.path.as_deref(), h.dir.join("Copy.torno").to_str());
+        assert_eq!(h.app.session.path.as_deref(), h.dir.join("Copy.tor").to_str());
         assert_eq!(std::fs::read(source).unwrap(), bytes);
     }
 

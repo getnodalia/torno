@@ -328,8 +328,8 @@ mod tests {
 
     fn sample_bar() -> MenuBar {
         let mut recent = Item::action("menu.file.recent", "Open Recent", "");
-        let mut open_box = Item::action("file.open_recent", "Box.torno", "");
-        open_box.params = Some(json!({"path": "/tmp/box.torno"}));
+        let mut open_box = Item::action("file.open_recent", "Box.tor", "");
+        open_box.params = Some(json!({"path": "/tmp/box.tor"}));
         recent.children = vec![open_box, Item::sep(), Item::action("file.clear_recent", "Clear", "")];
         let mut file = Item::action("menu.file", "File", "");
         file.children = vec![Item::action("file.new", "New", ""), recent];
@@ -389,12 +389,12 @@ mod tests {
                 .collect(),
             _ => panic!("expected recent submenu"),
         };
-        assert_eq!(table.find(&old_keys[0]), Some(("file.open_recent", Some(&json!({"path": "/tmp/box.torno"})))));
+        assert_eq!(table.find(&old_keys[0]), Some(("file.open_recent", Some(&json!({"path": "/tmp/box.tor"})))));
         assert_eq!(table.find("menu-999"), None);
         assert_eq!(table.within("menu.file.recent"), Some(&["menu.file".to_owned()][..]));
 
-        let mut open_gear = Item::action("file.open_recent", "Gear.torno", "");
-        open_gear.params = Some(json!({"path": "/tmp/gear.torno"}));
+        let mut open_gear = Item::action("file.open_recent", "Gear.tor", "");
+        open_gear.params = Some(json!({"path": "/tmp/gear.tor"}));
         let fresh = vec![open_gear];
         let new_rows = table.replace("menu.file.recent", &fresh).expect("replace recent");
         let new_key = match &new_rows[0] {
@@ -403,7 +403,7 @@ mod tests {
         };
         assert_eq!(table.find(&old_keys[0]), None);
         assert_eq!(table.find(&old_keys[1]), None);
-        assert_eq!(table.find(&new_key), Some(("file.open_recent", Some(&json!({"path": "/tmp/gear.torno"})))));
+        assert_eq!(table.find(&new_key), Some(("file.open_recent", Some(&json!({"path": "/tmp/gear.tor"})))));
         assert_eq!(table.entries().count(), 5);
 
         for invalid in ["menu.nothing", APP, "menu.file", WINDOW] {

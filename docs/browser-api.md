@@ -42,11 +42,11 @@ the browser host's limitations; this API does not grant desktop filesystem or wi
 
 `?embed=editor` runs the app as an editing embed: the ribbon, browser, timeline and properties,
 without the application bar or start page, and with nothing kept in the browser. A page that
-frames it from the same origin reaches this API as `frame.contentWindow.torno`, keeps the
+frames it from the same origin reaches this API as `frame.contentWindow.tor`, keeps the
 designs itself and moves them with three [control methods](control-protocol.md):
 
 ```js
-const app = frame.contentWindow.torno;
+const app = frame.contentWindow.tor;
 const kept = await app.request("document.export"); // {name, revision, dirty, format: "json", text}
 // ...the page stores kept.text, and says so:
 await app.request("document.saved", {revision: kept.revision});

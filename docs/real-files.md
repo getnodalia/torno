@@ -9,7 +9,7 @@ build at the commit that became 0.5.0), one machine; the numbers are measured, n
 
 `scripts/real_file_roundtrip.py TORNO_CLI FILES_DIR WORK_DIR` opens each file
 (`torno-cli eval`), exports it (`torno-cli run --in FILE --out`: to STEP, or to STL with
-`ROUNDTRIP_OUT=stl`), opens the export, and also saves it as a `.torno` and opens that.
+`ROUNDTRIP_OUT=stl`), opens the export, and also saves it as a `.tor` and opens that.
 `ROUNDTRIP_EXT=fcstd,igs,stl` picks the formats and `ROUNDTRIP_JOBS=3` runs files in parallel. It compares, per file: the number of bodies, the number of faces,
 the volume of the closed bodies and the surface area. Nothing is downloaded or committed by the
 script: the files stay out of this repository (their licences and sizes), and a person fetches
@@ -26,7 +26,7 @@ government. 33 STEP files in three kinds: AP203 geometry only, AP203 with graphi
 with semantic PMI (editions 1 to 3), 0.2 to 6 MB each, up to 13 bodies and 494 faces. NIST
 says of them that they are not error-free reference files, which makes them a good test.
 
-| File | MB | Bodies | Faces | Δ volume / Δ area after STEP round trip | Open s | .torno | Result |
+| File | MB | Bodies | Faces | Δ volume / Δ area after STEP round trip | Open s | .tor | Result |
 |---|---:|---:|---:|---|---:|---|---|
 | `geometry/nist_ctc_01_asme1_rd.stp` | 0.2 | 1 | 139 | 6e-14 / 2e-13 | 0.7 | same | no loss |
 | `geometry/nist_ctc_02_asme1_rc.stp` | 1.2 | 2 | 494 | 1e-11 / 3e-09 | 3.5 | same | no loss |
@@ -64,7 +64,7 @@ says of them that they are not error-free reference files, which makes them a go
 
 Result: 32 of 33 files come back with the same bodies and faces, a volume that agrees to better
 than 1e-10 and an area that agrees to better than 3e-6 (most of both to 1e-14); run again on
-2026-12-22 after the cone fix below. Saving as `.torno` and opening it returns every measured
+2026-12-22 after the cone fix below. Saving as `.tor` and opening it returns every measured
 number unchanged for all 32 files that open.
 
 ## What is still lost or not read
@@ -92,12 +92,12 @@ it carries no licence file, so the files were used locally only and are not copi
 `.FCStd` files, 9 KB to 1.9 MB: tutorials (Part Design, Sketcher, TechDraw, Arch, Attachment,
 Whiffle Ball), 100 CAD exercises by Hannu, boat half-hull macro files, 2D reference drawings.
 
-Each was opened, exported to STEP, reopened, and saved as `.torno` and reopened.
+Each was opened, exported to STEP, reopened, and saved as `.tor` and reopened.
 
 | Result | Files |
 |---|---:|
-| Open; faces, volume and area the same after STEP and after `.torno` | 147 |
-| Open; one face fewer after the STEP export (`100CadExercises/Page_025_Exercise2D-17_byHannu`; the `.torno` keeps all 67) | 1 |
+| Open; faces, volume and area the same after STEP and after `.tor` | 147 |
+| Open; one face fewer after the STEP export (`100CadExercises/Page_025_Exercise2D-17_byHannu`; the `.tor` keeps all 67) | 1 |
 | Do not open: the file holds only wires and edges, no faces (10 half-hull macro files, 2 drawings: no solid or surface exists to import) | 12 |
 
 Of the 148 that open, 16 contain a body that is not closed (a surface or a 2D face), which the
@@ -119,11 +119,11 @@ GitHub. 16 files, up to 9,276 faces, from CAD systems in several languages (a 20
 assembly, a robot arm, an AP203 and an AP214 version of the same part, a screw, link rods).
 
 - 13 files: same bodies and faces, and the same volume and area after the STEP round trip and
-  after `.torno` (relative differences below 1e-8; three files differ in area by 1e-4 to 1e-2 mm²
+  after `.tor` (relative differences below 1e-8; three files differ in area by 1e-4 to 1e-2 mm²
   out of 1e5 to 2e6).
 - `KR600_R2830-4.stp` (3,583 faces measured, 8 open bodies): after export, two open bodies of
   161 and 86 faces are measured that the first open left unmeasured, so face and area
-  totals grow (+247 faces, +1.3e6 mm²). Volume is the same. The `.torno` is identical.
+  totals grow (+247 faces, +1.3e6 mm²). Volume is the same. The `.tor` is identical.
 - `RC_Buggy_2_front_suspension.stp` (9,276 faces, 209 bodies): bodies that hold two solids (a
   bearing with its inner and outer ring, one body in the file) come back as two bodies after the
   export, which is a change in how they are counted, not a loss. The volume loss (251,283 to
@@ -138,14 +138,14 @@ assembly, a robot arm, an AP203 and an AP214 version of the same part, a screw, 
   the volume still lost in two pistons (`Lengéscsillapító_ dugattyú`: "a short edge across a
   closed spline's seam", 12 faces each) and a few open bodies (`Csapágyház_front`,
   `Hajtás hatszög_1`, `Lengéscsillapító ház_F`) that the first open already measures as open.
-  The `.torno` is identical.
+  The `.tor` is identical.
 - `two_color_lines.STEP` holds only lines: no solid, so nothing is imported.
 
 ## IGES
 
 Source: the same repositories; only 4 IGES files are public there.
 
-- `bearing.iges` (213 faces, an open body): opens, round trips and saves as `.torno` unchanged.
+- `bearing.iges` (213 faces, an open body): opens, round trips and saves as `.tor` unchanged.
 - `hammer.iges`: refused, "pcurves failed on 1" for its one solid; the importer drops the whole
   solid for one face it cannot trim. Not fixed.
 - `curve_geom_plate.igs`, `surf114.igs`: refused, "nothing to read (no solids or trimmed
@@ -157,16 +157,16 @@ Four files say little about IGES; real IGES from CAD systems (NIST has some) is 
 
 Source: the same repositories. 41 files, 1 KB to 28 MB, up to 554,060 triangles, binary and ASCII.
 
-- 30 files: the same triangles, volume and area after STL export and after `.torno`.
+- 30 files: the same triangles, volume and area after STL export and after `.tor`.
 - 4 files (`angle_block`, `featuretype`, `idler_riser`, `octagonal_pocket`): the first open reads
   them as open meshes with no volume; the STL Torno writes reads back as closed, with a volume
   (1.15, 11.6, 1.49 and 0.00025 in the file's units) and the same triangles and area. The
-  `.torno` keeps them open. I did not establish which reading is right.
+  `.tor` keeps them open. I did not establish which reading is right.
 - 3 files are empty or truncated (`empty.stl`, `stl_empty_ascii.stl`, `stl_empty_bin.stl`) and are
   refused with a clear message ("short STL", "STL has no triangles").
 - 4 meshes that are not closed come back from STL export with extra triangles (`bearing.stl` +7,
   `head.stl` +1, `video_part.stl` +82, `five_spoke_wheel.stl` 554,060 to 573,126, +3 %), area
-  unchanged to 1e-6 relative. I did not establish why; the `.torno` of each is identical to the
+  unchanged to 1e-6 relative. I did not establish why; the `.tor` of each is identical to the
   original. Their volume stays unmeasured (open mesh), as before.
 
 ## What was not tried
