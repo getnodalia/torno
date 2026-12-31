@@ -5,6 +5,7 @@ mod answers;
 mod buttons;
 mod glyphs;
 
+pub(crate) use answers::settings_window_shown;
 pub use answers::{Action, Footer, HeaderActions, footer, footer_with as footer_with_left, keyboard};
 pub use buttons::{
     Button, PairButton, action_menu, button, button_at, button_pair, button_row_in_card, command_menu_button, native_button_focus,

@@ -36,10 +36,11 @@ fn canvas_box(ui: &mut Ui, id: Id, value: &mut String, hint: &str, width: f32, k
     response
 }
 
-/// The value box over the canvas. With `keep_tab`, Tab and the left and right arrows stay in it.
+/// The value box over the canvas. The arrows stay in it (Up and Down move the cursor or step the
+/// value, never the focus); with `keep_tab` Tab does too.
 pub fn canvas_value_field(ui: &mut Ui, id: Id, value: &mut String, keep_tab: bool, hint: &str) -> Response {
     let width = width_for(ui, value, 3.0 * Tokens::get().space_24);
-    let keys = EventFilter { tab: keep_tab, horizontal_arrows: true, vertical_arrows: false, escape: false };
+    let keys = EventFilter { tab: keep_tab, horizontal_arrows: true, vertical_arrows: true, escape: false };
     canvas_box(ui, id, value, words(hint), width, keys, None)
 }
 

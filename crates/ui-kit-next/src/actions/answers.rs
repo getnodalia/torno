@@ -28,6 +28,30 @@ pub struct Footer<'a> {
     pub nothing_to_apply: bool,
 }
 
+const SETTINGS_WINDOW: &str = "torno-kit/settings-window";
+
+/// Says that the settings window is up, in the layer of `ui`: what lies under it keeps its hands
+/// off Escape and Enter.
+pub(crate) fn settings_window_shown(ui: &Ui) {
+    let at = (ui.ctx().cumulative_pass_nr(), ui.layer_id());
+    ui.ctx().data_mut(|data| data.insert_temp(Id::unique(SETTINGS_WINDOW), at));
+}
+
+/// Whether `ui` is drawn below a settings window that was up in this pass or the one before.
+fn under_settings(ui: &Ui) -> bool {
+    let shown: Option<(u64, egui::LayerId)> = ui.ctx().data(|data| data.get_temp(Id::unique(SETTINGS_WINDOW)));
+    let Some((pass, settings)) = shown else { return false };
+    let mine = ui.layer_id();
+    if pass.saturating_add(1) < ui.ctx().cumulative_pass_nr() || mine == settings {
+        return false;
+    }
+    // Layers come bottom first.
+    ui.ctx().memory(|memory| {
+        let mut layers = memory.layer_ids();
+        layers.find(|layer| *layer == mine || *layer == settings) == Some(mine)
+    })
+}
+
 /// Escape cancels; Enter accepts while that is possible and nothing has the keyboard.
 pub fn keyboard(ctx: &Context, ok_enabled: bool) -> Action {
     let free = ctx.memory(|m| m.focused().is_none());
@@ -152,7 +176,7 @@ pub fn footer_with(ui: &mut Ui, ok_label: &str, cancel_label: &str, ok_enabled: 
     }
     publish_count("dialog:ok:enabled", f64::from(u8::from(ok_live)));
     publish_count("dialog:apply:enabled", f64::from(u8::from(apply_live)));
-    if action == Action::None && ui.is_enabled() {
+    if action == Action::None && ui.is_enabled() && !under_settings(ui) {
         action = keyboard(ui.ctx(), ok_live);
     }
     action
@@ -223,7 +247,7 @@ impl<'a> HeaderActions<'a> {
                 publish_count("dialog:apply:enabled", f64::from(u8::from(ok_enabled)));
             }
         }
-        if picked == Action::None && ui.is_enabled() {
+        if picked == Action::None && ui.is_enabled() && !under_settings(ui) {
             picked = keyboard(ui.ctx(), ok_enabled);
         }
         picked

@@ -149,6 +149,7 @@ pub(super) fn searching(ui: &mut Ui, id: Id, value: &mut String, hint: &str, wid
         crate::settings_search::note_key_sink(ui.ctx());
     }
     super::name_widget(ui, response.id, Some(hint));
+    widget::publish_value(ui, &response);
     if ui.is_rect_visible(rect) {
         if ground != Ground::Bare {
             let visuals = ui.visuals();

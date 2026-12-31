@@ -472,3 +472,26 @@ fn a_searchable_dropdown_filters_and_takes_a_typed_value() {
     click(&ctx, "spec:beta", &mut draw);
     assert_eq!(picked.as_deref(), Some("b"));
 }
+
+/// Up and Down step or move within a value box over the canvas; they never leave it.
+#[test]
+fn canvas_value_boxes_keep_the_arrows() {
+    let ctx = context();
+    let mut words = String::from("10 mm");
+    let id = egui::Id::unique("canvas-arrows");
+    let mut focus = true;
+    let mut draw = |ui: &mut egui::Ui| {
+        let _ = ui.button("above");
+        let response = kit::canvas_value_field(ui, id, &mut words, false, "");
+        if std::mem::take(&mut focus) {
+            response.request_focus();
+        }
+        let _ = ui.button("below");
+    };
+    settle(&ctx, &mut draw);
+    for key in [Key::ArrowUp, Key::ArrowUp, Key::ArrowDown, Key::ArrowDown] {
+        press(&ctx, key, &mut draw);
+        settle(&ctx, &mut draw);
+        assert!(ctx.memory(|m| m.has_focus(id)), "{key:?} left the box");
+    }
+}

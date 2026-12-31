@@ -187,7 +187,9 @@ const QUERY_CHARS: usize = 256;
 /// The search field of the settings window.
 pub fn preferences_search_field(ui: &mut Ui, id: Id, value: &mut String, hint: &str, prefix: &str) -> Response {
     let t = Tokens::get();
-    let (rect, _) = ui.allocate_exact_size(vec2(widget::available(ui), row_height()), Sense::hover());
+    // As high as the place it is given (the settings window's header), up to a row.
+    let height = row_height().min(ui.available_height());
+    let (rect, _) = ui.allocate_exact_size(vec2(widget::available(ui), height), Sense::hover());
     let search = SearchBox::frame(ui, rect, id, style::control_radius(&t), None, prefix);
     let empty = value.is_empty();
     let shortcut = chord_label("Ctrl+F").replace('+', " ");

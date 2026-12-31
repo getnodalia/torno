@@ -345,6 +345,7 @@ fn channels(ui: &mut Ui, values: &mut [f64; 3], channels: [Channel; 3]) -> bool 
             .min_decimals(channel.decimals)
             .custom_parser(fields::parse_number);
         let response = fields::drag_box(&mut child, field.width(), drag);
+        publish_both(ui, &format!("color:channel:{}", channel.letter), field);
         if response.changed() && edited.is_finite() {
             changed = true;
             *value = edited;

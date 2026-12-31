@@ -258,6 +258,7 @@ fn blocked_input_reaches_no_area_but_the_shield_and_canvas_layers_are_known() {
         Container::new(&ctx, Surface::Canvas).area(id).show(&ctx, |ui| ui.label("view"));
     });
     assert!(is_canvas(egui::LayerId::new(egui::Order::Middle, id)));
+    assert!(is_canvas(egui::LayerId::new(egui::Order::Background, id)), "an owner may move the area under its windows");
     assert!(!is_canvas(egui::LayerId::new(egui::Order::Middle, Id::unique("other"))));
 }
 
@@ -605,8 +606,10 @@ fn items_keep_their_data_and_serialise_it_for_agents() {
     let item = Item::action("cut", "Cut", "cut");
     assert!(item.enabled && !item.is_sep() && !item.is_heading());
     assert!(Item::sep().is_sep());
+    assert_eq!((Item::sep().id.as_str(), Item::sep().label.as_str()), ("-", ""), "the identity and label menus are read by");
     assert!(Item::heading("View").is_heading());
-    assert_eq!(Item::heading("View").label, "#View");
+    assert_eq!(Item::heading("View").label, "View");
+    assert!(Item::heading("View").id.starts_with('#'));
     assert_eq!(item.icon, "cut");
     assert_eq!(
         serde_json::to_value(&item).unwrap(),

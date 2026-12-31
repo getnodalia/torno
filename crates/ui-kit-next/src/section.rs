@@ -214,6 +214,10 @@ pub fn search_fold<R>(ui: &mut Ui, title: &str, count: usize, add: impl FnOnce(&
     let query = settings_search::query(ui);
     let mut open = ui.data(|d| d.get_temp::<String>(key)).is_some_and(|at| at == query);
     let shown = torno_ui_text::tr_label(title);
+    // The fold stands for results, so the page it is on is one to show.
+    if count > 0 {
+        settings_search::reveal(ui);
+    }
     let width = widget::available(ui);
     let (rect, _) = ui.allocate_exact_size(vec2(width, row_height()), Sense::hover());
     let response = widget::hand(ui.interact(rect, key.with("heading"), Sense::click()));
