@@ -2635,7 +2635,8 @@ pub fn describe(app: &SolveApp) -> Value {
         items
             .into_iter()
             .map(|mut item| {
-                let placeholder = !item.icon.is_empty() && !crate::ui_kit::icons::is_design(&item.icon) && crate::icon_svg::resolve(&item.icon).placeholder;
+                let placeholder =
+                    !item.icon.is_empty() && !crate::ui_kit::icons::is_design(&item.icon) && crate::icon_svg::resolve(&item.icon).placeholder;
                 let children = describe_items(std::mem::take(&mut item.children));
                 let mut value = json!(item);
                 value["placeholder"] = json!(placeholder);

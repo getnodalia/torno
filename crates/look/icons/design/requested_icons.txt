@@ -52,13 +52,11 @@ centerline	false
 chain	false
 chamfer	false
 checkpoint	false
-chevron	false
 circle	false
 circle2	false
 circle3	false
 circle_tt	false
 circle_ttt	false
-close	false
 coil	false
 colored_components	false
 combine	false
@@ -155,7 +153,6 @@ explode	false
 export	false
 extend	false
 extrude	false
-eye	false
 fastener	false
 feature_group	false
 fillet	false
@@ -163,12 +160,10 @@ filter	false
 find_kinds	false
 finish	false
 finish_edit	false
-fit	false
 fit_section	false
 flange	false
 flat	false
 fold	false
-folder	false
 frame_member	false
 gear	false
 graph	false
@@ -176,7 +171,6 @@ ground	false
 ground_shadow	false
 hem	false
 hole	false
-home	false
 import	false
 include	false
 infinite	false
@@ -208,9 +202,7 @@ normal	false
 offset	false
 offset_face	false
 open	false
-orbit	false
 origin	false
-pan	false
 panel_dock_bottom	false
 panel_dock_left	false
 panel_dock_right	false
@@ -238,7 +230,6 @@ plane_two_edges	false
 plastic_assign	false
 plastic_rule	false
 play	false
-plus	false
 point	false
 point_along_path	false
 point_center	false
@@ -260,7 +251,6 @@ rect	false
 rect3	false
 rect_center	false
 rect_rounded	false
-redo	false
 refold	false
 rename	false
 render_image	false
@@ -279,7 +269,6 @@ screw	false
 section	false
 select	false
 select_sketch	false
-settings	false
 sheet	false
 sheet_rules	false
 shell	false
@@ -323,7 +312,6 @@ style_shaded	false
 style_shaded_edges	false
 style_translucent	false
 style_wireframe	false
-suppress	false
 surface	false
 surface_blend	false
 surface_boundary	false
@@ -352,14 +340,8 @@ timeline_stop	false
 torus	false
 trace	false
 trim	false
-undo	false
 unfold	false
 update	false
 warning	false
 web	false
-ws_animate	false
-ws_design	false
-ws_drawing	false
-ws_render	false
 zebra	false
-zoom	false
