@@ -22,6 +22,8 @@ use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
 const TOL: Tolerance = Tolerance::DEFAULT;
+/// The originating system the test files name.
+const SYSTEM: &str = "tests";
 /// How near (mm) the meshes that boxes are taken from are to their surfaces.
 const BOX_CHORD: f64 = 0.02;
 
@@ -107,9 +109,9 @@ fn read_clean(written: &Written) -> Import {
 #[track_caller]
 fn round_trip(file: &str, brep: &Brep) -> Written {
     assert!(brep.validate(&TOL).is_valid(), "{file}: {}", brep.validate(&TOL));
-    let items = [Item { name: file, brep }];
-    let written = write(&items).unwrap();
-    assert_eq!(write(&items).unwrap(), written, "{file}: not the same bytes twice");
+    let items = [Item { name: file, brep, hidden: false }];
+    let written = write(&items, SYSTEM).unwrap();
+    assert_eq!(write(&items, SYSTEM).unwrap(), written, "{file}: not the same bytes twice");
     record(file, &written, &items);
     let import = read_clean(&written);
     assert_eq!(import.parts.len(), brep.solid_count(), "{file}");
@@ -303,10 +305,30 @@ fn corner_sheet() -> Brep {
 }
 
 #[test]
+fn a_hidden_item_is_invisible_and_the_header_names_the_system() {
+    let block = build::cuboid(&Frame::WORLD, 1.0, 2.0, 3.0, &TOL).unwrap();
+    let sheet = corner_sheet();
+    let items = [
+        Item { name: "seen", brep: &block, hidden: false },
+        Item { name: "gone", brep: &block, hidden: true },
+        Item { name: "flat", brep: &sheet, hidden: true },
+    ];
+    let written = write(&items, "Ed's \\ CAD").unwrap();
+    assert!(written.text.contains(r"FILE_NAME('','',(''),(''),'nodalia-step','Ed''s \\ CAD','');"), "{}", written.text);
+    // One invisibility for each hidden item, naming its styled geometry; none for the shown one.
+    assert_eq!(written.text.matches("=INVISIBILITY(").count(), 2);
+    assert_eq!(written.text.matches("=STYLED_ITEM(").count(), 2);
+    assert_eq!(written.text.matches("=PRESENTATION_STYLE_ASSIGNMENT(").count(), 1);
+    let import = read(written.text.as_bytes()).unwrap();
+    assert!(import.problems.is_empty(), "{:?}", import.problems);
+    assert_eq!(import.parts.len(), 2);
+}
+
+#[test]
 fn a_sheet_is_a_surface_model() {
     let sheet = corner_sheet();
-    let items = [Item { name: "sheet", brep: &sheet }];
-    let written = write(&items).unwrap();
+    let items = [Item { name: "sheet", brep: &sheet, hidden: false }];
+    let written = write(&items, SYSTEM).unwrap();
     record("sheet", &written, &items);
     assert!(written.warnings.is_empty(), "{:?}", written.warnings);
     for e in ["SHELL_BASED_SURFACE_MODEL(", "OPEN_SHELL(", "MANIFOLD_SURFACE_SHAPE_REPRESENTATION("] {
@@ -327,8 +349,8 @@ fn a_sheet_is_a_surface_model() {
 fn solids_and_sheets_in_one_item_and_several_items_keep_their_names() {
     let names = [r"it's a \ back", "two\nlines\ttab", "Tapón ñandú 日本語 Ω", "😀 \\X2\\0041\\X0\\", "''"];
     let block = build::cuboid(&Frame::WORLD, 1.0, 2.0, 3.0, &TOL).unwrap();
-    let items: Vec<Item<'_>> = names.iter().map(|name| Item { name, brep: &block }).collect();
-    let written = write(&items).unwrap();
+    let items: Vec<Item<'_>> = names.iter().map(|name| Item { name, brep: &block, hidden: false }).collect();
+    let written = write(&items, SYSTEM).unwrap();
     assert!(written.text.is_ascii());
     record("names", &written, &items);
     let import = read_clean(&written);
@@ -350,7 +372,7 @@ fn solids_and_sheets_in_one_item_and_several_items_keep_their_names() {
     let plane = nodalia_brep::surface::Plane { frame: Frame::WORLD };
     let face = mixed.add_face(Surface::Plane(plane), true, around, &[]).unwrap();
     mixed.add_shell(&[face]).unwrap();
-    let written = write(&[Item { name: "mixed", brep: &mixed }]).unwrap();
+    let written = write(&[Item { name: "mixed", brep: &mixed, hidden: false }], SYSTEM).unwrap();
     assert_eq!(written.text.matches("SHAPE_REPRESENTATION_RELATIONSHIP(").count(), 2);
     let import = read(written.text.as_bytes()).unwrap();
     assert_eq!(import.parts.len(), 1);
@@ -361,7 +383,7 @@ fn solids_and_sheets_in_one_item_and_several_items_keep_their_names() {
 #[test]
 fn edges_and_vertices_are_written_once_and_numbers_are_those_of_part_21() {
     let block = build::cuboid(&Frame::WORLD, 1.0e-3, 2.0, 3.0e5, &TOL).unwrap();
-    let written = write(&[Item { name: "b", brep: &block }]).unwrap();
+    let written = write(&[Item { name: "b", brep: &block, hidden: false }], SYSTEM).unwrap();
     assert_eq!(written.text.matches("=EDGE_CURVE(").count(), 12);
     assert_eq!(written.text.matches("=VERTEX_POINT(").count(), 8);
     assert_eq!(written.text.matches("=ORIENTED_EDGE(").count(), 24);
@@ -382,7 +404,7 @@ fn edges_and_vertices_are_written_once_and_numbers_are_those_of_part_21() {
 
 #[test]
 fn an_item_that_cannot_be_written_is_left_out_whole() {
-    assert_eq!(write(&[]), Err(WriteError::NoItems));
+    assert_eq!(write(&[], SYSTEM), Err(WriteError::NoItems));
     let empty = Brep::new();
     let mut broken = build::cuboid(&Frame::WORLD, 1.0, 1.0, 1.0, &TOL).unwrap();
     // A frame the kernel's constructors would refuse, in a face added by hand.
@@ -393,14 +415,18 @@ fn an_item_that_cannot_be_written_is_left_out_whole() {
     let plane = nodalia_brep::surface::Plane { frame: Frame::WORLD };
     broken.add_face(Surface::Plane(plane), true, around, &[]).unwrap();
     let block = build::cuboid(&Frame::WORLD, 1.0, 1.0, 1.0, &TOL).unwrap();
-    let alone = write(&[Item { name: "good", brep: &block }]).unwrap();
-    let items = [Item { name: "empty", brep: &empty }, Item { name: "broken", brep: &broken }, Item { name: "good", brep: &block }];
-    let written = write(&items).unwrap();
+    let alone = write(&[Item { name: "good", brep: &block, hidden: false }], SYSTEM).unwrap();
+    let items = [
+        Item { name: "empty", brep: &empty, hidden: false },
+        Item { name: "broken", brep: &broken, hidden: false },
+        Item { name: "good", brep: &block, hidden: false },
+    ];
+    let written = write(&items, SYSTEM).unwrap();
     assert_eq!(written.text, alone.text);
     assert_eq!(written.warnings.len(), 2, "{:?}", written.warnings);
     assert!(written.warnings[0].starts_with("‘empty’ is left out"));
     assert!(written.warnings[1].starts_with("‘broken’ is left out"), "{:?}", written.warnings);
-    assert!(matches!(write(&[Item { name: "empty", brep: &empty }]), Err(WriteError::NothingWritten(w)) if w.len() == 1));
+    assert!(matches!(write(&[Item { name: "empty", brep: &empty, hidden: false }], SYSTEM), Err(WriteError::NothingWritten(w)) if w.len() == 1));
 }
 
 /// A square face in a shell, with a zero-length edge at one corner and a hole that is a point.
@@ -428,7 +454,7 @@ fn edges_that_are_a_point_are_left_out() {
     let plane = nodalia_brep::surface::Plane { frame: Frame::WORLD };
     let face = b.add_face(Surface::Plane(plane), true, outer, &[hole]).unwrap();
     b.add_shell(&[face]).unwrap();
-    let written = write(&[Item { name: "points", brep: &b }]).unwrap();
+    let written = write(&[Item { name: "points", brep: &b, hidden: false }], SYSTEM).unwrap();
     assert!(written.warnings.is_empty(), "{:?}", written.warnings);
     assert_eq!(written.text.matches("=EDGE_CURVE(").count(), 4);
     assert_eq!(written.text.matches("=ORIENTED_EDGE(").count(), 4);
@@ -442,7 +468,7 @@ fn what_is_no_closed_solid_is_written_as_surfaces_and_says_so() {
     let mut open = corner_sheet();
     let shell = open.shell_ids().next().unwrap();
     open.add_solid(&[shell]).unwrap();
-    let written = write(&[Item { name: "open", brep: &open }]).unwrap();
+    let written = write(&[Item { name: "open", brep: &open, hidden: false }], SYSTEM).unwrap();
     assert_eq!(written.warnings, ["‘open’: a solid does not close; its faces are written as surfaces"]);
     assert!(written.text.contains("SHELL_BASED_SURFACE_MODEL(") && !written.text.contains("MANIFOLD_SOLID_BREP("));
 
@@ -453,7 +479,7 @@ fn what_is_no_closed_solid_is_written_as_surfaces_and_says_so() {
     let around = loose.add_loop(&[(edge, false)]).unwrap();
     let plane = nodalia_brep::surface::Plane { frame: Frame::WORLD };
     loose.add_face(Surface::Plane(plane), true, around, &[]).unwrap();
-    let written = write(&[Item { name: "disc", brep: &loose }]).unwrap();
+    let written = write(&[Item { name: "disc", brep: &loose, hidden: false }], SYSTEM).unwrap();
     assert_eq!(written.warnings, ["‘disc’: faces that belong to no shell are written as one"]);
     assert!(written.text.contains("OPEN_SHELL("));
 }
@@ -469,7 +495,7 @@ fn the_uncertainty_is_that_of_the_model() {
     let plane = nodalia_brep::surface::Plane { frame: Frame::WORLD };
     let face = b.add_face(Surface::Plane(plane), true, around, &[]).unwrap();
     b.add_shell(&[face]).unwrap();
-    let written = write(&[Item { name: "loose", brep: &b }]).unwrap();
+    let written = write(&[Item { name: "loose", brep: &b, hidden: false }], SYSTEM).unwrap();
     let stated: f64 = written.text.split_once("LENGTH_MEASURE(").unwrap().1.split_once(')').unwrap().0.parse().unwrap();
     assert!((0.003..=0.0101).contains(&stated), "{stated}");
 }
@@ -490,8 +516,8 @@ fn what_is_read_from_files_is_restated() {
         if import.parts.is_empty() {
             continue;
         }
-        let items: Vec<Item<'_>> = import.parts.iter().map(|p| Item { name: &p.name, brep: &p.brep }).collect();
-        let written = write(&items).unwrap();
+        let items: Vec<Item<'_>> = import.parts.iter().map(|p| Item { name: &p.name, brep: &p.brep, hidden: false }).collect();
+        let written = write(&items, SYSTEM).unwrap();
         let again = read_clean(&written);
         assert_eq!(again.parts.len(), import.parts.len(), "{name}");
         for (a, b) in import.parts.iter().zip(&again.parts) {

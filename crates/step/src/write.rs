@@ -4,7 +4,8 @@
 //!
 //! Each [`Item`] is a product with its name. A solid is a `MANIFOLD_SOLID_BREP` (a `BREP_WITH_VOIDS` when it has voids) in
 //! an `ADVANCED_BREP_SHAPE_REPRESENTATION`; shells that belong to no solid are a `SHELL_BASED_SURFACE_MODEL` in a
-//! `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`. Every edge and vertex is written once. The same items give the same bytes.
+//! `MANIFOLD_SURFACE_SHAPE_REPRESENTATION`. A hidden item's geometry is a `STYLED_ITEM` named by an `INVISIBILITY`. Every
+//! edge and vertex is written once. The same items give the same bytes.
 //!
 //! Planes, cylinders, cones, spheres, tori, swept and NURBS surfaces and the lines between two curves are exact, as are
 //! lines, circles, ellipses and NURBS curves. Helicoids, spirals that widen or rise and the curves where two quadrics cut
@@ -34,6 +35,8 @@ const NOT_A_NUMBER: &str = "\u{1}";
 pub struct Item<'a> {
     pub name: &'a str,
     pub brep: &'a Brep,
+    /// Written as invisible (`INVISIBILITY`): a reader that honours it starts with the item hidden.
+    pub hidden: bool,
 }
 
 /// A written file.
@@ -131,6 +134,8 @@ struct Shared {
     product_context: u64,
     definition_context: u64,
     units: [u64; 3],
+    /// The style hidden items are given, written when the first one needs it.
+    null_style: Option<u64>,
 }
 
 impl Shared {
@@ -144,7 +149,7 @@ impl Shared {
             data.add(format_args!("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")),
             data.add(format_args!("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")),
         ];
-        Shared { product_context, definition_context, units }
+        Shared { product_context, definition_context, units, null_style: None }
     }
 
     fn context(&self, data: &mut Data, uncertainty: f64) -> u64 {
@@ -330,7 +335,7 @@ fn uncertainty(looseness: f64, notes: &mut Notes) -> f64 {
 }
 
 /// One item: its topology and geometry, its representation and its product. The product is returned.
-fn product(data: &mut Data, shared: &Shared, item: &Item<'_>, notes: &mut Notes) -> Result<u64, String> {
+fn product(data: &mut Data, shared: &mut Shared, item: &Item<'_>, notes: &mut Notes) -> Result<u64, String> {
     let brep = item.brep;
     if brep.face_count() == 0 {
         return Err("it has no faces".into());
@@ -383,6 +388,7 @@ fn product(data: &mut Data, shared: &Shared, item: &Item<'_>, notes: &mut Notes)
 
     let context = shared.context(data, uncertainty(topology.looseness()?, notes));
     let origin = data.axis(&Frame::WORLD);
+    let mut geometry = solids.clone();
     let solids = (!solids.is_empty()).then(|| {
         let mut items = vec![origin];
         items.extend(solids);
@@ -390,6 +396,7 @@ fn product(data: &mut Data, shared: &Shared, item: &Item<'_>, notes: &mut Notes)
     });
     let surfaces = (!surfaces.is_empty()).then(|| {
         let model = data.add(format_args!("SHELL_BASED_SURFACE_MODEL('',{})", refs(&surfaces)));
+        geometry.push(model);
         data.add(format_args!("MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#{origin},#{model}),#{context})"))
     });
     let representation = match (solids, surfaces) {
@@ -403,6 +410,9 @@ fn product(data: &mut Data, shared: &Shared, item: &Item<'_>, notes: &mut Notes)
         }
         (None, None) => return Err("it has no solid and no shell".into()),
     };
+    if item.hidden {
+        hide(data, shared, &geometry, context);
+    }
     let product = data.add(format_args!("PRODUCT('{name}','{name}','',(#{}))", shared.product_context));
     let formation = data.add(format_args!("PRODUCT_DEFINITION_FORMATION('','',#{product})"));
     let definition = data.add(format_args!("PRODUCT_DEFINITION('design','',#{formation},#{})", shared.definition_context));
@@ -411,28 +421,43 @@ fn product(data: &mut Data, shared: &Shared, item: &Item<'_>, notes: &mut Notes)
     Ok(product)
 }
 
-const HEADER: &str = "ISO-10303-21;
+/// Names the geometry as invisible: each representation item in a styled item (of no style), those in a presentation
+/// representation, and an `INVISIBILITY` of the styled items.
+fn hide(data: &mut Data, shared: &mut Shared, geometry: &[u64], context: u64) {
+    let style = *shared.null_style.get_or_insert_with(|| data.add(format_args!("PRESENTATION_STYLE_ASSIGNMENT((NULL_STYLE(.NULL.)))")));
+    let styled: Vec<u64> = geometry.iter().map(|g| data.add(format_args!("STYLED_ITEM('',(#{style}),#{g})"))).collect();
+    data.add(format_args!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',{},#{context})", refs(&styled)));
+    data.add(format_args!("INVISIBILITY({})", refs(&styled)));
+}
+
+fn header(system: &str) -> String {
+    format!(
+        "ISO-10303-21;
 HEADER;
 FILE_DESCRIPTION(('B-rep model'),'2;1');
-FILE_NAME('','',(''),(''),'nodalia-step','nodalia-step','');
-FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+FILE_NAME('','',(''),(''),'nodalia-step','{}','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN {{ 1 0 10303 214 1 1 1 1 }}'));
 ENDSEC;
 DATA;
-";
+",
+        encode(system)
+    )
+}
 
-/// The items as the text of a STEP file. An item that cannot be written whole is left out, with a warning that says why.
-pub fn write(items: &[Item<'_>]) -> Result<Written, WriteError> {
+/// The items as the text of a STEP file whose header names `system` as the originating system. An item that cannot be
+/// written whole is left out, with a warning that says why.
+pub fn write(items: &[Item<'_>], system: &str) -> Result<Written, WriteError> {
     if items.is_empty() {
         return Err(WriteError::NoItems);
     }
-    let mut data = Data { text: HEADER.to_string(), next: 1 };
-    let shared = Shared::write(&mut data);
+    let mut data = Data { text: header(system), next: 1 };
+    let mut shared = Shared::write(&mut data);
     let mut products = Vec::new();
     let mut warnings = Vec::new();
     for item in items {
-        let (length, next) = (data.text.len(), data.next);
+        let (length, next, style) = (data.text.len(), data.next, shared.null_style);
         let mut notes = Notes::default();
-        let written = product(&mut data, &shared, item, &mut notes).and_then(|p| {
+        let written = product(&mut data, &mut shared, item, &mut notes).and_then(|p| {
             let bad = data.text.get(length..).is_some_and(|t| t.contains(NOT_A_NUMBER));
             if bad { Err("it holds a number that is not finite".to_string()) } else { Ok(p) }
         });
@@ -447,6 +472,7 @@ pub fn write(items: &[Item<'_>]) -> Result<Written, WriteError> {
             Err(why) => {
                 data.text.truncate(length);
                 data.next = next;
+                shared.null_style = style;
                 warnings.push(format!("‘{}’ is left out: {why}", item.name));
             }
         }
