@@ -53,10 +53,12 @@ fn under_settings(ui: &Ui) -> bool {
 }
 
 /// Escape cancels; Enter accepts while that is possible and nothing has the keyboard.
+///
+/// Escape is read, not taken: the owner asks whether it was pressed to tell it from the Cancel button.
 pub fn keyboard(ctx: &Context, ok_enabled: bool) -> Action {
     let free = ctx.memory(|m| m.focused().is_none());
     ctx.input_mut(|input| {
-        if input.consume_key(Modifiers::NONE, Key::Escape) {
+        if input.modifiers.matches_logically(Modifiers::NONE) && input.key_pressed(Key::Escape) {
             Action::Cancel
         } else if ok_enabled && free && input.consume_key(Modifiers::NONE, Key::Enter) {
             Action::Ok
@@ -165,6 +167,9 @@ pub fn footer_with(ui: &mut Ui, ok_label: &str, cancel_label: &str, ok_enabled: 
             && rest.width() > t.space_8
         {
             crate::text::paint_text(ui, rest, status, FontId::proportional(t.font_small), t.form_dim, false);
+            // Painted words are not widgets: say them to assistive tools too.
+            let said = ui.interact(rest, base.with("status"), egui::Sense::hover());
+            said.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, status));
         }
     }
 
@@ -240,12 +245,10 @@ impl<'a> HeaderActions<'a> {
             if let Some(all) = all {
                 publish_rect("dialog:header:actions", all);
             }
-            if self.items.iter().any(|(a, _, _)| *a == Action::Ok) {
-                publish_count("dialog:ok:enabled", f64::from(u8::from(ok_enabled)));
-            }
-            if self.items.iter().any(|(a, _, _)| *a == Action::Apply) {
-                publish_count("dialog:apply:enabled", f64::from(u8::from(ok_enabled)));
-            }
+            // As the footer does: a card without OK or Apply says they cannot be pressed.
+            let live = |wanted: Action| ok_enabled && self.items.iter().any(|(a, _, _)| *a == wanted);
+            publish_count("dialog:ok:enabled", f64::from(u8::from(live(Action::Ok))));
+            publish_count("dialog:apply:enabled", f64::from(u8::from(live(Action::Apply))));
         }
         if picked == Action::None && ui.is_enabled() && !under_settings(ui) {
             picked = keyboard(ui.ctx(), ok_enabled);

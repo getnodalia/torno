@@ -508,6 +508,10 @@ pub fn label_actions(ui: &mut Ui, text_label: &str, add: impl FnOnce(&mut Ui)) {
         let galley = widget::line(row_ui, translated, FontId::proportional(tokens.font_label), tokens.form_ink, label_width);
         let (rect, response) = row_ui.allocate_exact_size(vec2(label_width, row_height()), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, row_ui.is_enabled(), translated));
+        if row_ui.is_visible() {
+            publish_rect(&format!("dialog:cell:{text_label}"), rect);
+            publish_handle(&format!("dialog:cell:{text_label}"), rect.center());
+        }
         if row_ui.is_rect_visible(rect) {
             widget::paint_left(row_ui.painter(), rect, galley, tokens.form_ink);
         }
@@ -654,12 +658,6 @@ pub fn removable_header(ui: &mut Ui, label: &str) -> bool {
     let response = widget::hand(ui.interact(btn_rect, btn_id, Sense::click())).on_backed_text(torno_ui_text::tr_label("Remove the column"));
     response.widget_info(|| WidgetInfo::labeled(Role::Button, ui.is_enabled(), torno_ui_text::tr_label("Remove the column")));
 
-    if ui.is_visible() {
-        let name = format!("dialog:button:{label}:×");
-        publish_rect(&name, btn_rect);
-        publish_handle(&name, btn_rect.center());
-    }
-
     if ui.is_rect_visible(rect) {
         let show_close = ui.rect_contains_pointer(rect) || response.has_focus();
         let right_limit = if show_close { btn_rect.left() - tokens.space_2 } else { rect.right() };
@@ -668,6 +666,12 @@ pub fn removable_header(ui: &mut Ui, label: &str) -> bool {
         widget::paint_left(ui.painter(), label_rect, galley, tokens.form_dim);
 
         if show_close {
+            // Named only while it is there to be pressed.
+            if ui.is_visible() {
+                let name = format!("dialog:button:{label}:×");
+                publish_rect(&name, btn_rect);
+                publish_handle(&name, btn_rect.center());
+            }
             let radius = style::control_radius(&tokens);
             if response.hovered() {
                 ui.painter().rect_filled(btn_rect, radius, tokens.hover);
@@ -783,7 +787,8 @@ pub fn active_pill(ui: &mut Ui) {
     let galley = widget::unwrapped(ui, words, type_face::semibold(tokens.font_caption), ink);
     let height = tokens.font_caption + tokens.space_4;
     let width = galley.size().x + tokens.space_8 * 2.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), words));
 
     if ui.is_visible() {
         let name = format!("dialog:inline:{words}");

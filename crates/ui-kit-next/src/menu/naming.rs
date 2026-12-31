@@ -33,8 +33,14 @@ pub fn rename_menu(ui: &mut Ui, value: &mut String, focused: &mut bool) -> Optio
         ui.horizontal(|ui| {
             let half = dimension((widget::available(ui) - ui.spacing().item_spacing.x) / 2.0);
             let size = vec2(half, t.control_height);
-            ok = ui.add_enabled(named, Button::new(torno_ui_text::tr_label("OK")).min_size(size)).clicked();
-            cancel = ui.add(Button::new(torno_ui_text::tr_label("Cancel")).min_size(size)).clicked();
+            let accept = ui.add_enabled(named, Button::new(torno_ui_text::tr_label("OK")).min_size(size));
+            let dismiss = ui.add(Button::new(torno_ui_text::tr_label("Cancel")).min_size(size));
+            if ui.is_visible() {
+                publish_target("dialog:ok", accept.rect);
+                publish_target("dialog:cancel", dismiss.rect);
+            }
+            ok = accept.clicked();
+            cancel = dismiss.clicked();
         });
         if escaped || cancel {
             Some(false)

@@ -200,6 +200,7 @@ pub fn dropdown_icons(ui: &mut Ui, id: &str, selected: &mut usize, options: &[(&
 fn menu_box(ui: &mut Ui, id: impl AsIdSalt, current: &str, width: f32, behaviour: PopupCloseBehavior, add: impl FnOnce(&mut Ui)) -> Response {
     let t = Tokens::get();
     let box_id = ui.make_persistent_id(id);
+    settings_search::note_current(ui, current);
     let response = combo(ui, box_id, width, current);
     widget::publish_value(ui, &response);
     let menu = Menu { behaviour, width: Some(response.rect.width()), ..Menu::list(box_id.with("list")) };

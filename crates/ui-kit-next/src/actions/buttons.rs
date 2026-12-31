@@ -43,7 +43,8 @@ fn colours(t: &Tokens, tone: Tone) -> (Color32, Color32, Color32, Color32) {
         Tone::Normal | Tone::QuietDanger | Tone::Bare => {
             let rest = if tone == Tone::Bare { Color32::TRANSPARENT } else { style::surface(t) };
             // A theme may hover in the colour of the control: then step toward the ink instead.
-            let hover = if t.hover == t.control_fill { toward(t.control_fill, 0.08) } else { t.hover };
+            let ground = style::surface(t);
+            let hover = if t.hover == ground || t.hover == t.panel { toward(ground, 0.08) } else { t.hover };
             let ink = if tone == Tone::QuietDanger { t.error } else { t.form_ink };
             (rest, hover, toward(hover, 0.10), ink)
         }
@@ -127,7 +128,8 @@ fn face<'a>(ui: &Ui, shown: &'a str, options: Button) -> (Face<'a>, bool) {
         Button::Normal | Button::Small | Button::Enabled(_) => Tone::Normal,
     };
     let font = if matches!(options, Button::SmallSelected) { FontId::proportional(t.font_button) } else { type_face::medium(t.font_button) };
-    let padding = vec2(if small { t.space_6 } else { t.space_12 }, if small { 0.0 } else { t.space_4 });
+    // The style's own side padding: owners size their rows with `ContentWidth::button`.
+    let padding = vec2(if small { t.space_6 } else { ui.spacing().button_padding.x }, if small { 0.0 } else { t.space_4 });
     let height = match options {
         Button::DangerOutlined => t.control_height,
         Button::Small | Button::SmallSelected => 0.0,

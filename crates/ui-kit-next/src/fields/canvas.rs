@@ -23,8 +23,8 @@ fn box_height() -> f32 {
     t.control_height - t.space_8
 }
 
-fn canvas_box(ui: &mut Ui, id: Id, value: &mut String, hint: &str, width: f32, keys: EventFilter, name: Option<&str>) -> Response {
-    let look = Look { name, publish: false, height: box_height(), ..Look::expression(ui, width).id(id).hint(hint) };
+fn canvas_box(ui: &mut Ui, id: Id, value: &mut String, hint: &str, keys: EventFilter, look: Look<'_>) -> Response {
+    let look = Look { publish: false, height: box_height(), ..look.id(id).hint(hint) };
     // The style's touch height is also a floor for text boxes; lower it for this one.
     let row = std::mem::replace(&mut ui.spacing_mut().interact_size.y, box_height());
     let response = text_box(ui, value, look).response;
@@ -41,7 +41,8 @@ fn canvas_box(ui: &mut Ui, id: Id, value: &mut String, hint: &str, width: f32, k
 pub fn canvas_value_field(ui: &mut Ui, id: Id, value: &mut String, keep_tab: bool, hint: &str) -> Response {
     let width = width_for(ui, value, 3.0 * Tokens::get().space_24);
     let keys = EventFilter { tab: keep_tab, horizontal_arrows: true, vertical_arrows: true, escape: false };
-    canvas_box(ui, id, value, words(hint), width, keys, None)
+    let look = Look::expression(ui, width);
+    canvas_box(ui, id, value, words(hint), keys, look)
 }
 
 fn placement_width(ui: &Ui, value: &str) -> f32 {
@@ -59,6 +60,7 @@ pub fn placement_field(ui: &mut Ui, id: Id, value: &mut String, hint: &str) -> R
     let width = placement_width(ui, value);
     let shown = words(hint);
     let keys = EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false };
-    let response = canvas_box(ui, id, value, shown, width, keys, Some(shown));
+    let look = Look { name: Some(shown), keeps_enter: true, ..Look::expression(ui, width) };
+    let response = canvas_box(ui, id, value, shown, keys, look);
     response.on_backed_text(shown.to_owned())
 }

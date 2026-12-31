@@ -60,7 +60,8 @@ pub(super) fn read<S: Host>(ctx: &Context, host: &mut S, field_id: Id, prefix: &
     }
 
     let mut typed = String::new();
-    if !search::key_sink(ctx) {
+    // Typing belongs to whichever text box has the keyboard, such as a slider's number.
+    if !search::key_sink(ctx) && !ctx.text_edit_focused() {
         ctx.input_mut(|i| {
             if !(i.modifiers.command || i.modifiers.ctrl || i.modifiers.alt) {
                 let mut kept = Vec::with_capacity(i.events.len());

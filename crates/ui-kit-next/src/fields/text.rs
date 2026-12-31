@@ -53,6 +53,8 @@ pub(crate) struct Look<'a> {
     pub name: Option<&'a str>,
     /// Publishes the names of a form control.
     pub publish: bool,
+    /// Enter leaves the keyboard in the box: the owner decides what it does.
+    pub keeps_enter: bool,
 }
 
 impl<'a> Look<'a> {
@@ -72,6 +74,7 @@ impl<'a> Look<'a> {
             ground: Ground::Input,
             name: None,
             publish: true,
+            keeps_enter: false,
         }
     }
 
@@ -138,6 +141,9 @@ pub(crate) fn text_box(ui: &mut Ui, value: &mut String, mut look: Look<'_>) -> T
         .password(look.password);
     if let Some(limit) = look.limit {
         edit = edit.char_limit(limit);
+    }
+    if look.keeps_enter {
+        edit = edit.return_key(None);
     }
     if !look.hint.is_empty() {
         edit = edit.hint_text(look.hint.to_owned());
@@ -287,16 +293,21 @@ pub fn focused_text_field(ui: &mut Ui, value: &mut String, hint: &str) -> bool {
 
 pub fn multiline_text_field(ui: &mut Ui, label: &str, id: Id, value: &mut String) -> Response {
     let name = translated_label(label);
-    let look = Look { rows: 3, multiline: true, name: Some(name.trim_start()), ..Look::mono(ui, full(ui)).id(id) };
-    let response = text_box(ui, value, look).response;
-    if ui.is_visible() && widget::row_label(ui).is_empty() && !label.is_empty() {
-        torno_ui_registry::publish_rect(&format!("dialog:widget:{label}"), response.rect);
-        let seen = response.rect.intersect(ui.clip_rect());
-        if seen.is_positive() {
-            torno_ui_registry::publish_handle(&format!("dialog:{label}"), seen.center());
+    let in_row = !widget::row_label(ui).is_empty();
+    let mut draw = |ui: &mut Ui| {
+        let look = Look { rows: 3, multiline: true, name: Some(name.trim_start()), ..Look::mono(ui, full(ui)).id(id) };
+        let response = text_box(ui, value, look).response;
+        if ui.is_visible() && !in_row && !label.is_empty() {
+            torno_ui_registry::publish_rect(&format!("dialog:widget:{label}"), response.rect);
+            let seen = response.rect.intersect(ui.clip_rect());
+            if seen.is_positive() {
+                torno_ui_registry::publish_handle(&format!("dialog:{label}"), seen.center());
+            }
         }
-    }
-    response
+        response
+    };
+    // Outside a row the box makes one of its own, so that its label is seen.
+    if in_row || label.is_empty() { draw(ui) } else { crate::row(ui, label, draw) }
 }
 
 /// A box of `rows` lines (1 to 16) that takes at most `limit` characters.

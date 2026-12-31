@@ -143,7 +143,7 @@ pub fn settings_chip(ui: &mut Ui, label: &str, chip: SettingsChip<'_>) -> Respon
         return settings_search::hidden_response(ui);
     }
     let t = Tokens::get();
-    let height = if chip.compact { t.control_height - t.space_8 } else { t.control_height - t.space_4 };
+    let height = if chip.compact { t.control_height - t.space_6 } else { t.control_height - t.space_4 };
     let pad = if chip.compact { t.space_6 } else { t.space_8 };
     let font = if chip.monospace { FontId::monospace(t.font_small) } else { type_face::medium(t.font_small) };
     let fill = if chip.accent { t.accent_soft } else { style::surface(&t) };
