@@ -29,7 +29,7 @@ fn replace(h: &mut Harness, textures: &mut Textures, target: &str, text: &str) {
 fn visible_resource_fields_confirm_exact_integers_and_refuse_invalid_ok() {
     let mut h = Harness::new();
     h.call("ui.resize", json!({"width":1100,"height":1500}));
-    h.call("ui.prefs", json!({"language":"en","open":"Plugins"}));
+    h.call("ui.prefs", json!({"language":"en","prefs_answer_buttons":true,"open":"Plugins"}));
     h.app.home.open = false;
     // A fresh context lets this painter receive the entire font atlas and icon uploads.
     h.ctx = egui::Context::default();
@@ -61,7 +61,7 @@ fn visible_resource_fields_confirm_exact_integers_and_refuse_invalid_ok() {
     let rect = scenario::rect_of("dialog:row:Max plugin fuel")
         .unwrap()
         .union(scenario::rect_of("dialog:row:Max plugin memory (MiB)").unwrap())
-        .union(scenario::rect_of("dialog:hint:plugin_limits").unwrap())
+        .union(scenario::rect_of("dialog:note:plugin_limits").unwrap())
         .expand(4.0)
         .intersect(h.ctx.viewport_rect());
     let ppp = h.ctx.pixels_per_point();

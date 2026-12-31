@@ -216,14 +216,14 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             });
             ui.horizontal_wrapped(|ui| {
                 let remember = setting::remember_stand_up(app, ui).on_hover_text(app.tr("prefs.remember_stand_up_note"));
-                crate::scenario::publish_handle("prefs:remember_stand_up", remember.rect.center());
+                crate::scenario::publish_handle("prefs:remember_stand_up", switch_of(&remember));
                 if ui_kit::button(ui, app.tr("prefs.forget_stand_up"), ui_kit::Button::Normal).clicked() {
                     forget_stand_up(app);
                 }
             });
             ui.horizontal_wrapped(|ui| {
                 let reuse = setting::reuse_imports(app, ui).on_hover_text(app.tr("prefs.reuse_imports_note"));
-                crate::scenario::publish_handle("prefs:reuse_imports", reuse.rect.center());
+                crate::scenario::publish_handle("prefs:reuse_imports", switch_of(&reuse));
                 let clear = ui_kit::button(ui, app.tr("prefs.clear_imports"), ui_kit::Button::Normal);
                 crate::scenario::publish_handle("prefs:clear_imports", clear.rect.center());
                 if clear.clicked() {
@@ -333,4 +333,9 @@ fn origin_plane_names(app: &mut SolveApp, ui: &mut egui::Ui, label_width: f32) {
         let response = setting::browser_hover_shows_origin(app, ui).backing_on_hover_text(app.tr("prefs.browser_hover_shows_origin_help"));
         crate::scenario::publish_target("prefs:browser_hover_shows_origin", response.rect);
     });
+}
+
+/// The switch of a row that has a button beside its words.
+fn switch_of(row: &egui::Response) -> egui::Pos2 {
+    row.rect.right_center() - egui::vec2(torno_theme::Tokens::get().space_16, 0.0)
 }

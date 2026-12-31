@@ -32,7 +32,7 @@ fn design_name(name: &str) -> Option<&str> {
         "bug_report" => "flag",
         "dots" => "more-horizontal",
         "home" | "save" | "undo" | "redo" | "help" | "settings" | "close" | "plus" | "folder" | "zoom" | "pan" | "orbit" | "fit" | "grid"
-        | "moon" | "stop" | "send" | "shield" => name,
+        | "moon" | "stop" | "send" | "shield" | "search" => name,
         _ => name.strip_prefix("ndl:")?,
     })
 }
@@ -66,6 +66,12 @@ fn module_name(name: &str) -> Option<&str> {
         "ws_drawing" => "module-drawing",
         _ => name.strip_prefix("ndl:").filter(|n| n.starts_with("module-"))?,
     })
+}
+
+/// Whether `name` is drawn by Nodalia Design, not by Torno's own set.
+pub fn is_design(name: &str) -> bool {
+    module_name(name).is_some_and(|n| nodalia_theme::icons::suite::get(n).is_some())
+        || design_name(name).is_some_and(|n| nodalia_theme::icons::get(n).is_some())
 }
 
 /// Paints `name` as a workspace drawing, if it is one: in colour, or in `one_ink` alone.

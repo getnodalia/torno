@@ -1,5 +1,6 @@
 [
   {"note":"#9879: Graphics uses real preset/detail cards, stable page navigation, and view tiles in both themes. Native screenshots remain a separate review."},
+  {"call": "ui.prefs", "params": {"prefs_answer_buttons": true}},
   {"call":"ui.prefs","params":{"theme":"light","language":"en","msaa":2,"open":"General"}},
   {"click":{"handle":"prefs:page:Graphics"}},
   {"click":{"handle":"view:graphics_preset:quality"}},

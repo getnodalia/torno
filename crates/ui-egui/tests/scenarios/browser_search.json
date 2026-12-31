@@ -2,7 +2,8 @@
  {
   "call": "ui.prefs",
   "params": {
-   "browser_components_open": true
+   "browser_components_open": true,
+   "browser_search_bar": false
   }
  },
  {
