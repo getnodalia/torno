@@ -42,11 +42,14 @@ fn scaling(v: [f64; 3]) -> Transform {
     Transform { linear: Mat3 { m: [[v[0], 0.0, 0.0], [0.0, v[1], 0.0], [0.0, 0.0, v[2]]] }, translation: Vec3::ZERO }
 }
 
+/// A folder of objects, which neither moves nor shows them.
+fn is_group(o: &Object) -> bool {
+    matches!(o.type_name.as_str(), "App::DocumentObjectGroup" | "App::DocumentObjectGroupPython")
+}
+
 /// Holds other objects without being made of them.
 fn gathers(o: &Object) -> bool {
-    matches!(o.type_name.as_str(), "App::DocumentObjectGroup" | "App::DocumentObjectGroupPython" | "App::LinkGroup")
-        || places(o)
-        || (o.type_name == "App::GeometryPython" && o.has_extension("GroupExtension"))
+    is_group(o) || o.type_name == "App::LinkGroup" || places(o) || (o.type_name == "App::GeometryPython" && o.has_extension("GroupExtension"))
 }
 
 /// Moves what it holds.
@@ -107,7 +110,8 @@ impl<'a> Scene<'a> {
         let mut queue: Vec<&Object> = objects.iter().filter(|o| !scene.visible(o)).collect();
         scene.hidden = queue.iter().map(|o| o.name.as_str()).collect();
         while let Some(holder) = queue.pop() {
-            if gathers(holder) || holder.type_name == "PartDesign::Body" {
+            // A plain group only lists its members: FreeCAD saves each one's own visibility.
+            if (gathers(holder) && !is_group(holder)) || holder.type_name == "PartDesign::Body" {
                 for child in holder.links("Group").iter().chain(holder.links("ElementList")) {
                     if let Some(&child) = scene.by_name.get(child.as_str())
                         && scene.hidden.insert(child.name.as_str())

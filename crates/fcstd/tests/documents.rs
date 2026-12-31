@@ -58,7 +58,7 @@ fn names_are_labels_and_what_was_shown_is_what_the_view_says() {
 }
 
 #[test]
-fn groups_do_not_duplicate_and_hidden_ones_hide() {
+fn groups_do_not_duplicate_and_hidden_parts_hide() {
     let objects = [
         ("App::DocumentObjectGroup", "G", group(&["H", "A"]) + &visible(false)),
         ("App::DocumentObjectGroup", "H", group(&["B"])),
@@ -67,9 +67,13 @@ fn groups_do_not_duplicate_and_hidden_ones_hide() {
         ("Part::Box", "C", shape("b.brp")),
         // What a part gathers is not its own to show again.
         ("App::Part", "P", group(&["C"]) + &shape("b.brp")),
+        ("App::Part", "Q", group(&["D"]) + &visible(false)),
+        ("Part::Box", "D", shape("b.brp")),
     ];
     let d = read(&made(&objects, &[])).unwrap();
-    assert_eq!(listed(&d), [("A", true), ("B", true), ("C", false)]);
+    // Hiding a plain group hides nothing: FreeCAD saves each child's own visibility. A part moves
+    // and shows what it holds, so hiding it hides them.
+    assert_eq!(listed(&d), [("A", false), ("B", false), ("C", false), ("D", true)]);
 }
 
 #[test]
