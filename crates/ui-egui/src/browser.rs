@@ -2827,7 +2827,7 @@ impl Entry {
             tip: None,
             visible: sketch_visible(app, f.id),
             selected: active || app.session.selection.iter().any(|s| matches!(s, Sel::Feature { id } if *id == f.id)),
-            color: if lost { Some(t.error) } else { active.then_some(t.sketch_accent) },
+            color: lost.then_some(t.error),
             sketch_state,
             locked: false,
             sel: Some(Sel::Feature { id: f.id }),

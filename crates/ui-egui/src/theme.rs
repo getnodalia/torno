@@ -238,7 +238,7 @@ pub fn publish_tab(tab: &str, sketch_open: bool, tool_active: bool, ctx: &egui::
     if fading {
         ctx.request_repaint();
     }
-    accent.set_current(crate::workspace::TAB_ACCENTS.icon_accent(tab), sketch_open.then_some(AccentRamp::Sketch), tool_active, ctx);
+    accent.set_current(crate::workspace::TAB_ACCENTS.icon_accent(tab), sketch_open.then_some(AccentRamp::Main), tool_active, ctx);
 }
 
 /// The 3D view's colours (#4146): the theme's own, or the built-in Light or Dark theme's whatever

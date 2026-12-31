@@ -98,7 +98,7 @@ pub fn manufacture_active(app: &crate::SolveApp) -> bool {
 /// and the utility tabs keep the main accent.
 pub const TAB_ACCENTS: TabTable = TabTable::new(&[
     tab_style("MODEL", AccentRamp::Main, None),
-    tab_style("SKETCH", AccentRamp::Sketch, Some("sketch")),
+    tab_style("SKETCH", AccentRamp::Main, None),
     tab_style("SURFACE", AccentRamp::Surface, Some("surface")),
     tab_style("MESH", AccentRamp::Mesh, Some("mesh")),
     tab_style("FORM", AccentRamp::Form, Some("form")),
@@ -1173,7 +1173,7 @@ mod tests {
         let render: Slots = |t| [t.render_fill, t.render_ink, t.render_soft];
         let tabs: [(&str, Slots, Option<&str>); 17] = [
             ("MODEL", main, None),
-            ("SKETCH", |t| [t.sketch_accent, t.sketch_ink, t.sketch_soft], Some("sketch")),
+            ("SKETCH", main, None),
             ("SURFACE", |t| [t.surface_fill, t.surface_ink, t.surface_soft], Some("surface")),
             ("MESH", |t| [t.mesh_fill, t.mesh_ink, t.mesh_soft], Some("mesh")),
             ("FORM", |t| [t.form_fill, t.form_tab_ink, t.form_soft], Some("form")),
