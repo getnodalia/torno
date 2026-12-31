@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Nodalia's own reader of STEP files (ISO 10303-21 with the schemas of AP203, AP214 and AP242), experimental.
+//! Nodalia's own reader and writer of STEP files (ISO 10303-21 with the schemas of AP203, AP214 and AP242), experimental.
 //!
 //! [`read`] takes the bytes of a file and gives the solids in it as `nodalia-brep` solids in millimetres, where each of them is
 //! in the assembly, and an account of everything that was not taken. A solid is only given out when the kernel's own check finds
@@ -7,6 +7,8 @@
 //!
 //! What a file holds that is not a solid (surfaces, wires, meshes, colours, dimensions and tolerances) is not read. Bodies of
 //! that kind are listed one by one in [`Import::rejected`], everything else by type in [`Import::unread`].
+//!
+//! [`write()`] goes the other way, from `nodalia-brep` solids and sheets to the text of an AP214 file: see [`mod@write`].
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -19,6 +21,7 @@ mod recognise;
 pub mod text;
 mod topology;
 mod units;
+pub mod write;
 
 use assembly::Structure;
 use geometry::Geometry;
@@ -28,6 +31,7 @@ use nodalia_brep::{Tolerance, Transform};
 use part21::{Exchange, Problem};
 use std::collections::{BTreeMap, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
+pub use write::{Item, WriteError, Written, write};
 
 /// The least of the coarsest tolerance (mm) a solid may need: many writers say `1e-7` and keep to `1e-4`.
 const ALWAYS_ALLOWED: f64 = 1.0e-3;

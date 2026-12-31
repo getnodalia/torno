@@ -1,6 +1,6 @@
 [package]
 name = "nodalia-step"
-description = "Nodalia's own STEP (ISO 10303-21) reader, written from scratch in pure Rust: exchange structure, B-rep geometry and topology, units and assembly placement onto nodalia-brep solids (experimental)"
+description = "Nodalia's own STEP (ISO 10303-21) reader and writer, written from scratch in pure Rust: exchange structure, B-rep geometry and topology, units and assembly placement onto and from nodalia-brep solids (experimental)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

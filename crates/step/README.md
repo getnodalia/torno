@@ -1,8 +1,8 @@
 # nodalia-step
 
-Nodalia's own reader of STEP files (ISO 10303-21; the B-rep geometry of AP203, AP214 and AP242), written in Rust from the
-public standards. It makes solids of `nodalia-brep` and has no other dependency. Experimental: Torno does not use it yet, and
-its STEP import and export are as they were.
+Nodalia's own reader and writer of STEP files (ISO 10303-21; the B-rep geometry of AP203, AP214 and AP242), written in Rust
+from the public standards. It works on solids of `nodalia-brep` and has no other dependency. Experimental: Torno does not use
+it yet, and its STEP import and export are as they were.
 
 ```rust
 let import = nodalia_step::read(&std::fs::read("part.step")?)?;
@@ -68,6 +68,38 @@ solid give one valid solid whose volume, area and moments are measured, free-for
 The edges of ftc_07 ap242-e2 are up to 0.1 mm off their faces, and that is what its difference comes from: the AP203 file of the
 same part, whose edges fit to 0.01 mm, gives 1726247.1. The difference of stc_09 is not explained; the two other files of the same
 part give the volume read here.
+
+## Writing
+
+```rust
+let written = nodalia_step::write(&[nodalia_step::Item { name: "Bracket", brep: &brep }])?;
+std::fs::write("bracket.step", &written.text)?;
+for warning in &written.warnings { eprintln!("{warning}"); }
+```
+
+AP214, millimetres and radians, one product per item under its name. A solid is a `MANIFOLD_SOLID_BREP`
+(`BREP_WITH_VOIDS` with voids); shells and faces of no solid are a `SHELL_BASED_SURFACE_MODEL`, which this reader does not
+take back. Edges and vertices are written once; edges that are a point are left out. The same items give the same bytes.
+The uncertainty a file states is 1e-7 mm, or how far the model's edges are from its vertices and faces where that is more.
+
+| Geometry | As |
+|---|---|
+| plane, cylinder, cone, sphere, torus (ring, horn, apple) | the entity of the same surface, exact |
+| torus with a negative major radius (lemon) | `SURFACE_OF_REVOLUTION` of its arc, exact |
+| extrusion, revolution, NURBS surface | `SURFACE_OF_LINEAR_EXTRUSION`, `SURFACE_OF_REVOLUTION`, B-spline, exact |
+| ruled surface | B-spline, exact; refused if it needs a degree above 16 |
+| line, circle, ellipse, NURBS curve, spiral that neither widens nor rises | the entity of the same curve, exact |
+| helicoid face, other spirals, intersection of two quadrics | B-spline of degree 5 within 1e-8 mm (more on models over a kilometre), with a warning |
+
+An item with something that cannot be written is left out whole, with a warning that says why: a face of a cone on both
+sides of its apex, a spline with a break, a number that is not finite, more than 20000 pieces of spline for one curve.
+
+`tests/write.rs` reads what is written back with this reader and compares volume, area, centroid, box and faces, and writes
+again the STEP files under `tests/`. STEP has no parameter for the end of an edge but its vertex, so where an edge of a loose
+model ends off its vertex the parameter is not carried (NIST's ftc_07, loose by 0.05 mm, changes volume by 5e-7). With
+`NODALIA_STEP_SAMPLES=dir` it keeps the files, and `scripts/step_writer_freecad.py` holds FreeCAD against them: FreeCAD
+opens all of them as valid shapes. Its own `Volume` is off by up to 5e-4 on some free-form and revolved faces (the script
+then integrates FreeCAD's surfaces itself). Reading back what stands for a helicoid is slow (seconds for a few turns).
 
 ## Rules
 
