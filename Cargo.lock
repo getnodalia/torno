@@ -3720,6 +3720,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodalia-3dm"
+version = "0.9.0"
+dependencies = [
+ "nodalia-brep",
+ "serde_json",
+]
+
+[[package]]
 name = "nodalia-app-icon"
 version = "0.1.0-alpha.1"
 source = "git+https://github.com/getnodalia/nodalia-design?rev=39bd314b7a2cb09b6634251e7f200e9ddbad7ec3#39bd314b7a2cb09b6634251e7f200e9ddbad7ec3"
@@ -3756,7 +3764,7 @@ dependencies = [
 
 [[package]]
 name = "nodalia-fcstd"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "nodalia-brep",
  "quick-xml",

@@ -55,6 +55,7 @@ pub const TABLE: &[(&str, Class)] = &[
     // Nodalia's own STEP reader onto nodalia-brep solids. Experimental: nothing in Torno uses it yet.
     ("nodalia-step", Class::Layer(1)),
     ("nodalia-fcstd", Class::Layer(1)),
+    ("nodalia-3dm", Class::Layer(1)),
     ("nodalia-pline", Class::Standalone),
     // Nodalia's own 2.5D milling toolpaths and G-code (std only; docs/industrial-parity.md, CAM row)
     ("nodalia-cam", Class::Standalone),
