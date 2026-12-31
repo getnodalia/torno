@@ -1,6 +1,6 @@
 //! Torno desktop app.
 //!
-//! Usage: `torno [--control <port>] [--sample] [--crash-log] [--safe-mode] [design.torno | part.step]`
+//! Usage: `torno [--control <port>] [--sample] [--crash-log] [--safe-mode] [design.tor | part.step]`
 //!
 //! `--safe-mode` (or `TORNO_SAFE_MODE=1`) starts with default settings, no recovery offer and
 //! the software renderer; see `startup` and docs/book/src/guide/troubleshooting.md.
@@ -42,6 +42,8 @@ mod native_menu;
 mod nav_bridge;
 #[cfg(target_os = "macos")]
 mod open_documents;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod secret_store;
 mod single_instance;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 mod space_mouse;
@@ -978,10 +980,15 @@ fn easyprint_upload(name: &str, bytes: Vec<u8>, done: std::sync::mpsc::Sender<Re
 /// Nodalia apps share (`agent_chat::suite`).
 struct Keychain(&'static str);
 
+#[cfg(target_os = "windows")]
+use keyring::{Entry as SecretEntry, Error as SecretError};
+#[cfg(all(unix, not(target_os = "macos")))]
+use secret_store::{Entry as SecretEntry, Error as SecretError};
+
 #[cfg(not(target_os = "macos"))]
 impl Keychain {
-    fn entry(&self, id: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(self.0, id).map_err(|e| e.to_string())
+    fn entry(&self, id: &str) -> Result<SecretEntry, String> {
+        SecretEntry::new(self.0, id).map_err(|e| e.to_string())
     }
 }
 
@@ -1063,7 +1070,7 @@ impl torno_ui_egui::agent_chat::backend::Secrets for Keychain {
     fn get(&self, id: &str) -> Result<Option<String>, String> {
         match self.entry(id)?.get_password() {
             Ok(p) => Ok(Some(p)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(SecretError::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -1072,7 +1079,7 @@ impl torno_ui_egui::agent_chat::backend::Secrets for Keychain {
     }
     fn delete(&self, id: &str) -> Result<(), String> {
         match self.entry(id)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(SecretError::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -1303,7 +1310,7 @@ fn main() -> eframe::Result {
             }
             "--help" | "-h" => {
                 println!(
-                    "usage: torno [--control PORT] [--sample] [--theme-file THEME.json] [--crash-log] [--safe-mode] [--new-instance] [--max-file-size SIZE] [--view model|sketch|sheet|render|animation] [design.torno | part.step]"
+                    "usage: torno [--control PORT] [--sample] [--theme-file THEME.json] [--crash-log] [--safe-mode] [--new-instance] [--max-file-size SIZE] [--view model|sketch|sheet|render|animation] [design.tor | part.step]"
                 );
                 return Ok(());
             }

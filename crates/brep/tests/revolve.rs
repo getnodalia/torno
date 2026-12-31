@@ -37,7 +37,7 @@ fn integrals(p: &Profile2) -> [f64; 5] {
     let mut at = p.start;
     let mut sum = [0.0; 5];
     for seg in &p.segs {
-        let (point, end): (Box<dyn Fn(f64) -> (Vec2, Vec2)>, Vec2) = match *seg {
+        let (point, end): (Box<dyn Fn(f64) -> (Vec2, Vec2)>, Vec2) = match seg.clone() {
             Seg::Line { to } => (Box::new(move |s| (at + (to - at) * s, to - at)), to),
             Seg::Arc { center, sweep } => {
                 let (d, turn) = (at - center, move |v: Vec2, a: f64| Vec2::new(v.x * a.cos() - v.y * a.sin(), v.x * a.sin() + v.y * a.cos()));
@@ -47,6 +47,7 @@ fn integrals(p: &Profile2) -> [f64; 5] {
                 };
                 (Box::new(f), center + turn(d, sweep))
             }
+            Seg::Spline(_) => panic!("no outline here has a spline"),
         };
         let n = 2000;
         for i in 0..=n {

@@ -1,66 +1,71 @@
-//! Shared review composition for operations that replace saved rendering state.
-use crate::confirm::Confirm;
-use crate::ui_kit::{Action, Container, FinishKind, Sphere, Text, checkbox, list_frame, sphere_thumbnail, text};
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Modal review-and-apply composition used before replacing saved render workspace settings.
+
+use egui::{Context, Frame, Id, Margin, Ui};
+use torno_theme::Tokens;
+use torno_ui_registry::publish_target;
 use torno_ui_text::tr;
 
-/// Content varies; the card, impact rows, acknowledgement and modal actions do not.
+use crate::confirm::Confirm;
+use crate::ui_kit::{Action, Container, FinishKind, Sphere, Text, checkbox, list_frame, sphere_thumbnail, text};
+
+const PREVIEW_DIAMETER: f32 = 40.0;
+
+/// Data and labels for a confirmation dialog that reviews what an apply action replaces and preserves.
 pub struct ReviewAndApply<'a> {
     pub title: &'a str,
     pub name: &'a str,
     pub subtitle: &'a str,
-    /// The impact rows' labels and values: what applying replaces and what it keeps.
     pub replaces_label: &'a str,
     pub replaces: &'a str,
     pub kept_label: &'a str,
     pub kept: &'a str,
     pub acknowledgement: &'a str,
-    /// The handle the acknowledgement checkbox publishes.
     pub acknowledge_handle: &'a str,
     pub apply: &'a str,
-    /// The label of a secondary action beside Apply, if the review offers one.
     pub secondary: Option<&'a str>,
     pub notice: Option<&'a str>,
 }
 
 impl ReviewAndApply<'_> {
-    pub fn show(&self, ctx: &egui::Context, valid: bool, acknowledged: &mut bool, content: impl FnOnce(&mut egui::Ui)) -> (bool, Action) {
-        Confirm::new(egui::Id::unique("render_review_apply"), "inspect", self.title)
+    /// Presents the review dialog and returns `(closed, action)` from the confirm host.
+    pub fn show(&self, ctx: &Context, valid: bool, acknowledged: &mut bool, content: impl FnOnce(&mut Ui)) -> (bool, Action) {
+        Confirm::new(Id::unique("render_review_apply"), "inspect", self.title)
             .actions(self.apply, tr("ui.cancel"), self.secondary)
             .secondary_left()
             .show(ctx, valid && *acknowledged, |ui| self.content(ui, acknowledged, content))
     }
 
-    pub fn content(&self, ui: &mut egui::Ui, acknowledged: &mut bool, content: impl FnOnce(&mut egui::Ui)) {
+    /// Renders the structured review body inside `ui` (summary card, optional notice, custom
+    /// controls, replaces/kept impact rows, and acknowledgement toggle).
+    pub fn content(&self, ui: &mut Ui, acknowledged: &mut bool, content: impl FnOnce(&mut Ui)) {
+        let t = Tokens::get();
+
         list_frame(ui, "review:card", |ui| {
             ui.horizontal(|ui| {
-                sphere_thumbnail(
-                    ui,
-                    "review:sphere",
-                    Sphere { color: torno_theme::Tokens::get().body, kind: FinishKind::Satin, opacity: None },
-                    40.0,
-                );
+                let sample = Sphere { color: t.body, kind: FinishKind::Satin, opacity: None };
+                let _ = sphere_thumbnail(ui, "review:sphere", sample, PREVIEW_DIAMETER);
                 ui.vertical(|ui| {
                     text(ui, self.name, Text::Heading("review:name"));
                     text(ui, self.subtitle, Text::Note("review:subtitle"));
                 });
             });
         });
+
         if let Some(notice) = self.notice {
-            let t = torno_theme::Tokens::get();
-            Container::show_backing(
-                ui,
-                egui::Frame::NONE.fill(t.accent_soft).corner_radius(t.control_radius).inner_margin(egui::Margin::same(t.space_8 as i8)),
-                |ui| {
-                    text(ui, notice, Text::Note("review:physical"));
-                },
-            );
+            let banner_frame = Frame::NONE.fill(t.accent_soft).corner_radius(t.control_radius).inner_margin(Margin::same(t.space_8 as i8));
+            Container::show_backing(ui, banner_frame, |ui| {
+                text(ui, notice, Text::Note("review:physical"));
+            });
         }
+
         content(ui);
+
+        let label_column_width = t.space_16 * 4.0;
         for (label, value, key) in [(self.replaces_label, self.replaces, "review:replaces"), (self.kept_label, self.kept, "review:kept")] {
-            // Impact text wraps independently of ordinary one-line form rows.
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.set_width(torno_theme::Tokens::get().space_16 * 4.0);
+                    ui.set_width(label_column_width);
                     text(ui, label, Text::Inline);
                 });
                 ui.vertical(|ui| {
@@ -69,7 +74,8 @@ impl ReviewAndApply<'_> {
                 });
             });
         }
+
         let ack = checkbox(ui, self.acknowledgement, acknowledged);
-        torno_ui_registry::publish_target(self.acknowledge_handle, ack.rect);
+        publish_target(self.acknowledge_handle, ack.rect);
     }
 }

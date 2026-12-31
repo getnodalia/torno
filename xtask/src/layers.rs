@@ -52,6 +52,8 @@ pub const TABLE: &[(&str, Class)] = &[
     // topology, validity, constructors, mass properties, tessellation. std only. Experimental: nothing
     // in Torno uses it yet (docs/brep-roadmap.md).
     ("nodalia-brep", Class::Standalone),
+    // Nodalia's own STEP reader onto nodalia-brep solids. Experimental: nothing in Torno uses it yet.
+    ("nodalia-step", Class::Layer(1)),
     ("nodalia-pline", Class::Standalone),
     // Nodalia's own 2.5D milling toolpaths and G-code (std only; docs/industrial-parity.md, CAM row)
     ("nodalia-cam", Class::Standalone),
@@ -92,7 +94,8 @@ pub const TABLE: &[(&str, Class)] = &[
     ("theme", Class::Shared),
     // the UI kit and its components (ribbon, app bar, history and navigation bars, view compass, window chrome, theme files), drawn from host data (#14251)
     ("ui-kit", Class::Shared),
-    // Torno's look, ready to install into the kit: icon masters and roles, code-drawn glyphs, IBM Plex faces, built-in themes
+    ("ui-kit-next", Class::Shared),
+    // Torno's look, ready to install into the kit: icon masters and roles, code-drawn glyphs, Nodalia Arco faces, built-in themes
     ("look", Class::Shared),
     // the control channel: the per-launch token and its files, what a request still running does (#12946)
     ("control", Class::Shared),

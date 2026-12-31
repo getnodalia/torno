@@ -1,339 +1,787 @@
-#!/usr/bin/env python3
-"""Repository-owned icon review tool (Python 3.11+, standard library only).
+# SPDX-License-Identifier: MIT OR Apache-2.0
+"""Icon discovery scanner, inventory/check CLI, static HTML generator, and loopback review server."""
 
---serve [PORT]  Loopback review app, default http://127.0.0.1:8770/
---summary       Discovery counts, no generated source files
---csv           Write target/icon-inventory.csv
---notes         Open artwork feedback
---resolve ID... Clear feedback after an intentional redraw; protect newer notes manually
---out FILE      Self-contained static review page (default target/icon-status.html)
+from __future__ import annotations
 
-Read crates/look/icons/STYLE_GUIDE.md before editing artwork. SVGs are authoritative.
-Every discovered non-final icon is Open; artwork, source and runtime requests are discovery sources.
-"""
-import sys, os, re, glob, html, json, hashlib, collections, tomllib, uuid, datetime
+import datetime
+import html
+import json
+import os
+import re
+import sys
+import tomllib
+import uuid
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-D = os.path.dirname(HERE)                       # .../crates/look/icons/design
-ROOT = os.path.abspath(os.path.join(D, '..', '..', '..', '..'))
-REVIEW = D + '/review.json'
-REQUESTS = os.path.join(ROOT, 'target', 'codex-icon-review', 'inbox')
-args = sys.argv[1:]
-SERVER_REV = uuid.uuid4().hex if '--serve' in args else ''
-out_path = args[args.index('--out') + 1] if '--out' in args else os.path.join(ROOT, 'target', 'icon-status.html')
+TOOLS = Path(__file__).resolve().parent
+DESIGN = TOOLS.parent
+ROOT = DESIGN.parent.parent.parent.parent
 
-sys.path.insert(0, HERE)
-import review_state
+sys.path.insert(0, str(TOOLS))
 import icon_palette
-load_review = review_state.load
-master_hash = review_state.master_hash
+import review_state
 
-def art_rev():
-    h = hashlib.sha256()
-    h.update(SERVER_REV.encode())  # A backend restart must refresh already-open review tabs too.
-    paths = glob.glob(D + '/svg/*/*.svg') + glob.glob(HERE + '/review/*')
-    paths += glob.glob(ROOT + '/crates/engine/src/**/*.rs', recursive=True)
-    paths += glob.glob(ROOT + '/crates/ui-egui/src/**/*.rs', recursive=True)
-    paths += glob.glob(HERE + '/*.py')
-    paths += [D + '/palette.toml', D + '/aliases.toml', __file__]
-    paths += glob.glob(D + '/requested_icons.txt')
-    for path in sorted(paths):
-        # Equal-length edits can share an mtime. Only the content identifies what
-        # the reviewer saw; file metadata must never authorize stale acceptance.
-        h.update(os.path.relpath(path, ROOT).replace(os.sep, '/').encode() + b'\0')
-        with open(path, 'rb') as source:
-            h.update(hashlib.sha256(review_state.lf(source.read())).digest())
-    return h.hexdigest()[:16]
+SERVER_REV = ""
+
+TABS: list[str] = ["SOLID", "SURFACE", "MESH", "SHEET METAL", "PLASTIC", "RENDER", "SKETCH"]
+PANELS: list[str] = [
+    "CREATE",
+    "MODIFY",
+    "ASSEMBLE",
+    "POSITION",
+    "CONFIGURE",
+    "CONSTRUCT",
+    "CONSTRAINTS",
+    "SETUP",
+    "SCENE",
+    "IMAGE",
+    "INSPECT",
+    "INSERT",
+    "SELECT",
+    "FINISH SKETCH",
+]
+UI_NAMES: dict[str, str] = {
+    "browser.rs": "Browser",
+    "timeline.rs": "Timeline",
+    "timeline_left.rs": "Timeline",
+    "context_menu.rs": "Context menus",
+    "update.rs": "Update banner",
+    "sketch constraint glyph": "Sketch constraint glyphs",
+}
+
+_CMD_RE = re.compile(r'(?:CommandSpec::new|planned!)\(\s*"([^"]+)"\s*,\s*"([^"]*)"')
+_ICON_CALL_RE = re.compile(r'\.icon\(\s*"([^"]+)"')
+_AT_CALL_RE = re.compile(r'\.at\(\s*"([^"]+)"\s*,\s*"([^"]+)"')
+_PAINT_CALL_RE = re.compile(r"icons::paint[a-z_]*\((.*?);", re.DOTALL)
+_QUOTED_ID_RE = re.compile(r'"([a-z][a-z0-9_]*)"')
+_PATTERN_CALL_RE = re.compile(r"\bpattern_toggle\([^;]*?\);", re.DOTALL)
+_PATTERN_ARG_RE = re.compile(r'pattern_toggle\(\s*\w+\s*,\s*(?:"[^"]*"|\w+)\s*,\s*"[^"]*"\s*,\s*"([a-z][a-z0-9_]*)"')
+_TUPLE_LOOP_RE = re.compile(r"for\s*\(i,\s*\(label,\s*icon,\s*tip\)\)\s*in\s*\[(.*?)\]\s*\.iter\(", re.DOTALL)
+_TUPLE_ITEM_RE = re.compile(r'\("[^"]*",\s*"([a-z][a-z0-9_]*)",\s*"[^"]*"\)')
+_WINDOW_NEW_RE = re.compile(r'\b(?:Window|Confirm)::new\([^;]*?,\s*"([a-z][a-z0-9_]*)"\s*,', re.DOTALL)
+_WINDOW_PAGE_RE = re.compile(r'\bWindowPage\s*\{[^}]*?\bicon:\s*"([a-z][a-z0-9_]*)"', re.DOTALL)
+_MARKER_RE = re.compile(r'=>\s*"(c_[a-z_]+)"')
+_VALID_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+_MISSING_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    "<title>Missing artwork</title>"
+    '<path d="M10 10L54 10L54 54L10 54Z" fill="none" stroke="currentColor" '
+    'stroke-width="2" stroke-dasharray="3 5" stroke-linejoin="round" stroke-linecap="round"/>'
+    "</svg>"
+)
+_MAX_BODY = 4_000_000
 
 
-def ui_icon_names(source):
-    """Literal icon arguments, including the pattern and line-type UI wrappers."""
-    names = set()
-    for call in re.finditer(r'icons::paint[a-z_]*\((.*?);', source, re.S):
-        names.update(re.findall(r'"([a-z][a-z0-9_]*)"', call.group(1)))
-    for call in re.finditer(r'\bpattern_toggle\([^;]*?\);', source, re.S):
-        # The icon is the fourth argument; the first strings are accessible labels.
-        icon = re.match(r'pattern_toggle\(\s*\w+\s*,\s*(?:"[^"]*"|\w+)\s*,\s*"[^"]*"\s*,\s*"([a-z][a-z0-9_]*)"', call.group())
-        if icon: names.add(icon.group(1))
-    for table in re.finditer(r'for\s*\(i,\s*\(label,\s*icon,\s*tip\)\)\s*in\s*\[(.*?)\]\s*\.iter\(', source, re.S):
-        names.update(re.findall(r'\("[^"]*",\s*"([a-z][a-z0-9_]*)",\s*"[^"]*"\)', table.group(1)))
-    # System-window wrappers and declarative page lists own their icon arguments.
-    for call in re.finditer(r'\b(?:Window|Confirm)::new\([^;]*?,\s*"([a-z][a-z0-9_]*)"\s*,', source, re.S):
-        names.add(call.group(1))
-    for page in re.finditer(r'\bWindowPage\s*\{[^}]*?\bicon:\s*"([a-z][a-z0-9_]*)"', source, re.S):
-        names.add(page.group(1))
-    return names
+def _load_palette() -> dict:
+    return tomllib.loads((DESIGN / "palette.toml").read_text(encoding="utf-8"))
 
-def requested_icons():
-    """Runtime ids recorded by the Harness audit; flags describe its last actual render."""
-    path = os.path.join(D, 'requested_icons.txt')
-    if not os.path.exists(path):
+
+def _load_aliases() -> dict:
+    path = DESIGN / "aliases.toml"
+    if not path.is_file():
         return {}
-    requested = {}
-    with open(path, encoding='utf-8') as manifest:
-        for number, line in enumerate(manifest, 1):
-            if not line.strip() or line.startswith('#'):
+    return tomllib.loads(path.read_text(encoding="utf-8")).get("alias", {})
+
+
+def ui_icon_names(source: str) -> set[str]:
+    """Extract icon ID string literals referenced directly from a Rust UI source file."""
+    found: set[str] = set()
+    for match in _PAINT_CALL_RE.finditer(source):
+        for ident in _QUOTED_ID_RE.findall(match.group(1)):
+            found.add(ident)
+    for match in _PATTERN_CALL_RE.finditer(source):
+        inner = _PATTERN_ARG_RE.search(match.group(0))
+        if inner:
+            found.add(inner.group(1))
+    for match in _TUPLE_LOOP_RE.finditer(source):
+        for ident in _TUPLE_ITEM_RE.findall(match.group(1)):
+            found.add(ident)
+    for ident in _WINDOW_NEW_RE.findall(source):
+        found.add(ident)
+    for ident in _WINDOW_PAGE_RE.findall(source):
+        found.add(ident)
+    return found
+
+
+def requested_icons() -> dict[str, bool]:
+    """Parse `design/requested_icons.txt` mapping icon ID -> whether it rendered as placeholder."""
+    path = DESIGN / "requested_icons.txt"
+    if not path.is_file():
+        return {}
+    result: dict[str, bool] = {}
+    for lineno, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = raw_line.rstrip("\r\n").split("\t")
+        if len(parts) != 2 or not _VALID_ID_RE.match(parts[0]) or parts[1] not in ("true", "false"):
+            raise ValueError(f"{path}:{lineno}: invalid requested_icons entry '{raw_line}'")
+        icon_id, flag = parts[0], parts[1] == "true"
+        if icon_id in result:
+            raise ValueError(f"{path}:{lineno}: duplicate icon '{icon_id}'")
+        result[icon_id] = flag
+    return result
+
+
+def scan() -> dict:
+    """Discover all icons across masters, aliases, engine commands, UI code, and runtime audit."""
+    palette = _load_palette()
+    alias_raw = _load_aliases()
+
+    masters: dict[str, tuple[str, Path]] = {}
+    svg_root = DESIGN / "svg"
+    if svg_root.is_dir():
+        for svg_path in sorted(svg_root.glob("*/*.svg")):
+            family = svg_path.parent.name
+            if family == "small":
                 continue
-            fields = line.strip().split('\t')
-            if len(fields) != 2 or not re.fullmatch(r'[a-z][a-z0-9_]*', fields[0]) or fields[1] not in ('true', 'false'):
-                raise ValueError(f'{path}:{number}: expected icon_id<TAB>true|false')
-            if fields[0] in requested:
-                raise ValueError(f'{path}:{number}: duplicate requested icon {fields[0]}')
-            requested[fields[0]] = fields[1] == 'true'
-    return requested
+            masters[svg_path.stem] = (family, svg_path)
 
-def scan():
-    """Everything derived from the repo: rows, summary."""
-    pal = tomllib.load(open(D + '/palette.toml', 'rb'))
-    alias_raw = tomllib.load(open(D + '/aliases.toml', 'rb')).get('alias', {})
-    global unassigned
-    unassigned = []
-    masters = {}
-    for f in sorted(glob.glob(D + '/svg/*/*.svg')):
-        fam = os.path.basename(os.path.dirname(f)); n = os.path.basename(f)[:-4]
-        if fam != 'small': masters[n] = (fam, f)
-    uses = collections.defaultdict(list)   # id -> command ids and "ui:<file>"
-    where = collections.defaultdict(list)  # id -> [(tab, panel, command)]
-    for f in glob.glob(ROOT + '/crates/engine/src/**/*.rs', recursive=True):
-        t = open(f, encoding='utf-8').read()
-        ms = list(re.finditer(r'(?:CommandSpec::new|planned!)\(\s*"([^"]+)"\s*,\s*"([^"]*)"', t))
-        for i, m in enumerate(ms):
-            end = ms[i + 1].start() if i + 1 < len(ms) else len(t)
-            chunk = t[m.end():end]
-            ic = re.search(r'\.icon\(\s*"([^"]+)"', chunk)
-            if ic:
-                uses[ic.group(1)].append(m.group(1))
-                at = re.search(r'\.at\(\s*"([^"]+)"\s*,\s*"([^"]+)"', chunk)
-                if at: where[ic.group(1)].append((at.group(1), at.group(2), m.group(1)))
-            else: unassigned.append(m.group(1))
-    for f in glob.glob(ROOT + '/crates/ui-egui/src/**/*.rs', recursive=True):
-        t = open(f, encoding='utf-8').read()
-        for name in ui_icon_names(t):
-            uses[name].append('ui:' + os.path.relpath(f, ROOT + '/crates/ui-egui/src').replace(os.sep, '/'))
+    uses: dict[str, list[str]] = {}
+    where: dict[str, list[tuple[str, str, str]]] = {}
+    unassigned: list[str] = []
+
+    engine_src = ROOT / "crates" / "engine" / "src"
+    if engine_src.is_dir():
+        for rs_file in sorted(engine_src.rglob("*.rs")):
+            src = rs_file.read_text(encoding="utf-8")
+            matches = list(_CMD_RE.finditer(src))
+            for idx, match in enumerate(matches):
+                cmd_id = match.group(1)
+                end = matches[idx + 1].start() if idx + 1 < len(matches) else len(src)
+                chunk = src[match.start() : end]
+                icon_m = _ICON_CALL_RE.search(chunk)
+                if icon_m:
+                    icon_id = icon_m.group(1)
+                    uses.setdefault(icon_id, []).append(cmd_id)
+                    at_m = _AT_CALL_RE.search(chunk)
+                    if at_m:
+                        where.setdefault(icon_id, []).append((at_m.group(1), at_m.group(2), cmd_id))
+                else:
+                    unassigned.append(cmd_id)
+
+    ui_src = ROOT / "crates" / "ui-egui" / "src"
+    if ui_src.is_dir():
+        for rs_file in sorted(ui_src.rglob("*.rs")):
+            rel = rs_file.relative_to(ui_src).as_posix()
+            for icon_id in sorted(ui_icon_names(rs_file.read_text(encoding="utf-8"))):
+                uses.setdefault(icon_id, []).append(f"ui:{rel}")
+
     runtime = requested_icons()
-    for name in runtime:
-        uses[name].append('ui:runtime audit')
-    mk = ROOT + '/crates/ui-egui/src/icons/markers.rs'
-    if os.path.exists(mk):
-        for name in re.findall(r'=> "(c_[a-z_]+)"', open(mk, encoding='utf-8').read()): uses[name].append('ui:sketch constraint glyph')
-    def alias_of(n):
-        return icon_palette.resolve(pal, alias_raw, n)
-    targets = {alias_of(a)[0] for a in alias_raw}
-    rows = []
-    for n in sorted(set(uses) | set(masters) | set(alias_raw)):
-        m, acc = alias_of(n)
-        if m in masters and n != 'placeholder' and not runtime.get(n, False): status = 'done'
-        else: status, m = 'placeholder', 'placeholder'
-        cmds = [u for u in uses.get(n, []) if not u.startswith('ui:')]
-        rows.append(dict(id=n, status=status, master=m, accent=acc, commands=len(cmds), example=cmds[0] if cmds else '',
-                         ui=sorted({u[3:] for u in uses.get(n, []) if u.startswith('ui:')}), unused=not uses.get(n),
-                         where=where.get(n, []), alias_target=n in targets))
-    cnt = collections.Counter(r['status'] for r in rows if r['id'] != 'placeholder')
-    cmd_cnt = collections.Counter()
-    for r in rows:
-        if r['id'] != 'placeholder': cmd_cnt[r['status']] += r['commands']
-    summary = '%d discovered icon ids · %d with artwork · %d missing · %d assigned commands.' % (sum(cnt.values()), cnt['done'], cnt['placeholder'], sum(cmd_cnt.values()))
-    if unassigned: summary += ' %d commands have no icon assignment.' % len(unassigned)
-    return rows, masters, pal, summary
+    for icon_id in sorted(runtime):
+        uses.setdefault(icon_id, []).append("ui:runtime audit")
 
-if '--resolve' in args:
-    ids = [a for a in args[args.index('--resolve') + 1:] if not a.startswith('--')]
-    cleared = review_state.resolve(ids)
-    print('cleared notes: ' + (' '.join(cleared) or 'none'))
-    sys.exit(0)
+    markers_file = ui_src / "icons" / "markers.rs"
+    if markers_file.is_file():
+        for icon_id in sorted(set(_MARKER_RE.findall(markers_file.read_text(encoding="utf-8")))):
+            uses.setdefault(icon_id, []).append("ui:sketch constraint glyph")
 
-rows, masters, pal, summary = scan()
-print(summary)
-if '--check' in args: sys.exit(1 if unassigned or any(r['status'] == 'placeholder' and r['id'] != 'placeholder' for r in rows) else 0)
-if '--summary' in args and '--csv' not in args: sys.exit(0)
+    alias_targets = {review_state.master_of(alias_id, alias_raw) for alias_id in alias_raw}
 
-if '--notes' in args:
-    rv = load_review(); n = 0
+    rows: list[dict] = []
+    all_ids = sorted(set(uses) | set(masters) | set(alias_raw))
+    for icon_id in all_ids:
+        master, accent = icon_palette.resolve(palette, alias_raw, icon_id)
+        is_done = master in masters and icon_id != "placeholder" and not runtime.get(icon_id, False)
+        status = "done" if is_done else "placeholder"
+        if not is_done:
+            master = "placeholder"
+
+        raw_uses = uses.get(icon_id, [])
+        commands = sorted({u for u in raw_uses if not u.startswith("ui:")})
+        ui_refs = sorted({u[3:] for u in raw_uses if u.startswith("ui:")})
+        rows.append(
+            {
+                "id": icon_id,
+                "status": status,
+                "master": master,
+                "accent": accent,
+                "commands": commands,
+                "ui": ui_refs,
+                "where": where.get(icon_id, []),
+                "alias_target": icon_id in alias_targets,
+            }
+        )
+
+    counted = [r for r in rows if r["id"] != "placeholder"]
+    total = len(counted)
+    done = sum(1 for r in counted if r["status"] == "done")
+    missing = total - done
+    assigned_cmds = sum(len(r["commands"]) for r in counted)
+    summary = f"{total} discovered icon ids \u00b7 {done} with artwork \u00b7 {missing} missing \u00b7 {assigned_cmds} assigned commands."
+    if unassigned:
+        summary += f" {len(unassigned)} commands have no icon assignment."
+
+    return {
+        "rows": rows,
+        "masters": masters,
+        "aliases": alias_raw,
+        "palette": palette,
+        "unassigned": sorted(set(unassigned)),
+        "summary": summary,
+    }
+
+
+def art_rev() -> str:
+    """Compute a 16-hex content revision hash across artwork, tools, and source references."""
+    digest = sha256()
+    digest.update(SERVER_REV.encode("utf-8"))
+
+    candidates: set[Path] = set()
+    for folder, pattern in (
+        (DESIGN / "svg", "*/*.svg"),
+        (TOOLS / "review", "*"),
+        (ROOT / "crates" / "engine" / "src", "**/*.rs"),
+        (ROOT / "crates" / "ui-egui" / "src", "**/*.rs"),
+        (TOOLS, "*.py"),
+    ):
+        if folder.is_dir():
+            for path in folder.glob(pattern):
+                if path.is_file():
+                    candidates.add(path.resolve())
+
+    for single in (
+        DESIGN / "palette.toml",
+        DESIGN / "aliases.toml",
+        Path(__file__).resolve(),
+        DESIGN / "requested_icons.txt",
+    ):
+        if single.is_file():
+            candidates.add(single.resolve())
+
+    for file_path in sorted(candidates, key=lambda p: p.as_posix()):
+        try:
+            rel = file_path.relative_to(ROOT).as_posix()
+        except ValueError:
+            rel = file_path.as_posix()
+        digest.update(rel.encode("utf-8") + b"\0")
+        digest.update(sha256(review_state.lf(file_path.read_bytes())).digest())
+
+    return digest.hexdigest()[:16]
+
+
+def _rank(order: list[str], value: str) -> int:
+    try:
+        return order.index(value)
+    except ValueError:
+        return len(order)
+
+
+def group_of(row: dict) -> tuple[int, int, str, str]:
+    """Assign a stable `(tab_rank, panel_rank, tab_label, panel_label)` group key for `row`."""
+    if row["where"]:
+        best_tab, best_panel, _ = min(row["where"], key=lambda item: (_rank(TABS, item[0]), _rank(PANELS, item[1]), item[0], item[1]))
+        return (_rank(TABS, best_tab), _rank(PANELS, best_panel), best_tab, best_panel)
+    if row["ui"]:
+        pretty = sorted({UI_NAMES.get(ref, ref) for ref in row["ui"]})
+        return (50, 0, "IN THE APP", " \u00b7 ".join(pretty))
+    if row["commands"]:
+        return (60, 0, "MENUS & PALETTE", "commands without a toolbar button")
+    if row["alias_target"]:
+        return (65, 0, "SHARED MASTERS", "used through aliases")
+    return (70, 0, "UNUSED", "no app use yet")
+
+
+def palette_state() -> dict:
+    """Return current palette revision and UI token descriptors."""
+    pal_path = DESIGN / "palette.toml"
+    palette = tomllib.loads(pal_path.read_text(encoding="utf-8"))
+    return {"revision": icon_palette.revision(pal_path), "tokens": icon_palette.tokens(palette)}
+
+
+def _render_card_art(icon_id: str, master: str, accent: str, missing: bool, masters: dict, palette: dict) -> tuple[str, bool]:
+    small_path = DESIGN / "svg" / "small" / f"{master}.svg"
+    has_small = (not missing) and small_path.is_file()
+    raw_full = _MISSING_SVG if missing else masters[master][1].read_text(encoding="utf-8")
+    raw_small = small_path.read_text(encoding="utf-8") if has_small else ""
+
+    chunks: list[str] = []
+    for vision in icon_palette.VISIONS:
+        parts: list[str] = []
+        for theme, full_cls, small_cls in (("light", "al", "sl"), ("dark", "ad", "sd")):
+            full_svg = icon_palette.themed(
+                raw_full,
+                palette,
+                theme,
+                accent,
+                vision=vision,
+                live=True,
+                namespace=f"review-{icon_id}-{vision}-{theme}-full",
+            )
+            parts.append(f'<span class="{full_cls}">{full_svg}</span>')
+            if has_small:
+                small_svg = icon_palette.themed(
+                    raw_small,
+                    palette,
+                    theme,
+                    accent,
+                    vision=vision,
+                    live=True,
+                    namespace=f"review-{icon_id}-{vision}-{theme}-small",
+                )
+                parts.append(f'<span class="{small_cls}">{small_svg}</span>')
+        chunks.append(f'<span class="vision vision-{vision}">{"".join(parts)}</span>')
+
+    art_cls = "art hs" if has_small else "art"
+    return f'<div class="{art_cls}">{"".join(chunks)}</div>', has_small
+
+
+def build_page(serving: bool, out_name: str = "icon-status.html") -> str:
+    """Build the complete icon review HTML document."""
+    data = scan()
+    palette = data["palette"]
+    masters = data["masters"]
+    aliases = data["aliases"]
+    rv = review_state.load()
     valid = review_state.valid_final(rv)
-    for r in rows:
-        note = rv['notes'].get(r['id'])
-        if note and r['id'] not in valid:
-            n += 1; print('\n%s  (master %s%s)\n  %s' % (r['id'], r['master'], ', ' + r['accent'] + ' accent' if r['accent'] else '', note.replace('\n', '\n  ')))
-    print('\n%d icon(s) with notes to work on; %d final of %d.' % (n, len(rv['final']), len([r for r in rows if r['id'] != 'placeholder'])))
-    sys.exit(0)
+    protected_masters = {review_state.master_of(i, aliases) for i in valid}
 
-if '--csv' in args:
-    csv_path = os.path.join(ROOT, 'target', 'icon-inventory.csv')
-    os.makedirs(os.path.dirname(csv_path), exist_ok=True)
-    with open(csv_path, 'w', encoding='utf-8') as f:
-        f.write('icon,status,master,accent,commands,example_command,used_by_ui\n')
-        for r in rows:
-            if r['id'] == 'placeholder': continue
-            f.write('%s,%s,%s,%s,%d,%s,"%s"\n' % (r['id'], r['status'], r['master'] if r['status'] != 'placeholder' else '', r['accent'], r['commands'], r['example'], ';'.join(r['ui'])))
-    print('wrote', os.path.relpath(csv_path, ROOT))
+    shown_rows = [r for r in data["rows"] if r["id"] != "placeholder"]
+    shown_rows.sort(key=lambda r: (group_of(r), r["id"]))
 
-# --- grouping: toolbar tab / panel, else where the app shows the icon -------------------------
-TABS = ['SOLID', 'SURFACE', 'MESH', 'SHEET METAL', 'PLASTIC', 'RENDER', 'SKETCH']
-PANELS = ['CREATE', 'MODIFY', 'ASSEMBLE', 'POSITION', 'CONFIGURE', 'CONSTRUCT', 'CONSTRAINTS', 'SETUP', 'SCENE', 'IMAGE', 'INSPECT', 'INSERT', 'SELECT', 'FINISH SKETCH']
-UI_NAMES = {'browser.rs': 'Browser', 'timeline.rs': 'Timeline', 'timeline_left.rs': 'Timeline', 'context_menu.rs': 'Context menus', 'update.rs': 'Update banner',
-            'sketch constraint glyph': 'Sketch constraint glyphs'}
-def rank(l, v): return l.index(v) if v in l else len(l)
-def group_of(r):
-    if r['where']:
-        tab, panel, _ = min(r['where'], key=lambda w: (rank(TABS, w[0]), rank(PANELS, w[1])))
-        return (rank(TABS, tab), rank(PANELS, panel), tab, panel)
-    if r['ui']:
-        names = sorted({UI_NAMES.get(u, u.replace('.rs', '').replace('_', ' ').title()) for u in r['ui']})
-        return (50, 0, 'IN THE APP', ' · '.join(names))
-    if r['commands']: return (60, 0, 'MENUS & PALETTE', 'commands without a toolbar button')
-    if r['alias_target']: return (65, 0, 'SHARED MASTERS', 'used through aliases')
-    return (70, 0, 'UNUSED', 'no app use yet')
+    tabs_seen: list[str] = []
+    cards_html: list[str] = []
+    last_group: tuple[str, str] | None = None
+    last_tab: str | None = None
+    hashes: dict[str, str] = {}
 
-def themed(svg, theme, accent, pal, vision='off', live=False, namespace=''):
-    return icon_palette.themed(svg, pal, theme, accent, vision, live, namespace)
+    for row in shown_rows:
+        _, _, tab, panel = group_of(row)
+        if tab not in tabs_seen:
+            tabs_seen.append(tab)
+        if (tab, panel) != last_group:
+            first_of_tab = tab != last_tab
+            gm_cls = "gm tab" if first_of_tab else "gm"
+            gm_text = f"{tab} \u25b8 {panel}" if first_of_tab else panel
+            cards_html.append(
+                f'<i class="{gm_cls}" data-tab="{html.escape(tab, quote=True)}" '
+                f'title="{html.escape(f"{tab} \u25b8 {panel}", quote=True)}">{html.escape(gm_text)}</i>'
+            )
+            last_group = (tab, panel)
+            last_tab = tab
 
-def palette_state():
-    path = D + '/palette.toml'
-    return {'revision': icon_palette.revision(path), 'tokens': icon_palette.tokens(tomllib.load(open(path, 'rb')))}
+        icon_id = row["id"]
+        master = row["master"]
+        accent = row["accent"]
+        missing = row["status"] != "done"
+        if not missing:
+            hashes[icon_id] = review_state.master_hash(master)
 
-def build_page(serving):
-    rows, masters, pal, summary = scan()
-    rv = load_review()
+        art_html, _ = _render_card_art(icon_id, master, accent, missing, masters, palette)
+
+        example = row["commands"][0] if row["commands"] else (", ".join(row["ui"]) if row["ui"] else "")
+        search_key = f"{icon_id} {example} {accent} {panel.lower()}".lower()
+        tip_parts = [icon_id]
+        if master != icon_id:
+            tip_parts.append(f"master: {master}")
+        if accent:
+            tip_parts.append(f"accent: {accent}")
+        if example:
+            tip_parts.append(example)
+        tip = " \u00b7 ".join(tip_parts)
+
+        meta_parts = [f"<b>{html.escape(icon_id)}</b>"]
+        if master != icon_id:
+            meta_parts.append(f'<span class="src"> = {html.escape(master)}</span>')
+        if accent:
+            meta_parts.append(f' <i class="acc">{html.escape(accent)} accent</i>')
+        if row["status"] != "done":
+            meta_parts.append(f' <i class="st">{html.escape(row["status"])}</i>')
+        if icon_id not in valid and (not missing) and review_state.master_of(icon_id, aliases) in protected_masters:
+            meta_parts.append(
+                ' <span class="shared" title="Another icon sharing this master is accepted as final">shared artwork accepted</span>'
+            )
+        if icon_id in rv["final"] and icon_id not in valid:
+            meta_parts.append(' <i class="st">changed since acceptance</i>')
+        meta_parts.append(f"<br><small>{html.escape(example)}</small>")
+
+        ck_disabled = " disabled" if missing else ""
+        cards_html.append(
+            f'<div class="card" data-id="{html.escape(icon_id, quote=True)}" '
+            f'data-accent="{html.escape(accent, quote=True)}" '
+            f'data-tab="{html.escape(tab, quote=True)}" '
+            f'data-k="{html.escape(search_key, quote=True)}" '
+            f'title="{html.escape(tip, quote=True)}" '
+            f'data-missing="{"true" if missing else "false"}">'
+            f"{art_html}"
+            f'<div class="meta">{"".join(meta_parts)}</div>'
+            f'<button type="button" class="ck" title="Accept as final" '
+            f'aria-label="Accept {html.escape(icon_id, quote=True)} as final"{ck_disabled}>\u2713</button>'
+            f'<button type="button" class="nt" title="Notes">\u270e</button>'
+            f"</div>"
+        )
+
+    tab_chips = "".join(
+        f'<button type="button" class="chip" data-tab="{html.escape(t, quote=True)}">{html.escape(t.title())}</button>'
+        for t in tabs_seen
+    )
+    warnings = (
+        f"Unassigned commands ({len(data['unassigned'])}): {', '.join(data['unassigned'])}" if data["unassigned"] else ""
+    )
+
+    state_obj = {
+        "final": sorted(valid),
+        "notes": rv["notes"],
+        "serving": serving,
+        "rev": art_rev(),
+        "palette": palette_state(),
+        "hashes": hashes,
+    }
+    state_json = json.dumps(state_obj, ensure_ascii=False).replace("<", "\\u003c")
+
+    review_dir = TOOLS / "review"
+    template = (review_dir / "index.html").read_text(encoding="utf-8")
+    css = (review_dir / "review.css").read_text(encoding="utf-8")
+    js = (review_dir / "review.js").read_text(encoding="utf-8")
+    pal_css = icon_palette.palette_css(palette) + "\n" + icon_palette.review_css(palette, live=True)
+    guide_href = "/guide" if serving else f"{out_name}.guide.html"
+
+    page = (
+        template.replace("@@CSS@@", css)
+        .replace("@@PALETTE_CSS@@", pal_css)
+        .replace("@@TABS@@", tab_chips)
+        .replace("@@GUIDE@@", html.escape(guide_href, quote=True))
+        .replace("@@SUMMARY@@", html.escape(data["summary"]))
+        .replace("@@WARNINGS@@", html.escape(warnings))
+        .replace("@@CARDS@@", "\n".join(cards_html))
+        .replace("@@JS@@", js)
+        .replace("@@STATE@@", state_json)
+    )
+    return page
+
+
+def build_guide() -> str:
+    """Build the HTML style guide page from `author/bases.py` and `design/references.toml`."""
+    author_dir = str(TOOLS / "author")
+    if author_dir not in sys.path:
+        sys.path.insert(0, author_dir)
+    import bases
+
+    palette = _load_palette()
+    aliases = _load_aliases()
+    masters: dict[str, Path] = {}
+    svg_root = DESIGN / "svg"
+    if svg_root.is_dir():
+        for svg_path in sorted(svg_root.glob("*/*.svg")):
+            if svg_path.parent.name != "small":
+                masters[svg_path.stem] = svg_path
+
+    sections: list[str] = []
+
+    base_cards: list[str] = []
+    for title, raw_svg in bases.examples().items():
+        slug = re.sub(r"[^a-zA-Z0-9]+", "-", title.lower()).strip("-")
+        light_svg = icon_palette.themed(raw_svg, palette, "light", namespace=f"guide-base-{slug}-light")
+        base_cards.append(f'<article><h3>{html.escape(title)}</h3><div class="pair"><span class="light">{light_svg}</span></div></article>')
+    sections.append(
+        "<section><h2>Canonical bases</h2><p>Standard isometric projections and base solids.</p>"
+        f'<div class="examples">{"".join(base_cards)}</div></section>'
+    )
+
+    refs_path = DESIGN / "references.toml"
+    if refs_path.is_file():
+        refs = tomllib.loads(refs_path.read_text(encoding="utf-8"))
+        for cat_key, spec in refs.get("category", {}).items():
+            label = spec.get("label", cat_key.replace("_", " ").title())
+            rule = spec.get("rule", "")
+            label_dashed = re.sub(r"[^a-zA-Z0-9]+", "-", label.lower()).strip("-")
+            cards: list[str] = []
+            for name in spec.get("icons", []):
+                master, accent = icon_palette.resolve(palette, aliases, name)
+                svg_path = masters.get(master)
+                raw = svg_path.read_text(encoding="utf-8") if svg_path and svg_path.is_file() else _MISSING_SVG
+                light_svg = icon_palette.themed(raw, palette, "light", accent, namespace=f"guide-{label_dashed}-{name}-light")
+                dark_svg = icon_palette.themed(raw, palette, "dark", accent, namespace=f"guide-{label_dashed}-{name}-dark")
+                cards.append(
+                    f"<article><h3>{html.escape(name)}</h3>"
+                    f'<div class="pair"><span class="light">{light_svg}</span><span class="dark">{dark_svg}</span></div>'
+                    "</article>"
+                )
+            sections.append(
+                f"<section><h2>{html.escape(label)}</h2><p>{html.escape(rule)}</p>"
+                f'<div class="examples">{"".join(cards)}</div></section>'
+            )
+
+    template = (TOOLS / "review" / "guide.html").read_text(encoding="utf-8")
+    return template.replace("@@EXAMPLES@@", "\n".join(sections))
+
+
+def _merge_and_save_review(body: dict) -> None:
+    base = body.get("base")
+    if not isinstance(base, dict):
+        raise ValueError("missing base snapshot")
+    inc_final_raw = body.get("final", [])
+    inc_notes_raw = body.get("notes", {})
+    base_final_raw = base.get("final", [])
+    base_notes_raw = base.get("notes", {})
+    if not (
+        isinstance(inc_final_raw, list)
+        and isinstance(base_final_raw, list)
+        and isinstance(inc_notes_raw, dict)
+        and isinstance(base_notes_raw, dict)
+    ):
+        raise ValueError("invalid review payload structure")
+
+    inc_final = {str(x) for x in inc_final_raw}
+    base_final = {str(x) for x in base_final_raw}
+    added = inc_final - base_final
+    removed = base_final - inc_final
+
+    if added:
+        if body.get("rev") != art_rev():
+            raise ValueError("artwork changed since page load; rescan before accepting")
+        scanned = scan()
+        status_by_id = {r["id"]: r["status"] for r in scanned["rows"]}
+        for icon_id in sorted(added):
+            if status_by_id.get(icon_id, "placeholder") == "placeholder":
+                raise ValueError(f"cannot accept missing or placeholder icon '{icon_id}'")
+
+    disk = review_state.load()
+    merged_final: dict[str, str] = {}
+    for icon_id in (set(disk["final"]) | added) - removed:
+        merged_final[icon_id] = "" if icon_id in added else disk["final"].get(icon_id, "")
+
+    merged_notes = dict(disk["notes"])
+    all_note_keys = set(base_notes_raw) | set(inc_notes_raw)
+    for key in all_note_keys:
+        old_val = base_notes_raw.get(key, "")
+        new_val = inc_notes_raw.get(key, "")
+        if old_val != new_val:
+            if isinstance(new_val, str) and new_val.strip():
+                merged_notes[str(key)] = new_val
+            else:
+                merged_notes.pop(str(key), None)
+
+    review_state.save(merged_final, merged_notes)
+
+
+def _write_export_inbox() -> dict:
+    r = review_state.load()
+    al = review_state.aliases()
+    valid = review_state.valid_final(r)
+    protected = {review_state.master_of(i, al) for i in valid}
+    todo = sorted(i for i in r["notes"] if i not in valid and review_state.master_of(i, al) not in protected)
+
+    res: dict = {"ok": True, "sent": len(todo)}
+    if todo:
+        inbox = ROOT / "target" / "codex-icon-review" / "inbox"
+        inbox.mkdir(parents=True, exist_ok=True)
+        request_id = uuid.uuid4().hex
+        payload = {
+            "version": 1,
+            "id": request_id,
+            "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "notes": {i: r["notes"][i] for i in todo},
+        }
+        dest = inbox / f"{request_id}.json"
+        tmp = inbox / f"{request_id}.json.tmp"
+        try:
+            tmp.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+            os.replace(tmp, dest)
+        except Exception:
+            if tmp.exists():
+                tmp.unlink()
+            raise
+        res["request_id"] = request_id
+    return res
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Loopback HTTP request handler for the live icon review web app."""
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def _send(self, code: int, content_type: str, body: bytes) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, code: int, obj: dict) -> None:
+        self._send(code, "application/json; charset=utf-8", json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def _read_json(self) -> dict:
+        raw_len = self.headers.get("Content-Length")
+        try:
+            length = int(raw_len) if raw_len is not None else 0
+        except ValueError as exc:
+            raise ValueError("invalid Content-Length") from exc
+        if length <= 0 or length > _MAX_BODY:
+            raise ValueError("request body empty or too large")
+        raw = self.rfile.read(length)
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("JSON body must be an object")
+        return data
+
+    def do_GET(self) -> None:
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            self._send(200, "text/html; charset=utf-8", build_page(True).encode("utf-8"))
+        elif path == "/guide":
+            self._send(200, "text/html; charset=utf-8", build_guide().encode("utf-8"))
+        elif path == "/api/review":
+            with review_state.LOCK:
+                rv = review_state.load()
+                valid = review_state.valid_final(rv)
+            self._send_json(200, {"final": sorted(valid), "notes": rv["notes"], "rev": art_rev()})
+        elif path == "/api/palette":
+            with review_state.LOCK:
+                state = palette_state()
+            self._send_json(200, state)
+        else:
+            self._send(404, "text/plain; charset=utf-8", b"not found")
+
+    def do_POST(self) -> None:
+        path = self.path.split("?", 1)[0]
+        if path not in ("/api/review", "/api/export", "/api/palette"):
+            self._send(404, "text/plain; charset=utf-8", b"not found")
+            return
+        try:
+            body = self._read_json()
+            with review_state.LOCK:
+                if path == "/api/palette":
+                    base_rev = body.get("revision")
+                    changes = body.get("changes")
+                    if not isinstance(base_rev, str):
+                        raise ValueError("missing palette revision")
+                    icon_palette.save_colours(DESIGN / "palette.toml", base_rev, changes)
+                    st = palette_state()
+                    self._send_json(200, {"ok": True, "revision": st["revision"], "tokens": st["tokens"]})
+                elif path == "/api/review":
+                    _merge_and_save_review(body)
+                    self._send_json(200, {"ok": True})
+                else:
+                    _merge_and_save_review(body)
+                    self._send_json(200, _write_export_inbox())
+        except Exception as exc:
+            self._send_json(400, {"ok": False, "error": str(exc)})
+
+
+def _write_csv(data: dict) -> None:
+    out_path = ROOT / "target" / "icon-inventory.csv"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["icon,status,master,accent,commands,example_command,used_by_ui\n"]
+    for row in data["rows"]:
+        if row["id"] == "placeholder":
+            continue
+        master = "" if row["status"] == "placeholder" else row["master"]
+        example = row["commands"][0] if row["commands"] else ""
+        used_by_ui = ";".join(row["ui"])
+        lines.append(
+            f'{row["id"]},{row["status"]},{master},{row["accent"]},{len(row["commands"])},{example},"{used_by_ui}"\n'
+        )
+    out_path.write_text("".join(lines), encoding="utf-8", newline="\n")
+    print(f"wrote {out_path.relative_to(ROOT).as_posix()}")
+
+
+def _print_notes(data: dict) -> None:
+    rv = review_state.load()
     valid = review_state.valid_final(rv)
-    shown = [r for r in rows if r['id'] != 'placeholder']
-    shown.sort(key=lambda r: (group_of(r), r['id']))
-    cards = []; last = None; tabs_seen = []
-    protected = collections.defaultdict(list)
-    for name in valid: protected[review_state.master_of(name)].append(name)
-    for r in shown:
-        g = group_of(r)
-        if last is None or g[:2] != last[:2]:
-            first_of_tab = last is None or g[2] != last[2]
-            if first_of_tab and g[2] not in tabs_seen: tabs_seen.append(g[2])
-            txt = (g[2] + ' ▸ ' + g[3]) if first_of_tab else g[3]
-            cards.append('<i class="gm%s" data-tab="%s" title="%s">%s</i>' % (' tab' if first_of_tab else '', html.escape(g[2]), html.escape(g[2] + ' ▸ ' + g[3]), html.escape(txt)))
-        last = g
-        missing = r['status'] == 'placeholder'
-        svg_f = open(masters[r['master']][1], encoding='utf-8').read() if r['master'] in masters else '<svg viewBox="0 0 64 64"><title>Missing artwork</title><path d="M10 10L54 10L54 54L10 54Z" fill="none" stroke="currentColor" stroke-width="2.55" stroke-dasharray="3 5"/></svg>'
-        small = glob.glob(D + '/svg/small/' + r['master'] + '.svg')
-        small_svg = open(small[0], encoding='utf-8').read() if small else None
-        inner = ''
-        for vision in icon_palette.VISIONS:
-            inner += '<span class="vision vision-' + vision + '">'
-            for theme, cls in [('light', 'al'), ('dark', 'ad')]:
-                scope = 'review-' + r['id'] + '-' + vision + '-' + theme
-                inner += '<span class="' + cls + '">' + themed(svg_f, theme, r['accent'], pal, vision, live=True, namespace=scope + '-full') + '</span>'
-                if small_svg:
-                    inner += '<span class="' + ('sl' if theme == 'light' else 'sd') + '">' + themed(small_svg, theme, r['accent'], pal, vision, live=True, namespace=scope + '-small') + '</span>'
-            inner += '</span>'
-        src = ('= ' + r['master']) if r['master'] != r['id'] else ''
-        tip = '; '.join('%s ▸ %s: %s' % w for w in r['where']) or ', '.join(r['ui']) or ('%d command(s)' % r['commands'])
-        extra = ((' <i class="acc">%s accent</i>' % r['accent']) if r['accent'] else '') + (' <i class="st">%s</i>' % r['status'] if r['status'] != 'done' else '')
-        if r['id'] not in valid and protected[r['master']]:
-            extra += ' <span class="shared" title="Accepted as ' + html.escape(', '.join(protected[r['master']])) + '; reopen that alias before requesting a redraw">shared artwork accepted</span>'
-        if r['id'] in rv['final'] and r['id'] not in valid: extra += ' <i class="st">changed since acceptance</i>'
-        cards.append('<div class="card" data-id="%s" data-accent="%s" data-tab="%s" data-k="%s" title="%s" data-missing="%s"><div class="art%s">%s</div><div class="meta"><b>%s</b>%s%s<br><small>%s</small></div>'
-                     '<button class="ck" title="Accept as final" aria-label="Accept %s as final" %s>✓</button><button class="nt" title="Notes">✎</button></div>' % (
-            html.escape(r['id']), html.escape(r['accent']), html.escape(g[2]), html.escape(r['id'] + ' ' + r['example'] + ' ' + r['accent'] + ' ' + g[3].lower()), html.escape(tip), 'true' if missing else 'false',
-            ' hs' if small_svg else '', inner, html.escape(r['id']), ('<span class="src"> ' + html.escape(src) + '</span>') if src else '', extra, html.escape(r['example'] or ', '.join(r['ui']) or ''), html.escape(r['id']), 'disabled' if missing else ''))
-    tabchips = ''.join('<button class="chip" data-tab="%s">%s</button>' % (html.escape(t), html.escape(t.title())) for t in tabs_seen)
-    state = json.dumps({'final': sorted(valid), 'notes': rv['notes'], 'serving': serving, 'rev': art_rev(), 'palette': palette_state(), 'hashes': {r['id']: master_hash(r['master']) for r in shown if r['status'] != 'placeholder'}}).replace('<', r'\u003c')
-    return load_template().replace('@@PALETTE_CSS@@', icon_palette.palette_css(pal) + '\n' + icon_palette.review_css(pal, live=True)).replace('@@GUIDE@@', '/guide' if serving else os.path.basename(out_path) + '.guide.html').replace('@@WARNINGS@@', ('Unassigned commands: ' + html.escape(', '.join(unassigned))) if unassigned else '').replace('@@SUMMARY@@', html.escape(summary)).replace('@@CARDS@@', ''.join(cards)).replace('@@TABS@@', tabchips).replace('@@STATE@@', state)
-
-WEB = os.path.join(HERE, 'review')
-def load_template():
-    template = open(os.path.join(WEB, 'index.html'), encoding='utf-8').read()
-    return template.replace('@@CSS@@', open(os.path.join(WEB, 'review.css'), encoding='utf-8').read()).replace('@@JS@@', open(os.path.join(WEB, 'review.js'), encoding='utf-8').read())
+    by_id = {r["id"]: r for r in data["rows"]}
+    print(data["summary"])
+    work_count = 0
+    for icon_id in sorted(rv["notes"]):
+        if icon_id in valid:
+            continue
+        work_count += 1
+        row = by_id.get(icon_id)
+        master = row["master"] if row else review_state.master_of(icon_id, data["aliases"])
+        accent = row["accent"] if row else ""
+        acc_part = f", {accent} accent" if accent else ""
+        indented = rv["notes"][icon_id].replace("\n", "\n  ")
+        print(f"\n{icon_id}  (master {master}{acc_part})\n  {indented}")
+    total = sum(1 for r in data["rows"] if r["id"] != "placeholder")
+    print(f"\n{work_count} icon(s) with notes to work on; {len(valid)} final of {total}.")
 
 
-def build_guide():
-    sys.path.insert(0, os.path.join(HERE, 'author'))
-    from bases import examples
-    rows, masters, pal, _ = scan()
-    by_id = {r['id']: r for r in rows}
-    catalogue = tomllib.load(open(D + '/references.toml', 'rb'))
-    sections = '<h2>Canonical bases</h2><div class="examples">'
-    for label, svg in examples().items():
-        sections += '<article><b>' + label + '</b>' + themed(svg, 'light', '', pal) + '</article>'
-    sections += '</div>'
-    for category in catalogue['category'].values():
-        sections += '<h2>' + html.escape(category['label']) + '</h2><p>' + html.escape(category['rule']) + '</p><div class="examples">'
-        for name in category['icons']:
-            row = by_id[name]; svg = open(masters[row['master']][1], encoding='utf-8').read()
-            sections += '<article><b>' + name + '</b><div class="light">' + themed(svg, 'light', row['accent'], pal, namespace='guide-' + category['label'].replace(' ', '-') + '-' + name + '-light') + '</div><div class="dark">' + themed(svg, 'dark', row['accent'], pal, namespace='guide-' + category['label'].replace(' ', '-') + '-' + name + '-dark') + '</div></article>'
-        sections += '</div>'
-    template = open(os.path.join(WEB, 'guide.html'), encoding='utf-8').read()
-    return template.replace('@@EXAMPLES@@', sections)
+def main(argv: list[str] | None = None) -> int:
+    global SERVER_REV
+    args = list(sys.argv[1:] if argv is None else argv)
+
+    if "--resolve" in args:
+        idx = args.index("--resolve") + 1
+        ids: list[str] = []
+        while idx < len(args) and not args[idx].startswith("--"):
+            ids.append(args[idx])
+            idx += 1
+        cleared = review_state.resolve(ids)
+        print(f"cleared notes: {' '.join(cleared) if cleared else 'none'}")
+        return 0
+
+    if "--check" in args:
+        data = scan()
+        print(data["summary"])
+        missing_any = any(r["status"] == "placeholder" for r in data["rows"] if r["id"] != "placeholder")
+        return 1 if (data["unassigned"] or missing_any) else 0
+
+    if "--notes" in args:
+        _print_notes(scan())
+        return 0
+
+    want_csv = "--csv" in args
+    want_summary = "--summary" in args
+    want_serve = "--serve" in args
+
+    if want_summary and not want_csv and not want_serve:
+        print(scan()["summary"])
+        return 0
+
+    if want_csv:
+        data = scan()
+        if want_summary:
+            print(data["summary"])
+        _write_csv(data)
+        if want_summary and not want_serve:
+            return 0
+
+    if want_serve:
+        SERVER_REV = uuid.uuid4().hex
+        port = 8770
+        sidx = args.index("--serve")
+        if sidx + 1 < len(args) and args[sidx + 1].isdigit():
+            port = int(args[sidx + 1])
+        rv = review_state.load()
+        review_state.save(rv["final"], rv["notes"])
+        server = ThreadingHTTPServer(("127.0.0.1", port), Handler)  # NOSONAR: loopback-only dev preview
+        rel_review = Path(review_state.REVIEW).relative_to(ROOT).as_posix()
+        print(f"review page: http://127.0.0.1:{port}  (saves {rel_review}; Ctrl-C to stop)", flush=True)  # NOSONAR: loopback-only dev preview
+        try:
+            server.serve_forever()  # NOSONAR: loopback-only dev preview
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+        return 0
+
+    out_path = ROOT / "target" / "icon-status.html"
+    if "--out" in args:
+        oidx = args.index("--out")
+        if oidx + 1 < len(args):
+            out_path = Path(args[oidx + 1]).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    html_text = build_page(False, out_name=out_path.name)
+    out_path.write_text(html_text, encoding="utf-8", newline="\n")
+
+    if (DESIGN / "references.toml").is_file():
+        guide_path = Path(f"{out_path}.guide.html")
+        guide_html = build_guide().replace('href="/"', f'href="{html.escape(out_path.name, quote=True)}"')
+        guide_path.write_text(guide_html, encoding="utf-8", newline="\n")
+
+    kb = max(1, (len(html_text.encode("utf-8")) + 1023) // 1024)
+    try:
+        shown_path = out_path.relative_to(ROOT).as_posix()
+    except ValueError:
+        shown_path = str(out_path)
+    print(f"wrote {shown_path} ({kb} KB)")
+    return 0
 
 
-if '--serve' in args:
-    import http.server
-    port = int(args[args.index('--serve') + 1]) if len(args) > args.index('--serve') + 1 and args[args.index('--serve') + 1].isdigit() else 8770
-    _r = load_review(); review_state.save(_r['final'], _r['notes'])      # fills in missing hashes
-    class H(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *a): pass
-        def _send(self, code, body, ctype):
-            b = body.encode(); self.send_response(code); self.send_header('Content-Type', ctype); self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.end_headers(); self.wfile.write(b)
-        def do_GET(self):
-            if self.path.split('?')[0] in ('/', '/index.html'): self._send(200, build_page(True), 'text/html; charset=utf-8')
-            elif self.path.split('?')[0] == '/api/review': self._send(200, json.dumps({'final': sorted(review_state.valid_final()), 'notes': load_review()['notes'], 'rev': art_rev()}), 'application/json')
-            elif self.path.split('?')[0] == '/api/palette': self._send(200, json.dumps(palette_state()), 'application/json')
-            elif self.path.split('?')[0] == '/guide': self._send(200, build_guide(), 'text/html; charset=utf-8')
-            else: self._send(404, 'not found', 'text/plain')
-        def do_POST(self):
-            with review_state.LOCK: self._post()
-        def _post(self):
-            if self.path not in ('/api/review', '/api/export', '/api/palette'): return self._send(404, 'not found', 'text/plain')
-            try:
-                n = int(self.headers.get('Content-Length', '0'))
-                if n <= 0 or n > 4_000_000: raise ValueError('invalid request size')
-                inc = json.loads(self.rfile.read(n))
-                if self.path == '/api/palette':
-                    icon_palette.save_colours(D + '/palette.toml', inc.get('revision'), inc.get('changes'))
-                    return self._send(200, json.dumps({'ok': True, **palette_state()}), 'application/json')
-                base = inc.get('base')
-                if not isinstance(base, dict): raise ValueError('stale page: reload it')
-                cur = load_review(); old = cur['final']
-                # three-way merge: apply what this page changed since the state it last saw (`base`) onto the file as it is now
-                bf = set(base.get('final', [])); cf = set(inc.get('final', []))
-                added = cf - bf
-                if added:
-                    available = {r['id'] for r in scan()[0] if r['status'] != 'placeholder'}
-                    if not added <= available: raise ValueError('missing artwork cannot be accepted')
-                    if inc.get('rev') != art_rev(): raise ValueError('artwork changed: reload before accepting it')
-                final = (set(old) | added) - (bf - cf)
-                notes = dict(cur['notes']); bn = base.get('notes', {}); cn = inc.get('notes', {})
-                for k in set(bn) | set(cn):
-                    if bn.get(k, '') != cn.get(k, ''):
-                        if cn.get(k, '').strip(): notes[k] = cn[k]
-                        else: notes.pop(k, None)
-                review_state.save({i: '' if i in added else old.get(i, '') for i in final}, notes)
-                res = {'ok': True}
-                if self.path == '/api/export':
-                    r = load_review(); valid = review_state.valid_final(r)
-                    protected = {review_state.master_of(i) for i in valid}
-                    todo = sorted(i for i in r['notes'] if i not in valid and review_state.master_of(i) not in protected)
-                    res['sent'] = len(todo)
-                    if todo:
-                        os.makedirs(REQUESTS, exist_ok=True)
-                        request_id = uuid.uuid4().hex
-                        path = os.path.join(REQUESTS, request_id + '.json')
-                        # Publish a complete snapshot atomically so the chat never reads half a request.
-                        with open(path + '.tmp', 'w', encoding='utf-8') as f:
-                            json.dump({'version': 1, 'id': request_id,
-                                       'created_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                                       'notes': {i: r['notes'][i] for i in todo}}, f, indent=1)
-                            f.write('\n')
-                        os.replace(path + '.tmp', path)
-                        res['request_id'] = request_id
-                self._send(200, json.dumps(res), 'application/json')
-            except Exception as e:
-                self._send(400, json.dumps({'ok': False, 'error': str(e)}), 'application/json')
-    srv = http.server.ThreadingHTTPServer(('127.0.0.1', port), H)
-    print('review page: http://127.0.0.1:%d  (saves %s; Ctrl-C to stop)' % (port, os.path.relpath(REVIEW, ROOT)))
-    try: srv.serve_forever()
-    except KeyboardInterrupt: pass
-    sys.exit(0)
-
-page = build_page(False)
-os.makedirs(os.path.dirname(out_path), exist_ok=True)
-open(out_path, 'w', encoding='utf-8').write(page)
-if os.path.exists(D + '/references.toml'):
-    guide = build_guide().replace('href="/"', 'href="' + html.escape(os.path.basename(out_path)) + '"')
-    open(out_path + '.guide.html', 'w', encoding='utf-8').write(guide)
-print('wrote', os.path.relpath(out_path, ROOT), '(%d KB)' % (len(page) // 1024))
+if __name__ == "__main__":
+    raise SystemExit(main())

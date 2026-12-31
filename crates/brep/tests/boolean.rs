@@ -132,9 +132,9 @@ fn empty_results_and_operands_that_cannot_be_taken_are_errors() {
         assert!(matches!(boolean(&a, &ring, op, &T), Err(BrepError::Unsupported(_))));
         assert!(matches!(boolean(&ring, &a, op, &T), Err(BrepError::Unsupported(_))));
     }
-    // Two pipes that cross meet in a curve this kernel has no name for.
-    let pipe = |axis: Vec3| cylinder(&Frame::new(axis * -4.0, axis, None).unwrap(), 1.0, 8.0, &T).unwrap();
-    assert!(matches!(boolean(&pipe(Vec3::X), &pipe(Vec3::Z), BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
+    // A pipe that crosses a wider one and touches the inside of its wall: their common curve crosses itself.
+    let pipe = |axis: Vec3, y: f64, r: f64| cylinder(&Frame::new(axis * -4.0 + Vec3::Y * y, axis, None).unwrap(), r, 8.0, &T).unwrap();
+    assert!(matches!(boolean(&pipe(Vec3::X, 0.0, 2.0), &pipe(Vec3::Z, 1.0, 1.0), BooleanOp::Union, &T), Err(BrepError::Unsupported(_))));
     // An operand without a solid is refused, not read as empty space.
     assert!(matches!(boolean(&a, &Brep::new(), BooleanOp::Union, &T), Err(BrepError::Invalid(_))));
 }
@@ -759,7 +759,7 @@ fn boxes_almost_on_the_grid_are_right_or_refused() {
 /// to be a hyperbola, or to lie within `1e-5 mm` (but not exactly) of touching. Returns the results built and the
 /// refusals near a contact.
 fn curved_pairs(kind: &str, n: u64) -> (usize, usize) {
-    let (mut good, mut near) = (0, 0);
+    let (mut good, mut near, mut crossed) = (0, 0, 0);
     for seed in 1..=n {
         let mut rng = solids::Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         let (a, b, nudges) = pair(kind, &mut rng).unwrap();
@@ -769,6 +769,13 @@ fn curved_pairs(kind: &str, n: u64) -> (usize, usize) {
                 Outcome::Good => good += 1,
                 Outcome::Empty => {}
                 Outcome::Refused(e) if kind.starts_with("cone") && e.contains("hyperbola") => {}
+                // Contact from inside at one point: exactly there the common curve crosses itself.
+                Outcome::Refused(e) if e.contains("touch at one point and cross elsewhere") => {
+                    // Two offsets can also make up for each other.
+                    let level = nudges.iter().any(|&x| x < 2.0e-6) || nudges.windows(2).any(|w| (w[0] - w[1]).abs() < 2.0e-6);
+                    assert!(level, "{kind} {seed}: {op:?} refused: {e}\n{a:?}\n{b:?}");
+                    crossed += 1;
+                }
                 Outcome::Refused(e) => {
                     assert!(close, "{kind} {seed}: {op:?} refused: {e}\n{a:?}\n{b:?}");
                     near += 1;
@@ -776,7 +783,7 @@ fn curved_pairs(kind: &str, n: u64) -> (usize, usize) {
             }
         }
     }
-    println!("{kind}: {good} results checked, {near} refused near a contact");
+    println!("{kind}: {good} results checked, {near} refused near a contact, {crossed} with a curve that crosses itself");
     (good, near)
 }
 
@@ -814,6 +821,30 @@ fn random_balls_with_balls_boxes_and_coaxial_cylinders_match_integration() {
 fn random_balls_that_touch_or_almost_do_match_integration() {
     let (good, near) = curved_pairs("ball-tangent", 200);
     assert!(good > 450 && near <= 30, "{good} {near}");
+}
+
+#[test]
+fn random_cylinders_across_each_other_match_integration() {
+    let (good, near) = curved_pairs("crossing", 200);
+    assert!(good > 550 && near == 0, "{good} {near}");
+}
+
+#[test]
+fn random_cylinders_across_each_other_that_almost_touch_match_integration() {
+    let (good, near) = curved_pairs("crossing-tangent", 200);
+    assert!(good > 400 && near <= 60, "{good} {near}");
+}
+
+#[test]
+fn random_balls_beside_the_axis_of_a_cylinder_match_integration() {
+    let (good, near) = curved_pairs("ball-beside", 200);
+    assert!(good > 550 && near == 0, "{good} {near}");
+}
+
+#[test]
+fn random_balls_that_almost_touch_a_cylinder_match_integration() {
+    let (good, near) = curved_pairs("ball-beside-tangent", 200);
+    assert!(good > 400 && near <= 60, "{good} {near}");
 }
 
 #[test]
@@ -889,6 +920,65 @@ fn curved_overlaps_with_closed_forms_match_to_a_billionth() {
         }
     }
     println!("closed forms: {built} results, at most {most:e} off");
+}
+
+/// `∫ f(x) dx` from `a` to `b`, for an integrand that behaves like a root at both ends: Simpson's rule in the angle
+/// `φ` with `x = mid + half·sin φ`.
+fn between_roots(a: f64, b: f64, f: impl Fn(f64) -> f64) -> f64 {
+    let (mid, half, n) = (0.5 * (a + b), 0.5 * (b - a), 4000);
+    let g = |i: i32| {
+        let phi = std::f64::consts::PI * (f64::from(i) / f64::from(n) - 0.5);
+        f(mid + half * phi.sin()) * half * phi.cos()
+    };
+    let sum: f64 = (1..n).map(|i| g(i) * if i % 2 == 1 { 4.0 } else { 2.0 }).sum();
+    sum * std::f64::consts::PI / f64::from(n) / 3.0
+}
+
+#[test]
+fn cylinders_and_balls_across_a_cylinder_match_a_plane_integral_to_a_billionth() {
+    use std::f64::consts::PI;
+    let mut rng = solids::Rng(0x1CEB_00DA_4455_6677);
+    let (mut built, mut most) = (0, 0.0f64);
+    let half_chord = |r: f64, x: f64| ((r - x) * (r + x)).max(0.0).sqrt();
+    for i in 0..160 {
+        let (r, s) = (rng.within(0.5, 3.0), rng.within(0.5, 3.0));
+        // The second right through the first, or the other way round, or beside it; every tenth pair equal and level.
+        let d = rng.within(0.02, 0.98) * (r + s);
+        let first = Solid { frame: Frame { origin: Vec3::new(0.0, 0.0, -40.0), ..Frame::WORLD }, shape: Shape::Round(r, r, 80.0) };
+        let (second, common) = if i % 2 == 0 {
+            let (s, d) = if i % 10 == 0 { (r, 0.0) } else { (s, d) };
+            let angle = rng.within(0.3, PI - 0.3);
+            let axis = Vec3::new(0.0, angle.sin(), angle.cos());
+            // The slice at `x` is a parallelogram.
+            let v = between_roots((-r).max(d - s), r.min(d + s), |x| 4.0 * half_chord(r, x) * half_chord(s, x - d) / angle.sin());
+            (Solid { frame: Frame::new(Vec3::X * d - axis * 40.0, axis, None).unwrap(), shape: Shape::Round(s, s, 80.0) }, v)
+        } else {
+            // The slice at `x` is a disc cut by two chords, or the whole disc.
+            let slice = |x: f64| {
+                let (disc, w) = (half_chord(s, x - d), half_chord(r, x));
+                if disc <= w { PI * disc * disc } else { 2.0 * (w * half_chord(disc, w) + disc * disc * (w / disc).asin()) }
+            };
+            let (lo, hi) = ((-r).max(d - s), r.min(d + s));
+            let split = ((r * r - s * s + d * d) / (2.0 * d)).clamp(lo, hi);
+            let v = between_roots(lo, split, slice) + between_roots(split, hi, slice);
+            (Solid { frame: Frame::new(Vec3::X * d, rng.direction(), None).unwrap(), shape: Shape::Ball(s) }, v)
+        };
+        let by = rng.frame();
+        let (a, b) = (first.moved(&by), second.moved(&by));
+        for op in [BooleanOp::Union, BooleanOp::Intersection, BooleanOp::Difference] {
+            let expected = match op {
+                BooleanOp::Union => a.volume() + b.volume() - common,
+                BooleanOp::Intersection => common,
+                _ => a.volume() - common,
+            };
+            let out = boolean(&a.build(), &b.build(), op, &T).unwrap_or_else(|e| panic!("{i} {op:?}: {e}\n{a:?}\n{b:?}"));
+            let off = (volume(&out) - expected).abs() / (a.volume() + b.volume());
+            assert!(off < 1.0e-9, "{i} {op:?}: off by {off:e}\n{a:?}\n{b:?}");
+            most = most.max(off);
+            built += 1;
+        }
+    }
+    println!("plane integrals: {built} results, at most {most:e} off");
 }
 
 #[test]

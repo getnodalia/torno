@@ -11,11 +11,12 @@ workspace = true
 [features]
 # The kit's test fixtures (its test context and catalog, headless frames, the CPU rasteriser, the
 # gallery and theme-file fixtures) for a host's own tests of the kit with its data.
-test-support = ["dep:image"]
+test-support = ["dep:image", "torno-ui-kit-next/test-support"]
 
 [dependencies]
 # The token contract every control draws with.
 torno-theme = { workspace = true }
+torno-ui-kit-next = { workspace = true }
 nodalia-theme = { workspace = true }
 # The widget registry (handles, rects, counts) every control publishes into.
 torno-ui-registry = { workspace = true }

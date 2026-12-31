@@ -130,7 +130,7 @@ fn all_ui_and_apps_use_ui_kit_controls() {
         }
         let source = std::fs::read_to_string(path).unwrap();
         // Scan every feature module, including ones that have not imported the kit yet.
-        let found = violations_in(&source, path.starts_with(crate::test_support::kit_src()));
+        let found = violations_in(&source, path.starts_with(crate::test_support::kit_src()) || path.starts_with(crate::test_support::kit_next_src()));
         let allowed = ALLOWED.iter().find(|(file, _, _)| *file == relative).map_or(0, |(_, count, _)| *count);
         if found.len() > allowed {
             failures.push(format!("{relative}: {} raw widgets, at most {allowed} allowed: {found:?}", found.len()));
@@ -395,10 +395,12 @@ fn all_ui_and_apps_use_the_one_kit_slider_and_numeric_fields() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let kit = crate::test_support::kit_src();
+    let kit_next = crate::test_support::kit_next_src();
     let mut failures = Vec::new();
     let mut constructors = 0;
     scan(&root.join("src"), &mut failures, &mut constructors);
     scan(&kit, &mut failures, &mut constructors);
+    scan(&kit_next, &mut failures, &mut constructors);
     scan(&root.join("../../apps"), &mut failures, &mut constructors);
     failures.sort();
     assert!(failures.is_empty(), "Sliders only via ui_kit::slider; numeric fields via the kit:\n{}", failures.join("\n"));
@@ -567,9 +569,11 @@ fn all_ui_and_apps_use_kit_checkboxes_and_the_single_check_glyph() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let kit = crate::test_support::kit_src();
+    let kit_next = crate::test_support::kit_next_src();
     let mut failures = Vec::new();
     scan(&root.join("src"), &kit, &mut failures);
     scan(&kit, &kit, &mut failures);
+    scan(&kit_next, &kit_next, &mut failures);
     scan(&root.join("../../apps"), &kit, &mut failures);
     failures.sort();
     assert!(failures.is_empty(), "Checkboxes only via ui_kit::checkbox; no caller allowances:\n{}", failures.join("\n"));
@@ -787,10 +791,12 @@ fn all_disclosures_use_the_one_kit_chevron_without_allowances() {
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let kit = crate::test_support::kit_src();
+    let kit_next = crate::test_support::kit_next_src();
     let mut failures = Vec::new();
     let mut definitions = 0;
     scan(&root.join("src"), &kit, &mut failures, &mut definitions);
     scan(&kit, &kit, &mut failures, &mut definitions);
+    scan(&kit_next, &kit_next, &mut failures, &mut definitions);
     scan(&root.join("../../apps"), &kit, &mut failures, &mut definitions);
     scan(&root.join("../look/src"), &kit, &mut failures, &mut definitions);
     assert!(failures.is_empty(), "Disclosures only through ui_kit::disclosure:\n{}", failures.join("\n"));
@@ -1388,6 +1394,7 @@ fn shared_code_holds_no_host_tab_names_or_command_ids() {
     }
     scan(&manifest.join("../theme/src"), "crates/theme/src", &names, &mut failures);
     scan(&crate::test_support::kit_src(), "crates/ui-kit/src", &names, &mut failures);
+    scan(&crate::test_support::kit_next_src(), "crates/ui-kit-next/src", &names, &mut failures);
     for (file, pending) in PENDING_HOST_NAMES {
         let held = host_names_in(&std::fs::read_to_string(manifest.join("..").join(file)).unwrap(), &names);
         for name in *pending {

@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Solids of revolution, by a full turn or part of one.
 
-use super::{MAX_DIM, checked, frame_at, world};
+use super::{MAX_DIM, checked, frame_at, spline_edge, world};
 use crate::curve::{Circle, Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::mass::shell_volume;
 use crate::math::{Frame, Vec2, Vec3};
 use crate::profile::{Piece, PieceKind, Profile, Profile2, check_simple};
 use crate::surface::{Cone, Cylinder, Plane, Sphere, Surface, Torus};
+use crate::swept::{Revolution, extent_x};
 use crate::tol::Tolerance;
 use crate::topology::{Brep, EdgeId, FaceId, LoopId, VertexId};
 use crate::uv::{loop_points, polygon_area};
 use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
 
 /// An edge and whether it is used against its direction.
 type Use = (EdgeId, bool);
@@ -73,8 +75,9 @@ pub fn revolve_by(profile: &Profile, frame: &Frame, angle: f64, tol: &Tolerance)
 /// The largest distance of a piece from the axis.
 fn farthest(p: &Piece) -> f64 {
     let ends = p.from.x.max(p.to.x);
-    match p.kind {
-        PieceKind::Arc { center, radius, a0, sweep } if passes(a0, sweep, 0.0) => ends.max(center.x + radius),
+    match &p.kind {
+        &PieceKind::Arc { center, radius, a0, sweep } if passes(a0, sweep, 0.0) => ends.max(center.x + radius),
+        PieceKind::Spline(c) => ends.max(extent_x(c).1),
         _ => ends,
     }
 }
@@ -90,9 +93,15 @@ fn on_the_half_plane(pieces: &[Piece], tol: &Tolerance) -> Result<Vec<Piece>> {
     let near = |x: f64| x.abs() <= tol.linear;
     let mut out: Vec<Piece> = Vec::with_capacity(pieces.len() + 2);
     for p in pieces {
-        let mut p = *p;
+        let mut p = p.clone();
         let mut touches = false;
         let mut least = p.from.x.min(p.to.x);
+        if let PieceKind::Spline(c) = &p.kind {
+            least = extent_x(c).0;
+            if near(least) {
+                return Err(BrepError::unsupported("a spline that reaches the axis it is revolved about"));
+            }
+        }
         if let PieceKind::Arc { center, radius, a0, sweep } = &mut p.kind {
             if near(center.x) {
                 center.x = 0.0;
@@ -112,7 +121,7 @@ fn on_the_half_plane(pieces: &[Piece], tol: &Tolerance) -> Result<Vec<Piece>> {
                 end.x = 0.0;
             }
         }
-        if let (true, PieceKind::Arc { center, radius, a0, sweep }) = (touches, p.kind) {
+        if let (true, &PieceKind::Arc { center, radius, a0, sweep }) = (touches, &p.kind) {
             let at = Vec2::new(0.0, center.y);
             // The turn from the start to where the arc touches the axis.
             let first = ((PI - a0) * sweep.signum()).rem_euclid(TAU).copysign(sweep);
@@ -148,7 +157,8 @@ fn on_axis(p: &Piece) -> bool {
 /// The surface a piece sweeps, and whether its natural normal points out of the solid.
 fn swept(p: &Piece, frame: &Frame, tol: &Tolerance) -> Result<(Surface, bool)> {
     let on_axis = |z: f64| frame_at(frame, world(frame, 0.0, 0.0, z));
-    Ok(match p.kind {
+    Ok(match &p.kind {
+        PieceKind::Spline(c) => (Surface::Revolution(Arc::new(Revolution::new(*frame, c.as_ref().clone())?)), true),
         PieceKind::Line => {
             let (dx, dz) = (p.to.x - p.from.x, p.to.y - p.from.y);
             if dz.abs() <= tol.linear {
@@ -160,7 +170,7 @@ fn swept(p: &Piece, frame: &Frame, tol: &Tolerance) -> Result<(Surface, bool)> {
                 (Surface::Cone(Cone::new(on_axis(apex)?, (dx / dz).abs().atan())?), dz > 0.0)
             }
         }
-        PieceKind::Arc { center, radius, sweep, .. } => {
+        &PieceKind::Arc { center, radius, sweep, .. } => {
             let surface = if center.x == 0.0 {
                 Surface::Sphere(Sphere::new(on_axis(center.y)?, radius)?)
             } else {
@@ -190,12 +200,13 @@ impl End {
     /// The piece as an edge between two vertices, used in the direction of the profile.
     fn edge(&self, brep: &mut Brep, p: &Piece, from: VertexId, to: VertexId) -> Result<Use> {
         let at = |q: Vec2| self.plane.to_world(Vec3::new(q.x, q.y, 0.0));
-        Ok(match p.kind {
+        Ok(match &p.kind {
+            PieceKind::Spline(c) => (spline_edge(brep, c, &self.plane, from, to)?, false),
             PieceKind::Line => {
                 let (line, length) = Line::through(at(p.from), at(p.to))?;
                 (brep.add_edge(Curve::Line(line), 0.0, length, from, to)?, false)
             }
-            PieceKind::Arc { center, radius, a0, sweep } => {
+            &PieceKind::Arc { center, radius, a0, sweep } => {
                 let circle = Curve::Circle(Circle::new(frame_at(&self.plane, at(center))?, radius)?);
                 if sweep > 0.0 {
                     (brep.add_edge(circle, a0, a0 + sweep, from, to)?, false)

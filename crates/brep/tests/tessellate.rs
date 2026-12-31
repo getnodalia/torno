@@ -4,7 +4,7 @@
 
 use nodalia_brep::build::{cone, cuboid, cylinder, extrude, sphere, torus};
 use nodalia_brep::mass::solid_properties;
-use nodalia_brep::profile::{Profile, Profile2};
+use nodalia_brep::profile::{Profile, Profile2, Seg};
 use nodalia_brep::tessellate::{tessellate, tessellate_faces};
 use nodalia_brep::topology::Brep;
 use nodalia_brep::{Frame, Tolerance, Vec2, Vec3};
@@ -102,4 +102,24 @@ fn bad_chords_are_refused() {
     }
     let s = sphere(&Frame::WORLD, 1000.0, &T).unwrap();
     assert!(tessellate(&s, 1e-9).is_err(), "an absurd chord must be refused, not run forever");
+}
+
+#[test]
+fn a_face_whose_chords_turn_it_inside_out_is_cut_finer() {
+    // Two lines under an arc of a big circle, with their corner between the arc and its chord.
+    let (r, half) = (60.0, 1.3);
+    let rise = r - f64::sqrt(r * r - half * half);
+    for part in [0.2, 0.5, 0.9] {
+        let sweep = 2.0 * f64::asin(half / r);
+        let arc = Seg::Arc { center: Vec2::new(0.0, rise - r), sweep };
+        let outline = Profile2 {
+            start: Vec2::new(-half, 0.0),
+            segs: vec![Seg::Line { to: Vec2::new(0.4, part * rise) }, Seg::Line { to: Vec2::new(half, 0.0) }, arc],
+        };
+        let b = extrude(&Profile::new(outline), &Frame::WORLD, 5.0, &Tolerance::DEFAULT).unwrap();
+        let mesh = tessellate(&b, 0.05).unwrap();
+        assert!(mesh.check().is_watertight(), "{part}: {:?}", mesh.check());
+        let want = 5.0 * (0.5 * r * r * (sweep - sweep.sin()) - half * part * rise);
+        assert!(mesh.volume() > 0.0 && mesh.volume() < want, "{part}: {} against {want}", mesh.volume());
+    }
 }

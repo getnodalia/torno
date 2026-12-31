@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Nodalia's own milling: toolpaths for facing, contours, pockets with islands and drilling, the
+//! Nodalia's own milling and turning: toolpaths for facing, contours, pockets with islands and drilling, the
 //! roughing of a surface of any shape, passes side by side over it and along its walls, and the G-code
 //! that runs them.
 //!
@@ -31,6 +31,7 @@ mod post;
 mod rough;
 mod setup;
 mod sim;
+mod turn;
 
 use std::fmt;
 
@@ -45,6 +46,10 @@ pub use post::{Dialect, MAX_STEPS, Step, post, post_with, program};
 pub use rough::{Levels, rough, waterline};
 pub use setup::{Block, Material, Setup, SheetLine, Travel, Turned, direction, feeds_speeds, setup_sheet};
 pub use sim::{Comparison, Cutter, Report, Simulation, Stock};
+pub use turn::{
+    Bar, MAX_PROFILE, THREAD_DEPTH, Thread, TurnCut, TurnReport, TurnStep, TurnTool, Turning, post_turn, turn_face, turn_finish, turn_outline,
+    turn_part, turn_rough, turn_simulation, turn_thread,
+};
 
 /// A point in the XY plane.
 pub type P = [f64; 2];

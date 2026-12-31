@@ -553,7 +553,7 @@ The kit sets type through `ui_kit::type_face`: the weights (`medium`, `semibold`
 `RichTextExt`), the family and fallback names a host installs its faces under, the script checks
 and the on-demand CJK font state. It holds no font data. Host contract: before the kit draws, the
 context's fonts bind the weight families. A host with faces of its own binds them in its
-definitions (Torno's look, `torno_look::fonts`, installs IBM Plex at four weights; `with_weight_families`
+definitions (Torno's look, `torno_look::fonts`, installs Nodalia Arco Técnica at four weights; `with_weight_families`
 binds any it leaves out); a host with none calls `type_face::install_weight_families(ctx)` once,
 which replaces the definitions with egui's defaults, and the kit draws every weight with those
 faces. Without either, egui finds no face for the weight families and draws no glyphs for

@@ -8,7 +8,7 @@ use syn::{Expr, Item, Lit};
 /// These `.size()` calls size spinner geometry, not text. No text sizes are exempt.
 const ALLOWED_LITERALS: &[(&str, usize, &str)] = &[
     ("dialogs.rs", 2, "preview spinners: graphic diameter, not typography"),
-    ("ui_kit/settings_search.rs", 2, "hidden off-screen areas that measure search matches: never drawn"),
+    ("ui_kit/settings_search/mod.rs", 2, "hidden off-screen areas that measure search matches: never drawn"),
 ];
 
 fn test_only(attrs: &[syn::Attribute]) -> bool {

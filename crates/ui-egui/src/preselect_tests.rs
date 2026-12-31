@@ -2181,7 +2181,7 @@ fn thread_choices_can_start_without_a_face_and_recover_from_invalid_text() {
     h.frames(2);
     assert!(matches!(&h.app.dialog.as_ref().unwrap().kind, Kind::Thread { designation, .. } if designation == "Munknown"));
     h.step(&json!({"click":{"handle":"dialog:Size"}})).unwrap();
-    // Plex's taller rows put 8 mm below the first page of this long popup. Scroll the
+    // The interface face's taller rows put 8 mm below the first page of this long popup. Scroll the
     // visible list before clicking its choice, as a person would, rather than a clipped handle.
     let first = crate::scenario::handle_at("dialog:Size:1 mm").unwrap();
     h.call("ui.scroll", json!({"x":first.x,"y":first.y,"delta":-200}));

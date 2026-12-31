@@ -7,8 +7,8 @@ use std::path::Path;
 use serde_json::{Value, json};
 use torno_engine::Session;
 
-/// A design, and the names designs had before `.torno` (docs/compatibility.md).
-const DESIGNS: &[&str] = &["torno", "sc", "solidcraft"];
+/// A design, and the names designs had before `.tor` (docs/compatibility.md).
+const DESIGNS: &[&str] = &["tor", "torno", "sc", "solidcraft"];
 /// CAD and mesh files Torno opens from the file manager (never as the default).
 const CAD: &[&str] = &["step", "stp", "igs", "iges", "3mf", "stl"];
 
@@ -74,7 +74,7 @@ fn a_saved_design_opens_again_under_each_of_its_extensions_and_cases() {
     let dir = temp_dir("designs");
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10}));
-    let source = dir.join("source.torno");
+    let source = dir.join("source.tor");
     run(&mut s, "file.save_as", json!({"path": source.to_string_lossy()}));
     for ext in DESIGNS {
         for name in [format!("part.{ext}"), format!("PART.{}", ext.to_uppercase())] {

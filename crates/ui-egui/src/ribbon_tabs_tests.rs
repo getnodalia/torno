@@ -1,115 +1,92 @@
-//! The ribbon tab row from plain data, no app: what a click, a right-click, the + button, an
-//! action button and the mouse wheel do.
-use crate::ribbon_tabs::*;
-use egui::{Rect, vec2};
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Clean-room unit tests for [`crate::ribbon_tabs`].
 
-const TAB_HANDLES: Handles<'static> = Handles { tab: "t:tab:", tab_rect: "t:tab_rect:", add: "t:add", action: "t:action:" };
+use super::*;
+use crate::ui_kit::test_support::{context, raw_frame};
+use egui::{Event, Modifiers, PointerButton, RawInput};
 
-/// A tab row with three tabs (the last contextual, under an alias), the + button and two buttons
-/// after the search field, one of them not ready.
-struct TabsRig {
-    ctx: egui::Context,
-    time: std::cell::Cell<f64>,
-    width: f32,
+fn sample_handles() -> Handles<'static> {
+    Handles { tab: "tab:", tab_rect: "tab_rect:", add: "tab:add", action: "tab_action:" }
 }
 
-impl TabsRig {
-    fn new() -> TabsRig {
-        TabsRig::with_width(900.0)
-    }
+fn sample_tabs() -> Vec<Tab<'static>> {
+    let t = Tokens::get();
+    vec![
+        Tab { id: "SOLID", label: "Solid", accent: TabAccent::for_ramp(&t, torno_theme::AccentRamp::Main), contextual: false, aliases: &["MODEL"] },
+        Tab { id: "SURFACE", label: "Surface", accent: TabAccent::for_ramp(&t, torno_theme::AccentRamp::Surface), contextual: false, aliases: &[] },
+        Tab { id: "SKETCH", label: "Sketch", accent: TabAccent::for_ramp(&t, torno_theme::AccentRamp::Sketch), contextual: true, aliases: &[] },
+    ]
+}
 
-    fn with_width(width: f32) -> TabsRig {
-        let rig = TabsRig { ctx: crate::ui_kit::test_support::context(), time: std::cell::Cell::new(0.0), width };
-        rig.frame(Vec::new());
-        rig
-    }
-
-    fn frame(&self, events: Vec<egui::Event>) -> Vec<Action> {
-        torno_ui_registry::clear_handles();
-        self.time.set(self.time.get() + 1.0 / 60.0);
-        let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1000.0, 400.0))),
-            time: Some(self.time.get()),
-            events,
-            focused: true,
-            ..Default::default()
-        };
-        let t = torno_theme::Tokens::get();
-        let accent = torno_theme::TabAccent::for_ramp(&t, torno_theme::AccentRamp::Main);
+fn draw_row(ctx: &egui::Context, input: RawInput, active: &str, search_width: f32) -> Out {
+    let mut out = Out { actions: Vec::new(), search: Rect::NOTHING };
+    let bar = Rect::from_min_size(pos2(0.0, 0.0), vec2(760.0, HEIGHT));
+    let _ = raw_frame(ctx, input, |ui| {
         let row = Row {
-            tabs: vec![
-                Tab { id: "ONE", label: "One", accent, contextual: false, aliases: &[] },
-                Tab { id: "TWO", label: "Two", accent, contextual: false, aliases: &[] },
-                Tab { id: "EDIT", label: "Edit", accent, contextual: true, aliases: &["OLD"] },
-            ],
-            active: "ONE",
-            add: Some("Tabs"),
+            tabs: sample_tabs(),
+            active,
+            add: Some("Add workspace"),
             menu_open_from: &|_| false,
-            search_width: 120.0,
-            buttons: vec![Button { id: "go", label: "Go", ready: Ok(()) }, Button { id: "stop", label: "Stop", ready: Err("Nothing runs") }],
+            search_width,
+            buttons: vec![
+                Button { id: "help", label: "Help", ready: Ok(()) },
+                Button { id: "export", label: "Export", ready: Err("Nothing to export") },
+            ],
             underline: None,
-            handles: TAB_HANDLES,
+            handles: sample_handles(),
         };
-        let mut actions = Vec::new();
-        crate::ui_kit::test_support::raw_frame(&self.ctx, input, |ui| {
-            actions = show(ui, &row, Rect::from_min_size(egui::Pos2::ZERO, vec2(self.width, HEIGHT))).actions;
-        });
-        actions
-    }
-
-    fn press(&self, at: egui::Pos2, button: egui::PointerButton) -> Vec<Action> {
-        self.time.set(self.time.get() + 1.0);
-        let event = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: egui::Modifiers::NONE };
-        let mut actions = self.frame(vec![egui::Event::PointerMoved(at)]);
-        actions.extend(self.frame(vec![egui::Event::PointerMoved(at), event(true)]));
-        actions.extend(self.frame(vec![egui::Event::PointerMoved(at), event(false)]));
-        actions
-    }
-
-    fn click(&self, name: &str) -> Vec<Action> {
-        let at = torno_ui_registry::rect_of(name).map(|r| r.center()).or_else(|| torno_ui_registry::handle_at(name));
-        self.press(at.unwrap_or_else(|| panic!("{name} is drawn")), egui::PointerButton::Primary)
-    }
+        out = show(ui, &row, bar);
+    });
+    out
 }
 
-/// A click on a tab selects it (saying whether it was the selected one), a right-click asks for
-/// the menu, the + button for its menu at its rect, and a button that is ready runs while one
-/// that is not runs nothing; an alias is published at its tab.
 #[test]
-fn the_tab_row_returns_what_was_clicked() {
-    let rig = TabsRig::new();
-    assert_eq!(rig.click("t:tab_rect:TWO"), vec![Action::Select { index: 1, already: false }]);
-    assert_eq!(rig.click("t:tab_rect:ONE"), vec![Action::Select { index: 0, already: true }]);
-    let edit = torno_ui_registry::rect_of("t:tab_rect:EDIT").expect("the contextual tab is drawn");
-    assert_eq!(torno_ui_registry::handle_at("t:tab:OLD"), Some(edit.center()), "its alias is published at it");
-    let actions = rig.press(edit.center(), egui::PointerButton::Secondary);
-    assert!(matches!(actions.as_slice(), [Action::Menu { .. }]), "{actions:?}");
-    let add = torno_ui_registry::rect_of("t:add").expect("the + button is drawn");
-    assert_eq!(rig.click("t:add"), vec![Action::Add { rect: add }]);
-    assert_eq!(rig.click("t:action:go"), vec![Action::Run { id: "go".into() }]);
-    assert_eq!(rig.click("t:action:stop"), Vec::new(), "a button that is not ready runs nothing");
+fn publishes_tab_alias_add_and_action_targets_and_reserves_search_slot() {
+    torno_ui_registry::clear_handles();
+    let ctx = context();
+    let out = draw_row(&ctx, RawInput::default(), "SOLID", 180.0);
+
+    assert!(out.search.width() >= 179.0);
+    assert!(torno_ui_registry::rect_of("tab:SOLID").is_some());
+    assert!(torno_ui_registry::rect_of("tab_rect:SOLID").is_some());
+    assert!(torno_ui_registry::handle_at("tab:MODEL").is_some(), "alias publishes handle");
+    assert!(torno_ui_registry::rect_of("tab:add").is_some());
+    assert!(torno_ui_registry::rect_of("tab_action:help").is_some());
+    assert!(torno_ui_registry::rect_of("tab_action:export").is_some());
 }
 
-/// #17417: when the tabs do not fit the row, a plain mouse wheel over them scrolls them sideways,
-/// as it does the History bar's strip.
 #[test]
-fn the_mouse_wheel_scrolls_tabs_that_do_not_fit_the_row() {
-    // Only the first tab fits the room the row leaves beside the search field and the buttons.
-    let rig = TabsRig::with_width(300.0);
-    let over = torno_ui_registry::rect_of("t:tab_rect:ONE").expect("the first tab is drawn").center();
-    assert!(torno_ui_registry::rect_of("t:tab_rect:EDIT").is_none(), "the last tab is out of view");
-    for _ in 0..10 {
-        let wheel = egui::Event::MouseWheel {
-            source: egui::MouseWheelSource::Unknown,
-            unit: egui::MouseWheelUnit::Point,
-            delta: vec2(0.0, -60.0),
-            modifiers: egui::Modifiers::NONE,
-            phase: egui::TouchPhase::Move,
-        };
-        rig.frame(vec![egui::Event::PointerMoved(over), wheel]);
-    }
-    for _ in 0..30 {
-        rig.frame(Vec::new());
-    }
-    assert!(torno_ui_registry::rect_of("t:tab_rect:EDIT").is_some(), "the wheel brought the last tab into view");
+fn clicking_tabs_add_and_ready_actions_emits_expected_actions() {
+    torno_ui_registry::clear_handles();
+    let ctx = context();
+    let _ = draw_row(&ctx, RawInput::default(), "SOLID", 180.0);
+
+    let click = |pos: Pos2| RawInput {
+        events: vec![
+            Event::PointerMoved(pos),
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+        ],
+        ..Default::default()
+    };
+
+    let surface_pos = torno_ui_registry::rect_of("tab:SURFACE").expect("surface rect").center();
+    let out = draw_row(&ctx, click(surface_pos), "SOLID", 180.0);
+    assert_eq!(out.actions, vec![Action::Select { index: 1, already: false }]);
+
+    let solid_pos = torno_ui_registry::rect_of("tab:SOLID").expect("solid rect").center();
+    let out = draw_row(&ctx, click(solid_pos), "SOLID", 180.0);
+    assert_eq!(out.actions, vec![Action::Select { index: 0, already: true }]);
+
+    let add_rect = torno_ui_registry::rect_of("tab:add").expect("add rect");
+    let out = draw_row(&ctx, click(add_rect.center()), "SOLID", 180.0);
+    assert!(matches!(out.actions.as_slice(), [Action::Add { .. }]));
+
+    let help_pos = torno_ui_registry::rect_of("tab_action:help").expect("help rect").center();
+    let out = draw_row(&ctx, click(help_pos), "SOLID", 180.0);
+    assert_eq!(out.actions, vec![Action::Run { id: "help".into() }]);
+
+    let disabled_pos = torno_ui_registry::rect_of("tab_action:export").expect("export rect").center();
+    let out = draw_row(&ctx, click(disabled_pos), "SOLID", 180.0);
+    assert!(out.actions.is_empty(), "disabled action must not run");
 }

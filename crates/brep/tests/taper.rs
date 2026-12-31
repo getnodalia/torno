@@ -351,9 +351,10 @@ fn rod(x: f64, y: f64, z: f64, r: f64, h: f64) -> Operand {
 fn plug(w: f64, h: f64, r: f64, taper: f64) -> Operand {
     let place = |p: Profile2| {
         let by = Vec2::new(-0.5 * w, -0.5 * h);
-        let segs = p.segs.iter().map(|s| match *s {
-            Seg::Line { to } => Seg::Line { to: to + by },
-            Seg::Arc { center, sweep } => Seg::Arc { center: center + by, sweep },
+        let segs = p.segs.iter().map(|s| match s {
+            Seg::Line { to } => Seg::Line { to: *to + by },
+            Seg::Arc { center, sweep } => Seg::Arc { center: *center + by, sweep: *sweep },
+            Seg::Spline(_) => panic!("no outline here has a spline"),
         });
         Profile2 { start: p.start + by, segs: segs.collect() }
     };

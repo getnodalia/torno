@@ -27,6 +27,7 @@ use crate::curve::Curve;
 use crate::error::{BrepError, Result};
 use crate::math::Point3;
 use crate::surface::Surface;
+use crate::tol::Tolerance;
 
 mod edit;
 pub use edit::{Chord, EdgeSplit, FaceSplit};
@@ -144,6 +145,20 @@ pub struct Brep {
     faces: Vec<Face>,
     shells: Vec<Shell>,
     solids: Vec<Solid>,
+    passed: Passed,
+}
+
+/// The tolerance with which a [`Brep`] has passed [`Brep::validate`] and the numbers of its entities at that moment.
+/// Whatever changes a `Brep` in place adds entities to it, so while the numbers are the same it is what was checked.
+///
+/// It says something about the other fields and is no part of what a `Brep` is: all are equal.
+#[derive(Debug, Clone, Default)]
+struct Passed(Option<(Tolerance, [usize; 7])>);
+
+impl PartialEq for Passed {
+    fn eq(&self, _: &Passed) -> bool {
+        true
+    }
 }
 
 fn get<'a, T>(items: &'a [T], index: usize, what: &str) -> Result<&'a T> {
@@ -189,6 +204,21 @@ accessors! {
 impl Brep {
     pub fn new() -> Brep {
         Brep::default()
+    }
+
+    fn counts(&self) -> [usize; 7] {
+        let Brep { vertices, edges, coedges, loops, faces, shells, solids, passed: _ } = self;
+        [vertices.len(), edges.len(), coedges.len(), loops.len(), faces.len(), shells.len(), solids.len()]
+    }
+
+    /// Remember that [`Brep::validate`] has found nothing wrong with this tolerance.
+    pub(crate) fn mark_valid(&mut self, tol: &Tolerance) {
+        self.passed = Passed(Some((*tol, self.counts())));
+    }
+
+    /// Whether the `Brep` is known to be valid with this tolerance, so that it need not be checked again.
+    pub(crate) fn is_marked_valid(&self, tol: &Tolerance) -> bool {
+        self.passed.0 == Some((*tol, self.counts()))
     }
 
     pub fn add_vertex(&mut self, point: Point3) -> Result<VertexId> {
@@ -412,6 +442,67 @@ mod tests {
         assert!(b.add_solid(&[sh]).is_err());
         assert_eq!(b.shell(sh).unwrap().solid, Some(so));
         assert_eq!(b.loop_(l).unwrap().face, Some(f));
+    }
+
+    #[test]
+    fn a_change_or_another_tolerance_makes_the_mark_void() {
+        let tol = Tolerance::DEFAULT;
+        let frame = crate::math::Frame::WORLD;
+        let mut marked = crate::build::cuboid(&frame, 10.0, 10.0, 10.0, &tol).unwrap();
+        assert!(!marked.is_marked_valid(&tol));
+        let plain = marked.clone();
+        marked.mark_valid(&tol);
+        assert!(marked.is_marked_valid(&tol) && marked.clone().is_marked_valid(&tol));
+        assert!(!marked.is_marked_valid(&Tolerance::new(1.0e-7, 1.0e-9).unwrap()));
+        assert_eq!(marked, plain);
+        // Everything that takes a `Brep` by `&mut`.
+        let (v, e, l, f) = (
+            marked.vertex_ids().next().unwrap(),
+            marked.edge_ids().next().unwrap(),
+            marked.loop_ids().next().unwrap(),
+            marked.face_ids().next().unwrap(),
+        );
+        let line = marked.edge(e).unwrap().curve.clone();
+        let surface = marked.face(f).unwrap().surface.clone();
+        let free = |b: &mut Brep| b.add_loop(&[(e, false), (e, true)]);
+        let changes: Vec<Box<dyn Fn(&mut Brep)>> = vec![
+            Box::new(|b| {
+                b.add_vertex(Vec3::X).unwrap();
+            }),
+            Box::new(|b| {
+                b.add_edge(line.clone(), 0.0, 1.0, v, v).unwrap();
+            }),
+            Box::new(|b| {
+                free(b).unwrap();
+            }),
+            Box::new(|b| {
+                b.split_edge(e, 5.0, &tol).unwrap();
+            }),
+        ];
+        for change in &changes {
+            let mut b = marked.clone();
+            change(&mut b);
+            assert!(!b.is_marked_valid(&tol));
+        }
+        let mut b = marked.clone();
+        let more = free(&mut b).unwrap();
+        b.mark_valid(&tol);
+        let face = b.add_face(surface, true, more, &[]).unwrap();
+        assert!(!b.is_marked_valid(&tol));
+        b.mark_valid(&tol);
+        let shell = b.add_shell(&[face]).unwrap();
+        assert!(!b.is_marked_valid(&tol));
+        b.mark_valid(&tol);
+        b.add_solid(&[shell]).unwrap();
+        assert!(!b.is_marked_valid(&tol));
+        // A face cut in two across a corner of its loop.
+        let mut b = marked.clone();
+        let ends: Vec<VertexId> = b.loop_(l).unwrap().coedges.iter().map(|&c| b.coedge_start(c).unwrap()).collect();
+        let (p, q) = (b.vertex(ends[0]).unwrap().point, b.vertex(ends[2]).unwrap().point);
+        let (cut, length) = Line::through(p, q).unwrap();
+        let chord = Chord { curve: Curve::Line(cut), t0: 0.0, t1: length, start: ends[0], end: ends[2] };
+        b.split_face(b.loop_(l).unwrap().face.unwrap(), &chord, &tol).unwrap();
+        assert!(!b.is_marked_valid(&tol));
     }
 
     #[test]

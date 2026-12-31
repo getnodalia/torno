@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Surfaces: plane, cylinder, cone, sphere, torus and NURBS.
+//! Surfaces: plane, cylinder, cone, sphere, torus, splines swept along a line or round an axis
+//! ([`crate::swept`]), the lines between two curves ([`crate::ruled`]) and NURBS.
 //!
 //! Every surface is a map `(u, v) ↦ S(u, v)` placed by a [`Frame`] (origin, `x`, `y`, `z`), with
 //! the **natural normal** `Sᵤ × Sᵥ / |Sᵤ × Sᵥ|`. Conventions, with `e(u) = cos u · x + sin u · y`:
@@ -13,6 +14,8 @@
 //! | ring torus, `R > r` | `o + (R + r cos v)·e(u) + r sin v·z` | `u`, `v` periodic 2π |
 //! | torus reaching its axis, `−r < R ≤ r` | the same | `u` periodic 2π, `v ∈ [−p, p]` with `cos p = −R/r` |
 //!
+//! A [`Helicoid`] is a line that turns about the axis and moves on evenly: `u ∈ ℝ` is the angle, `v ∈ ℝ` the place on the line.
+//!
 //! Natural normals point away from the axis (plane: along `z`; cone: away from the axis on both
 //! nappes; sphere and torus: out of the solid). The sphere's poles (`v = ±π/2`) and the cone's
 //! apex (`v = 0`) are singular: `u` has no meaning there.
@@ -23,9 +26,13 @@
 //! `v = ±p`; those of a horn torus are the same point.
 
 use crate::error::{BrepError, Result};
+use crate::helix::Helicoid;
 use crate::math::{Frame, Point3, Vec2, Vec3, nearest_periodic};
 use crate::nurbs::NurbsSurface;
+use crate::ruled::Ruled;
+use crate::swept::{Extrusion, Revolution};
 use std::f64::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
 
 const MAX_SIZE: f64 = crate::curve::MAX_SIZE;
 
@@ -66,6 +73,10 @@ pub enum Surface {
     Cone(Cone),
     Sphere(Sphere),
     Torus(Torus),
+    Helicoid(Box<Helicoid>),
+    Extrusion(Arc<Extrusion>),
+    Revolution(Arc<Revolution>),
+    Ruled(Arc<Ruled>),
     Nurbs(Box<NurbsSurface>),
 }
 
@@ -170,7 +181,10 @@ impl Surface {
             Surface::Cone(s) => Some(&s.frame),
             Surface::Sphere(s) => Some(&s.frame),
             Surface::Torus(s) => Some(&s.frame),
-            Surface::Nurbs(_) => None,
+            Surface::Helicoid(s) => Some(&s.frame),
+            Surface::Extrusion(s) => Some(&s.frame),
+            Surface::Revolution(s) => Some(&s.frame),
+            Surface::Ruled(_) | Surface::Nurbs(_) => None,
         }
     }
 
@@ -181,6 +195,10 @@ impl Surface {
             Surface::Cone(s) => s.frame.origin + s.frame.z * v + radial(&s.frame, u) * (v * s.tan()),
             Surface::Sphere(s) => s.frame.origin + (radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()) * s.radius,
             Surface::Torus(s) => s.frame.origin + radial(&s.frame, u) * (s.major + s.minor * v.cos()) + s.frame.z * (s.minor * v.sin()),
+            Surface::Helicoid(s) => s.point(u, v),
+            Surface::Extrusion(s) => s.point(u, v),
+            Surface::Revolution(s) => s.point(u, v),
+            Surface::Ruled(s) => s.point(u, v),
             Surface::Nurbs(s) => s.point(u, v),
         }
     }
@@ -202,9 +220,13 @@ impl Surface {
                 let (sv, cv) = v.sin_cos();
                 (tangential(&s.frame, u) * (s.major + s.minor * cv), (radial(&s.frame, u) * -sv + s.frame.z * cv) * s.minor)
             }
+            Surface::Helicoid(s) => s.partials(u, v),
+            Surface::Extrusion(s) => s.partials(u, v),
+            Surface::Revolution(s) => s.partials(u, v),
+            Surface::Ruled(s) => s.partials(u, v),
             Surface::Nurbs(s) => {
-                let d = s.derivatives(u, v, 1);
-                (d[1][0], d[0][1])
+                let j = s.jet(u, v);
+                (j.u, j.v)
             }
         }
     }
@@ -224,28 +246,32 @@ impl Surface {
             }
             Surface::Sphere(s) => Some(radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()),
             Surface::Torus(s) => Some(radial(&s.frame, u) * v.cos() + s.frame.z * v.sin()),
-            Surface::Nurbs(_) => {
+            Surface::Helicoid(_) | Surface::Extrusion(_) | Surface::Revolution(_) | Surface::Ruled(_) | Surface::Nurbs(_) => {
                 let (su, sv) = self.partials(u, v);
                 su.cross(sv).normalized()
             }
         }
     }
 
-    /// The periods of the parametrisation in `u` and `v` (`2π` where periodic).
+    /// The periods of the parametrisation in `u` and `v` (`2π`, or the length of the domain of a closed spline or a closed NURBS surface, where periodic).
     pub fn periods(&self) -> (Option<f64>, Option<f64>) {
         match self {
-            Surface::Plane(_) | Surface::Nurbs(_) => (None, None),
+            Surface::Plane(_) | Surface::Helicoid(_) | Surface::Ruled(_) => (None, None),
+            Surface::Nurbs(s) => s.periods(),
             Surface::Cylinder(_) | Surface::Cone(_) | Surface::Sphere(_) => (Some(TAU), None),
             Surface::Torus(t) => (Some(TAU), t.pole().is_none().then_some(TAU)),
+            Surface::Extrusion(s) => (s.base.period(), None),
+            Surface::Revolution(s) => (Some(TAU), s.base.period()),
         }
     }
 
-    /// The values of `v` at which `u` is meaningless (the cone's apex, or the lower and the upper pole).
+    /// The values of `v` at which `u` is meaningless (the cone's apex, the lower and the upper pole, or the sides of a NURBS surface that are one point).
     pub fn singular_v(&self) -> Vec<f64> {
         match self {
             Surface::Sphere(_) => vec![-FRAC_PI_2, FRAC_PI_2],
             Surface::Cone(_) => vec![0.0],
             Surface::Torus(t) => t.pole().map_or(Vec::new(), |p| vec![-p, p]),
+            Surface::Nurbs(s) => s.poles_v(),
             _ => Vec::new(),
         }
     }
@@ -254,6 +280,12 @@ impl Surface {
     /// shifted to be nearest to `hint` when one is given. Where `u` is meaningless (a pole) it
     /// is taken from the hint, or `0`.
     pub fn parameters(&self, p: Point3, hint: Option<Vec2>) -> Result<Vec2> {
+        if let Surface::Nurbs(s) = self {
+            if !p.is_finite() {
+                return Err(BrepError::non_finite("projected point"));
+            }
+            return Ok(s.nearest(p, hint).0);
+        }
         let mut uv = self.closest_point(p)?.uv;
         if let Some(h) = hint {
             let (pu, pv) = self.periods();
@@ -271,9 +303,8 @@ impl Surface {
     ///
     /// Closed form for the plane, cylinder, cone, sphere and torus (exact to rounding; the
     /// ambiguous cases, a point on an axis or at a centre, return one of the equally close
-    /// answers). For a NURBS surface a Newton iteration from the best of a parameter grid: the
-    /// result is a local minimum near the best grid sample, flagged `converged` only when the
-    /// iteration met its step tolerance.
+    /// answers), and the zeros of polynomials for a swept spline. For a NURBS surface see
+    /// [`NurbsSurface::nearest`]: `converged` says whether its iteration came to an end.
     pub fn closest_point(&self, p: Point3) -> Result<SurfaceProjection> {
         if !p.is_finite() {
             return Err(BrepError::non_finite("projected point"));
@@ -326,53 +357,16 @@ impl Surface {
                 let (up, down) = (make(candidate(1.0)), make(candidate(-1.0)));
                 Ok(if down.distance < up.distance { down } else { up })
             }
-            Surface::Nurbs(s) => closest_nurbs(s, p),
-        }
-    }
-}
-
-fn closest_nurbs(s: &NurbsSurface, p: Point3) -> Result<SurfaceProjection> {
-    let (du, dv) = (s.domain_u(), s.domain_v());
-    let (nu, nv) = s.control_counts();
-    let gu = (4 * nu).clamp(8, 96);
-    let gv = (4 * nv).clamp(8, 96);
-    let at = |i: usize, n: usize, d: (f64, f64)| d.0 + (d.1 - d.0) * i as f64 / n as f64;
-    let mut best = (f64::INFINITY, du.0, dv.0);
-    for i in 0..=gu {
-        for j in 0..=gv {
-            let (u, v) = (at(i, gu, du), at(j, gv, dv));
-            let d = (s.point(u, v) - p).norm_sq();
-            if d < best.0 {
-                best = (d, u, v);
+            Surface::Helicoid(s) => Ok(make(s.nearest(p))),
+            Surface::Extrusion(s) => Ok(make(s.nearest(p))),
+            Surface::Revolution(s) => Ok(make(s.nearest(p))),
+            Surface::Ruled(s) => Ok(make(s.nearest(p))),
+            Surface::Nurbs(s) => {
+                let (uv, _, converged) = s.nearest(p, None);
+                Ok(SurfaceProjection { converged, ..make(uv) })
             }
         }
     }
-    let (mut u, mut v) = (best.1, best.2);
-    let mut converged = false;
-    for _ in 0..80 {
-        let d = s.derivatives(u, v, 2);
-        let r = d[0][0] - p;
-        let (su, sv, suu, suv, svv) = (d[1][0], d[0][1], d[2][0], d[1][1], d[0][2]);
-        let g = Vec2::new(r.dot(su), r.dot(sv));
-        let full = [[su.dot(su) + r.dot(suu), su.dot(sv) + r.dot(suv)], [su.dot(sv) + r.dot(suv), sv.dot(sv) + r.dot(svv)]];
-        let gn = [[su.dot(su), su.dot(sv)], [su.dot(sv), sv.dot(sv)]];
-        let solve = |h: [[f64; 2]; 2]| {
-            let det = h[0][0] * h[1][1] - h[0][1] * h[1][0];
-            let pos_def = h[0][0] > 0.0 && det > 1e-300;
-            pos_def.then(|| Vec2::new(-(h[1][1] * g.x - h[0][1] * g.y) / det, -(-h[1][0] * g.x + h[0][0] * g.y) / det))
-        };
-        let Some(step) = solve(full).or_else(|| solve(gn)) else { break };
-        let (nu_, nv_) = ((u + step.x).clamp(du.0, du.1), (v + step.y).clamp(dv.0, dv.1));
-        let moved = (nu_ - u).abs() / (du.1 - du.0) + (nv_ - v).abs() / (dv.1 - dv.0);
-        u = nu_;
-        v = nv_;
-        if moved < 1e-14 {
-            converged = true;
-            break;
-        }
-    }
-    let point = s.point(u, v);
-    Ok(SurfaceProjection { uv: Vec2::new(u, v), point, distance: point.distance(p), converged })
 }
 
 #[cfg(test)]

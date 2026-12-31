@@ -17,7 +17,7 @@ profile. Source today: Keyboard Shortcuts page (`crates/ui-egui/src/keymap.rs`, 
 ## List
 
 A list grouped by menu group with a group heading (11 px, upper-cased: File, Edit, View, Sketch,
-Features). Each row: the command name at the left and its key caps at the right (IBM Plex Mono
+Features). Each row: the command name at the left and its key caps at the right (Nodalia Arco Mono
 10.5 px key caps), then two icon buttons (reset to default, clear).
 
 | Row state | Drawing | Notes |

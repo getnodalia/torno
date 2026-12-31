@@ -2,7 +2,7 @@
 //! The validity checker: [`Brep::validate`].
 //!
 //! It never stops at the first problem and never panics: every failed check becomes a
-//! [`Finding`] in the [`Report`], and a check that cannot be made (a NURBS face, a loop that
+//! [`Finding`] in the [`Report`], and a check that cannot be made (a loop that
 //! only just misses a pole, a face too large to test for crossings) is a [`Severity::Note`] saying what was *not*
 //! verified. A B-rep is valid when there is no [`Severity::Error`].
 //!
@@ -30,11 +30,10 @@
 //!    computed with [`crate::mass`].
 //!
 //! Not checked (and reported as notes where it matters): that distinct faces do not intersect
-//! each other, that void shells lie inside the outer shell, faces on NURBS surfaces.
+//! each other, that void shells lie inside the outer shell.
 
 use crate::error::BrepError;
 use crate::math::{Vec2, Vec3};
-use crate::surface::Surface;
 use crate::tol::Tolerance;
 use crate::topology::{Brep, CoedgeId, EdgeId, FaceId, LoopId, ShellId};
 use crate::uv::{EdgeSamples, LoopUv, crossing_segments, inside_even_odd, loop_uv, polygon_area};
@@ -127,9 +126,13 @@ impl Brep {
         check_edge_use(self, &mut r);
         check_loops(self, &mut r);
         check_fans(self, &mut r);
-        let mut samples = EdgeSamples::new(self, CHECK_CHORD);
-        for f in self.face_ids() {
-            check_face(self, f, tol, &mut samples, &mut r);
+        match EdgeSamples::new(self, CHECK_CHORD) {
+            Ok(mut samples) => {
+                for f in self.face_ids() {
+                    check_face(self, f, tol, &mut samples, &mut r);
+                }
+            }
+            Err(e) => r.error(format!("the edges cannot be sampled: {e}")),
         }
         for s in self.shell_ids() {
             check_shell(self, s, &mut r);
@@ -359,10 +362,6 @@ fn check_face(b: &Brep, f: FaceId, tol: &Tolerance, samples: &mut EdgeSamples, r
             return;
         }
     };
-    if matches!(face.surface, Surface::Nurbs(_)) {
-        r.note(format!("face {} is on a NURBS surface: edge containment, orientation and hole nesting are not verified", f.index()));
-        return;
-    }
     // Curves nearer to each other than the chord are not to be taken for curves that cross. What goes wrong here is
     // found again, and reported, below.
     let _ = samples.settle(b, f);

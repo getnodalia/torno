@@ -1182,8 +1182,8 @@ preference_settings! {
     show_donate_button: bool = true, PAGE_GENERAL => check_id("prefs.show_donate_button");
     /// The Discord button at the status bar's right end; the × on it turns it off.
     show_discord_button: bool = true, PAGE_GENERAL => check_id("prefs.show_discord_button");
-    /// Name new designs with the older `.sc` extension instead of `.torno`. Off: Save As and Save of an
-    /// untitled design offer `.torno`. A file opened as `.sc` or `.solidcraft` is saved back under its own name either way.
+    /// Name new designs with the older `.sc` extension instead of `.tor`. Off: Save As and Save of an
+    /// untitled design offer `.tor`. A file opened as `.sc` or `.solidcraft` is saved back under its own name either way.
     save_designs_as_sc: bool = false, PAGE_GENERAL => check_id_help("prefs.save_designs_as_sc", "prefs.save_designs_as_sc_help");
     /// View orientation widget: original signed axes (default) or a custom body.
     navigator_style: NavigatorStyle = NavigatorStyle::default(), PAGE_NAVIGATION;
@@ -2533,7 +2533,7 @@ fn follow_row(app: &mut SolveApp, ui: &mut egui::Ui) {
 /// The interface font (#1290): the built-in font first, then the installed families, with a
 /// search box. The choice applies at once, like the other preferences.
 fn ui_font_row(app: &mut SolveApp, ui: &mut egui::Ui) {
-    let builtin = torno_ui_text::format("sketch_text.builtin_font", &[("family", "IBM Plex Sans")]);
+    let builtin = torno_ui_text::format("sketch_text.builtin_font", &[("family", "Nodalia Arco Técnica")]);
     let current = if app.preferences.ui_font.trim().is_empty() { builtin.clone() } else { app.preferences.ui_font.clone() };
     let families = crate::sketch_text::families(ui.ctx());
     let mut values = vec![(String::new(), builtin.clone(), "prefs:font_builtin".to_string())];

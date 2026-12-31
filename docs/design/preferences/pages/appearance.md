@@ -53,7 +53,7 @@ Source: `Settings_Interface.dc.html` (section "Scale and text").
 |---|---|---|---|---|---|---|
 | Interface scale | Slider with "110 %" readout and six chips 75%, 100%, 110%, 125%, 150%, 200% | `Prefs.ui_scale` (accepted 0.5 to 2.5) | `1.0` | none | none | aria-label "Interface scale". Chip row selects a preset; the selected chip is accent. |
 | Live preview | A framed sample: "Distance" field ("OK"), a command row "Extrude 112.5 mm" with a 16 px icon | none (sample) | n/a | none | none | The preview rescales as the slider moves. Placeholder content. |
-| Font | Dropdown "IBM Plex Sans (built in)" (aria "Interface font"), "Choose font file..." button, "Reset" | `Prefs.ui_font` (path; empty = built-in) | empty | none | none | |
+| Font | Dropdown "Nodalia Arco Técnica (built in)" (aria "Interface font"), "Choose font file..." button, "Reset" | `Prefs.ui_font` (path; empty = built-in) | empty | none | none | |
 | The quick brown fox . O12.50 mm . 45.0 deg . 0123456789 | Sample line | none | n/a | none | none | Placeholder sample text. |
 
 ## Colour vision

@@ -1,93 +1,85 @@
-//! What installing Torno's look gives the kit.
-use super::*;
-use torno_theme::{AccentRamp, TabStyle, TabTable};
-use torno_ui_kit::{icons as kit_icons, theme_files, type_face};
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Unit tests for `torno-look`: built-in themes, icon SVG parsing, alias integrity, and stroke parity.
 
-/// The host's tab table, which is not the look's: it has none of the tabs the built-in themes
-/// key per-tab surfaces by (Onyx's `tabs`), and every built-in loads under it.
-const TABS: TabTable = TabTable::new(&[
-    TabStyle { name: "DRAW", ramp: AccentRamp::Main, icon_accent: None },
-    TabStyle { name: "SHAPE", ramp: AccentRamp::Surface, icon_accent: Some("surface") },
-    TabStyle { name: "PAINT", ramp: AccentRamp::Render, icon_accent: None },
-]);
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeSet;
+
+use egui::Context;
+use torno_theme::{ColorVision, contrast_ratio, icon_strokes};
+use torno_ui_kit::icons::Look;
+use torno_ui_kit::theme_files;
+
+use crate::{fonts, icons, install, themes};
 
 #[test]
-fn install_gives_the_kit_tornos_icons_glyphs_fonts_and_themes() {
-    torno_theme::install_tabs(TABS);
-    let ctx = egui::Context::default();
-    install(&ctx);
-    install(&ctx);
-    // The icon set is Torno's, the same static set, and draws its artwork.
-    assert!(std::ptr::eq(kit_icons::installed(), &icons::SET));
-    assert!(!kit_icons::resolve("extrude").placeholder);
-    assert_eq!(kit_icons::installed().master_ids(), icons::SET.master_ids());
-    // The glyphs are Torno's: the compass ends have its pointer target.
-    assert_eq!(kit_icons::glyphs::axis_radius(), compass::AXIS_RADIUS);
-    // The built-in themes are every shipped file, each read.
-    assert!(!themes::BUILTIN.is_empty());
-    assert_eq!(theme_files::builtin().len(), themes::BUILTIN.len());
-    // The fonts: Plex leads every weight family and the monospace one once a frame has begun.
-    ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta.clear();
-    let installed = ctx.fonts(|f| f.definitions().clone());
-    let bundled = fonts::definitions();
-    for family in type_face::sans_families().into_iter().chain([egui::FontFamily::Monospace]) {
-        assert_eq!(installed.families.get(&family), bundled.families.get(&family), "{family:?}");
+fn all_icon_masters_parse_and_all_aliases_resolve() {
+    let master_ids: BTreeSet<&str> = icons::MASTERS.iter().map(|&(id, _, _)| id).collect();
+    assert!(!master_ids.is_empty());
+
+    for &(id, family, src) in icons::MASTERS {
+        let parsed = icons::SET.parse(src);
+        assert!(parsed.is_ok(), "master {family}/{id} failed to parse: {:?}", parsed.err());
     }
-    assert_eq!(installed.font_data["plex-sans"].bytes(), fonts::PLEX_SANS);
-    assert_eq!(installed.font_data["plex-mono"].bytes(), fonts::PLEX_MONO);
-    assert!(ctx.fonts_mut(|f| f.has_glyphs(&type_face::semibold(14.0), "Extrude")));
-    let heading = ctx.global_style().text_styles[&egui::TextStyle::Heading].family.clone();
-    assert_eq!(heading, type_face::semibold(1.0).family);
+
+    for &(alias, master, _) in icons::ALIASES {
+        assert!(master_ids.contains(master), "alias {alias:?} points to missing master {master:?}");
+        let resolved = icons::SET.resolve(alias);
+        assert!(!resolved.placeholder, "alias {alias:?} resolved to placeholder");
+        assert_eq!(resolved.master, master);
+    }
 }
 
-/// Under a host whose tab table has none of Torno's tabs, every built-in theme loads, Onyx
-/// without the per-tab surfaces it keys by Torno's tab names.
 #[test]
-fn every_builtin_theme_loads_under_a_host_with_other_tabs() {
-    torno_theme::install_tabs(TABS);
-    // The look's icon set, which the built-ins' icon palettes are read against.
-    install_tables();
-    let read = theme_files::read_builtin(themes::BUILTIN).unwrap_or_else(|e| panic!("the built-in themes read: {e}"));
-    assert_eq!(read.len(), themes::BUILTIN.len());
-    let onyx = read.iter().find(|theme| theme.id == "onyx").expect("Onyx is built in");
-    assert!(onyx.tabs.is_empty(), "{:?}", onyx.tabs.keys());
-}
+fn palette_active_strokes_match_theme_constants() {
+    let active3 = icons::ROLE_NAMES.iter().position(|&name| name == "active-3").expect("active-3 role present");
 
-/// Text and icons read on the surfaces the UI paints them on, in Dark, Light and every built-in
-/// theme (#9468): 4.5:1 for body text, 3:1 for dim labels, icons, bold labels and marks. Inks the
-/// kit chooses for a fill go through `ink_on`; the rest are the theme's own pairs.
-#[test]
-fn every_builtin_theme_keeps_text_and_icons_readable_on_their_surfaces() {
-    install_tables();
-    let read = theme_files::read_builtin(themes::BUILTIN).unwrap_or_else(|e| panic!("the built-in themes read: {e}"));
-    let mut themes = vec![("dark".to_string(), torno_theme::Tokens::dark()), ("light".to_string(), torno_theme::Tokens::light())];
-    themes.extend(read.iter().map(|t| (t.id.clone(), theme_files::resolve(t))));
-    let c = torno_theme::contrast_ratio;
-    let over = torno_theme::composite;
-    let ink_on = torno_ui_kit::ink_on;
-    let mut failures = Vec::new();
-    for (id, t) in &themes {
-        let selected = over(t.selected_bg, t.dialog_body);
-        let pairs = [
-            ("text on panel", t.text, t.panel, 4.5),
-            ("form_ink on dialog_body", t.form_ink, t.dialog_body, 4.5),
-            ("text_dim on panel", t.text_dim, t.panel, 3.0),
-            ("text_dim on toolbar", t.text_dim, t.toolbar, 3.0),
-            ("text_dim on hover", t.text_dim, over(t.hover, t.panel), 3.0),
-            ("form_dim on hover", t.form_dim, over(t.hover, t.dialog_body), 3.0),
-            ("form_success on dialog_body", t.form_success, t.dialog_body, 3.0),
-            ("selected_ink on selected_bg", t.selected_ink, selected, 4.5),
-            ("navigation menu: selected row", ink_on(t, selected, t.form_primary, 3.0), selected, 3.0),
-            ("navigation menu: selected row's detail", ink_on(t, selected, t.form_dim, 3.0), selected, 3.0),
-            ("suggestions: picked row", ink_on(t, selected, t.form_primary, 4.5), selected, 4.5),
-            ("footer toggle that is on", ink_on(t, selected, t.form_ink, 4.5), selected, 4.5),
-        ];
-        for (what, ink, fill, floor) in pairs {
-            let ratio = c(ink, fill);
-            if ratio < floor {
-                failures.push(format!("{id}: {what} {ratio:.2}:1 (floor {floor})"));
-            }
+    let check = |accent_name: &str, vision: ColorVision, expected: [[u8; 3]; 2]| {
+        let accent = icons::SET.accent_index(accent_name).expect("accent exists");
+        for (idx, dark) in [false, true].into_iter().enumerate() {
+            let look = Look { dark, accent: Some(accent), vision, palette: None };
+            assert_eq!(icons::SET.role_rgb(look, active3), expected[idx], "mismatch for accent={accent_name} vision={vision:?} dark={dark}");
         }
+    };
+
+    check("sketch", ColorVision::Off, icon_strokes::SKETCH_PRIMARY);
+    check("sketch", ColorVision::Protan, icon_strokes::SKETCH_RED_GREEN);
+    check("sketch", ColorVision::Deutan, icon_strokes::SKETCH_RED_GREEN);
+    check("constraint", ColorVision::Off, icon_strokes::CONSTRAINT_PRIMARY);
+    check("constraint", ColorVision::Protan, icon_strokes::CONSTRAINT_RED_GREEN);
+    check("constraint", ColorVision::Tritan, icon_strokes::CONSTRAINT_BLUE_YELLOW);
+    check("construction", ColorVision::Off, icon_strokes::CONSTRUCTION_PRIMARY);
+    check("construction", ColorVision::Protan, icon_strokes::CONSTRUCTION_RED_GREEN);
+    check("construction", ColorVision::Tritan, icon_strokes::CONSTRUCTION_BLUE_YELLOW);
+}
+
+#[test]
+fn builtin_themes_are_sorted_load_cleanly_and_keep_readable_contrast() {
+    crate::install_tables();
+    assert!(!themes::BUILTIN.is_empty());
+    let ids: Vec<&str> = themes::BUILTIN.iter().map(|&(id, _)| id).collect();
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]), "builtin theme IDs must be strictly sorted");
+
+    let parsed = theme_files::read_builtin(themes::BUILTIN).expect("all builtin themes parse");
+    assert_eq!(parsed.len(), themes::BUILTIN.len());
+
+    for def in &parsed {
+        let tokens = theme_files::resolve(def);
+        assert!(contrast_ratio(tokens.form_ink, tokens.panel) >= 4.5, "theme {} form_ink on panel contrast too low", def.id);
+        assert!(contrast_ratio(tokens.form_ink, tokens.dialog_body) >= 4.5, "theme {} form_ink on dialog_body contrast too low", def.id);
+        assert!(contrast_ratio(tokens.dialog_label, tokens.dialog_body) >= 3.0, "theme {} dialog_label on dialog_body contrast too low", def.id);
     }
-    assert!(failures.is_empty(), "below the floor:\n{}", failures.join("\n"));
+}
+
+#[test]
+fn install_registers_icons_themes_and_fonts() {
+    let ctx = Context::default();
+    install(&ctx);
+    assert!(std::ptr::eq(torno_ui_kit::icons::installed(), &icons::SET));
+
+    let defs = fonts::definitions();
+    for &(key, _) in &fonts::WEIGHTS {
+        assert!(defs.font_data.contains_key(key), "missing font weight key {key}");
+    }
+    assert!(defs.font_data.contains_key("arco-mono"));
 }

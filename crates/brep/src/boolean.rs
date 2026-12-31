@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Boolean operations on solids with planar, cylindrical, conical and spherical faces (milestone M3,
-//! experimental).
+//! Boolean operations on solids with planar, cylindrical, conical and spherical faces, and with faces of
+//! extruded splines (milestone M3, experimental).
 //!
 //! [`boolean`] takes two B-reps and returns their regularised union, intersection or difference as a
 //! new, validated [`Brep`]. Faces that coincide, edges that overlap, tangent faces and features that
@@ -43,10 +43,18 @@
 //! # Limits
 //!
 //! * Two surfaces whose intersection has no closed form in [`crate::intersect`] are refused as
-//!   unsupported as soon as faces on them are near each other: cylinders with crossing axes, a sphere
-//!   or a cone off the axis of a cylinder or cone, a plane that cuts a cone in a parabola or
-//!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis. Torus and NURBS faces are refused.
-//! * An operand that does not pass [`Brep::validate`] is refused.
+//!   unsupported as soon as faces on them are near each other: cylinders that touch from inside at one point and cross
+//!   elsewhere (unless the faces have a corner there, as where a round meets another, or do not reach it), a cone off the axis of a cylinder or sphere, a plane that cuts a cone in a parabola or
+//!   hyperbola, and two cones. Near is by their boxes and, for a cone, by the distances from its axis.
+//! * An extruded spline meets planes, cylinders along the extrusion and itself. A sphere, a cone, a cylinder in another
+//!   direction and another spline are refused unless they are proved to keep apart from it.
+//! * Faces on a torus that do not go all the way round its tube, which rounds of circles make, meet surfaces about the torus's axis
+//!   and planes through it. Anything else near them is refused, and so are whole tubes.
+//! * A thread ([`crate::thread`]) is put aside before the operation and put back after it ([`aside`]). So it must be out of the box of
+//!   the other operand, together with every face that its groove cuts, and end in one or two circles.
+//! * Faces on revolved splines, ruled surfaces and general NURBS surfaces are refused.
+//! * An operand that does not pass [`Brep::validate`] is refused. A result of this function has passed it and is not
+//!   checked again, unless it was changed or the tolerance is another.
 //! * An empty result (nothing in common, or everything cut away) is an error, because a `Brep`
 //!   without a solid is not valid.
 //! * Decisions compare distances with the linear tolerance. Features near that size (gaps, steps
@@ -55,18 +63,28 @@
 //! * The solids inside one operand must not overlap each other; that is not checked.
 
 use crate::error::{BrepError, Result};
+use crate::surface::Surface;
 use crate::tol::Tolerance;
-use crate::topology::Brep;
+use crate::topology::{Brep, Edge};
 
 mod apart;
 mod arcs;
+mod aside;
 mod assemble;
 mod cells;
+mod index;
 mod record;
 mod scene;
 mod seam;
 mod shape;
 mod sheet;
+
+pub(crate) use shape::height;
+
+/// Where an edge meets a surface, or `None` when it lies on it (see [`shape`]).
+pub(crate) fn contacts(edge: &Edge, surface: &Surface, tol: &Tolerance) -> Result<Option<Vec<f64>>> {
+    shape::Span { curve: edge.curve.clone(), t0: edge.t0, t1: edge.t1 }.contacts(surface, tol.linear, tol.linear)
+}
 
 /// Which boolean operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,19 +108,55 @@ impl BooleanOp {
     }
 }
 
+/// Whether two solids have any volume in common.
+pub(crate) fn share_volume(a: &Brep, b: &Brep, tol: &Tolerance) -> Result<bool> {
+    // Threads are clear of the other operand, so they do not matter.
+    let aside = aside::Aside::of(a, b, tol)?;
+    let (a, b) = aside.as_ref().map_or((a, b), |x| (x.first(), x.second()));
+    Ok(!is_empty(a, b, BooleanOp::Intersection, tol)?)
+}
+
+/// Whether all of `a`, which has no thread, is within `b`.
+pub(crate) fn within(a: &Brep, b: &Brep, tol: &Tolerance) -> Result<bool> {
+    let aside = aside::Aside::of(a, b, tol)?;
+    let (a, b) = aside.as_ref().map_or((a, b), |x| (x.first(), x.second()));
+    is_empty(a, b, BooleanOp::Difference, tol)
+}
+
+fn is_empty(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<bool> {
+    let mut scene = scene::Scene::read(a, b, tol)?;
+    let (arcs, layouts) = arcs::intersect_operands(&mut scene)?;
+    Ok(cells::select(&scene, &arcs, &layouts, op)?.0.is_empty())
+}
+
 /// `a op b`, as one B-rep holding every solid of the result. See the [module
 /// documentation](self) for how it works and what is refused.
 pub fn boolean(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<Brep> {
+    if let Some(aside) = aside::Aside::of(a, b, tol)? {
+        let mut out = aside.put_back(plain(aside.first(), aside.second(), op, tol)?, op)?;
+        let report = out.validate(tol);
+        if !report.is_valid() {
+            return Err(BrepError::topology(format!("the boolean result with its threads put back is not a valid solid:\n{report}")));
+        }
+        out.mark_valid(tol);
+        return Ok(out);
+    }
+    plain(a, b, op, tol)
+}
+
+/// [`boolean`] of operands without threads.
+fn plain(a: &Brep, b: &Brep, op: BooleanOp, tol: &Tolerance) -> Result<Brep> {
     let mut scene = scene::Scene::read(a, b, tol)?;
     let (arcs, layouts) = arcs::intersect_operands(&mut scene)?;
     let (faces, uses) = cells::select(&scene, &arcs, &layouts, op)?;
     if faces.is_empty() {
         return Err(BrepError::degenerate("the result of the operation is empty"));
     }
-    let out = assemble::assemble(&scene, &faces, sheet::Sheet::new(&scene, &arcs, &faces, &uses)?)?;
+    let mut out = assemble::assemble(&scene, &faces, sheet::Sheet::new(&scene, &arcs, &faces, &uses)?)?;
     let report = out.validate(tol);
     if !report.is_valid() {
         return Err(BrepError::topology(format!("the boolean result is not a valid solid:\n{report}")));
     }
+    out.mark_valid(tol);
     Ok(out)
 }

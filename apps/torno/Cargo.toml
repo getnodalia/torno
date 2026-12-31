@@ -59,10 +59,6 @@ pollster = { workspace = true }
 # reports (the update check is nodalia-update's own).
 ureq = { version = "3.4", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-# API keys of the agent chat's API agents (docs/agent-chat.md) live in the system keychain:
-# Keychain on macOS (through nodalia-secrets), Credential Manager on Windows, the Secret Service
-# (pure-Rust D-Bus) elsewhere.
-keyring = { version = "3.6", default-features = false, features = ["windows-native", "async-secret-service", "async-io", "crypto-rust"] }
 
 # Opening a design while Torno runs hands it to that window (src/single_instance.rs): a Unix
 # domain socket on Linux and macOS, a named pipe on Windows, both local to the user.
@@ -78,6 +74,9 @@ quick-xml = { workspace = true }
 winit = { version = "0.30", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# API keys of the agent chat's API agents (docs/agent-chat.md) live in the system keychain:
+# Credential Manager here, Keychain on macOS (through nodalia-secrets), the Secret Service elsewhere.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 hidapi = { version = "2.6.7", default-features = false, features = ["windows-native"] }
 # The main window's handle for src/native_frame.rs (already in the tree through eframe and winit).
 raw-window-handle = "0.6"
@@ -127,6 +126,9 @@ block2 = "0.6"
 libc = "0.2"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# The Secret Service for those keys, pure-Rust D-Bus (src/secret_store.rs): not through the
+# keyring crate 3, which stays on zbus 4 (RUSTSEC-2026-0740).
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 # Bringing the window forward on X11 when a close asks about unsaved designs (src/come_forward.rs):
 # the window's id, and the window manager request winit doesn't send (MIT OR Apache-2.0; both

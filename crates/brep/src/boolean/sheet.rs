@@ -9,7 +9,7 @@ use super::shape::Span;
 use crate::curve::{Curve, Line};
 use crate::error::{BrepError, Result};
 use crate::math::{Point3, nearest_periodic};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
 
 /// One side of one face: a directed curve with the face on its left, seen from outside.
@@ -32,6 +32,8 @@ pub(super) struct Side {
 pub(super) struct Sheet {
     pub points: Vec<Point3>,
     pub sides: Vec<Side>,
+    /// The sides of every face, in the order they were made.
+    of: Vec<Vec<usize>>,
     tol: f64,
 }
 
@@ -61,7 +63,19 @@ impl Sheet {
             s.mate = *side_of.get(&uses.mates[u]).ok_or_else(|| BrepError::topology("a side of the result has no neighbour"))?;
         }
         let points = (0..scene.pool.len()).map(|i| scene.pool.at(i)).collect();
-        Ok(Sheet { points, sides, tol: scene.tol })
+        let mut of = vec![Vec::new(); faces.len()];
+        for (i, s) in sides.iter().enumerate() {
+            of[s.face].push(i);
+        }
+        Ok(Sheet { points, sides, of, tol: scene.tol })
+    }
+
+    /// Add a side, and return its number.
+    pub fn push(&mut self, side: Side) -> usize {
+        let number = self.sides.len();
+        self.of[side.face].push(number);
+        self.sides.push(side);
+        number
     }
 
     /// For every side, the vertex it starts at. The sides that start at one point share a vertex only
@@ -77,16 +91,12 @@ impl Sheet {
 
     /// The boundaries of a face, as cycles of sides.
     pub fn rings(&self, face: usize) -> Vec<Vec<usize>> {
-        let mut done = vec![false; self.sides.len()];
+        let mut done = HashSet::new();
         let mut out = Vec::new();
-        for start in 0..self.sides.len() {
-            if !self.sides[start].alive || self.sides[start].face != face {
-                continue;
-            }
+        for &start in self.of[face].iter().filter(|&&i| self.sides[i].alive) {
             let mut ring = Vec::new();
             let mut i = start;
-            while !done[i] {
-                done[i] = true;
+            while done.insert(i) {
                 ring.push(i);
                 i = self.sides[i].next;
             }
@@ -167,6 +177,8 @@ impl Sheet {
                 Some((span, true))
             }
             (Curve::Line(_), _) | (_, Curve::Line(_)) => None,
+            (Curve::Nurbs(_), Curve::Nurbs(_)) => self.joined_spline(a, b),
+            (Curve::Nurbs(_), _) | (_, Curve::Nurbs(_)) => None,
             _ => {
                 // The longer one is the better determined; it is drawn out to the far end of the other.
                 let sweep = |s: &Side| s.span.t1 - s.span.t0;
@@ -200,6 +212,30 @@ impl Sheet {
         }
     }
 
+    /// [`Sheet::joined`] for splines. One that is closed keeps the point where it starts.
+    fn joined_spline(&self, a: &Side, b: &Side) -> Option<(Span, bool)> {
+        let sweep = |s: &Side| s.span.t1 - s.span.t0;
+        let first = sweep(a) >= sweep(b);
+        let (base, more, far) = if first { (a, b, self.points[b.to]) } else { (b, a, self.points[a.from]) };
+        let Curve::Nurbs(n) = &base.span.curve else { return None };
+        let (lo, hi) = n.domain();
+        let onwards = first == base.forward;
+        let mut span = base.span.clone();
+        // What is left of the curve on the side where the other one goes on.
+        let rest = if onwards { Span { t0: span.t1, t1: hi, ..span.clone() } } else { Span { t0: lo, t1: span.t0, ..span.clone() } };
+        if !(rest.t1 - rest.t0 > 0.0) {
+            return None;
+        }
+        let near = |f: f64| rest.closest(more.span.point(more.span.at(f))).1 <= self.tol;
+        if ![0.0, 0.2, 0.4, 0.6, 0.8, 1.0].into_iter().all(near) {
+            return None;
+        }
+        let end = if onwards { hi } else { lo };
+        let t = if n.point(end).distance(far) <= self.tol { end } else { rest.closest(far).0 };
+        *(if onwards { &mut span.t1 } else { &mut span.t0 }) = t;
+        (span.t0 < base.span.t0 || span.t1 > base.span.t1).then_some((span, base.forward))
+    }
+
     /// Cut a side and its mate in two at parameter `t` of their span. The side keeps its first part; the number
     /// of the second is returned.
     pub fn split(&mut self, i: usize, t: f64) -> usize {
@@ -224,7 +260,7 @@ impl Sheet {
             }
             s.next = k2;
             let after = second.next;
-            self.sides.push(second);
+            self.push(second);
             self.sides[after].prev = k2;
         }
         i2
