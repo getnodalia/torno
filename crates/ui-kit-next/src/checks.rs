@@ -4,6 +4,7 @@
 use egui::{Color32, FontId, Painter, Pos2, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, TextWrapMode, Ui, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
 
+use crate::preferences::page_card::{self, Place};
 use crate::widget::{self, focus_ring, hand};
 use crate::{BackingTooltipExt as _, icons, settings_search, style};
 
@@ -62,10 +63,80 @@ pub fn paint_box(ui: &Ui, square: Rect, response: &Response, checked: bool, mixe
     }
 }
 
+/// The size of a settings card's switch.
+pub(crate) fn switch_size(t: &Tokens) -> egui::Vec2 {
+    vec2(t.space_24 + t.space_10, t.space_16 + t.space_4)
+}
+
+/// A switch filling `track`.
+pub(crate) fn paint_switch(ui: &Ui, track: Rect, response: &Response, on: bool, mixed: bool) {
+    let t = Tokens::get();
+    let painter = ui.painter();
+    let round = style::pill(track.height());
+    let how = ui.ctx().animate_bool_responsive(response.id.with("switch"), on);
+    let (off, live) = (widget::mix(t.dialog_body, t.form_ink, 0.22), t.form_primary_fill);
+    let fill = if response.enabled() { widget::mix(off, live, how) } else { widget::mix(t.dialog_body, t.form_ink, 0.14) };
+    painter.rect_filled(track, round, fill);
+    let inset = t.space_2 + style::LINE;
+    let radius = (track.height() / 2.0 - inset).max(0.0);
+    let ends = (track.left() + inset + radius, track.right() - inset - radius);
+    let at = if mixed { 0.5 } else { how };
+    let knob = if response.enabled() { t.figure_white } else { t.dialog_body };
+    painter.circle_filled(pos2(ends.0 + (ends.1 - ends.0) * at, track.center().y), radius, knob);
+    focus_ring(painter, track.expand(style::RING), round, response, &t);
+}
+
+/// A check box that is a row of a settings card: the words at the left, a switch at the right,
+/// and the whole row to click. In a horizontal row it leaves room for a help icon.
+fn card_check(ui: &mut Ui, label: &str, name: &str, icon: Option<&str>, value: &mut bool, mixed: bool, place: &Place) -> Response {
+    let t = Tokens::get();
+    page_card::rule(ui, place);
+    let sideways = ui.layout().is_horizontal();
+    let track = switch_size(&t);
+    let icon_room = icon.map_or(0.0, |_| t.space_16 + t.space_6);
+    let help_room = if sideways { style::ICON + ui.spacing().item_spacing.x } else { 0.0 };
+    let room = crate::dimension(place.right - place.left - track.x - t.space_16 - icon_room - help_room);
+    let enabled = ui.is_enabled();
+    let ink = if enabled { t.form_ink } else { t.form_dim };
+    let words = widget::wrapped(ui, label, FontId::proportional(t.font_label), ink, room);
+    let height = words.size().y.max(crate::row_height());
+    let width = if sideways { icon_room + words.size().x } else { place.right - place.left };
+    let (slot, spot) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let row = Rect::from_x_y_ranges(place.left..=place.right, slot.y_range());
+    let mut response = hand(ui.interact(row, spot.id.with("row"), Sense::click()));
+    if response.clicked() {
+        *value = mixed || !*value;
+        response.mark_changed();
+    }
+    if ui.is_rect_visible(row) {
+        let mut x = row.left();
+        if let Some(icon) = icon {
+            let at = Rect::from_min_size(pos2(x, row.center().y - t.space_8), vec2(t.space_16, t.space_16));
+            icons::paint_icon(ui.painter(), at, icon, if enabled { 1.0 } else { 0.4 });
+            x += icon_room;
+        }
+        ui.painter().galley(pos2(x, row.center().y - words.size().y / 2.0), words, ink);
+        let at = Rect::from_min_size(pos2(row.right() - track.x, row.center().y - track.y / 2.0), track);
+        paint_switch(ui, at, &response, *value, mixed);
+    }
+    let on = *value;
+    response.widget_info(|| {
+        if mixed { WidgetInfo::labeled(Role::CheckBox, enabled, name) } else { WidgetInfo::selected(Role::CheckBox, enabled, on, name) }
+    });
+    widget::publish_value(ui, &response);
+    widget::remember(ui, label, row);
+    response
+}
+
 fn check(ui: &mut Ui, label: &str, icon: Option<&str>, value: &mut bool, mixed: bool) -> Response {
     let name = widget::name_of(ui, label);
     if widget::left_out(ui, &[label, &name]) {
         return settings_search::hidden_response(ui);
+    }
+    if !label.is_empty()
+        && let Some(place) = page_card::across(ui)
+    {
+        return card_check(ui, label, &name, icon, value, mixed, &place);
     }
     let t = Tokens::get();
     let side = t.space_14;
@@ -124,6 +195,28 @@ pub fn checkbox(ui: &mut Ui, label: &str, value: &mut bool) -> Response {
 
 pub fn checkbox_icon(ui: &mut Ui, label: &str, icon: &str, value: &mut bool) -> Response {
     check(ui, label, Some(icon), value, false)
+}
+
+/// A setting that is on or off, with a help icon after its words.
+pub fn settings_check(ui: &mut Ui, label: &str, value: &mut bool, help: &str) -> Response {
+    ui.horizontal_top(|ui| {
+        let t = Tokens::get();
+        ui.spacing_mut().item_spacing.x = t.space_6;
+        let quiet = help.is_empty() || settings_search::suppress_chrome(ui);
+        let help_room = if quiet { 0.0 } else { style::ICON + t.space_6 };
+        let response = if page_card::across(ui).is_some() {
+            checkbox(ui, label, value)
+        } else {
+            let words = widget::unwrapped(ui, label, FontId::proportional(t.font_label), t.form_ink).size().x.ceil();
+            let width = (words + t.space_14 + t.space_6).min(crate::dimension(widget::available(ui) - help_room));
+            ui.allocate_ui_with_layout(vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| checkbox(ui, label, value)).inner
+        };
+        if !quiet && response.rect.is_positive() {
+            crate::help_icon(ui, help);
+        }
+        response
+    })
+    .inner
 }
 
 /// A box over several values that differ while `mixed`: a click then turns all of them on.

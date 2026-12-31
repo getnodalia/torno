@@ -3250,7 +3250,7 @@
   "prefs.plugin_group_short_file": "已批准文件夹中的文件",
   "prefs.plugin_group_short_plugin": "其他插件",
   "prefs.plugin_limits_invalid": "fuel必须为正整数，内存必须为1至4096 MiB的整数。",
-  "prefs.plugin_limits_note": "按Enter、应用或确定以确认两个值。修改许可上限不会自动增加插件请求的预算或批准其代码。运行前请审查各个软件包。运行预算默认仍为1000万fuel和64 MiB。请选择适合可用RAM的上限；Wasm32线性内存最大为4096 MiB。",
+  "prefs.plugin_limits_note": "按Enter以确认两个值。修改许可上限不会自动增加插件请求的预算或批准其代码。运行前请审查各个软件包。运行预算默认仍为1000万fuel和64 MiB。请选择适合可用RAM的上限；Wasm32线性内存最大为4096 MiB。",
   "prefs.plugin_max_fuel": "插件fuel许可上限",
   "prefs.plugin_max_memory": "插件内存许可上限（MiB）",
   "prefs.plugin_remove": "移除",

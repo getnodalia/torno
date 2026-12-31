@@ -41,6 +41,16 @@ pub struct Options<'a, S> {
     pub labels: Labels<'a>,
     pub sidebar_footer: Option<(f32, fn(&mut Ui, &mut S))>,
     pub above_page: Option<fn(&mut Ui, &mut S)>,
+    /// Closing the window keeps what was changed, and its footer says so. Without it the window
+    /// is answered with OK, Cancel and Apply.
+    pub live: Option<Live<'a>>,
+}
+
+/// The words of a window whose changes apply as they are made.
+#[derive(Clone, Copy)]
+pub struct Live<'a> {
+    pub note: &'a str,
+    pub undo: &'a str,
 }
 
 /// Footer action button pressed by the user.
@@ -50,6 +60,8 @@ pub enum Button {
     Cancel,
     Apply,
     Defaults,
+    /// Everything back to how it was when the window opened, with the window still open.
+    Undo,
 }
 
 /// Host callbacks driving snapshot/apply/restore transactions and lifecycle hooks.
@@ -192,6 +204,14 @@ pub fn press<S: Host>(host: &mut S, pages: &[Page<S>], button: Button) -> Result
             let snap = host.take_snapshot();
             host.window().snapshot = Some(snap);
             Ok(())
+        }
+        Button::Undo => {
+            let Some(before) = host.window().snapshot.take() else {
+                return Ok(());
+            };
+            let undone = host.restore(&before);
+            host.window().snapshot = Some(before);
+            undone
         }
         Button::Defaults => {
             let section = host.window_ref().section;

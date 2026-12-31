@@ -3250,7 +3250,7 @@
   "prefs.plugin_group_short_file": "files in approved folders",
   "prefs.plugin_group_short_plugin": "other plugins",
   "prefs.plugin_limits_invalid": "Enter a positive whole-number fuel ceiling and memory from 1 to 4096 MiB.",
-  "prefs.plugin_limits_note": "Press Enter, Apply or OK to accept both values. These ceilings do not increase a package’s requested budget or approve its code. Review each package before running. Run defaults remain 10,000,000 fuel and 64 MiB. Choose limits that fit available RAM; Wasm32 supports at most 4096 MiB of linear memory.",
+  "prefs.plugin_limits_note": "Press Enter to accept both values. These ceilings do not increase a package’s requested budget or approve its code. Review each package before running. Run defaults remain 10,000,000 fuel and 64 MiB. Choose limits that fit available RAM; Wasm32 supports at most 4096 MiB of linear memory.",
   "prefs.plugin_max_fuel": "Max plugin fuel",
   "prefs.plugin_max_memory": "Max plugin memory (MiB)",
   "prefs.plugin_remove": "Remove",

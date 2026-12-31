@@ -10,7 +10,8 @@ pub(super) fn appearance(app: &mut SolveApp, ui: &mut egui::Ui, t: &Tokens) {
             Some(crate::settings_profiles::tag),
         );
         let count = torno_ui_text::format("prefs.appearance.theme_count", &[("count", &theme_choices(app).len().to_string())]);
-        ui_kit::settings_section_count(ui, "theme", app.tr("ui.theme"), Some(&count), |ui| {
+        ui_kit::settings_section(ui, "theme_quick", app.tr("ui.theme"), |ui| super::theme_picker::quick(app, ui));
+        ui_kit::settings_section_count(ui, "theme", app.tr("prefs.all_themes"), Some(&count), |ui| {
             theme_row(app, ui);
             theme_options_row(app, ui);
         });
@@ -739,21 +740,10 @@ pub(super) fn windows_smooth_window_drag_row(app: &mut SolveApp, ui: &mut egui::
     );
 }
 
-/// Keep native checkbox responses and one real search target; guidance stays on hover.
+/// A setting that is on or off, with its help and its scenario target.
 fn layout_check(ui: &mut egui::Ui, label: &str, help: &str, value: &mut bool, key: &str) {
-    let t = Tokens::get();
-    let width = (ui_kit::ContentWidth::label(ui, label) + t.space_14 + t.space_6 * 2.0 + t.space_16).min(ui.max_rect().width());
-    ui.allocate_ui_with_layout(egui::vec2(width.max(0.0), t.control_height), egui::Layout::top_down(egui::Align::Min), |ui| {
-        ui_kit::settings_form(ui, 0.0, |ui| {
-            ui_kit::row(ui, "", |ui| {
-                ui.spacing_mut().item_spacing.x = t.space_6;
-                let check_width = (ui.available_width() - t.space_16 - t.space_6).max(0.0);
-                let response = ui_kit::settings_control_width(ui, check_width, |ui| ui_kit::checkbox(ui, label, value).backing_on_hover_text(help));
-                crate::scenario::publish_target(&format!("prefs:{key}"), response.rect);
-                ui_kit::help_icon(ui, help);
-            })
-        });
-    });
+    let response = ui_kit::settings_check(ui, label, value, help).backing_on_hover_text(help);
+    crate::scenario::publish_target(&format!("prefs:{key}"), response.rect);
 }
 
 /// A small window specimen using the same themed card as History and Browser.

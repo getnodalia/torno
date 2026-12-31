@@ -1063,7 +1063,13 @@ fn start_body<'a>(app: &'a SolveApp, ctx: &egui::Context) -> start_page::Start<'
         ("home:assembly", "component", app.tr("home.assembly"), app.tr("home.assembly_hint"), FileAction::Begin(Begin::Assembly)),
         ("home:drawing", "ndl:module-drawing", app.tr("home.drawing"), app.tr("home.drawing_hint"), FileAction::Begin(Begin::Drawing)),
         ("home:sheet_metal", "flange", app.tr("ui.tab_sheet_metal"), app.tr("home.sheet_metal_hint"), FileAction::Begin(Begin::SheetMetal)),
-        ("home:manufacture", "ndl:module-manufacture", app.tr("ui.manufacture"), app.tr("home.manufacture_hint"), FileAction::Begin(Begin::Manufacture)),
+        (
+            "home:manufacture",
+            "ndl:module-manufacture",
+            app.tr("ui.manufacture"),
+            app.tr("home.manufacture_hint"),
+            FileAction::Begin(Begin::Manufacture),
+        ),
         ("home:import", "import", app.tr("home.import"), "STEP, IGES, STL", FileAction::Import),
     ];
     if !crate::drawing_workspace::enabled(app) {

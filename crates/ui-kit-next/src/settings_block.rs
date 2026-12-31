@@ -9,12 +9,15 @@ use egui::{Align, FontId, Layout, Rect, Response, Ui, UiBuilder, UiKind, UiStack
 use torno_theme::Tokens;
 use torno_ui_registry::publish_rect;
 
-use crate::form::{RowExtras, row_with};
+use crate::form::{RowExtras, at_right, row_with};
+use crate::preferences::page_card;
 use crate::widget::{ROW_TAG, RowKind, RowTag};
 use crate::{dimension, row_height, settings_search, widget};
 
 const PAGE_STACK_TAG: &str = "torno-kit/settings-page";
 const MAX_LABEL_FRACTION: f32 = 0.45;
+/// The most of a card's row the words under its label run to.
+const CARD_HINT_SHARE: f32 = 0.6;
 const FALLBACK_DRAG_SPEED: f64 = 1.0;
 
 /// Opens a vertical preferences page scope with standard inter-block spacing.
@@ -101,22 +104,36 @@ pub fn settings_block_hint<'a, R>(ui: &mut Ui, label: &str, hint: impl Into<Opti
     }
 
     let tokens = Tokens::get();
+    let place = page_card::across(ui);
+    if let Some(place) = &place {
+        page_card::rule(ui, place);
+    }
     let origin = ui.cursor().min;
     let total_width = widget::available(ui);
     let requested_col = if label_width.is_finite() && label_width > 0.0 { label_width } else { tokens.form_label_width };
-    let left_width = dimension(requested_col.min(total_width * MAX_LABEL_FRACTION));
-    let gap = tokens.space_10;
-    let right_width = dimension(total_width - left_width - gap);
-
-    let left_bottom = paint_block_label_column(ui, origin, left_width, label, hint_text, &tokens);
-
-    let right_origin = pos2(origin.x + left_width + gap, origin.y);
-    let right_bounds = Rect::from_min_size(right_origin, vec2(right_width, dimension(ui.available_height())));
-    let right_info = UiStackInfo::new(UiKind::GenericArea).with_tag_value(ROW_TAG, RowTag { label: Arc::from(label), kind: RowKind::Block });
-    let mut controls_ui = ui
-        .new_child(UiBuilder::new().id_salt(("block", label)).max_rect(right_bounds).layout(Layout::top_down(Align::Min)).ui_stack_info(right_info));
-    let result = add(&mut controls_ui);
-    let right_bottom = controls_ui.min_rect().bottom();
+    let tag = RowTag { label: Arc::from(label), kind: RowKind::Block };
+    let builder = UiBuilder::new().id_salt(("block", label)).layout(Layout::top_down(Align::Min));
+    let (result, left_bottom, right_bottom) = if place.is_some() {
+        // In a card the controls end at the right, and the label takes what they leave.
+        let gap = tokens.space_16;
+        let words = widget::unwrapped(ui, torno_ui_text::tr_label(label), FontId::proportional(tokens.font_label), tokens.dialog_label).size().x;
+        let least = requested_col.max(words.ceil()).min(total_width * MAX_LABEL_FRACTION);
+        let row = Rect::from_min_size(origin, vec2(total_width, row_height()));
+        let (result, at) = at_right(ui, builder, tag, row, dimension(total_width - least - gap), add);
+        let left = dimension(at.left() - origin.x - gap).min(total_width * CARD_HINT_SHARE).max(least);
+        let left_bottom = paint_block_label_column(ui, origin, left, label, hint_text, &tokens);
+        (result, left_bottom, at.bottom())
+    } else {
+        let left_width = dimension(requested_col.min(total_width * MAX_LABEL_FRACTION));
+        let gap = tokens.space_10;
+        let left_bottom = paint_block_label_column(ui, origin, left_width, label, hint_text, &tokens);
+        let right_origin = pos2(origin.x + left_width + gap, origin.y);
+        let right_bounds = Rect::from_min_size(right_origin, vec2(dimension(total_width - left_width - gap), dimension(ui.available_height())));
+        let right_info = UiStackInfo::new(UiKind::GenericArea).with_tag_value(ROW_TAG, tag);
+        let mut controls_ui = ui.new_child(builder.max_rect(right_bounds).ui_stack_info(right_info));
+        let result = add(&mut controls_ui);
+        (result, left_bottom, controls_ui.min_rect().bottom())
+    };
 
     let min_bottom = origin.y + row_height();
     let combined_bottom = left_bottom.max(right_bottom).max(min_bottom);
@@ -142,11 +159,12 @@ fn paint_block_label_column(ui: &mut Ui, origin: egui::Pos2, width: f32, label: 
     let bounds = Rect::from_min_size(origin, vec2(width, dimension(ui.available_height())));
     let mut col_ui = ui.new_child(UiBuilder::new().id_salt(("block-label", label)).max_rect(bounds).layout(Layout::top_down(Align::Min)));
     let translated_label = torno_ui_text::tr_label(label);
-    let label_galley = widget::wrapped(&col_ui, translated_label, FontId::proportional(tokens.font_label), tokens.dialog_label, width);
+    let ink = if page_card::inside(ui) { tokens.form_ink } else { tokens.dialog_label };
+    let label_galley = widget::wrapped(&col_ui, translated_label, FontId::proportional(tokens.font_label), ink, width);
     let label_height = label_galley.size().y.max(row_height());
     let (label_rect, _) = col_ui.allocate_exact_size(vec2(width, label_height), egui::Sense::hover());
     if col_ui.is_rect_visible(label_rect) {
-        widget::paint_left(col_ui.painter(), label_rect, label_galley, tokens.dialog_label);
+        widget::paint_left(col_ui.painter(), label_rect, label_galley, ink);
     }
 
     if let Some(hint_str) = hint {

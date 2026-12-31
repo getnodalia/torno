@@ -126,8 +126,7 @@ pub(super) fn searching(ui: &mut Ui, id: Id, value: &mut String, hint: &str, wid
         .font(FontId::proportional(t.font_small))
         .align(egui::Align2::LEFT_CENTER)
         .clip_text(true)
-        .frame(Frame::NONE)
-        .margin(egui::Margin { left: left_pad, right: right_pad, top: 0, bottom: 0 })
+        .frame(Frame::NONE.inner_margin(egui::Margin { left: left_pad, right: right_pad, top: 0, bottom: 0 }))
         .desired_width((width - f32::from(left_pad) - f32::from(right_pad)).max(0.0))
         .min_size(vec2(width, height));
     if let Some(limit) = limit {

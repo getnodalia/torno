@@ -7,6 +7,7 @@ use egui::{AsIdSalt, Id, Rect, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_rect, publish_target};
 
+use crate::preferences::page_card;
 use crate::widget::{self, held};
 use crate::{Text, disclosure, row_height, settings_block, settings_search, style, text, type_face};
 
@@ -88,15 +89,18 @@ fn heading(ui: &mut Ui, key: Id, title: &str, badge: Option<&str>, open: bool, h
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, shown));
     ui.ctx().accesskit_node_builder(response.id, |node| node.set_expanded(open));
     let mut badge_rect = None;
+    let on_page = height == Height::Usual && settings_block::settings_page_active(ui);
     if ui.is_rect_visible(rect) {
         let radius = style::control_radius(&t);
         if response.hovered() || response.has_focus() || held(ui, &response) {
             ui.painter().rect_filled(rect, radius, style::surface(&t));
         }
         widget::focus_ring(ui.painter(), rect, radius, &response, &t);
-        let chevron = pos2(rect.left() + t.form_section_icon_size / 2.0, rect.center().y);
-        disclosure(ui.painter(), chevron, open, t.form_dim);
-        let start = rect.left() + t.form_section_icon_size + style::ICON_GAP;
+        // On a settings page the title stands over its card, so the chevron goes to the far end.
+        let half = t.form_section_icon_size / 2.0;
+        let chevron = if on_page { rect.right() - half - t.space_4 } else { rect.left() + half };
+        disclosure(ui.painter(), pos2(chevron, rect.center().y), open, t.form_dim);
+        let start = if on_page { rect.left() + t.space_2 } else { rect.left() + t.form_section_icon_size + style::ICON_GAP };
         let font = type_face::semibold(if height == Height::Dense { t.font_body } else { t.font_label });
         let badge_galley = badge.map(|text| widget::line(ui, text, type_face::medium(t.font_badge), t.form_dim, rect.width() / 2.0));
         let badge_width = badge_galley.as_ref().map_or(0.0, |g| g.size().x + 2.0 * t.space_4);
@@ -165,7 +169,8 @@ fn group<R>(ui: &mut Ui, id: impl AsIdSalt, group: &Group<'_>, add: impl FnOnce(
             if group.reason.is_some() {
                 ui.disable();
             }
-            add(ui)
+            let on_page = group.height == Height::Usual && !querying && settings_block::settings_page_active(ui) && !page_card::inside(ui);
+            if on_page { page_card::card(ui, add) } else { add(ui) }
         })
         .inner;
     if whole {

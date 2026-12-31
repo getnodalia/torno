@@ -680,7 +680,7 @@ pub fn page(app: &mut SolveApp, ui: &mut egui::Ui) {
                 } else {
                     ui_kit::icon_label_width(ui, app.tr("prefs.shortcuts_import"), Some("import_tray"), false) + t.space_8
                 }
-                + t.space_8 * 2.0;
+                + t.space_8 * 3.0;
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = t.space_8;
                 let width = (ui.available_width() - actions_width).max(t.form_label_width).min(ui.available_width());
@@ -729,8 +729,10 @@ pub fn page(app: &mut SolveApp, ui: &mut egui::Ui) {
             if app.keymap.read_only {
                 ui_kit::text(ui, app.tr_label("Read-only list: shortcuts can't be changed here."), ui_kit::Text::Note("shortcut_read_only"));
             }
-            ui_kit::checkbox(ui, app.tr("ui.sketch_keys_only"), &mut app.preferences.sketch_keys_only)
-                .backing_on_hover_text(app.tr("ui.sketch_keys_only_tip"));
+            ui_kit::settings_row_box(ui, |ui| {
+                ui_kit::checkbox(ui, app.tr("ui.sketch_keys_only"), &mut app.preferences.sketch_keys_only)
+                    .backing_on_hover_text(app.tr("ui.sketch_keys_only_tip"));
+            });
             if let Some(chosen) = outcome(app, ui) {
                 action = Some((String::new(), chosen));
             }

@@ -10,7 +10,7 @@ use torno_ui_registry::{publish_rect, publish_target};
 use crate::preferences::{PAGE_SCROLL_GUTTER, settings_scroll};
 use crate::{Icon, dimension, header_height, settings_search};
 
-const SIDEBAR: f32 = 220.0;
+const SIDEBAR: f32 = 212.0;
 const NARROW_SIDEBAR: f32 = 150.0;
 const NARROW_WINDOW: f32 = 698.0;
 pub(super) const PAGE_ROWS: f32 = 30.0;
@@ -43,6 +43,7 @@ fn ndl_icon(icon: Icon<'_>) -> &'static str {
 pub struct WindowPage<'a, S> {
     pub icon: Icon<'a>,
     pub label: &'a str,
+    /// The group of pages it is in, which the paths of search results name.
     pub group: Option<&'a str>,
     pub handle: &'a str,
     pub scroll: bool,
@@ -67,6 +68,7 @@ pub fn page_list<S>(ui: &mut Ui, selected: &mut usize, pages: &[WindowPage<'_, S
     let sidebar_w = (if area.width() < NARROW_WINDOW { NARROW_SIDEBAR } else { SIDEBAR }).min(area.width());
     let (sidebar, page_rect) = area.split_left_right_at_x((area.left() + sidebar_w).min(area.right()));
     publish_rect("dialog:pages", sidebar);
+    t.secondary_vline(ui.painter(), sidebar.right() - 0.5, sidebar.y_range(), t.border);
 
     *selected = (*selected).min(pages.len().saturating_sub(1));
 
@@ -90,10 +92,8 @@ pub fn page_list<S>(ui: &mut Ui, selected: &mut usize, pages: &[WindowPage<'_, S
         let moved = last != Some(*selected);
         ui.data_mut(|d| d.insert_temp(shown_key, *selected));
 
-        let sections: Vec<Section<'_>> = pages
-            .iter()
-            .map(|p| Section { icon: ndl_icon(p.icon), label: torno_ui_text::tr(p.label), group: p.group.map(torno_ui_text::tr) })
-            .collect();
+        let sections: Vec<Section<'_>> =
+            pages.iter().map(|p| Section { icon: ndl_icon(p.icon), label: torno_ui_text::tr(p.label), group: None }).collect();
         let look = Look::new(torno_theme::ndl::palette(torno_theme::is_dark()));
 
         ScrollArea::vertical().id_salt("window_pages").max_height(rows_rect.height()).show(&mut nav_ui, |ui| {

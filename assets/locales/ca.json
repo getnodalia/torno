@@ -3060,7 +3060,7 @@
   "prefs.plugin_group_file": "Llegir o escriure fitxers dins de les carpetes aprovades.",
   "prefs.plugin_group_plugin": "Inspeccionar, instal·lar, eliminar o executar altres complements.",
   "prefs.plugin_limits_invalid": "Introduïu un límit de fuel enter positiu i una memòria d'1 a 4096 MiB.",
-  "prefs.plugin_limits_note": "Premeu Intro, Aplica o D'acord per acceptar tots dos valors. Aquests límits no augmenten el pressupost sol·licitat per un paquet ni aproven el seu codi. Reviseu cada paquet abans d'executar-lo. Els valors predeterminats d'execució continuen sent 10.000.000 de fuel i 64 MiB. Trieu límits que càpiguen a la RAM disponible; Wasm32 admet com a màxim 4096 MiB de memòria lineal.",
+  "prefs.plugin_limits_note": "Premeu Intro per acceptar tots dos valors. Aquests límits no augmenten el pressupost sol·licitat per un paquet ni aproven el seu codi. Reviseu cada paquet abans d'executar-lo. Els valors predeterminats d'execució continuen sent 10.000.000 de fuel i 64 MiB. Trieu límits que càpiguen a la RAM disponible; Wasm32 admet com a màxim 4096 MiB de memòria lineal.",
   "prefs.plugin_max_fuel": "Màxim de fuel del complement",
   "prefs.plugin_max_memory": "Memòria màxima del complement (MiB)",
   "prefs.plugin_remove": "Eliminar",

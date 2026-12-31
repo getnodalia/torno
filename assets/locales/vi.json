@@ -3216,7 +3216,7 @@
   "prefs.plugin_group_short_file": "tệp trong các thư mục đã cho phép",
   "prefs.plugin_group_short_plugin": "các plugin khác",
   "prefs.plugin_limits_invalid": "Nhập giới hạn fuel là số nguyên dương và bộ nhớ là số nguyên từ 1 đến 4096 MiB.",
-  "prefs.plugin_limits_note": "Nhấn Enter, Áp dụng hoặc OK để xác nhận cả hai giá trị. Các giới hạn này không tự tăng ngân sách mà gói yêu cầu hoặc phê duyệt mã của gói. Hãy xem xét từng gói trước khi chạy. Giá trị mặc định khi chạy vẫn là 10.000.000 fuel và 64 MiB. Chọn giới hạn phù hợp với RAM hiện có; bộ nhớ tuyến tính Wasm32 tối đa là 4096 MiB.",
+  "prefs.plugin_limits_note": "Nhấn Enter để xác nhận cả hai giá trị. Các giới hạn này không tự tăng ngân sách mà gói yêu cầu hoặc phê duyệt mã của gói. Hãy xem xét từng gói trước khi chạy. Giá trị mặc định khi chạy vẫn là 10.000.000 fuel và 64 MiB. Chọn giới hạn phù hợp với RAM hiện có; bộ nhớ tuyến tính Wasm32 tối đa là 4096 MiB.",
   "prefs.plugin_max_fuel": "Giới hạn fuel tối đa cho plugin",
   "prefs.plugin_max_memory": "Giới hạn bộ nhớ tối đa cho plugin (MiB)",
   "prefs.plugin_remove": "Gỡ",

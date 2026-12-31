@@ -26,7 +26,13 @@
     "home.manufacture_hint": "Machining",
     "home.engineering": "Engineering",
     "home.suite_files": "From the Engineering suite",
-    "home.home": "Home"
+    "home.home": "Home",
+    "prefs.all_themes": "All themes",
+    "prefs.live_note": "Changes apply right away",
+    "prefs.live_undo": "Undo changes",
+    "prefs.answer_buttons": "OK, Cancel and Apply in Preferences",
+    "prefs.answer_buttons_help": "Preferences closes with OK, Cancel and Apply instead of keeping each change as you make it.",
+    "prefs.general.files": "Files"
   },
   "es": {
     "prefs.browser_search_bar": "Búsqueda del Navegador siempre visible",
@@ -55,7 +61,13 @@
     "home.manufacture_hint": "Mecanizado",
     "home.engineering": "Ingeniería",
     "home.suite_files": "De la suite de Ingeniería",
-    "home.home": "Inicio"
+    "home.home": "Inicio",
+    "prefs.all_themes": "Todos los temas",
+    "prefs.live_note": "Los cambios se aplican al momento",
+    "prefs.live_undo": "Deshacer cambios",
+    "prefs.answer_buttons": "Aceptar, Cancelar y Aplicar en Preferencias",
+    "prefs.answer_buttons_help": "Preferencias se cierra con Aceptar, Cancelar y Aplicar en vez de guardar cada cambio al hacerlo.",
+    "prefs.general.files": "Archivos"
   },
   "de": {
     "prefs.browser_search_bar": "Browser-Suche immer anzeigen",
@@ -84,7 +96,13 @@
     "home.manufacture_hint": "Zerspanung",
     "home.engineering": "Engineering",
     "home.suite_files": "Aus der Engineering-Suite",
-    "home.home": "Start"
+    "home.home": "Start",
+    "prefs.all_themes": "Alle Designs",
+    "prefs.live_note": "Änderungen gelten sofort",
+    "prefs.live_undo": "Änderungen rückgängig machen",
+    "prefs.answer_buttons": "OK, Abbrechen und Übernehmen in den Einstellungen",
+    "prefs.answer_buttons_help": "Die Einstellungen werden mit OK, Abbrechen und Übernehmen geschlossen, statt jede Änderung sofort zu behalten.",
+    "prefs.general.files": "Dateien"
   },
   "ja": {
     "prefs.browser_search_bar": "ブラウザーの検索を常に表示",
@@ -113,7 +131,13 @@
     "home.manufacture_hint": "機械加工",
     "home.engineering": "エンジニアリング",
     "home.suite_files": "エンジニアリングスイートのファイル",
-    "home.home": "ホーム"
+    "home.home": "ホーム",
+    "prefs.all_themes": "すべてのテーマ",
+    "prefs.live_note": "変更はすぐに適用されます",
+    "prefs.live_undo": "変更を元に戻す",
+    "prefs.answer_buttons": "環境設定に OK、キャンセル、適用を表示",
+    "prefs.answer_buttons_help": "変更をその場で保存せず、OK、キャンセル、適用で環境設定を閉じます。",
+    "prefs.general.files": "ファイル"
   },
   "zh": {
     "prefs.browser_search_bar": "始终显示浏览器搜索",
@@ -142,7 +166,13 @@
     "home.manufacture_hint": "机加工",
     "home.engineering": "工程",
     "home.suite_files": "来自工程套件",
-    "home.home": "主页"
+    "home.home": "主页",
+    "prefs.all_themes": "所有主题",
+    "prefs.live_note": "更改立即生效",
+    "prefs.live_undo": "撤消更改",
+    "prefs.answer_buttons": "首选项中显示“确定”“取消”和“应用”",
+    "prefs.answer_buttons_help": "首选项通过“确定”“取消”和“应用”关闭，而不是在更改时立即保留。",
+    "prefs.general.files": "文件"
   },
   "ko": {
     "prefs.browser_search_bar": "브라우저 검색 항상 표시",
@@ -171,7 +201,13 @@
     "home.manufacture_hint": "가공",
     "home.engineering": "엔지니어링",
     "home.suite_files": "엔지니어링 제품군의 파일",
-    "home.home": "홈"
+    "home.home": "홈",
+    "prefs.all_themes": "모든 테마",
+    "prefs.live_note": "변경 사항이 바로 적용됩니다",
+    "prefs.live_undo": "변경 취소",
+    "prefs.answer_buttons": "환경설정에 확인, 취소, 적용 표시",
+    "prefs.answer_buttons_help": "변경할 때마다 바로 저장하지 않고 확인, 취소, 적용으로 환경설정을 닫습니다.",
+    "prefs.general.files": "파일"
   },
   "vi": {
     "prefs.browser_search_bar": "Luôn hiện ô tìm kiếm của trình duyệt",
@@ -200,7 +236,13 @@
     "home.manufacture_hint": "Gia công",
     "home.engineering": "Kỹ thuật",
     "home.suite_files": "Từ bộ ứng dụng Kỹ thuật",
-    "home.home": "Trang chủ"
+    "home.home": "Trang chủ",
+    "prefs.all_themes": "Tất cả chủ đề",
+    "prefs.live_note": "Thay đổi được áp dụng ngay",
+    "prefs.live_undo": "Hoàn tác thay đổi",
+    "prefs.answer_buttons": "OK, Hủy và Áp dụng trong Tùy chọn",
+    "prefs.answer_buttons_help": "Tùy chọn đóng bằng OK, Hủy và Áp dụng thay vì giữ từng thay đổi ngay khi thực hiện.",
+    "prefs.general.files": "Tệp"
   },
   "ar": {
     "prefs.browser_search_bar": "إظهار بحث المستعرض دائمًا",
@@ -229,7 +271,13 @@
     "home.manufacture_hint": "التشغيل الآلي",
     "home.engineering": "الهندسة",
     "home.suite_files": "من حزمة الهندسة",
-    "home.home": "الرئيسية"
+    "home.home": "الرئيسية",
+    "prefs.all_themes": "كل السمات",
+    "prefs.live_note": "تُطبَّق التغييرات فورًا",
+    "prefs.live_undo": "التراجع عن التغييرات",
+    "prefs.answer_buttons": "موافق وإلغاء وتطبيق في التفضيلات",
+    "prefs.answer_buttons_help": "تُغلق التفضيلات بأزرار موافق وإلغاء وتطبيق بدلًا من حفظ كل تغيير فور إجرائه.",
+    "prefs.general.files": "الملفات"
   },
   "he": {
     "prefs.browser_search_bar": "חיפוש הדפדפן מוצג תמיד",
@@ -258,7 +306,13 @@
     "home.manufacture_hint": "עיבוד שבבי",
     "home.engineering": "הנדסה",
     "home.suite_files": "מחבילת ההנדסה",
-    "home.home": "בית"
+    "home.home": "בית",
+    "prefs.all_themes": "כל ערכות הנושא",
+    "prefs.live_note": "השינויים חלים מיד",
+    "prefs.live_undo": "ביטול השינויים",
+    "prefs.answer_buttons": "אישור, ביטול והחלה בהעדפות",
+    "prefs.answer_buttons_help": "ההעדפות נסגרות באישור, ביטול והחלה במקום לשמור כל שינוי ברגע שנעשה.",
+    "prefs.general.files": "קבצים"
   },
   "fr": {
     "home.good_morning": "Bonjour",
@@ -275,7 +329,13 @@
     "home.manufacture_hint": "Usinage",
     "home.engineering": "Ingénierie",
     "home.suite_files": "De la suite Ingénierie",
-    "home.home": "Accueil"
+    "home.home": "Accueil",
+    "prefs.all_themes": "Tous les thèmes",
+    "prefs.live_note": "Les modifications s’appliquent aussitôt",
+    "prefs.live_undo": "Annuler les modifications",
+    "prefs.answer_buttons": "OK, Annuler et Appliquer dans les préférences",
+    "prefs.answer_buttons_help": "Les préférences se ferment avec OK, Annuler et Appliquer au lieu de garder chaque modification dès qu’elle est faite.",
+    "prefs.general.files": "Fichiers"
   },
   "it": {
     "home.good_morning": "Buongiorno",
@@ -292,7 +352,13 @@
     "home.manufacture_hint": "Lavorazione",
     "home.engineering": "Ingegneria",
     "home.suite_files": "Dalla suite Ingegneria",
-    "home.home": "Home"
+    "home.home": "Home",
+    "prefs.all_themes": "Tutti i temi",
+    "prefs.live_note": "Le modifiche si applicano subito",
+    "prefs.live_undo": "Annulla modifiche",
+    "prefs.answer_buttons": "OK, Annulla e Applica nelle preferenze",
+    "prefs.answer_buttons_help": "Le preferenze si chiudono con OK, Annulla e Applica invece di conservare ogni modifica appena fatta.",
+    "prefs.general.files": "File"
   },
   "pt-BR": {
     "home.good_morning": "Bom dia",
@@ -309,7 +375,13 @@
     "home.manufacture_hint": "Usinagem",
     "home.engineering": "Engenharia",
     "home.suite_files": "Do pacote Engenharia",
-    "home.home": "Início"
+    "home.home": "Início",
+    "prefs.all_themes": "Todos os temas",
+    "prefs.live_note": "As alterações valem na hora",
+    "prefs.live_undo": "Desfazer alterações",
+    "prefs.answer_buttons": "OK, Cancelar e Aplicar nas preferências",
+    "prefs.answer_buttons_help": "As preferências são fechadas com OK, Cancelar e Aplicar em vez de manter cada alteração assim que é feita.",
+    "prefs.general.files": "Arquivos"
   },
   "ca": {
     "home.good_morning": "Bon dia",
@@ -326,7 +398,13 @@
     "home.manufacture_hint": "Mecanitzat",
     "home.engineering": "Enginyeria",
     "home.suite_files": "De la suite d’Enginyeria",
-    "home.home": "Inici"
+    "home.home": "Inici",
+    "prefs.all_themes": "Tots els temes",
+    "prefs.live_note": "Els canvis s’apliquen a l’instant",
+    "prefs.live_undo": "Desfés els canvis",
+    "prefs.answer_buttons": "D’acord, Cancel·la i Aplica a les preferències",
+    "prefs.answer_buttons_help": "Les preferències es tanquen amb D’acord, Cancel·la i Aplica en lloc de desar cada canvi quan es fa.",
+    "prefs.general.files": "Fitxers"
   },
   "gl": {
     "home.good_morning": "Bos días",
@@ -343,7 +421,13 @@
     "home.manufacture_hint": "Mecanizado",
     "home.engineering": "Enxeñaría",
     "home.suite_files": "Da suite de Enxeñaría",
-    "home.home": "Inicio"
+    "home.home": "Inicio",
+    "prefs.all_themes": "Todos os temas",
+    "prefs.live_note": "Os cambios aplícanse ao momento",
+    "prefs.live_undo": "Desfacer os cambios",
+    "prefs.answer_buttons": "Aceptar, Cancelar e Aplicar nas preferencias",
+    "prefs.answer_buttons_help": "As preferencias péchanse con Aceptar, Cancelar e Aplicar en vez de gardar cada cambio ao facelo.",
+    "prefs.general.files": "Ficheiros"
   },
   "nl": {
     "home.good_morning": "Goedemorgen",
@@ -360,7 +444,13 @@
     "home.manufacture_hint": "Verspaning",
     "home.engineering": "Engineering",
     "home.suite_files": "Uit de Engineering-suite",
-    "home.home": "Start"
+    "home.home": "Start",
+    "prefs.all_themes": "Alle thema’s",
+    "prefs.live_note": "Wijzigingen gelden meteen",
+    "prefs.live_undo": "Wijzigingen ongedaan maken",
+    "prefs.answer_buttons": "OK, Annuleren en Toepassen in Voorkeuren",
+    "prefs.answer_buttons_help": "Voorkeuren sluit met OK, Annuleren en Toepassen in plaats van elke wijziging meteen te bewaren.",
+    "prefs.general.files": "Bestanden"
   },
   "da": {
     "home.good_morning": "Godmorgen",
@@ -377,7 +467,13 @@
     "home.manufacture_hint": "Bearbejdning",
     "home.engineering": "Ingeniørarbejde",
     "home.suite_files": "Fra Engineering-pakken",
-    "home.home": "Hjem"
+    "home.home": "Hjem",
+    "prefs.all_themes": "Alle temaer",
+    "prefs.live_note": "Ændringer gælder med det samme",
+    "prefs.live_undo": "Fortryd ændringer",
+    "prefs.answer_buttons": "OK, Annuller og Anvend i Indstillinger",
+    "prefs.answer_buttons_help": "Indstillinger lukkes med OK, Annuller og Anvend i stedet for at beholde hver ændring med det samme.",
+    "prefs.general.files": "Filer"
   },
   "nb": {
     "home.good_morning": "God morgen",
@@ -394,7 +490,13 @@
     "home.manufacture_hint": "Maskinering",
     "home.engineering": "Ingeniørarbeid",
     "home.suite_files": "Fra Engineering-pakken",
-    "home.home": "Hjem"
+    "home.home": "Hjem",
+    "prefs.all_themes": "Alle temaer",
+    "prefs.live_note": "Endringer gjelder med en gang",
+    "prefs.live_undo": "Angre endringer",
+    "prefs.answer_buttons": "OK, Avbryt og Bruk i Innstillinger",
+    "prefs.answer_buttons_help": "Innstillinger lukkes med OK, Avbryt og Bruk i stedet for å beholde hver endring med en gang.",
+    "prefs.general.files": "Filer"
   },
   "sv": {
     "home.good_morning": "God morgon",
@@ -411,7 +513,13 @@
     "home.manufacture_hint": "Bearbetning",
     "home.engineering": "Konstruktion",
     "home.suite_files": "Från Engineering-sviten",
-    "home.home": "Hem"
+    "home.home": "Hem",
+    "prefs.all_themes": "Alla teman",
+    "prefs.live_note": "Ändringar gäller direkt",
+    "prefs.live_undo": "Ångra ändringar",
+    "prefs.answer_buttons": "OK, Avbryt och Verkställ i Inställningar",
+    "prefs.answer_buttons_help": "Inställningar stängs med OK, Avbryt och Verkställ i stället för att behålla varje ändring direkt.",
+    "prefs.general.files": "Filer"
   },
   "fi": {
     "home.good_morning": "Hyvää huomenta",
@@ -428,7 +536,13 @@
     "home.manufacture_hint": "Koneistus",
     "home.engineering": "Suunnittelu",
     "home.suite_files": "Engineering-paketista",
-    "home.home": "Aloitus"
+    "home.home": "Aloitus",
+    "prefs.all_themes": "Kaikki teemat",
+    "prefs.live_note": "Muutokset tulevat voimaan heti",
+    "prefs.live_undo": "Kumoa muutokset",
+    "prefs.answer_buttons": "OK, Peruuta ja Käytä asetuksissa",
+    "prefs.answer_buttons_help": "Asetukset suljetaan painikkeilla OK, Peruuta ja Käytä sen sijaan, että jokainen muutos säilyisi heti.",
+    "prefs.general.files": "Tiedostot"
   },
   "pl": {
     "home.good_morning": "Dzień dobry",
@@ -445,7 +559,13 @@
     "home.manufacture_hint": "Obróbka",
     "home.engineering": "Inżynieria",
     "home.suite_files": "Z pakietu Inżynieria",
-    "home.home": "Strona główna"
+    "home.home": "Strona główna",
+    "prefs.all_themes": "Wszystkie motywy",
+    "prefs.live_note": "Zmiany działają od razu",
+    "prefs.live_undo": "Cofnij zmiany",
+    "prefs.answer_buttons": "OK, Anuluj i Zastosuj w preferencjach",
+    "prefs.answer_buttons_help": "Preferencje zamyka się przyciskami OK, Anuluj i Zastosuj, zamiast zachowywać każdą zmianę od razu.",
+    "prefs.general.files": "Pliki"
   },
   "cs": {
     "home.good_morning": "Dobré ráno",
@@ -462,7 +582,13 @@
     "home.manufacture_hint": "Obrábění",
     "home.engineering": "Inženýrství",
     "home.suite_files": "Ze sady Inženýrství",
-    "home.home": "Domů"
+    "home.home": "Domů",
+    "prefs.all_themes": "Všechny motivy",
+    "prefs.live_note": "Změny platí ihned",
+    "prefs.live_undo": "Vrátit změny",
+    "prefs.answer_buttons": "OK, Zrušit a Použít v předvolbách",
+    "prefs.answer_buttons_help": "Předvolby se zavírají tlačítky OK, Zrušit a Použít, místo aby se každá změna uložila ihned.",
+    "prefs.general.files": "Soubory"
   },
   "hu": {
     "home.good_morning": "Jó reggelt",
@@ -479,7 +605,13 @@
     "home.manufacture_hint": "Megmunkálás",
     "home.engineering": "Mérnöki alkalmazások",
     "home.suite_files": "A mérnöki csomagból",
-    "home.home": "Kezdőlap"
+    "home.home": "Kezdőlap",
+    "prefs.all_themes": "Minden téma",
+    "prefs.live_note": "A módosítások azonnal érvényesek",
+    "prefs.live_undo": "Módosítások visszavonása",
+    "prefs.answer_buttons": "OK, Mégse és Alkalmaz a beállításokban",
+    "prefs.answer_buttons_help": "A beállítások az OK, a Mégse és az Alkalmaz gombbal zárhatók be, és nem őrzik meg azonnal az egyes módosításokat.",
+    "prefs.general.files": "Fájlok"
   },
   "ro": {
     "home.good_morning": "Bună dimineața",
@@ -496,7 +628,13 @@
     "home.manufacture_hint": "Prelucrare",
     "home.engineering": "Inginerie",
     "home.suite_files": "Din suita Inginerie",
-    "home.home": "Acasă"
+    "home.home": "Acasă",
+    "prefs.all_themes": "Toate temele",
+    "prefs.live_note": "Modificările se aplică imediat",
+    "prefs.live_undo": "Anulează modificările",
+    "prefs.answer_buttons": "OK, Anulare și Aplicare în preferințe",
+    "prefs.answer_buttons_help": "Preferințele se închid cu OK, Anulare și Aplicare în loc să păstreze fiecare modificare imediat.",
+    "prefs.general.files": "Fișiere"
   },
   "hr": {
     "home.good_morning": "Dobro jutro",
@@ -513,7 +651,13 @@
     "home.manufacture_hint": "Strojna obrada",
     "home.engineering": "Inženjerstvo",
     "home.suite_files": "Iz paketa Inženjerstvo",
-    "home.home": "Početna"
+    "home.home": "Početna",
+    "prefs.all_themes": "Sve teme",
+    "prefs.live_note": "Promjene vrijede odmah",
+    "prefs.live_undo": "Poništi promjene",
+    "prefs.answer_buttons": "U redu, Odustani i Primijeni u postavkama",
+    "prefs.answer_buttons_help": "Postavke se zatvaraju gumbima U redu, Odustani i Primijeni umjesto da se svaka promjena odmah zadrži.",
+    "prefs.general.files": "Datoteke"
   },
   "bs": {
     "home.good_morning": "Dobro jutro",
@@ -530,7 +674,13 @@
     "home.manufacture_hint": "Mašinska obrada",
     "home.engineering": "Inženjerstvo",
     "home.suite_files": "Iz paketa Inženjerstvo",
-    "home.home": "Početna"
+    "home.home": "Početna",
+    "prefs.all_themes": "Sve teme",
+    "prefs.live_note": "Promjene važe odmah",
+    "prefs.live_undo": "Poništi promjene",
+    "prefs.answer_buttons": "U redu, Otkaži i Primijeni u postavkama",
+    "prefs.answer_buttons_help": "Postavke se zatvaraju dugmadima U redu, Otkaži i Primijeni umjesto da se svaka promjena odmah zadrži.",
+    "prefs.general.files": "Datoteke"
   },
   "sr": {
     "home.good_morning": "Добро јутро",
@@ -547,7 +697,13 @@
     "home.manufacture_hint": "Машинска обрада",
     "home.engineering": "Инжењерство",
     "home.suite_files": "Из пакета Инжењерство",
-    "home.home": "Почетна"
+    "home.home": "Почетна",
+    "prefs.all_themes": "Све теме",
+    "prefs.live_note": "Промене важе одмах",
+    "prefs.live_undo": "Поништи промене",
+    "prefs.answer_buttons": "У реду, Откажи и Примени у подешавањима",
+    "prefs.answer_buttons_help": "Подешавања се затварају дугмадима У реду, Откажи и Примени уместо да се свака промена одмах задржи.",
+    "prefs.general.files": "Датотеке"
   },
   "bg": {
     "home.good_morning": "Добро утро",
@@ -564,7 +720,13 @@
     "home.manufacture_hint": "Машинна обработка",
     "home.engineering": "Инженерство",
     "home.suite_files": "От пакета Инженерство",
-    "home.home": "Начало"
+    "home.home": "Начало",
+    "prefs.all_themes": "Всички теми",
+    "prefs.live_note": "Промените важат веднага",
+    "prefs.live_undo": "Отмяна на промените",
+    "prefs.answer_buttons": "OK, Отказ и Прилагане в предпочитанията",
+    "prefs.answer_buttons_help": "Предпочитанията се затварят с OK, Отказ и Прилагане, вместо всяка промяна да се запазва веднага.",
+    "prefs.general.files": "Файлове"
   },
   "ru": {
     "home.good_morning": "Доброе утро",
@@ -581,7 +743,13 @@
     "home.manufacture_hint": "Механообработка",
     "home.engineering": "Инженерия",
     "home.suite_files": "Из инженерного пакета",
-    "home.home": "Главная"
+    "home.home": "Главная",
+    "prefs.all_themes": "Все темы",
+    "prefs.live_note": "Изменения применяются сразу",
+    "prefs.live_undo": "Отменить изменения",
+    "prefs.answer_buttons": "«ОК», «Отмена» и «Применить» в настройках",
+    "prefs.answer_buttons_help": "Настройки закрываются кнопками «ОК», «Отмена» и «Применить», а не сохраняют каждое изменение сразу.",
+    "prefs.general.files": "Файлы"
   },
   "uk": {
     "home.good_morning": "Доброго ранку",
@@ -598,7 +766,13 @@
     "home.manufacture_hint": "Механічна обробка",
     "home.engineering": "Інженерія",
     "home.suite_files": "З інженерного пакета",
-    "home.home": "Головна"
+    "home.home": "Головна",
+    "prefs.all_themes": "Усі теми",
+    "prefs.live_note": "Зміни діють одразу",
+    "prefs.live_undo": "Скасувати зміни",
+    "prefs.answer_buttons": "«OK», «Скасувати» та «Застосувати» в налаштуваннях",
+    "prefs.answer_buttons_help": "Налаштування закриваються кнопками «OK», «Скасувати» та «Застосувати», а не зберігають кожну зміну одразу.",
+    "prefs.general.files": "Файли"
   },
   "lv": {
     "home.good_morning": "Labrīt",
@@ -615,7 +789,13 @@
     "home.manufacture_hint": "Mehāniskā apstrāde",
     "home.engineering": "Inženierija",
     "home.suite_files": "No inženierijas komplekta",
-    "home.home": "Sākums"
+    "home.home": "Sākums",
+    "prefs.all_themes": "Visi motīvi",
+    "prefs.live_note": "Izmaiņas stājas spēkā uzreiz",
+    "prefs.live_undo": "Atsaukt izmaiņas",
+    "prefs.answer_buttons": "Labi, Atcelt un Lietot preferencēs",
+    "prefs.answer_buttons_help": "Preferences aizver ar Labi, Atcelt un Lietot, nevis uzreiz saglabā katru izmaiņu.",
+    "prefs.general.files": "Faili"
   },
   "tr": {
     "home.good_morning": "Günaydın",
@@ -632,7 +812,13 @@
     "home.manufacture_hint": "Talaşlı imalat",
     "home.engineering": "Mühendislik",
     "home.suite_files": "Mühendislik paketinden",
-    "home.home": "Ana sayfa"
+    "home.home": "Ana sayfa",
+    "prefs.all_themes": "Tüm temalar",
+    "prefs.live_note": "Değişiklikler hemen uygulanır",
+    "prefs.live_undo": "Değişiklikleri geri al",
+    "prefs.answer_buttons": "Tercihlerde Tamam, İptal ve Uygula",
+    "prefs.answer_buttons_help": "Tercihler, her değişikliği anında saklamak yerine Tamam, İptal ve Uygula ile kapanır.",
+    "prefs.general.files": "Dosyalar"
   },
   "id": {
     "home.good_morning": "Selamat pagi",
@@ -649,7 +835,13 @@
     "home.manufacture_hint": "Pemesinan",
     "home.engineering": "Teknik",
     "home.suite_files": "Dari paket Teknik",
-    "home.home": "Beranda"
+    "home.home": "Beranda",
+    "prefs.all_themes": "Semua tema",
+    "prefs.live_note": "Perubahan langsung berlaku",
+    "prefs.live_undo": "Urungkan perubahan",
+    "prefs.answer_buttons": "OK, Batal, dan Terapkan di Preferensi",
+    "prefs.answer_buttons_help": "Preferensi ditutup dengan OK, Batal, dan Terapkan, bukan langsung menyimpan setiap perubahan.",
+    "prefs.general.files": "File"
   },
   "ms": {
     "home.good_morning": "Selamat pagi",
@@ -666,7 +858,13 @@
     "home.manufacture_hint": "Pemesinan",
     "home.engineering": "Kejuruteraan",
     "home.suite_files": "Daripada pakej Kejuruteraan",
-    "home.home": "Utama"
+    "home.home": "Utama",
+    "prefs.all_themes": "Semua tema",
+    "prefs.live_note": "Perubahan berkuat kuasa serta-merta",
+    "prefs.live_undo": "Buat asal perubahan",
+    "prefs.answer_buttons": "OK, Batal dan Guna dalam Keutamaan",
+    "prefs.answer_buttons_help": "Keutamaan ditutup dengan OK, Batal dan Guna, bukannya menyimpan setiap perubahan serta-merta.",
+    "prefs.general.files": "Fail"
   },
   "zh-TW": {
     "home.good_morning": "早安",
@@ -683,7 +881,13 @@
     "home.manufacture_hint": "機械加工",
     "home.engineering": "工程",
     "home.suite_files": "來自工程套件",
-    "home.home": "首頁"
+    "home.home": "首頁",
+    "prefs.all_themes": "所有主題",
+    "prefs.live_note": "變更立即生效",
+    "prefs.live_undo": "復原變更",
+    "prefs.answer_buttons": "偏好設定中顯示「確定」「取消」和「套用」",
+    "prefs.answer_buttons_help": "偏好設定以「確定」「取消」和「套用」關閉，而不是在變更時立即保留。",
+    "prefs.general.files": "檔案"
   },
   "ka": {
     "home.good_morning": "დილა მშვიდობისა",
@@ -700,6 +904,12 @@
     "home.manufacture_hint": "მექანიკური დამუშავება",
     "home.engineering": "ინჟინერია",
     "home.suite_files": "ინჟინერიის პაკეტიდან",
-    "home.home": "მთავარი"
+    "home.home": "მთავარი",
+    "prefs.all_themes": "ყველა თემა",
+    "prefs.live_note": "ცვლილებები მაშინვე მოქმედებს",
+    "prefs.live_undo": "ცვლილებების გაუქმება",
+    "prefs.answer_buttons": "„კარგი“, „გაუქმება“ და „გამოყენება“ პარამეტრებში",
+    "prefs.answer_buttons_help": "პარამეტრები იხურება ღილაკებით „კარგი“, „გაუქმება“ და „გამოყენება“, ნაცვლად ყოველი ცვლილების მაშინვე შენახვისა.",
+    "prefs.general.files": "ფაილები"
   }
 }

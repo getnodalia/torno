@@ -537,14 +537,13 @@ fn resource_controls(app: &mut SolveApp, ui: &mut egui::Ui) {
     if parsed_limits(&input).is_none() {
         crate::ui_kit::text(ui, app.tr("prefs.plugin_limits_invalid"), crate::ui_kit::Text::Error("plugin_limits"));
     }
-    crate::ui_kit::text(ui, app.tr("prefs.plugin_limits_note"), crate::ui_kit::Text::Hint("plugin_limits"));
+    crate::ui_kit::text(ui, app.tr("prefs.plugin_limits_note"), crate::ui_kit::Text::Note("plugin_limits"));
     app.prefs_window.plugin_limit_inputs = Some(input);
     if (fuel_enter || memory_enter)
         && let Err(error) = commit_resource_inputs(app)
     {
         app.set_status(error, true);
     }
-    ui.separator();
 }
 
 /// Whether an installed plugin is offered. Unknown ids are on; an id in `disabled_plugins` is off.
@@ -583,9 +582,15 @@ fn page_in_dir(app: &mut SolveApp, ui: &mut egui::Ui, dir: Option<&Path>) {
             crate::plugin_install::start(app);
         }
         ui.add_space(8.0);
-        resource_controls(app, ui);
-        crate::ui_kit::checkbox(ui, torno_ui_text::tr("prefs.plugin_remember_dialog_position"), &mut app.preferences.plugin_remember_dialog_position)
+        crate::ui_kit::settings_row_box(ui, |ui| {
+            resource_controls(app, ui);
+            crate::ui_kit::checkbox(
+                ui,
+                torno_ui_text::tr("prefs.plugin_remember_dialog_position"),
+                &mut app.preferences.plugin_remember_dialog_position,
+            )
             .on_hover_text(torno_ui_text::tr("prefs.plugin_remember_dialog_position_help"));
+        });
         ui.add_space(8.0);
         let t = torno_theme::Tokens::get();
         let path = dir.display().to_string();

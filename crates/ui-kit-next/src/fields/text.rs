@@ -6,6 +6,7 @@ use torno_theme::{TabAccent, Tokens};
 
 use super::{expressions, name_widget, words};
 use crate::metrics::translated_label;
+use crate::preferences::page_card;
 use crate::{BackingTooltipExt as _, settings_search, style, text_menu, value_focus, widget};
 
 /// Applies standard single-line input alignment, horizontal inset, and control height to `edit`.
@@ -219,7 +220,7 @@ fn paint_ground(ui: &Ui, slot: egui::layers::ShapeIdx, response: &Response, look
 }
 
 fn full(ui: &Ui) -> f32 {
-    widget::available(ui)
+    page_card::field_room(ui)
 }
 
 /// A monospace field for a value or an expression.

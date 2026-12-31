@@ -1171,6 +1171,9 @@ preference_settings! {
     /// C for Cancel (#9841). Off by default: typing does nothing to the buttons, as before.
     /// A letter that fits two buttons does nothing, and a focused text field keeps the keystroke.
     dialog_first_letter_buttons: bool = false, PAGE_GENERAL => check_id("prefs.dialog_first_letter_buttons");
+    /// Preferences keeps each change as it is made and says so in its footer. On, the window is
+    /// answered with OK, Cancel and Apply, as before.
+    prefs_answer_buttons: bool = false, PAGE_GENERAL => check_id_help("prefs.answer_buttons", "prefs.answer_buttons_help");
     /// How far a trackpad or touch scroll can pull a list past its ends before it springs back.
     /// Off, the default, is a small bounce; on is the large stretch of egui's rubber band, which is
     /// what lists did before the small bounce.
@@ -1738,7 +1741,7 @@ preference_settings! {
     /// The files a design names (linked designs, font files) may be on any network location, for
     /// organisations that keep their designs on file servers. Off (the default): only on the
     /// servers in `network_hosts`, or one the user allows when asked (`network_prompt`).
-    network_locations: bool = false, PAGE_GENERAL => check_tr("prefs.network_locations");
+    network_locations: bool = false, PAGE_GENERAL;
     /// The servers the files a design names may be on ("Always allow this server").
     network_hosts: Vec<String> = Vec::new(), PAGE_GENERAL;
     /// What a middle-button double-click in the view does: `home`, `fit` or `off`.
@@ -3309,6 +3312,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
             crate::policy::note(app, ui, "prefs:managed");
             panel_restore_banner(app, ui, &Tokens::get());
         }),
+        live: (!app.preferences.prefs_answer_buttons)
+            .then(|| prefs_window::Live { note: torno_ui_text::tr("prefs.live_note"), undo: torno_ui_text::tr("prefs.live_undo") }),
     };
     prefs_window::show(ctx, app, WINDOW_PAGES, &options, |app| {
         // Former page names remain usable as scenario handles.

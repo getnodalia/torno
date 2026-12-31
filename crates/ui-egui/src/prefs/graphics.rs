@@ -14,7 +14,8 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     ui_kit::settings_page(ui, |ui| {
         ui_kit::settings_heading(ui, app.tr("prefs.graphics"), app.tr("prefs.graphics_page.subtitle"));
         ui_kit::settings_section(ui, "preset", app.tr("navbar.preset"), |ui| {
-            let width = ((ui.available_width() - t.space_10 * 2.0) / 3.0).max(t.space_24 * 8.0 + t.space_12).min(ui.available_width());
+            // Whole points, so that three and their gaps never add up to more than the row.
+            let width = ((ui.available_width() - t.space_10 * 2.0) / 3.0).floor().max(t.space_24 * 7.0).min(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(t.space_10, t.space_10);
                 for (id, label, word) in [

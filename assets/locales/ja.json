@@ -3250,7 +3250,7 @@
   "prefs.plugin_group_short_file": "許可されたフォルダー内のファイル",
   "prefs.plugin_group_short_plugin": "他のプラグイン",
   "prefs.plugin_limits_invalid": "fuelは正の整数、メモリは1～4096 MiBの整数で指定してください。",
-  "prefs.plugin_limits_note": "Enter、適用、OKで両方の値を確定します。許可上限を変更しても、プラグインの要求予算や実行承認は自動で変更されません。実行前に各パッケージを確認してください。実行予算の既定値は1000万fuelと64 MiBです。利用可能なRAMに合う上限を指定してください。Wasm32の線形メモリは最大4096 MiBです。",
+  "prefs.plugin_limits_note": "Enterで両方の値を確定します。許可上限を変更しても、プラグインの要求予算や実行承認は自動で変更されません。実行前に各パッケージを確認してください。実行予算の既定値は1000万fuelと64 MiBです。利用可能なRAMに合う上限を指定してください。Wasm32の線形メモリは最大4096 MiBです。",
   "prefs.plugin_max_fuel": "プラグインのfuel許可上限",
   "prefs.plugin_max_memory": "プラグインのメモリ許可上限（MiB）",
   "prefs.plugin_remove": "削除",

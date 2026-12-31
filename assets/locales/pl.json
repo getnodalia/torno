@@ -3119,7 +3119,7 @@
   "prefs.plugin_group_short_file": "pliki w zatwierdzonych folderach",
   "prefs.plugin_group_short_plugin": "inne wtyczki",
   "prefs.plugin_limits_invalid": "Wpisz dodatnią liczbę całkowitą jako limit paliwa oraz pamięć od 1 do 4096 MiB.",
-  "prefs.plugin_limits_note": "Naciśnij Enter, Zastosuj lub OK, aby przyjąć obie wartości. Te limity nie zwiększają budżetu, o który prosi pakiet, ani nie zatwierdzają jego kodu. Przejrzyj każdy pakiet przed uruchomieniem. Domyślne wartości przy uruchomieniu to nadal 10 000 000 paliwa i 64 MiB. Wybierz limity pasujące do dostępnej pamięci RAM; Wasm32 obsługuje najwyżej 4096 MiB pamięci liniowej.",
+  "prefs.plugin_limits_note": "Naciśnij Enter, aby przyjąć obie wartości. Te limity nie zwiększają budżetu, o który prosi pakiet, ani nie zatwierdzają jego kodu. Przejrzyj każdy pakiet przed uruchomieniem. Domyślne wartości przy uruchomieniu to nadal 10 000 000 paliwa i 64 MiB. Wybierz limity pasujące do dostępnej pamięci RAM; Wasm32 obsługuje najwyżej 4096 MiB pamięci liniowej.",
   "prefs.plugin_max_fuel": "Limit paliwa wtyczki",
   "prefs.plugin_max_memory": "Limit pamięci wtyczki (MiB)",
   "prefs.plugin_remove": "Usuń",

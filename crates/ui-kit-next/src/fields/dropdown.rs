@@ -8,6 +8,7 @@ use torno_ui_registry::{publish_handle, publish_rect};
 use super::row_name;
 use crate::actions::{Tone, paint_button};
 use crate::container::value_hosts::{self, Menu};
+use crate::preferences::page_card;
 use crate::{disclosure, icons, settings_search, style, widget};
 
 /// The tallest list, in steps of `space_24`.
@@ -91,6 +92,21 @@ pub(crate) fn entry(ui: &mut Ui, label: &str, icon: Option<&str>, selected: bool
     response
 }
 
+/// How wide a box is: what there is, and in a settings card what its longest option needs.
+fn box_width(ui: &Ui, options: &[&str]) -> f32 {
+    let room = widget::available(ui);
+    if !page_card::inside(ui) {
+        return room;
+    }
+    let t = Tokens::get();
+    let most = page_card::field_width(&t);
+    let least = 7.0 * t.space_24;
+    let font = egui::FontId::proportional(t.font_label);
+    let words = options.iter().map(|option| widget::unwrapped(ui, option, font.clone(), t.form_ink).size().x).fold(0.0_f32, f32::max);
+    let wanted = if options.is_empty() { most } else { (words + t.space_24 + t.space_16).ceil() };
+    wanted.clamp(least, most).min(room)
+}
+
 #[derive(Default)]
 struct Extras<'a> {
     /// A pick made with the keyboard takes the Enter that made it.
@@ -111,7 +127,7 @@ fn choose(ui: &mut Ui, id: &str, selected: &mut usize, options: &[&str], extras:
     if widget::left_out(ui, &shown) {
         return (settings_search::hidden_response(ui), false);
     }
-    let width = widget::available(ui);
+    let width = box_width(ui, &shown);
     let current = shown.get(*selected).copied().unwrap_or("");
     let current_icon = extras.icons.and_then(|icons| icons.get(*selected)).map(|option| option.1);
     let box_id = ui.make_persistent_id(("kit-dropdown", id));
@@ -211,7 +227,7 @@ fn menu_box(ui: &mut Ui, id: impl AsIdSalt, current: &str, width: f32, behaviour
 
 /// A box showing `current` with a list the caller fills.
 pub fn dropdown_menu(ui: &mut Ui, id: impl AsIdSalt, current: &str, add: impl FnOnce(&mut Ui)) -> Response {
-    let width = widget::available(ui);
+    let width = box_width(ui, &[]);
     menu_box(ui, id, current, width, PopupCloseBehavior::CloseOnClick, add)
 }
 
@@ -227,7 +243,7 @@ pub fn dropdown_menu_with_close_behavior(
     close_behavior: PopupCloseBehavior,
     add: impl FnOnce(&mut Ui),
 ) -> Response {
-    let width = widget::available(ui);
+    let width = box_width(ui, &[]);
     menu_box(ui, id, current, width, close_behavior, add)
 }
 

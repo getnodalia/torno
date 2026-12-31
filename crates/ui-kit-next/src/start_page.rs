@@ -367,10 +367,8 @@ fn draw_recent<A>(ui: &mut Ui, kit: &Kit<'_>, empty: &str, rows: bool, recent: V
 }
 
 fn draw_samples<A>(ui: &mut Ui, kit: &Kit<'_>, samples: Vec<Sample<'_, A>>) -> Option<A> {
-    let faces: Vec<home::Document<'_>> = samples
-        .iter()
-        .map(|s| home::Document { name: &s.title, detail: &s.description, picture: s.thumbnail, icon: s.icon, app: None })
-        .collect();
+    let faces: Vec<home::Document<'_>> =
+        samples.iter().map(|s| home::Document { name: &s.title, detail: &s.description, picture: s.thumbnail, icon: s.icon, app: None }).collect();
     let picked = home::documents(ui, &kit.look, &faces, |index, response| {
         kit.publish(&format!("{}:sample:{index}", kit.id), response, CARD_RADIUS);
         if let Some(sample) = samples.get(index) {

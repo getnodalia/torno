@@ -6,6 +6,7 @@ use egui::{Align, AsIdSalt, Frame, InnerResponse, Layout, Margin, Rect, Role, Sc
 use torno_theme::Tokens;
 use torno_ui_registry::{publish_rect, rect_of};
 
+use super::page_card;
 use crate::{
     Container, Surface, Text, dimension, frame::Side, paint_text, section_count, settings_page_active, settings_search as search, text, type_face,
 };
@@ -66,8 +67,12 @@ pub fn settings_heading_with_tag(ui: &mut Ui, title: &str, description: &str, ta
     }
     let t = Tokens::get();
     let is_page = settings_page_active(ui);
-    let (size, height) = if is_page { (t.font_page_heading, t.space_24) } else { (t.font_intro, t.space_16 + t.space_3) };
-    let drawn = ui.scope(|ui| {
+    if is_page {
+        page_intro(ui, title, description, tag);
+        return;
+    }
+    let (size, height) = (t.font_intro, t.space_16 + t.space_3);
+    ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = t.space_3;
         let (line, response) = ui.allocate_exact_size(vec2(dimension(ui.available_width()), height), Sense::hover());
         let enabled = ui.is_enabled();
@@ -76,14 +81,29 @@ pub fn settings_heading_with_tag(ui: &mut Ui, title: &str, description: &str, ta
         if let Some(draw_tag) = tag {
             let title_width = ui.painter().layout_no_wrap(title.to_owned(), type_face::semibold(size), t.form_ink).size().x;
             let after = line.with_min_x((line.left() + title_width + t.space_8).min(line.right()));
-            let layout = if is_page { Layout::right_to_left(Align::Center) } else { *ui.layout() };
+            let layout = *ui.layout();
             ui.scope_builder(UiBuilder::new().max_rect(after).layout(layout), draw_tag);
         }
         text(ui, description, Text::Hint("settings_heading"));
     });
-    if is_page {
-        publish_rect("prefs:page_heading", drawn.response.rect);
-    }
+}
+
+/// The top of a settings page: what it is for, and its tag at the right. The page's name is in
+/// the sidebar, so it is only its accessible heading here.
+fn page_intro(ui: &mut Ui, title: &str, description: &str, tag: Option<fn(&mut Ui)>) {
+    let t = Tokens::get();
+    let drawn = ui.allocate_ui_with_layout(vec2(dimension(ui.available_width()), 0.0), Layout::right_to_left(Align::Min), |ui| {
+        ui.spacing_mut().item_spacing.x = t.space_16;
+        if let Some(draw_tag) = tag {
+            draw_tag(ui);
+        }
+        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+            text(ui, description, Text::Hint("settings_heading"));
+        });
+    });
+    let enabled = ui.is_enabled();
+    drawn.response.widget_info(|| WidgetInfo::labeled(Role::Heading, enabled, title));
+    publish_rect("prefs:page_heading", drawn.response.rect);
 }
 
 /// Renders a collapsible preferences section.
@@ -131,18 +151,19 @@ fn group<R>(ui: &mut Ui, key: &str, title: &str, count: Option<&str>, follows: b
     if !is_page {
         ui.add_space(t.space_8);
     } else {
-        let between = t.space_24 + t.space_14;
         if !follows {
-            ui.add_space(between - t.space_10 - t.space_2);
+            ui.add_space(t.space_10);
         }
-        ui.spacing_mut().item_spacing.y = t.space_10;
+        ui.spacing_mut().item_spacing.y = t.space_4;
     }
 
     let answer = section_count(ui, key, title, true, count, |ui| {
         if let Some(heading) = rect_of(&format!("dialog:section:{title}")) {
             publish_rect(&format!("prefs:section:{key}"), heading);
         }
-        ui.spacing_mut().item_spacing.y = if is_page { t.space_14 } else { t.space_8 };
+        if !page_card::inside(ui) {
+            ui.spacing_mut().item_spacing.y = if is_page { t.space_14 } else { t.space_8 };
+        }
         let top = ui.next_widget_position();
         let result = add(ui);
         if is_page {
@@ -189,7 +210,7 @@ pub fn settings_pair<R>(ui: &mut Ui, controls: impl FnOnce(&mut Ui) -> R, previe
             let shown = ui
                 .allocate_ui_with_layout(vec2(left, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.x = t.space_6;
-                    controls(ui)
+                    crate::preferences::page_card::settings_column(ui, controls)
                 })
                 .inner;
             ui.allocate_ui_with_layout(vec2(picture, 0.0), Layout::top_down(Align::Min), |ui| {

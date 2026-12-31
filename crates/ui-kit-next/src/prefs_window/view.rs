@@ -6,12 +6,12 @@ use torno_theme::Tokens;
 use torno_ui_registry::{publish_rect, publish_target, rect_of};
 
 use super::keys;
-use super::{Button, Host, Options, Page, search_id};
+use super::{Button, Host, Live, Options, Page, search_id};
 use crate::actions::Action;
 use crate::panel::{PageListHooks, Window, WindowPage};
 use crate::{BackingTooltipExt as _, settings_search as search};
 
-const CARDS: f32 = 13.0 / 3.0;
+const CARDS: f32 = 3.75;
 
 fn page_path<S>(pages: &[Page<S>], index: usize) -> String {
     let Some(page) = pages.get(index) else {
@@ -79,11 +79,11 @@ pub(super) fn show<S: Host>(ctx: &Context, host: &mut S, pages: &[Page<S>], opti
     let mut selected = host.window_ref().section;
     let apply_ok = pending && host.window_ref().restore_error().is_none();
 
-    let mut window = Window::new(options.id, options.labels.icon, options.labels.title)
-        .cards(CARDS)
-        .fields()
-        .actions(options.labels.ok, options.labels.cancel, Some(options.labels.apply))
-        .apply_enabled(apply_ok);
+    let mut window = Window::new(options.id, options.labels.icon, options.labels.title).cards(CARDS).fields().apply_enabled(apply_ok);
+    window = match options.live {
+        Some(_) => window.actions("", "", None),
+        None => window.actions(options.labels.ok, options.labels.cancel, Some(options.labels.apply)),
+    };
     if host.keys_captured() {
         window = window.keep_open_on_escape();
     }
@@ -118,21 +118,46 @@ pub(super) fn show<S: Host>(ctx: &Context, host: &mut S, pages: &[Page<S>], opti
     };
 
     let mut defaults_clicked = false;
+    let mut undo_clicked = false;
     let (closed, action) = window.show_pages_with_header(ctx, &mut selected, &window_pages, host, &hooks, |ui| {
         let restore =
             crate::button(ui, options.labels.restore_defaults, crate::Button::Normal).backing_on_hover_text(options.labels.restore_defaults_hint);
         publish_target(&format!("{}:defaults", options.prefix), restore.rect);
         defaults_clicked = restore.clicked();
+        if let Some(live) = options.live {
+            undo_clicked = live_end(ui, &live, pending, options.prefix);
+        }
     });
 
     match action {
         Action::Ok => Some(Button::Ok),
         Action::Apply => Some(Button::Apply),
+        Action::Cancel if options.live.is_some() => Some(Button::Ok),
         Action::Cancel => Some(Button::Cancel),
         Action::None if defaults_clicked => Some(Button::Defaults),
+        Action::None if undo_clicked => Some(Button::Undo),
+        Action::None if closed && options.live.is_some() => Some(Button::Ok),
         Action::None if closed => Some(Button::Cancel),
         Action::None => None,
     }
+}
+
+/// The end of a live window's footer: that changes apply at once and, once there are any, a way to
+/// take them back. Returns whether that was pressed.
+fn live_end(ui: &mut Ui, live: &Live<'_>, pending: bool, prefix: &str) -> bool {
+    let t = Tokens::get();
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = t.space_12;
+        let undo = pending && {
+            let undo = crate::button(ui, live.undo, crate::Button::Normal);
+            publish_target(&format!("{prefix}:undo"), undo.rect);
+            undo.clicked()
+        };
+        let note = ui.add(egui::Label::new(RichText::new(live.note).size(t.font_body).color(t.form_dim)).truncate());
+        publish_rect(&format!("{prefix}:live_note"), note.rect);
+        undo
+    })
+    .inner
 }
 
 /// Mirrors `dialog:*` registry entries published by `Window` under `prefix`.

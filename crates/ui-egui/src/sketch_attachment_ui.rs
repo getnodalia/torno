@@ -297,7 +297,11 @@ pub fn panel(app: &mut SolveApp, ctx: &egui::Context) {
                 }
                 ui_kit::row(ui, "Plane", |ui| {
                     let text = if draft.candidate.is_some() { draft.label.as_str() } else { torno_ui_text::tr("dialog.select") };
-                    let response = ui_kit::selection_field(ui, text, ui_kit::Selection { active: true, filled: draft.candidate.is_some(), ..Default::default() });
+                    let response = ui_kit::selection_field(
+                        ui,
+                        text,
+                        ui_kit::Selection { active: true, filled: draft.candidate.is_some(), ..Default::default() },
+                    );
                     if response
                         .backing_on_hover_text(torno_ui_text::tr_label(
                             "Choose a new plane. Sketch geometry and dimensions stay unchanged in its two-dimensional coordinates.",

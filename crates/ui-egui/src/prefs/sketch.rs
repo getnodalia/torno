@@ -18,17 +18,8 @@ fn snapping(app: &mut SolveApp, ui: &mut egui::Ui) {
     ui_kit::settings_section(ui, "sketch", app.tr("prefs.sketch.snapping_guides"), |ui| {
         let available = ui.available_width();
         let figure_width = t.space_24 * 5.0;
-        let labels_width = [
-            "prefs.sketch.tracking_guides",
-            "prefs.sketch.tracking_points",
-            "prefs.sketch.recent_snap",
-            "prefs.sketch.align_points",
-            "prefs.sketch.snap_to_visible_grid",
-        ]
-        .into_iter()
-        .map(|id| check_width(ui, app.tr(id), true))
-        .fold(0.0, f32::max);
-        let controls_width = if available >= figure_width + t.space_14 + labels_width { available - figure_width - t.space_14 } else { available };
+        let beside = available - figure_width - t.space_14;
+        let controls_width = if beside >= t.space_24 * 10.0 { beside } else { available };
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
             ui.spacing_mut().item_spacing.x = t.space_14;
             if !crate::ui_kit::settings_search::suppress_chrome(ui) {
@@ -36,44 +27,46 @@ fn snapping(app: &mut SolveApp, ui: &mut egui::Ui) {
                 super::pictures::sketch_guides(&ui.painter_at(rect), rect);
             }
             ui.allocate_ui_with_layout(egui::vec2(controls_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                check(
-                    ui,
-                    "sketch_tracking_guides",
-                    "prefs.sketch.tracking_guides",
-                    Some("prefs.sketch.tracking_guides_note"),
-                    &mut app.preferences.sketch_tracking_guides,
-                );
-                ui.add_enabled_ui(app.preferences.sketch_tracking_guides, |ui| {
+                ui_kit::settings_column(ui, |ui| {
                     check(
                         ui,
-                        "sketch_tracking_points",
-                        "prefs.sketch.tracking_points",
-                        Some("prefs.sketch_tracking_points_note"),
-                        &mut app.preferences.sketch_tracking_points,
+                        "sketch_tracking_guides",
+                        "prefs.sketch.tracking_guides",
+                        Some("prefs.sketch.tracking_guides_note"),
+                        &mut app.preferences.sketch_tracking_guides,
                     );
-                });
-                check(
-                    ui,
-                    "sketch_recent_snap",
-                    "prefs.sketch.recent_snap",
-                    Some("prefs.sketch_recent_snap_note"),
-                    &mut app.preferences.sketch_recent_snap,
-                );
-                check(
-                    ui,
-                    "sketch_align_points",
-                    "prefs.sketch.align_points",
-                    Some("prefs.sketch.align_points_note"),
-                    &mut app.preferences.sketch_align_points,
-                );
-                check(
-                    ui,
-                    "sketch_snap_to_visible_grid",
-                    "prefs.sketch.snap_to_visible_grid",
-                    Some("prefs.sketch_snap_to_visible_grid_note"),
-                    &mut app.preferences.sketch_snap_to_visible_grid,
-                );
-                setting::sketch_square_rectangles(app, ui);
+                    ui.add_enabled_ui(app.preferences.sketch_tracking_guides, |ui| {
+                        check(
+                            ui,
+                            "sketch_tracking_points",
+                            "prefs.sketch.tracking_points",
+                            Some("prefs.sketch_tracking_points_note"),
+                            &mut app.preferences.sketch_tracking_points,
+                        );
+                    });
+                    check(
+                        ui,
+                        "sketch_recent_snap",
+                        "prefs.sketch.recent_snap",
+                        Some("prefs.sketch_recent_snap_note"),
+                        &mut app.preferences.sketch_recent_snap,
+                    );
+                    check(
+                        ui,
+                        "sketch_align_points",
+                        "prefs.sketch.align_points",
+                        Some("prefs.sketch.align_points_note"),
+                        &mut app.preferences.sketch_align_points,
+                    );
+                    check(
+                        ui,
+                        "sketch_snap_to_visible_grid",
+                        "prefs.sketch.snap_to_visible_grid",
+                        Some("prefs.sketch_snap_to_visible_grid_note"),
+                        &mut app.preferences.sketch_snap_to_visible_grid,
+                    );
+                    setting::sketch_square_rectangles(app, ui);
+                })
             });
         });
         let label_width = ui_kit::ContentWidth::label(ui, app.tr("prefs.hold_stop_snapping"));
@@ -99,164 +92,115 @@ fn snapping(app: &mut SolveApp, ui: &mut egui::Ui) {
 fn drawing(app: &mut SolveApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     ui_kit::settings_section(ui, "drawing", app.tr("prefs.sketch.drawing"), |ui| {
-        let left_labels = [
+        check(
+            ui,
+            "line_drag_draws_one",
             "prefs.line_drag_draws_one",
+            Some("prefs.line_drag_draws_one_note"),
+            &mut app.preferences.line_drag_draws_one,
+        );
+        check(
+            ui,
+            "line_hover_tangent_arc",
             "prefs.line_hover_tangent_arc",
+            Some("prefs.line_hover_tangent_arc_note"),
+            &mut app.preferences.line_hover_tangent_arc,
+        );
+        check(
+            ui,
+            "center_arc_follows_cursor",
             "prefs.sketch.center_arc",
-            "prefs.sketch_construction_lines",
+            Some("ui.center_arc_follows_cursor_tip"),
+            &mut app.preferences.center_arc_follows_cursor,
+        );
+        check(ui, "sketch_construction_lines", "prefs.sketch_construction_lines", None, &mut app.preferences.sketch_construction_lines);
+        check(
+            ui,
+            "construction_line_classic",
             "prefs.construction_line_classic",
-            "prefs.sketch_mirror_auto_line",
-            "prefs.sketch.ellipse_axes",
+            Some("prefs.construction_line_classic_note"),
+            &mut app.preferences.construction_line_classic,
+        );
+        check(ui, "sketch_mirror_auto_line", "prefs.sketch_mirror_auto_line", None, &mut app.preferences.sketch_mirror_auto_line);
+        check(ui, "ellipse_axes", "prefs.sketch.ellipse_axes", Some("prefs.sketch.ellipse_axes_note"), &mut app.preferences.ellipse_axes);
+        check(
+            ui,
+            "sketch_auto_dimensions",
             "prefs.sketch.auto_dimensions",
-            "prefs.sketch.auto_locate",
-            "ui.first_dimension_scales",
-            "ui.first_dimension_scales_about_origin",
-        ];
-        let right_labels = [
-            "prefs.sketch.shortcut_again_ends_tool",
-            "prefs.sketch.shortcut_cycles_modes",
-            "prefs.ribbon_click_ends_tool",
-            "ui.project_face_edges_sketch",
-            "ui.project_references_construction",
-            "prefs.sketch.project_options",
-            "prefs.sketch.cursor_coordinates",
-        ];
-        let natural = [left_labels.as_slice(), right_labels.as_slice()]
-            .map(|labels| labels.iter().map(|id| check_width(ui, app.tr(id), true)).fold(0.0, f32::max));
-        let available = ui.available_width();
-        let gap = t.space_24 + t.space_8;
-        let two_columns = available >= t.space_24 * 20.0 + gap && !crate::ui_kit::settings_search::suppress_chrome(ui);
-        let left = if two_columns { (available - gap) * natural[0] / (natural[0] + natural[1]).max(1.0) } else { available };
-        let right = if two_columns { available - gap - left } else { available };
-        // While searching, the columns keep their space only when one of their checkboxes matched:
-        // a hidden row still leaves its spacing, which stacked into a gap above a match further down
-        // (Window steps).
-        let before = crate::ui_kit::settings_search::hits(ui);
-        let mut detached = crate::ui_kit::settings_search::querying(ui)
-            .then(|| crate::ui_kit::settings_search::detached_child(ui, "prefs-sketch-drawing-columns", false));
-        let columns = match detached.as_mut() {
-            Some(child) => child,
-            None => &mut *ui,
-        };
-        columns.with_layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true), |ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(egui::vec2(left, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                check(
-                    ui,
-                    "line_drag_draws_one",
-                    "prefs.line_drag_draws_one",
-                    Some("prefs.line_drag_draws_one_note"),
-                    &mut app.preferences.line_drag_draws_one,
-                );
-                check(
-                    ui,
-                    "line_hover_tangent_arc",
-                    "prefs.line_hover_tangent_arc",
-                    Some("prefs.line_hover_tangent_arc_note"),
-                    &mut app.preferences.line_hover_tangent_arc,
-                );
-                check(
-                    ui,
-                    "center_arc_follows_cursor",
-                    "prefs.sketch.center_arc",
-                    Some("ui.center_arc_follows_cursor_tip"),
-                    &mut app.preferences.center_arc_follows_cursor,
-                );
-                check(ui, "sketch_construction_lines", "prefs.sketch_construction_lines", None, &mut app.preferences.sketch_construction_lines);
-                check(
-                    ui,
-                    "construction_line_classic",
-                    "prefs.construction_line_classic",
-                    Some("prefs.construction_line_classic_note"),
-                    &mut app.preferences.construction_line_classic,
-                );
-                check(ui, "sketch_mirror_auto_line", "prefs.sketch_mirror_auto_line", None, &mut app.preferences.sketch_mirror_auto_line);
-                check(ui, "ellipse_axes", "prefs.sketch.ellipse_axes", Some("prefs.sketch.ellipse_axes_note"), &mut app.preferences.ellipse_axes);
-                check(
-                    ui,
-                    "sketch_auto_dimensions",
-                    "prefs.sketch.auto_dimensions",
-                    Some("prefs.sketch.auto_dimensions_note"),
-                    &mut app.preferences.sketch_auto_dimensions,
-                );
-                ui.add_enabled_ui(app.preferences.sketch_auto_dimensions, |ui| {
-                    check(
-                        ui,
-                        "sketch_auto_locate",
-                        "prefs.sketch.auto_locate",
-                        Some("prefs.sketch.auto_locate_note"),
-                        &mut app.preferences.sketch_auto_locate,
-                    );
-                });
-                check(
-                    ui,
-                    "first_dimension_scales",
-                    "ui.first_dimension_scales",
-                    Some("ui.first_dimension_scales_tip"),
-                    &mut app.preferences.first_dimension_scales,
-                );
-                ui.add_enabled_ui(app.preferences.first_dimension_scales, |ui| {
-                    check(
-                        ui,
-                        "first_dimension_scales_about_origin",
-                        "ui.first_dimension_scales_about_origin",
-                        Some("ui.first_dimension_scales_about_origin_tip"),
-                        &mut app.preferences.first_dimension_scales_about_origin,
-                    );
-                });
-            });
-            ui.allocate_ui_with_layout(egui::vec2(right, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                check(
-                    ui,
-                    "shortcut_again_ends_tool",
-                    "prefs.sketch.shortcut_again_ends_tool",
-                    Some("prefs.sketch.shortcut_again_ends_tool_tip"),
-                    &mut app.preferences.shortcut_again_ends_tool,
-                );
-                check(
-                    ui,
-                    "shortcut_cycles_modes",
-                    "prefs.sketch.shortcut_cycles_modes",
-                    Some("prefs.sketch.shortcut_cycles_modes_tip"),
-                    &mut app.preferences.shortcut_cycles_modes,
-                );
-                check(
-                    ui,
-                    "ribbon_click_ends_tool",
-                    "prefs.ribbon_click_ends_tool",
-                    Some("prefs.ribbon_click_ends_tool_note"),
-                    &mut app.preferences.ribbon_click_ends_tool,
-                );
-                let mut auto = app.session.auto_project;
-                if check(ui, "auto_project", "ui.project_face_edges_sketch", None, &mut auto).changed() {
-                    let _ = app.run("sketch.auto_project", json!({"value": auto}));
-                }
-                check(
-                    ui,
-                    "project_construction",
-                    "ui.project_references_construction",
-                    Some("ui.project_references_construction_note"),
-                    &mut app.session.project_construction,
-                );
-                check(
-                    ui,
-                    "project_options_dialog",
-                    "prefs.sketch.project_options",
-                    Some("prefs.project_options_dialog_note"),
-                    &mut app.preferences.project_options_dialog,
-                );
-                check(
-                    ui,
-                    "sketch_cursor_coordinates",
-                    "prefs.sketch.cursor_coordinates",
-                    Some("prefs.sketch.cursor_coordinates_note"),
-                    &mut app.preferences.sketch_cursor_coordinates,
-                );
-            });
+            Some("prefs.sketch.auto_dimensions_note"),
+            &mut app.preferences.sketch_auto_dimensions,
+        );
+        ui.add_enabled_ui(app.preferences.sketch_auto_dimensions, |ui| {
+            check(
+                ui,
+                "sketch_auto_locate",
+                "prefs.sketch.auto_locate",
+                Some("prefs.sketch.auto_locate_note"),
+                &mut app.preferences.sketch_auto_locate,
+            );
         });
-        if let Some(child) = detached {
-            crate::ui_kit::settings_search::commit_search_child(ui, &child, before);
+        check(
+            ui,
+            "first_dimension_scales",
+            "ui.first_dimension_scales",
+            Some("ui.first_dimension_scales_tip"),
+            &mut app.preferences.first_dimension_scales,
+        );
+        ui.add_enabled_ui(app.preferences.first_dimension_scales, |ui| {
+            check(
+                ui,
+                "first_dimension_scales_about_origin",
+                "ui.first_dimension_scales_about_origin",
+                Some("ui.first_dimension_scales_about_origin_tip"),
+                &mut app.preferences.first_dimension_scales_about_origin,
+            );
+        });
+        check(
+            ui,
+            "shortcut_again_ends_tool",
+            "prefs.sketch.shortcut_again_ends_tool",
+            Some("prefs.sketch.shortcut_again_ends_tool_tip"),
+            &mut app.preferences.shortcut_again_ends_tool,
+        );
+        check(
+            ui,
+            "shortcut_cycles_modes",
+            "prefs.sketch.shortcut_cycles_modes",
+            Some("prefs.sketch.shortcut_cycles_modes_tip"),
+            &mut app.preferences.shortcut_cycles_modes,
+        );
+        check(
+            ui,
+            "ribbon_click_ends_tool",
+            "prefs.ribbon_click_ends_tool",
+            Some("prefs.ribbon_click_ends_tool_note"),
+            &mut app.preferences.ribbon_click_ends_tool,
+        );
+        let mut auto = app.session.auto_project;
+        if check(ui, "auto_project", "ui.project_face_edges_sketch", None, &mut auto).changed() {
+            let _ = app.run("sketch.auto_project", json!({"value": auto}));
         }
+        check(
+            ui,
+            "project_construction",
+            "ui.project_references_construction",
+            Some("ui.project_references_construction_note"),
+            &mut app.session.project_construction,
+        );
+        check(
+            ui,
+            "project_options_dialog",
+            "prefs.sketch.project_options",
+            Some("prefs.project_options_dialog_note"),
+            &mut app.preferences.project_options_dialog,
+        );
+        check(
+            ui,
+            "sketch_cursor_coordinates",
+            "prefs.sketch.cursor_coordinates",
+            Some("prefs.sketch.cursor_coordinates_note"),
+            &mut app.preferences.sketch_cursor_coordinates,
+        );
         dimension_values(app, ui, t.space_24 * 8.0 + t.space_8);
         dimension_appearance(app, ui, t.space_24 * 8.0 + t.space_8);
         sketch_size(app, ui, t.space_24 * 8.0 + t.space_8);
@@ -556,39 +500,12 @@ fn picture_group(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)
     }
 }
 
-fn check_width(ui: &egui::Ui, label: &str, help: bool) -> f32 {
-    let t = Tokens::get();
-    ui_kit::ContentWidth::label(ui, label) + t.space_14 + t.space_6 + if help { t.space_8 + t.space_12 + 1.0 } else { 0.0 }
-}
-
-/// Standard checkbox, its hover help, and its existing field target.
+/// A setting that is on or off, with its help and its scenario target.
 fn check(ui: &mut egui::Ui, key: &str, label: &str, help: Option<&str>, value: &mut bool) -> egui::Response {
-    let help = help.map(torno_ui_text::tr);
-    ui.horizontal_top(|ui| {
-        let t = Tokens::get();
-        let show_help = help.is_some() && !crate::ui_kit::settings_search::suppress_chrome(ui);
-        let width = (ui.available_width() - if show_help { t.space_8 + t.space_12 + 1.0 } else { 0.0 }).max(0.0).min(check_width(
-            ui,
-            torno_ui_text::tr(label),
-            false,
-        ));
-        ui.spacing_mut().item_spacing.x = t.space_8;
-        let response = ui
-            .allocate_ui_with_layout(egui::vec2(width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui_kit::checkbox(ui, torno_ui_text::tr(label), value)
-            })
-            .inner;
-        targets(key, &response);
-        if let Some(help) = help {
-            if show_help && response.rect.is_positive() {
-                ui_kit::help_icon(ui, help);
-            }
-            response.backing_on_hover_text(help)
-        } else {
-            response
-        }
-    })
-    .inner
+    let help = help.map_or("", torno_ui_text::tr);
+    let response = ui_kit::settings_check(ui, torno_ui_text::tr(label), value, help);
+    targets(key, &response);
+    if help.is_empty() { response } else { response.backing_on_hover_text(help) }
 }
 
 fn targets(key: &str, response: &egui::Response) {

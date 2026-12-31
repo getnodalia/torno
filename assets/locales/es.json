@@ -3079,7 +3079,7 @@
   "prefs.plugin_group_file": "Leer o escribir archivos dentro de las carpetas aprobadas.",
   "prefs.plugin_group_plugin": "Inspeccionar, instalar, eliminar o ejecutar otros complementos.",
   "prefs.plugin_limits_invalid": "Introduce un límite de fuel entero positivo y una memoria de 1 a 4096 MiB.",
-  "prefs.plugin_limits_note": "Pulsa Intro, Aplicar o Aceptar para aceptar ambos valores. Estos límites no aumentan el presupuesto solicitado por un paquete ni aprueban su código. Revisa cada paquete antes de ejecutarlo. Los valores predeterminados de ejecución siguen siendo 10.000.000 de fuel y 64 MiB. Elige límites que quepan en la RAM disponible; Wasm32 admite como máximo 4096 MiB de memoria lineal.",
+  "prefs.plugin_limits_note": "Pulsa Intro para aceptar ambos valores. Estos límites no aumentan el presupuesto solicitado por un paquete ni aprueban su código. Revisa cada paquete antes de ejecutarlo. Los valores predeterminados de ejecución siguen siendo 10.000.000 de fuel y 64 MiB. Elige límites que quepan en la RAM disponible; Wasm32 admite como máximo 4096 MiB de memoria lineal.",
   "prefs.plugin_max_fuel": "Máximo de fuel del complemento",
   "prefs.plugin_max_memory": "Memoria máxima del complemento (MiB)",
   "prefs.plugin_remove": "Eliminar",
