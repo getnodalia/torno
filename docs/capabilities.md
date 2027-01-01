@@ -71,8 +71,8 @@ and help is welcome: see [CONTRIBUTING.md](../CONTRIBUTING.md).
   (manifold solid B-reps, or trimmed and bounded surfaces sewn into solids) as a base feature
   that later features build on — open a `.step`/`.stp`/`.igs`/`.iges` file, insert one into a
   design, or drop it on the window ([docs/step-import.md](step-import.md)); FreeCAD
-  `.FCStd` and Rhino `.3dm` solids import the same way through
-  [cadmpeg](https://github.com/cadmpeg/cadmpeg) in the desktop app, the browser app and the CLI,
+  `.FCStd` and Rhino `.3dm` solids and surfaces import the same way, with Nodalia's own readers,
+  in the desktop app, the browser app and the CLI,
   and a FreeCAD file's sketches, pads, pockets, revolutions, grooves, fillets, chamfers and
   primitives come in as editable features when every one can be rebuilt.
 - **Render:** opaque surfaces can use metal fraction, roughness and dielectric IOR in the
