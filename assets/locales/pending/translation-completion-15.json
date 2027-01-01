@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Välj en orientering och klicka sedan på bladet för att placera basvyn.",
     "ui.drawing_placement.projected": "Rör dig runt basvyn och klicka för att placera projicerade vyer. Tryck på Esc eller Slutför när du är klar.",
     "perf.gpu_time": "GPU-tid",
-    "settings.cadmpeg_import": "Läs FreeCAD- och Rhino-filer med cadmpeg direkt till B-rep, i stället för genom Tornos STEP-läsare",
-    "prefs.cadmpeg_import": "Importera med cadmpeg",
     "cmd.drawing_revise": "Utfärda revision",
     "ui.drawing_panel.after_sheet": "Efter blad",
     "ui.drawing_panel.aligned": "Justerad mot överordnad",

@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Izvēlieties orientāciju, pēc tam noklikšķiniet uz lapas, lai novietotu pamata skatu.",
     "ui.drawing_placement.projected": "Pārvietojieties ap pamata skatu un noklikšķiniet, lai novietotu projicētos skatus. Kad esat gatavs, nospiediet Esc vai Pabeigt.",
     "perf.gpu_time": "GPU laiks",
-    "settings.cadmpeg_import": "Lasīt FreeCAD un Rhino failus ar cadmpeg tieši B-rep formā, nevis caur Torno STEP lasītāju",
-    "prefs.cadmpeg_import": "Importēt ar cadmpeg",
     "cmd.drawing_revise": "Izdot revīziju",
     "ui.drawing_panel.after_sheet": "Pēc lapas",
     "ui.drawing_panel.aligned": "Līdzināts vecākam",

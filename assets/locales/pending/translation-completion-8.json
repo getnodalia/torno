@@ -862,8 +862,6 @@
     "ui.drawing_placement.base": "Zvolte orientaci a poté kliknutím na list umístěte základní pohled.",
     "ui.drawing_placement.projected": "Pohybujte se kolem základního pohledu a kliknutím umisťujte promítnuté pohledy. Až budete hotovi, stiskněte Esc nebo Dokončit.",
     "perf.gpu_time": "Čas GPU",
-    "settings.cadmpeg_import": "Číst soubory FreeCAD a Rhino pomocí cadmpeg přímo do B-rep místo přes čtečku STEP Torna",
-    "prefs.cadmpeg_import": "Importovat pomocí cadmpeg",
     "cmd.drawing_revise": "Vydat revizi",
     "ui.drawing_panel.after_sheet": "Po listu",
     "ui.drawing_panel.aligned": "Zarovnáno k nadřazenému",

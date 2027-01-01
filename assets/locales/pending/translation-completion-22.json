@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Izaberite orijentaciju, zatim kliknite list da postavite osnovni pogled.",
     "ui.drawing_placement.projected": "Pomjerajte se oko osnovnog pogleda i kliknite da postavite projektovane poglede. Pritisnite Esc ili Završi kada završite.",
     "perf.gpu_time": "GPU vrijeme",
-    "settings.cadmpeg_import": "Čitaj FreeCAD i Rhino datoteke pomoću cadmpeg direktno u B-rep, umjesto kroz Tornov STEP čitač",
-    "prefs.cadmpeg_import": "Uvezi pomoću cadmpeg",
     "cmd.drawing_revise": "Izdaj reviziju",
     "ui.drawing_panel.after_sheet": "Nakon lista",
     "ui.drawing_panel.aligned": "Poravnato s roditeljem",

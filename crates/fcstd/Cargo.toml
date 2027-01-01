@@ -1,0 +1,17 @@
+[package]
+name = "nodalia-fcstd"
+description = "Nodalia's own reader of FreeCAD .FCStd files: the solids and sheets of a document as nodalia-brep B-reps, names, placements and visibility applied (experimental)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nodalia-brep = { path = "../brep" }
+quick-xml = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

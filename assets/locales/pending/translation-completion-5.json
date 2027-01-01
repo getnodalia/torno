@@ -857,8 +857,6 @@
     "ui.drawing_placement.base": "Scegli un orientamento, poi fai clic sul foglio per posizionare la vista base.",
     "ui.drawing_placement.projected": "Muoviti attorno alla vista base e fai clic per posizionare le viste proiettate. Premi Esc o Fine quando hai finito.",
     "perf.gpu_time": "Tempo GPU",
-    "settings.cadmpeg_import": "Leggi i file FreeCAD e Rhino con cadmpeg direttamente in B-rep, invece che tramite il lettore STEP di Torno",
-    "prefs.cadmpeg_import": "Importa con cadmpeg",
     "cmd.drawing_revise": "Emetti revisione",
     "ui.drawing_panel.after_sheet": "Dopo il foglio",
     "ui.drawing_panel.aligned": "Allineata alla vista padre",

@@ -123,8 +123,7 @@ pub struct InsertStepKeys {
     #[serde(default, deserialize_with = "flatten_key", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<bool>")]
     pub flatten: Option<bool>,
-    /// For a FreeCAD or Rhino file (ignored for other files): which reader reads its solids,
-    /// `torno` (the default) or `cadmpeg`.
+    /// Deprecated and ignored: `torno` or `cadmpeg`.
     #[serde(default)]
     pub reader: Option<ReaderParam>,
     /// Where the import goes in the active component, as a rigid move applied after `up`: a

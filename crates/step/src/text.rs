@@ -116,6 +116,44 @@ pub fn decode(raw: &[u8]) -> String {
     out
 }
 
+/// The characters of a string as they are written between the apostrophes: printable ASCII as it is (`'` and `\\` doubled),
+/// everything else as `\X2\…\X0\` (the basic multilingual plane) or `\X4\…\X0\`. [`decode`] gives the string back.
+pub fn encode(text: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::with_capacity(text.len());
+    // The width of the code run that is open: 2, 4, or none.
+    let mut run = 0;
+    for c in text.chars() {
+        let code = u32::from(c);
+        let width = match code {
+            0x20..=0x7E => 0,
+            0..=0xFFFF => 2,
+            _ => 4,
+        };
+        if width != run {
+            if run != 0 {
+                out.push_str("\\X0\\");
+            }
+            if width != 0 {
+                let _ = write!(out, "\\X{width}\\");
+            }
+            run = width;
+        }
+        // Writing to a string cannot fail.
+        match width {
+            0 if c == '\'' => out.push_str("''"),
+            0 if c == '\\' => out.push_str("\\\\"),
+            0 => out.push(c),
+            2 => _ = write!(out, "{code:04X}"),
+            _ => _ = write!(out, "{code:08X}"),
+        }
+    }
+    if run != 0 {
+        out.push_str("\\X0\\");
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +180,16 @@ mod tests {
         assert_eq!(decode(b"tap\xF3n"), "tapón");
         // An escape beside UTF-8 bytes.
         assert_eq!(decode(r"ñ\X\F1".as_bytes()), "ññ");
+    }
+
+    #[test]
+    fn what_is_encoded_comes_back() {
+        for s in ["plain", "it's", r"a\b", r"\X2\", "two\r\nlines\ttab", "tapón 日本 😀", "\u{0}\u{7f}\u{80}", "''\\"] {
+            let written = encode(s);
+            assert!(written.bytes().all(|b| (0x20..0x7f).contains(&b)), "{written}");
+            assert_eq!(decode(written.as_bytes()), s, "{written}");
+        }
+        assert_eq!(encode("é😀'"), r"\X2\00E9\X0\\X4\0001F600\X0\''");
     }
 
     #[test]

@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Alege o orientare, apoi fă clic pe foaie pentru a plasa vizualizarea de bază.",
     "ui.drawing_placement.projected": "Deplasează-te în jurul vizualizării de bază și fă clic pentru a plasa vizualizări proiectate. Apasă Esc sau Terminat când ai terminat.",
     "perf.gpu_time": "Timp GPU",
-    "settings.cadmpeg_import": "Citește fișierele FreeCAD și Rhino cu cadmpeg direct în B-rep, în loc să treacă prin cititorul STEP al Torno",
-    "prefs.cadmpeg_import": "Importă cu cadmpeg",
     "cmd.drawing_revise": "Emite revizia",
     "ui.drawing_panel.after_sheet": "După foaie",
     "ui.drawing_panel.aligned": "Aliniat la părinte",

@@ -366,6 +366,20 @@ impl NurbsSurface {
     pub fn control_counts(&self) -> (usize, usize) {
         (self.nu, self.nv)
     }
+    pub fn knots_u(&self) -> &[f64] {
+        &self.knots_u
+    }
+    pub fn knots_v(&self) -> &[f64] {
+        &self.knots_v
+    }
+    /// Row-major: point `(i, j)` is at `i * nv + j`.
+    pub fn control_points(&self) -> &[Point3] {
+        &self.points
+    }
+    /// One per control point, in the same order.
+    pub fn weights(&self) -> &[f64] {
+        &self.weights
+    }
 
     /// Partial derivatives `S^{(k,l)}` for `k + l ≤ order`, as `result[k][l]` (entries with
     /// `k + l > order` are zero). `(u, v)` is clamped into the domain; [`NurbsSurface::jet`] is faster and goes round a closed surface.

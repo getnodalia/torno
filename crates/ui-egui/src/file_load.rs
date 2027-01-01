@@ -515,16 +515,12 @@ fn default_reuse_import(app: &SolveApp, request: &mut Request) {
 }
 
 /// Import options the preferences add for `path` (with `history: solids` a FreeCAD file brings
-/// only its solids, as before its history was rebuilt; with `reader: cadmpeg` a FreeCAD or Rhino
-/// file's solids are read from cadmpeg's model straight into records).
+/// only its solids, as before its history was rebuilt).
 pub(crate) fn preferred_options(app: &SolveApp, path: &str) -> serde_json::Map<String, Value> {
     let mut out = serde_json::Map::new();
     let freecad = std::path::Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("fcstd"));
     if freecad && !app.preferences.freecad_history {
         out.insert("history".into(), json!("solids"));
-    }
-    if torno_engine::io::is_native_cad_path(path) && app.preferences.cadmpeg_import {
-        out.insert("reader".into(), json!("cadmpeg"));
     }
     out
 }
@@ -2228,7 +2224,7 @@ M30
     /// one Import feature, as before.
     #[test]
     fn freecad_history_preference_keeps_the_solids_only_import() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../io/src/native_cad/fixtures/bracket.FCStd");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../io/tests/fixtures/native_cad/bracket.FCStd");
         assert!(crate::prefs::Prefs::default().freecad_history, "on by default");
         for (on, types) in [(true, vec!["Sketch", "ExtrudeFeature", "Sketch", "ExtrudeFeature", "FilletFeature"]), (false, vec!["BaseFeature"])] {
             let mut app = SolveApp::new(Session::default(), Default::default());
@@ -2239,31 +2235,23 @@ M30
         }
     }
 
-    /// A FreeCAD or Rhino file's solids come in through cadmpeg's STEP writer and Torno's STEP
-    /// reader, the Import feature keeping that STEP text, as before; with "Import with cadmpeg" on,
-    /// read from cadmpeg's model straight into records, with no STEP text kept. Both bring the
-    /// same block.
+    /// A FreeCAD or Rhino file's solids come in as one Import feature that keeps STEP text.
     #[test]
-    fn cadmpeg_import_preference_reads_freecad_and_rhino_into_records() {
-        assert!(!crate::prefs::Prefs::default().cadmpeg_import, "off by default");
+    fn freecad_and_rhino_solids_come_in_as_an_import_that_keeps_step_text() {
         for file in ["block.FCStd", "block.3dm"] {
-            let path = format!("{}/../io/src/native_cad/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
-            let mut volumes = Vec::new();
-            for on in [false, true] {
-                let mut app = SolveApp::new(Session::default(), Default::default());
-                app.preferences.freecad_history = false;
-                app.preferences.cadmpeg_import = on;
-                app.insert_path(&path);
-                let import = app.session.doc.features.iter().find_map(|f| match &f.kind {
-                    torno_engine::doc::FeatureKind::Import { step, records, .. } => Some((step.is_empty(), records.is_some())),
-                    _ => None,
-                });
-                assert_eq!(import, Some((on, on)), "{file}: preference {on}");
-                let bodies = &app.session.model.state().bodies;
-                assert_eq!(bodies.len(), 1, "{file}: preference {on}");
-                volumes.push(torno_engine::kernel::measure(&bodies[0].body).unwrap().volume);
-            }
-            assert!((volumes[0] - volumes[1]).abs() < 1e-6 * volumes[0], "{file}: {volumes:?}");
+            let path = format!("{}/../io/tests/fixtures/native_cad/{file}", env!("CARGO_MANIFEST_DIR"));
+            let mut app = SolveApp::new(Session::default(), Default::default());
+            app.preferences.freecad_history = false;
+            app.insert_path(&path);
+            let import = app.session.doc.features.iter().find_map(|f| match &f.kind {
+                torno_engine::doc::FeatureKind::Import { step, records, .. } => Some((step.is_empty(), records.is_some())),
+                _ => None,
+            });
+            assert_eq!(import, Some((false, false)), "{file}");
+            let bodies = &app.session.model.state().bodies;
+            assert_eq!(bodies.len(), 1, "{file}");
+            let volume = torno_engine::kernel::measure(&bodies[0].body).unwrap().volume;
+            assert!((volume - 6000.0).abs() < 1e-6, "{file}: {volume}");
         }
     }
 

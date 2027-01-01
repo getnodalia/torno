@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Escolha uma orientação e depois clique na folha para colocar a vista base.",
     "ui.drawing_placement.projected": "Mova-se em torno da vista base e clique para colocar vistas projetadas. Pressione Esc ou Concluir ao terminar.",
     "perf.gpu_time": "Tempo de GPU",
-    "settings.cadmpeg_import": "Ler arquivos do FreeCAD e do Rhino com o cadmpeg direto em B-rep, em vez de pelo leitor STEP do Torno",
-    "prefs.cadmpeg_import": "Importar com cadmpeg",
     "cmd.drawing_revise": "Emitir revisão",
     "ui.drawing_panel.after_sheet": "Após a folha",
     "ui.drawing_panel.aligned": "Alinhada à vista pai",

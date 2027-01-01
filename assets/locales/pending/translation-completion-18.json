@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Pilih orientasi, kemudian klik kepingan untuk meletakkan paparan asas.",
     "ui.drawing_placement.projected": "Gerakkan di sekeliling paparan asas dan klik untuk meletakkan paparan unjuran. Tekan Esc atau Selesai apabila siap.",
     "perf.gpu_time": "Masa GPU",
-    "settings.cadmpeg_import": "Baca fail FreeCAD dan Rhino dengan cadmpeg terus ke dalam B-rep, bukannya melalui pembaca STEP Torno",
-    "prefs.cadmpeg_import": "Import dengan cadmpeg",
     "cmd.drawing_revise": "Keluarkan Semakan",
     "ui.drawing_panel.after_sheet": "Selepas kepingan",
     "ui.drawing_panel.aligned": "Dijajarkan kepada induk",

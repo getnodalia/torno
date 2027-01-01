@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Válasszon tájolást, majd kattintson a rajzlapra az alapnézet elhelyezéséhez.",
     "ui.drawing_placement.projected": "Mozogjon az alapnézet körül, és kattintson a vetített nézetek elhelyezéséhez. Ha kész, nyomja meg az Esc-et vagy a Befejezést.",
     "perf.gpu_time": "GPU-idő",
-    "settings.cadmpeg_import": "FreeCAD- és Rhino-fájlok beolvasása a cadmpeg-gel közvetlenül B-repbe, a Torno STEP-olvasója helyett",
-    "prefs.cadmpeg_import": "Importálás a cadmpeg-gel",
     "cmd.drawing_revise": "Revízió kiadása",
     "ui.drawing_panel.after_sheet": "A rajzlap után",
     "ui.drawing_panel.aligned": "A szülőhöz igazítva",

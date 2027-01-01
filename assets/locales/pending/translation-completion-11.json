@@ -863,8 +863,6 @@
     "ui.drawing_placement.base": "Bir yön seçin, sonra temel görünümü yerleştirmek için sayfaya tıklayın.",
     "ui.drawing_placement.projected": "Temel görünümün çevresinde dolaşıp izdüşüm görünümlerini yerleştirmek için tıklayın. Bitince Esc’ye basın veya Bitir’e tıklayın.",
     "perf.gpu_time": "GPU süresi",
-    "settings.cadmpeg_import": "FreeCAD ve Rhino dosyalarını Torno’nun STEP okuyucusu yerine cadmpeg ile doğrudan B-rep olarak okuyun",
-    "prefs.cadmpeg_import": "cadmpeg ile içe aktar",
     "cmd.drawing_revise": "Revizyonu Yayımla",
     "ui.drawing_panel.after_sheet": "Sayfadan sonra",
     "ui.drawing_panel.aligned": "Üste hizalı",

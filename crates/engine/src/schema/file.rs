@@ -470,20 +470,14 @@ pub enum HistoryParam {
     Solids,
 }
 
-/// `reader` of `doc.open` and `file.insert_step`: which reader reads a FreeCAD or Rhino file's
-/// solids, `torno` (cadmpeg's STEP writer, then Torno's own STEP reader, which keeps
-/// the STEP text) or `cadmpeg` (cadmpeg's model read straight into B-rep records), read as the
-/// handler reads it.
+/// `reader` of `doc.open` and `file.insert_step`: deprecated and ignored. It chose between two readers of FreeCAD and
+/// Rhino files; `torno` and `cadmpeg` are still taken, read as the handler reads them.
 #[derive(Clone, Copy, Debug)]
-pub struct ReaderParam(pub torno_io::StepReader);
+pub struct ReaderParam;
 
 impl<'de> Deserialize<'de> for ReaderParam {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Value::deserialize(d)?
-            .as_str()
-            .and_then(torno_io::StepReader::parse)
-            .map(ReaderParam)
-            .ok_or_else(|| D::Error::custom(whole(crate::cmd::READER_MESSAGE)))
+        crate::cmd::reader_form(&Value::deserialize(d)?).then_some(ReaderParam).ok_or_else(|| D::Error::custom(whole(crate::cmd::READER_MESSAGE)))
     }
 }
 
@@ -493,7 +487,8 @@ impl JsonSchema for ReaderParam {
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "torno (the default) restates a FreeCAD or Rhino file's solids as STEP with cadmpeg's STEP writer, which Torno's own STEP reader reads and the Import feature keeps; cadmpeg reads cadmpeg's model straight into B-rep records, with no STEP text in between. Matching ignores case and surrounding spaces.",
+            "description": "Deprecated and ignored: FreeCAD and Rhino files have one reader. torno or cadmpeg, any case.",
+            "deprecated": true,
             "type": "string",
             "enum": ["torno", "cadmpeg"]
         })

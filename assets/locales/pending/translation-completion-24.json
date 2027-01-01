@@ -855,8 +855,6 @@
     "ui.drawing_placement.base": "Выберите ориентацию, затем щёлкните лист, чтобы разместить базовый вид.",
     "ui.drawing_placement.projected": "Двигайтесь вокруг базового вида и щёлкайте, чтобы разместить проекционные виды. Когда закончите, нажмите Esc или «Готово».",
     "perf.gpu_time": "Время GPU",
-    "settings.cadmpeg_import": "Читать файлы FreeCAD и Rhino с помощью cadmpeg сразу в B-rep, а не через модуль чтения STEP в Torno",
-    "prefs.cadmpeg_import": "Импорт с помощью cadmpeg",
     "cmd.drawing_revise": "Выпустить редакцию",
     "ui.drawing_panel.after_sheet": "После листа",
     "ui.drawing_panel.aligned": "По родительскому",

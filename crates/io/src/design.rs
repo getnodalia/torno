@@ -1654,7 +1654,7 @@ mod tests {
         assert_eq!(tree.as_object().unwrap().len(), 12, "{:?}", tree.as_object().unwrap().keys().collect::<Vec<_>>());
     }
 
-    /// An import kept as B-rep records (a FreeCAD or Rhino file read through cadmpeg) is saved in
+    /// An import kept as B-rep records (as older designs keep some FreeCAD and Rhino files) is saved in
     /// a part of its own and opens with the same records, which build the same body.
     #[test]
     fn an_import_kept_as_records_survives_saving_and_opening() {

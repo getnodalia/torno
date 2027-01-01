@@ -1,0 +1,15 @@
+[package]
+name = "nodalia-3dm"
+description = "Nodalia's own reader of Rhino .3dm files: the solids and sheets of a model as nodalia-brep B-reps, names, layers, blocks, units and visibility applied (experimental)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nodalia-brep = { path = "../brep" }
+
+[dev-dependencies]
+serde_json = { workspace = true }

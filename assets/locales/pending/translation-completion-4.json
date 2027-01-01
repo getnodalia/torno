@@ -853,8 +853,6 @@
     "ui.drawing_placement.base": "選擇方向，然後按一下圖紙以放置基礎視圖。",
     "ui.drawing_placement.projected": "在基礎視圖周圍移動並按一下以放置投影視圖。完成後按 Esc 或「完成」。",
     "perf.gpu_time": "GPU 時間",
-    "settings.cadmpeg_import": "以 cadmpeg 將 FreeCAD 和 Rhino 檔案直接讀入 B-rep，而不是透過 Torno 的 STEP 讀取器",
-    "prefs.cadmpeg_import": "以 cadmpeg 匯入",
     "cmd.drawing_revise": "發行修訂",
     "ui.drawing_panel.after_sheet": "在圖紙之後",
     "ui.drawing_panel.aligned": "與父視圖對齊",

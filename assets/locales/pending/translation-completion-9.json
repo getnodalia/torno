@@ -251,8 +251,6 @@
     "Geometry": "형상",
     "Objects": "오브젝트",
     "default": "기본값",
-    "settings.cadmpeg_import": "Torno의 STEP 리더 대신 cadmpeg로 FreeCAD 및 Rhino 파일을 B-rep으로 바로 읽기",
-    "prefs.cadmpeg_import": "cadmpeg로 가져오기",
     "ui.drawing_panel.after_sheet": "시트 뒤",
     "ui.drawing_panel.aligned": "부모에 정렬됨",
     "ui.drawing_panel.angle": "각도",
