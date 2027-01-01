@@ -88,4 +88,7 @@ A FreeCAD file's design history is rebuilt as features by default (`history: fea
 | Mirrored, LinearPattern (one direction), PolarPattern of features | Mirror, Pattern of the same features |
 | Body and part placements, datum planes and axes | applied to the features |
 
+A hidden object that nothing shown is built from (a CAM job's model clones and stock, a spare part) is left out, with a
+warning, and does not stop the rest from being rebuilt.
+
 The rebuilt design is evaluated and compared with the file's own shown solids: each body must have the volume, extent and centre of one of them. When an object cannot be rebuilt (another operation, a boolean, an up-to-face extent, a tapered or slanted extrusion, an ellipse or B-spline in a sketch, a MultiTransform), Torno cannot build a feature or the comparison fails, the file's solids come in as an Import feature, with a warning that says why. A constraint that would move FreeCAD's geometry is left out, and a warning counts those; a suppressed feature is left out with a warning. Expressions and spreadsheets are not carried over: the parameters hold the values FreeCAD computed. Rhino files have no such history.

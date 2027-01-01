@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! A FreeCAD document's history rebuilt as Torno features: sketches, extrusions, revolutions, primitives, fillets,
-//! chamfers, mirrors and patterns. All or nothing: what cannot be rebuilt is an error, and the result is checked
-//! against the file's own solids before it is returned.
+//! chamfers, mirrors and patterns. All or nothing for what is shown and what that is built from: what cannot be
+//! rebuilt there is an error, while a hidden object nothing shown uses is left out. The result is checked against
+//! the file's own solids before it is returned.
 
 mod check;
 mod features;
@@ -22,6 +23,8 @@ use crate::cad_import::{detects_freecad, file_name, is_freecad_path};
 
 /// Most objects that make features.
 const MAX_FEATURES: usize = 2000;
+/// Most objects a warning names.
+const LABELS_LISTED: usize = 10;
 /// Deepest nesting of containers that is followed.
 const MAX_DEPTH: usize = 64;
 
@@ -125,6 +128,11 @@ fn places(o: &Object) -> bool {
     matches!(o.type_name.as_str(), "PartDesign::Body" | "App::Part" | "Assembly::AssemblyObject" | "Assembly::AssemblyLink")
 }
 
+/// A folder of objects, which lists them without showing or hiding them.
+fn is_group(o: &Object) -> bool {
+    matches!(o.type_name.as_str(), "App::DocumentObjectGroup" | "App::DocumentObjectGroupPython")
+}
+
 /// Where a rebuilt sketch lies.
 #[derive(Clone, Copy)]
 pub(super) struct SketchPlace {
@@ -189,14 +197,14 @@ impl Rebuild<'_> {
         self.containers(name).find(|h| h.type_name == "PartDesign::Body")
     }
 
-    /// The objects with every one after what it uses, else in the document's order.
-    fn order(&self) -> Vec<usize> {
+    /// What each object is built from, by position.
+    fn uses(&self) -> Vec<Vec<usize>> {
         let objects = &self.history.objects;
         let index: HashMap<&str, usize> = objects.iter().enumerate().map(|(i, o)| (o.name.as_str(), i)).collect();
         let mut uses: Vec<Vec<usize>> = objects
             .iter()
             .map(|o| {
-                let links = ["Profile", "BaseFeature", "Base", "ReferenceAxis", "Source", "MirrorPlane", "Direction", "Axis"];
+                let links = ["Profile", "BaseFeature", "Base", "ReferenceAxis", "Source", "MirrorPlane", "Direction", "Axis", "LinkedObject"];
                 let named = links.iter().filter_map(|p| o.link(p)).chain(o.links("Originals"));
                 named.filter_map(|n| index.get(n).copied()).collect()
             })
@@ -212,6 +220,47 @@ impl Rebuild<'_> {
                 }
             }
         }
+        uses
+    }
+
+    /// Not shown in FreeCAD: hidden itself, or held by a hidden body or part.
+    fn hidden(&self, object: &Object) -> bool {
+        !object.visible || self.containers(&object.name).any(|h| !h.visible && !is_group(h))
+    }
+
+    /// Whether each object is shown, or something shown is built from it. A shown body needs all its features. When
+    /// the file shows no solid or face, every object is needed, as the result is then checked against every body.
+    fn needed(&mut self) -> Vec<bool> {
+        let count = self.history.objects.len();
+        let shown: Vec<usize> = (0..count).filter(|&i| self.history.objects.get(i).is_some_and(|o| !self.hidden(o))).collect();
+        let solid: Vec<String> = shown
+            .iter()
+            .filter_map(|&i| self.history.objects.get(i))
+            .filter(|o| o.type_name == "PartDesign::Body" || !matches!(role(&o.type_name), Role::Nothing | Role::Sketch))
+            .map(|o| o.name.clone())
+            .collect();
+        if !solid.iter().any(|name| self.has_surface(name)) {
+            return vec![true; count];
+        }
+        let uses = self.uses();
+        let index: HashMap<&str, usize> = self.history.objects.iter().enumerate().map(|(i, o)| (o.name.as_str(), i)).collect();
+        let mut needed = vec![false; count];
+        let mut stack = shown;
+        while let Some(i) = stack.pop() {
+            let Some(seen) = needed.get_mut(i).filter(|seen| !**seen) else { continue };
+            *seen = true;
+            stack.extend(uses.get(i).into_iter().flatten());
+            if let Some(body) = self.history.objects.get(i).filter(|o| o.type_name == "PartDesign::Body") {
+                stack.extend(body.links("Group").iter().filter_map(|n| index.get(n)));
+            }
+        }
+        needed
+    }
+
+    /// The objects with every one after what it uses, else in the document's order.
+    fn order(&self) -> Vec<usize> {
+        let objects = &self.history.objects;
+        let uses = self.uses();
         // Depth first without recursion; a circle is cut where it closes.
         let mut order = Vec::with_capacity(objects.len());
         let mut seen = vec![false; objects.len()];
@@ -374,9 +423,34 @@ fn rebuild(bytes: &[u8], file: &str, name: &str) -> Result<NativeDesign, String>
     if count > MAX_FEATURES {
         return Err(format!("{name}: {count} features (at most {MAX_FEATURES} are rebuilt)"));
     }
+    let needed = rebuild.needed();
+    let mut left_out = Vec::new();
     for i in rebuild.order() {
         let Some(object) = rebuild.history.objects.get(i).cloned() else { continue };
-        rebuild.object(&object)?;
+        if needed.get(i) != Some(&false) {
+            rebuild.object(&object)?;
+            continue;
+        }
+        // Hidden, and nothing shown is built from it: it may not stop the rest from being rebuilt.
+        match role(&object.type_name) {
+            Role::Sketch => {
+                if let Err(why) = rebuild.object(&object) {
+                    rebuild.warnings.push(format!("{why} (hidden and unused: left out)"));
+                }
+            }
+            Role::Nothing => {}
+            _ => {
+                if rebuild.has_surface(&object.name) {
+                    left_out.push(object.label);
+                }
+            }
+        }
+    }
+    if !left_out.is_empty() {
+        let more = left_out.len().saturating_sub(LABELS_LISTED);
+        left_out.truncate(LABELS_LISTED);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        rebuild.warnings.push(format!("hidden and not used by anything shown, left out: {}{more}", left_out.join(", ")));
     }
     if rebuild.body_names.is_empty() {
         return Err(format!("{name}: no solid is built by its history"));

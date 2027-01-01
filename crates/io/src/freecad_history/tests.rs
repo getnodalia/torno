@@ -257,3 +257,29 @@ fn an_empty_document_builds_nothing() {
     });
     assert!(native_cad_design(&empty, "empty.FCStd").is_err());
 }
+
+#[test]
+fn what_is_hidden_and_unused_does_not_stop_the_rebuild() {
+    // A shown box beside a hidden group holding a clone, a hidden stock solid and a hidden sketch with an ellipse.
+    let job = Rebuilt::of(fixture!("job"), "job.FCStd");
+    assert_eq!(job.types(), ["BoxFeature"]);
+    job.one_body("Cube", 1000.0, 1e-6);
+    assert_eq!(
+        job.design.warnings,
+        [
+            "Loose: a sketch ellipse is not rebuilt yet (hidden and unused: left out)",
+            "hidden and not used by anything shown, left out: Model-Cube, Stock",
+        ]
+    );
+}
+
+#[test]
+fn hidden_features_that_something_shown_is_built_from_are_rebuilt() {
+    // A body whose earlier features are hidden, a shown box, and a hidden cylinder nothing uses.
+    let scene = Rebuilt::of(fixture!("scene"), "scene.FCStd");
+    assert_eq!(scene.types(), ["Sketch", "ExtrudeFeature", "Sketch", "ExtrudeFeature", "BoxFeature"]);
+    let mut names: Vec<String> = scene.bodies().into_iter().map(|b| b.0).collect();
+    names.sort();
+    assert_eq!(names, ["Block", "Frame"]);
+    assert_eq!(scene.design.warnings, ["hidden and not used by anything shown, left out: Spare"]);
+}

@@ -6,6 +6,7 @@
 | crates/io/tests/fixtures/native_cad/bracket.FCStd | Torno contributors | original test part saved by FreeCAD run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/tests/fixtures/native_cad/cut.FCStd | Torno contributors | original test part saved by FreeCAD run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/tests/fixtures/native_cad/extrusions.FCStd | Torno contributors | original test part saved by FreeCAD run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
+| crates/io/tests/fixtures/native_cad/job.FCStd | Torno contributors | original test part saved by FreeCAD run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/tests/fixtures/native_cad/knob.FCStd | Torno contributors | original test part saved by FreeCAD run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/tests/fixtures/native_cad/plate.FCStd | Torno contributors | original test part saved from FreeCAD's window (offscreen) run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |
 | crates/io/tests/fixtures/native_cad/redundant.FCStd | Torno contributors | original test part saved by FreeCAD run as an external program (`make_freecad.py` beside it); no third-party geometry | MIT OR Apache-2.0 |

@@ -300,6 +300,30 @@ def make_suppressed():
     save(d, "suppressed.FCStd")
 
 
+def make_job():
+    """The shape of a file with a machining job: a shown box beside what the job keeps hidden, none of which is
+    built from by anything shown: a clone of the box in a hidden group, a stock solid, and a sketch with an ellipse."""
+    import Draft
+
+    d = App.newDocument("job")
+    cube = part_box(d, "Cube", (10, 10, 10))
+    d.recompute()
+    clone = Draft.make_clone(cube)
+    clone.Label = "Model-Cube"
+    stock = d.addObject("Part::FeaturePython", "Stock")
+    stock.Shape = Part.makeBox(12, 12, 11, V(-1, -1, 0))
+    model = d.addObject("App::DocumentObjectGroup", "Model")
+    model.addObject(clone)
+    loose = d.addObject("Sketcher::SketchObject", "Loose")
+    loose.addGeometry(Part.Ellipse(V(0, 0, 0), 4, 2), False)
+    d.recompute()
+    say("job", cube.Shape.Volume, clone.Shape.Volume, clone.TypeId, stock.TypeId)
+    for o in [clone, model, stock, loose]:
+        hide(o)
+    show(cube)
+    save(d, "job.FCStd", recompute=False)
+
+
 def make_plate():
     d = App.newDocument("plate")
     b = body(d, "Plate")
@@ -389,5 +413,5 @@ if App.GuiUp:
     sys.stdout.flush()
     os._exit(0)
 else:
-    for make in [make_block, make_bracket, make_knob, make_extrusions, make_revolution, make_cut, make_redundant, make_twins, make_suppressed]:
+    for make in [make_block, make_bracket, make_knob, make_extrusions, make_revolution, make_cut, make_redundant, make_twins, make_suppressed, make_job]:
         make()
