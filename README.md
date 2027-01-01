@@ -25,7 +25,7 @@
 </div>
 
 <p align="center">
-  <img src="docs/nodalia/torno-dark.png" width="100%" alt="Torno in its dark theme with a sample plate open: the Model ribbon with thin line icons in gold, the browser tree on the left, the history timeline at the bottom and the plate with a bored boss in the 3D view">
+  <img src="docs/nodalia/torno-dark.png" width="100%" alt="Torno in its dark theme with a sample plate open: the Model ribbon with solid icons in gold, the browser and parameters on the left, the history timeline at the bottom and the plate with a bored boss in the 3D view">
 </p>
 
 ---
@@ -35,7 +35,7 @@
 **Torno** is the parametric 3D CAD application of [Nodalia](https://getnodalia.com). You sketch,
 constrain, extrude and revolve, and every step stays editable on a timeline. It is a native app
 written in Rust, with no account and no cloud, and it wears Nodalia Design: rounded islands, the
-suite's line icons with Torno's gold, and the suite's own window controls on Linux.
+suite's icons with Torno's gold, and the suite's own window controls on Linux.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/getnodalia/nodalia-web/main/assets/screens/torno/torno-dark.jpg" width="900" alt="Torno in the dark theme with a sample plate open: the design tree, the ribbon and the timeline">
